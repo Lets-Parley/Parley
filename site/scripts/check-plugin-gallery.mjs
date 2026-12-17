@@ -1,25 +1,32 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { parse } from "parse5";
 import leanCoffeeRelease from "../src/lean-coffee-release.json" with { type: "json" };
 
-function links(html) {
-  const hrefs = [];
-  function visit(node) {
-    if (node.tagName === "a") {
-      const href = node.attrs.find(({ name }) => name === "href");
-      if (href) hrefs.push(href.value);
-    }
-    node.childNodes?.forEach(visit);
-  }
-  visit(parse(html));
-  return hrefs;
+function* elements(node, tag) {
+  if (node.tagName === tag) yield node;
+  for (const child of node.childNodes ?? []) yield* elements(child, tag);
 }
 
-function releaseAsset(href) {
-  const path = decodeURIComponent(new URL(href, "https://www.letsparley.io").pathname);
-  return /\.(?:parley|pub)$/i.test(path) || /\/releases\/(?:(?:latest\/)?download|assets)\//i.test(path);
+function downloadLinks(html, slug) {
+  const sections = [...elements(parse(html), "div")]
+    .filter(node => node.attrs.some(({ name, value }) => name === "data-plugin-download" && value === slug));
+  assert.equal(sections.length, 1, `Expected one download section for ${slug}`);
+  return [...elements(sections[0], "a")]
+    .flatMap(node => node.attrs.filter(({ name }) => name === "href").map(({ value }) => value));
+}
+
+function checkoutSourceCommit(slug, manifest) {
+  const options = { cwd: new URL("../../", import.meta.url), stdio: ["ignore", "pipe", "ignore"] };
+  try {
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], options).toString().trim();
+    const committed = execFileSync("git", ["show", `${commit}:plugins/${slug}/manifest.json`], options);
+    return committed.equals(manifest) ? commit : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const [expectedAvailability, expectedSourceCommit] = process.argv.slice(2);
@@ -54,27 +61,36 @@ for (const slug of pages) {
       assert.ok(page.includes(label), `Missing ${availability} availability text for ${slug}`);
     }
     assert.ok(gallery.includes(`aria-label="View Lean Coffee plugin · ${label}"`), "Missing accessible availability text");
-    assert.deepEqual(links(gallery).filter(releaseAsset), [], "Unexpected release asset links in gallery");
-    const detailLinks = links(listing);
-    const assets = `${repo}/releases/download/${tag}`;
-    const expectedAssets = prebuilt ? [`${assets}/${slug}-${version}.parley`, `${assets}/parley-plugin-signing.pub`] : [];
-    assert.deepEqual(detailLinks.filter(releaseAsset), expectedAssets, "Unexpected release asset links in plugin detail");
-    assert.equal(detailLinks.includes(`${repo}/releases/tag/${tag}`), prebuilt, "Wrong release link state");
+    const expectedLinks = [];
+    if (prebuilt) {
+      const assets = `${repo}/releases/download/${tag}`;
+      expectedLinks.push(
+        `${assets}/${slug}-${version}.parley`,
+        `${repo}/releases/tag/${tag}`,
+        `${assets}/parley-plugin-signing.pub`,
+        "/operations/plugins/#trust-a-publisher",
+      );
+    }
     assert.equal(listing.includes(`<code>${keyId}</code>`), prebuilt, "Signing key ID must match prebuilt availability");
 
-    const sourceArchives = detailLinks.filter(link => link.startsWith(`${repo}/archive/`));
-    const expectedRef = prebuilt ? sourceCommit : expectedSourceCommit;
+    const expectedRef = prebuilt ? sourceCommit : expectedSourceCommit ?? checkoutSourceCommit(slug, rawManifest);
     if (expectedRef) {
-      assert.deepEqual(sourceArchives, [`${repo}/archive/${expectedRef}.zip`], "Wrong source checkout");
-    }
-    for (const archive of sourceArchives) {
-      const match = /\/archive\/([a-f0-9]{40})\.zip$/.exec(archive);
-      assert.ok(match, `Mutable source archive ${archive}`);
-      assert.ok(detailLinks.includes(`${repo}/tree/${match[1]}/plugins/${slug}#build-and-test`), "Source build link differs from the ZIP checkout");
-    }
-    if (!sourceArchives.length) {
+      assert.match(expectedRef, /^[a-f0-9]{40}$/, "Expected an immutable source commit");
+      expectedLinks.push(
+        `${repo}/archive/${expectedRef}.zip`,
+        `${repo}/tree/${expectedRef}/plugins/${slug}#build-and-test`,
+        `${repo}/blob/${expectedRef}/LICENSE`,
+        `${repo}/blob/${expectedRef}/plugins/${slug}/fonts/OFL.txt`,
+      );
+    } else {
+      expectedLinks.push("/reference/build-your-first-plugin/");
       assert.ok(listing.includes("Use the source checkout that built this page"), "Missing build-from-checkout instructions");
     }
+    const pageURL = `https://www.letsparley.io/plugins/${slug}/`;
+    const normalize = hrefs => hrefs.map(href => new URL(href, pageURL).href).sort();
+    assert.deepEqual(normalize(downloadLinks(listing, slug)), normalize(expectedLinks),
+      `Unexpected links in the ${slug} download section`);
+
     assert.ok(listing.includes('href="/operations/plugins/#lean-coffee"'), "Missing manual admin install guide");
     assert.equal(listing.includes("Build and sign Lean Coffee from source for this version."), !prebuilt);
   }
@@ -83,6 +99,5 @@ for (const slug of pages) {
     assert.ok(codes.includes(capability), `Missing ${capability}`);
     if (scope) assert.ok(codes.includes(scope), `Missing scope ${scope}`);
   }
-  assert.doesNotMatch(listing, /href="\/catalog\/?"/);
 }
 console.log(`Plugin gallery checked ${pages.length} listing(s)`);

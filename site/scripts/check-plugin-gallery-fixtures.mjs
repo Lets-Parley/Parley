@@ -24,11 +24,14 @@ const fixtures = [
   { name: "matching manifest", manifest: releasedManifest, availability: "prebuilt" },
   {
     name: "version mismatch", manifest: manifestJSON(versionDrift), availability: "source",
-    unexpected: "https://github.com/Lets-Parley/Parley/releases/download/v99.0.0/other-plugin-9.9.9.parley",
+    unexpected: ["https://github.com/Lets-Parley/Parley/releases/download/v99.0.0/other-plugin-9.9.9.parley"],
   },
   {
     name: "same-version permissions mismatch", manifest: manifestJSON(permissionsDrift), availability: "source",
-    unexpected: "https://github.com/Lets-Parley/Parley/releases/latest/download/new-publisher-key.pem",
+    unexpected: [
+      "https://github.com/Lets-Parley/Parley/releases/latest/download/new-publisher-key.pem",
+      "https://example.invalid/keys/publisher.pem",
+    ],
   },
 ];
 
@@ -72,10 +75,24 @@ try {
     if (unexpected) {
       const html = join(site, "dist/plugins/lean-coffee/index.html");
       const rendered = readFileSync(html, "utf8");
-      writeFileSync(html, rendered.replace("</body>", `<a href="${unexpected}">Unexpected asset</a></body>`));
-      const rejected = spawnSync(process.execPath, args, { cwd: site, encoding: "utf8" });
-      assert.equal(rejected.status, 1, rejected.stderr);
-      assert.match(rejected.stderr, /Unexpected release asset links in plugin detail/);
+      const section = '<div data-plugin-download="lean-coffee">';
+      assert.ok(rendered.includes(section), "Missing fixture download section");
+      const archive = `https://github.com/Lets-Parley/Parley/archive/${sourceCommit}.zip`;
+      const equivalentArchive = `https://github.com/Lets-Parley/Parley/archive/./${sourceCommit}.zip`;
+      assert.ok(rendered.includes(`href="${archive}"`), "Missing fixture archive");
+
+      writeFileSync(html, rendered.replace(`href="${archive}"`, `href="${equivalentArchive}"`));
+      execFileSync(process.execPath, args, { cwd: site, stdio: "inherit" });
+      for (const href of [...unexpected, equivalentArchive]) {
+        writeFileSync(html, rendered.replace(section, `${section}<a href="${href}">Fixture link</a>`));
+        const rejected = spawnSync(process.execPath, args, { cwd: site, encoding: "utf8" });
+        assert.equal(rejected.status, 1, `Accepted an unexpected download link: ${href}`);
+        assert.match(rejected.stderr, /Unexpected links in the lean-coffee download section/);
+      }
+      const unrelated = unexpected.map(href => `<a href="${href}">Unrelated page link</a>`).join("");
+      writeFileSync(html, rendered.replace("</body>", `${unrelated}</body>`));
+      execFileSync(process.execPath, args, { cwd: site, stdio: "inherit" });
+      writeFileSync(html, rendered);
     }
     console.log(`Plugin gallery fixture passed (${name})`);
   }
