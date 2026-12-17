@@ -1,5 +1,5 @@
 import { ApiError, NetworkError, isActionName, type Envelope, type Person } from "./api";
-import { THEME_TOKENS, type ThemeToken } from "./theme";
+import { PUBLIC_COLORS } from "./theme";
 
 /**
  * The host half of the plugin UI bridge.
@@ -198,7 +198,7 @@ export function redactSession(
 export function currentTokens(root: HTMLElement = document.documentElement): Record<string, string> {
   const computed = getComputedStyle(root);
   const tokens: Record<string, string> = {};
-  for (const token of THEME_TOKENS as readonly ThemeToken[]) {
+  for (const token of Object.keys(PUBLIC_COLORS)) {
     const value = computed.getPropertyValue(`--color-${token}`).trim();
     if (value) tokens[token] = value;
   }

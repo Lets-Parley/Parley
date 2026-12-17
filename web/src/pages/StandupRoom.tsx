@@ -2122,7 +2122,7 @@ function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
       </g>
       {turn !== null && (
         <g ref={rot} className="tt-su-ringmark-rot" style={{ transform: `rotate(${angle}deg)` }}>
-          <circle cx="20" cy="7" r="5" fill="#F0B429" />
+          <circle cx="20" cy="7" r="5" fill="var(--tt-signal)" />
         </g>
       )}
     </svg>

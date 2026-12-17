@@ -37,10 +37,10 @@ export function ringSpots(n: number): { x: number; y: number }[] {
 export function BatonArt() {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true">
-      <circle cx="10" cy="10" r="5.8" fill="none" stroke="#14171F" strokeWidth="1.9" />
-      <circle cx="10" cy="4.2" r="2.3" fill="#14171F" />
-      <circle cx="15" cy="12.9" r="1.8" fill="#14171F" />
-      <circle cx="5" cy="12.9" r="1.8" fill="#14171F" />
+      <circle cx="10" cy="10" r="5.8" fill="none" stroke="var(--tt-signal-on)" strokeWidth="1.9" />
+      <circle cx="10" cy="4.2" r="2.3" fill="var(--tt-signal-on)" />
+      <circle cx="15" cy="12.9" r="1.8" fill="var(--tt-signal-on)" />
+      <circle cx="5" cy="12.9" r="1.8" fill="var(--tt-signal-on)" />
     </svg>
   );
 }

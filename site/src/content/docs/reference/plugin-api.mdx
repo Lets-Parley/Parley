@@ -614,8 +614,9 @@ reload. It also sets the root's `color-scheme` to `light` or `dark` to match,
 so native controls and scrollbars are drawn for the theme in use.
 
 There are sixteen tokens, each set as `--color-<name>`. By default they carry
-the same colors as the app's own pages, in light and in dark. A theme pack
-stored in the viewer's browser replaces them.
+the same colors as the app's own pages, in light and in dark. When the viewer
+has applied a [theme pack](/features/themes/#theme-packs), they carry the pack's
+colors instead, and an open frame is sent the new ones at once.
 
 | Token | Use it for |
 | --- | --- |
@@ -627,9 +628,9 @@ stored in the viewer's browser replaces them.
 | `line` | Decorative dividers and panel edges. Too faint to be the only edge of a control |
 | `line-strong` | The border of a control |
 | `accent`, `accent-ink` | The fill of a primary button and the text on it. The accent is near-black in light and near-white in dark, not a hue, so it does not mark a link or a selected item |
-| `accent-soft` | The fill of a selected row or chip, with `ink` text. By default it is the same color as `felt-deep`, so the fill alone looks like a quiet or disabled control |
+| `accent-soft` | The fill of a selected row or chip, with `ink` text. It is always the same color as `felt-deep`, so the fill alone looks like a quiet or disabled control |
 | `brass` | Text about the viewer, or about something happening now. Brown in light, marigold in dark |
-| `settled` | An agreed result. The same color as `ink` by default; a theme pack can set it apart |
+| `settled` | An agreed result. Always the same color as `ink` |
 | `go` | Success, as text or as a fill under `accent-ink` |
 | `stop` | Errors and destructive actions, as text and edges. A button filled with it does not match the app's destructive button in dark |
 

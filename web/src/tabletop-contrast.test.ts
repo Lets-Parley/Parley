@@ -1,10 +1,11 @@
 // WCAG contrast for Tabletop token pairs, read from tabletop.css. axe checks
 // text it can see but has no non-text (1.4.11) rule and misses text over a
-// background-image (the felt), so the pairs the #1140 audit lists are pinned
-// here: 4.5:1 for text, 3:1 for boundaries, state rings and focus rings.
+// background-image (the felt), so the pairs in GATED_PAIRS (lib/theme.ts) are
+// measured here: 4.5:1 for text, 3:1 for boundaries, state rings and focus rings.
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { FIXED, GATED_PAIRS, pairName, pairRatio } from "./lib/theme";
 
 const css = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "tabletop.css"), "utf8");
 
@@ -69,55 +70,10 @@ it("reads the WCAG formula right", () => {
 
 const TEXT = 4.5;
 const UI = 3;
-const grounds = ["ground", "surface", "raised", "sunken"];
-// [foreground token, background token, minimum, where]
-const pairs: [string, string, number, string][] = [
-  ...grounds.flatMap((g): [string, string, number, string][] => [
-    ["ink", g, TEXT, "body text"],
-    ["ink-soft", g, TEXT, "secondary text"],
-    ["ink-mute", g, TEXT, "mute text, crumb separator"],
-    ["link", g, TEXT, "links"],
-    ["stop", g, TEXT, "danger text"],
-    ["signal-text", g, TEXT, "marigold as text"],
-    ["go", g, UI, "live dot, presence"],
-    ["line-strong", g, UI, "input border, switch off"],
-    ["focus", g, UI, "focus ring"],
-  ]),
-  ["dim-ink", "dim-bg", TEXT, "offline avatar initials"],
-  ["stop", "stop-wash", TEXT, "danger text on wash"],
-  ["signal-text", "signal-wash", TEXT, "marigold text on wash"],
-  ["ink", "signal-wash", TEXT, "text on signal wash"],
-  ["action-ink", "action", TEXT, ".tt-btn-piece"],
-  ["go-ink", "go", TEXT, ".tt-btn-go"],
-  ["stop-solid-ink", "stop-solid", TEXT, ".tt-btn-danger"],
-  ["signal-on", "signal", TEXT, ".tt-btn-signal"],
-  ["action-ink", "action", TEXT, "facilitator D puck"],
-  ["felt-ink", "felt", TEXT, "seat names, plain button on felt"],
-  ["ink", "sunken", UI, "selected day fill vs unselected"],
-  ["felt-ink", "felt-hi", TEXT, "felt light pool"],
-  ["felt-ink-soft", "felt", TEXT, "seat state text"],
-  ["felt-ink-soft", "felt-hi", TEXT, "seat state on the pool"],
-  ["card-ink", "card-face", TEXT, "playing card value"],
-  ["ground", "ink", TEXT, "toast and tooltip"],
-  ["felt-ink-soft", "card-back", UI, "face-down card frame"],
-  ["signal", "felt", UI, "my seat ring"],
-  ["signal", "felt-deep", UI, "my seat ring on the rail"],
-  ["card-ink", "signal", UI, "pressed hand card edge vs marigold band"],
-  ["card-ink", "card-face", UI, "pressed hand card edge vs card face"],
-  ["focus-halo", "focus", UI, "focus ring halo"],
-  ["focus-halo", "action", UI, "focus ring halo on a piece button"],
-  ["focus-felt", "felt-deep", UI, "felt focus ring vs halo"],
-  ["focus-felt", "felt", UI, "felt focus ring"],
-  ["focus-felt", "felt-hi", UI, "felt focus ring on the pool"],
-  ["action", "ground", UI, "piece button edge"],
-  ["action", "surface", UI, "piece button edge"],
-  ["stop-solid", "surface", UI, "danger button edge"],
-  ["go", "surface", UI, "go button edge"],
-  ["card-face", "felt", UI, "card edge on felt"],
-  ["go", "surface", UI, "checked switch track"],
-  ["go", "raised", UI, "checked switch track"],
-  ["go-ink", "go", UI, "checked switch thumb"],
-];
+
+it("the artwork colors the pack gate measures against are the stylesheet's", () => {
+  for (const mode of ["light", "dark"] as const) expect(themes[mode]).toMatchObject(FIXED[mode]);
+});
 
 // The pair above only holds if the rule draws with those tokens.
 it("checked switch track is --tt-go", () => {
@@ -148,8 +104,13 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
     return rgb(v);
   };
 
-  it.each(pairs)("--tt-%s on --tt-%s >= %s (%s)", (fg, bg, min) => {
-    expect(ratio(hex(fg), hex(bg))).toBeGreaterThanOrEqual(min);
+  // The app's pairs live in lib/theme.ts, so a theme pack is held to the same list.
+  it.each(GATED_PAIRS.map((p) => [pairName(p), p.required, p.where, p] as const))("%s >= %s (%s)", (_name, min, _where, pair) => {
+    expect(pairRatio(pair, t)).toBeGreaterThanOrEqual(min);
+  });
+
+  it("a card value holds 4.5 on its face", () => {
+    expect(ratio(hex("card-ink"), hex("card-face"))).toBeGreaterThanOrEqual(TEXT);
   });
 
   // Marigold is me/now (#1135): a face-down card is anyone's, so its frame
@@ -272,8 +233,8 @@ it("a card in flight wears the same diamond as the seat's face-down card", () =>
 });
 it("the page behind every root, and the browser chrome, is the Tabletop ground", () => {
   const tokens = srcFile("tokens.css");
-  expect(tokens).toMatch(/\nbody \{\s*background: #F3F4F6;/);
-  expect(tokens.match(/body \{ background: #101216; \}/g)).toHaveLength(2);
+  // The public twin of --tt-ground (tokens.test.ts), which a theme pack sets too.
+  expect(tokens).toMatch(/\nbody \{\s*background: var\(--color-felt\);/);
   const html = srcFile("../index.html");
   expect([...html.matchAll(/name="theme-color".*content="(#\w+)"/g)].map((m) => m[1])).toEqual(["#F3F4F6", "#101216"]);
 });
