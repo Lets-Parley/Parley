@@ -25,11 +25,6 @@ version=${tag#v}
 image="ghcr.io/${repo,,}"
 chart="oci://ghcr.io/${repo%%/*}/charts/parley"
 chart=${chart,,}
-plugin_version=$(jq -er .version "$root/plugins/retrospective/manifest.json")
-[[ "$plugin_version" =~ ^$semver$ ]] || fail "invalid plugin version"
-plugin="retrospective-$plugin_version.parley"
-unsigned="retrospective-$plugin_version-UNSIGNED.parley"
-key="parley-plugin-signing.pub"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -46,14 +41,8 @@ for suffix in '' '-fips'; do
   assets+=("parley-$tag$suffix.sigstore.json")
 done
 
-signing=signed
-if jq -e --arg name "$unsigned" 'any(.assets[]; .name == $name)' "$metadata" >/dev/null; then
-  signing=unsigned
-  plugin=$unsigned
-  assets+=("$unsigned")
-else
-  assets+=("$plugin" "$key")
-fi
+jq -e 'all(.assets[].name; (endswith(".parley") or . == "parley-plugin-signing.pub") | not)' \
+  "$metadata" >/dev/null || fail "unexpected plugin asset"
 
 download=(gh release download "$tag" --repo "$repo" --dir "$tmp/assets")
 mkdir "$tmp/assets"
@@ -68,11 +57,6 @@ for asset in "${assets[@]}"; do
     else error("missing, empty, duplicate or unhashed asset: " + $name) end
   ' "$metadata" >>"$tmp/checksums"
 done
-# Reject an alternative or stale plugin attachment alongside the expected one.
-jq -e --arg name "$plugin" --arg signing "$signing" --arg key "$key" '
-  ([.assets[] | select(.name | endswith(".parley")) | .name] == [$name]) and
-  ([.assets[] | select(.name == $key)] | length == (if $signing == "signed" then 1 else 0 end))
-' "$metadata" >/dev/null || fail "ambiguous plugin inventory"
 
 "${download[@]}" >&2
 (cd "$tmp/assets" && sha256sum --strict -c "$tmp/checksums") >&2
@@ -131,30 +115,6 @@ verify_chart_render "$image@$digest" --set-string "image.digest=$digest"
 verify_chart_render "$image:$version-fips" --set-string "image.tag=$version-fips"
 verify_chart_render "$image@$fips_digest" --set-string "image.digest=$fips_digest"
 
-# Use the already-attested runtime's real bundle verifier. It rejects an
-# unexpected signer, malformed tar entries and bad payload checksums.
-verify_plugin=(docker run --rm --network none --volume "$tmp/assets:/inventory:ro" "$image@$digest" plugin verify)
-if [ "$signing" = signed ]; then
-  # shellcheck disable=SC2016 # backticks are literal text in the sed pattern
-  trusted_key=$(sed -n 's/^- public key (for `PLUGIN_TRUSTED_KEYS`): `\([^\x60]*\)`$/\1/p' "$root/SECURITY.md")
-  [[ "$trusted_key" =~ ^[A-Za-z0-9+/]{43}=$ ]] || fail "missing published trusted plugin key"
-  [ "$(cat "$tmp/assets/$key")" = "$trusted_key" ] || fail "plugin key differs from the reviewed source key"
-  fingerprint=$(printf '%s' "$trusted_key" | base64 -d | sha256sum)
-  fingerprint=${fingerprint%% *}
-  verify_plugin+=(-key "$trusted_key")
-  signing_result="Verified signed plugin (key SHA-256 \`$fingerprint\`)"
-else
-  verify_plugin+=(-allow-unsigned)
-  signing_result="**Unsigned plugin**. Bundle checksums passed. Publisher signature is absent."
-fi
-verify_output=$("${verify_plugin[@]}" "/inventory/$plugin")
-if [ "$signing" = unsigned ]; then
-  grep -qxF 'key id: (unsigned)' <<<"$verify_output" || fail "an unsigned filename did not match bundle contents"
-fi
-tar -xzOf "$tmp/assets/$plugin" manifest.json |
-  jq -e --arg version "$plugin_version" '.name == "retrospective" and .version == $version' >/dev/null ||
-  fail "plugin identity or version differs from the reviewed manifest"
-
 # shellcheck disable=SC2016
 printf '## Verified inventory for `%s`\n\n' "$tag"
 # shellcheck disable=SC2016
@@ -165,8 +125,7 @@ printf -- '- Standard image `%s:%s@%s`\n' "$image" "$version" "$digest"
 printf -- '- FIPS image `%s:%s-fips@%s`\n' "$image" "$version" "$fips_digest"
 # shellcheck disable=SC2016
 printf -- '- Chart `%s` version `%s`, OCI digest `%s`, archive digest `%s`\n' "$chart" "$version" "$chart_digest" "$chart_layer"
-printf -- '- %s\n\n' "$signing_result"
-printf '| Release asset | SHA-256 |\n| --- | --- |\n'
+printf '\n| Release asset | SHA-256 |\n| --- | --- |\n'
 while read -r hash asset; do
 # shellcheck disable=SC2016
   printf '| `%s` | `%s` |\n' "$asset" "$hash"

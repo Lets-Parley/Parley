@@ -6,7 +6,7 @@
         "site/src/assets/landing-light.png",
         "site/src/assets/landing-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/Landing.tsx",
         "web/src/components/Hand.tsx",
@@ -23,7 +23,7 @@
         "docs/screenshot-poker.png",
         "docs/screenshot-poker-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
@@ -46,7 +46,7 @@
       "files": [
         "site/src/assets/themes-side-by-side.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
@@ -63,7 +63,7 @@
         "site/src/assets/story-queue-light.png",
         "site/src/assets/story-queue-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ActionMenu.tsx",
@@ -76,7 +76,7 @@
         "site/src/assets/hidden-votes-light.png",
         "site/src/assets/hidden-votes-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/Table.tsx",
@@ -90,7 +90,7 @@
         "site/src/assets/tshirt-results-light.png",
         "site/src/assets/tshirt-results-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/PokerRoom.tsx",
         "web/src/components/ResultsPanel.tsx",
@@ -102,7 +102,7 @@
         "site/src/assets/guest-links-light.png",
         "site/src/assets/guest-links-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/components/LinkPanel.tsx",
         "web/src/components/Modal.tsx",
@@ -114,7 +114,7 @@
         "site/src/assets/create-session-light.png",
         "site/src/assets/create-session-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/SpacePage.tsx",
         "web/src/components/DecksPanel.tsx",
@@ -127,7 +127,7 @@
         "site/src/assets/standup-round-dark.png",
         "docs/screenshot-standup.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/NotificationSoundButton.tsx",
@@ -144,7 +144,7 @@
         "site/src/assets/blockers-roundup-light.png",
         "site/src/assets/blockers-roundup-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/NotificationSoundButton.tsx",
@@ -162,7 +162,7 @@
         "site/src/assets/space-room-code-dark.png",
         "docs/screenshot-space.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/SpacePage.tsx",
         "web/src/components/KindChip.tsx",
@@ -176,7 +176,7 @@
         "site/src/assets/session-history-light.png",
         "site/src/assets/session-history-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/SpacePage.tsx",
         "web/src/components/KindChip.tsx"
@@ -187,7 +187,7 @@
         "site/src/assets/space-settings-light.png",
         "site/src/assets/space-settings-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/SpaceSettingsPage.tsx",
         "web/src/components/AppShell.tsx",
@@ -199,7 +199,7 @@
         "site/src/assets/avatar-picker-light.png",
         "site/src/assets/avatar-picker-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/ProfilePage.tsx",
         "web/src/components/FacePicker.tsx",
@@ -224,7 +224,7 @@
         "site/src/assets/present-light.png",
         "site/src/assets/present-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/PresentPage.tsx",
         "web/src/tokens.css"
@@ -235,7 +235,7 @@
         "site/src/assets/async-answer-light.png",
         "site/src/assets/async-answer-dark.png"
       ],
-      "shot_at": "e3fa7a836b8af901205178c99a70e67a59812d12",
+      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
         "web/src/components/Commitments.tsx",

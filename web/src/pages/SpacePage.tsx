@@ -642,6 +642,11 @@ export function SpacePage() {
                       Start a standup
                     </button>
                   )}
+                  {offered.some((k) => k.id === "core.retro") && (
+                    <button type="button" className="tt-btn tt-btn-quiet" onClick={() => { setStartKind("core.retro"); setStartTitle(undefined); setCreating(true); }}>
+                      Start a retrospective
+                    </button>
+                  )}
                 </>
               }
             />
@@ -828,6 +833,7 @@ function Agreement({ text, part, of }: { text: string; part: number; of: number 
 /** What a room produced, as a big number and its unit. */
 function Outcome({ s }: { s: SessionSummary }) {
   const p = s.progress;
+  if (p?.kind === "core.retro") return <span>{progressText(p)}</span>;
   if (p?.kind === "poker" && p.total > 0)
     return <span><b data-outcome="">{p.total}</b> <span>{p.total === 1 ? "story" : "stories"}</span></span>;
   if (p?.kind === "standup" && p.answered > 0) return <span><b data-outcome="">{p.answered}</b> <span>spoke</span></span>;

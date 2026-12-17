@@ -1,3 +1,4 @@
+import { kindLabel } from "../lib/kinds";
 import { estimateLabel, isPlanningStory } from "../lib/derive";
 import { joinRefusal } from "../lib/joinRefusal";
 import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from "react";
@@ -315,7 +316,7 @@ function Space({ space, onPick }: { space: Membership; onPick: (id: string) => v
         {live.map((s) => (
           <li key={s.id}>
             <button type="button" className={row} onClick={() => onPick(s.id)}>
-              {s.title} <span className={soft}>· {s.kind}</span>
+              {s.title} <span className={soft}>· {kindLabel(s.kind, s.kindDisplay)}</span>
             </button>
           </li>
         ))}

@@ -94,13 +94,6 @@ describe("base cursor", () => {
   });
 });
 
-describe("speaker entrance", () => {
-  it("is a short rise and fade on the solid panel, with a hand-written curve", () => {
-    expect(css).toContain("@keyframes speaker-in { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }");
-    expect(css).toContain(".speaker-in { animation: speaker-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both; }");
-  });
-});
-
 /**
  * Text sizes under the 12px floor in one source file. Reads literal px and rem
  * (any case) in Tailwind `text-[…]`/`text-[length:…]`, CSS `font-size` and the

@@ -248,13 +248,34 @@ it("aria-disabled and pressed buttons keep the focus ring, after the rules that 
 // offline dot and the daybreak sun are none of those (#1156, #1183).
 const srcDir = path.dirname(new URL(import.meta.url).pathname);
 const srcFile = (f: string) => readFileSync(path.join(srcDir, f), "utf8");
-it("diamond mark is card-face on the card-back tile, with no marigold frame", () => {
-  expect(srcFile("components/TtIcon.tsx")).toContain('const signal = { fill: "currentColor", stroke: "none" };');
-  expect(srcFile("components/TtIcon.tsx")).toMatch(/mark: <path [^>]*style=\{face\}/);
+it("every copy of the logo is cream cards on the card-back navy", () => {
+  const repo = path.join(srcDir, "../..");
+  const marks = [
+    "web/src/assets/logo.svg", "web/public/favicon.svg", "web/public/favicon-16.svg",
+    "site/src/assets/logo.svg", "site/public/favicon.svg", "docs/logo.svg",
+    "deploy/google-meet/listing/card-banner.svg",
+  ].map((f) => readFileSync(path.join(repo, f), "utf8"));
+  marks.push(readFileSync(path.join(repo, "internal/api/embed.go"), "utf8").match(/<div class="logo">.*<\/div>/)![0]);
+  for (const svg of marks) {
+    expect(new Set(svg.match(/#[0-9A-F]{6}/gi))).toEqual(new Set(["#1B2440", "#FFFDF8"]));
+  }
   for (const sel of ["[data-rail] [data-logo]", '[data-world="tabletop"] [data-home-logo]']) {
     expect(decl(sel, "background")).toBe("var(--tt-card-back)");
     expect(decl(sel, "box-shadow")).not.toContain("--tt-signal");
   }
+});
+it("a card in flight wears the same diamond as the seat's face-down card", () => {
+  const diamond = /h-3 w-3 rotate-45 border-2 [^"]+/;
+  const flying = srcFile("lib/cardThrow.ts").match(diamond)?.[0];
+  expect(flying).toContain("--tt-felt-ink-soft");
+  expect(srcFile("components/Table.tsx").match(diamond)?.[0]).toBe(flying);
+});
+it("the page behind every root, and the browser chrome, is the Tabletop ground", () => {
+  const tokens = srcFile("tokens.css");
+  expect(tokens).toMatch(/\nbody \{\s*background: #F3F4F6;/);
+  expect(tokens.match(/body \{ background: #101216; \}/g)).toHaveLength(2);
+  const html = srcFile("../index.html");
+  expect([...html.matchAll(/name="theme-color".*content="(#\w+)"/g)].map((m) => m[1])).toEqual(["#F3F4F6", "#101216"]);
 });
 it.each(["components/FacilitatorControls.tsx", "pages/OrgDirectory.tsx", "pages/SpacePage.tsx"])("%s draws no marigold", (f) => {
   // The join gate's Take a seat is the one exception: the signal is for taking your seat.

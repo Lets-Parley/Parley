@@ -14,7 +14,7 @@ import { LinkPanel } from "../components/LinkPanel";
 import { Modal, buttonQuiet } from "../components/Modal";
 import { RoomToolbar } from "../components/RoomToolbar";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { FacilitatorHandoff } from "../components/FacilitatorControls";
+import { FacilitatorClaim, FacilitatorHandoff } from "../components/FacilitatorControls";
 import { TtIcon } from "../components/TtIcon";
 import { RoomHeaderContext } from "../lib/roomHeader";
 import { getKind } from "../lib/kinds";
@@ -191,6 +191,10 @@ function SessionRoom({ id }: { id: string }) {
 
   const env = session.data;
   const Room = getKind(env.kind)?.Room;
+  const retro = env.kind === "core.retro";
+  if (retro && (session.status === "kicked" || session.status === "removed")) {
+    return <DeadEnd title="You’ve left this room" home={!guest} why="You no longer have access to this retrospective." />;
+  }
   const pluginUI = env.plugin;
   // A guest is never the facilitator, so the panel is never offered to one —
   // and the server refuses it either way.
@@ -263,9 +267,10 @@ function SessionRoom({ id }: { id: string }) {
       presentHref=""
       present={false}
       canManage={canManage}
-      canExport={false}
+      canExport={retro && !guest}
       onAction={(a) => {
-        if (a === "end") setConfirmEnd(true);
+        if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
+        else if (a === "end") setConfirmEnd(true);
         else if (a === "handoff") setHandoffOpen(true);
       }}
     />
@@ -355,39 +360,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           announceOthers={!guest && !!identity.announceThrows}
           setAnnounceOthers={guest ? undefined : setAnnounceOthers}
         >
-        {env.kindUnavailable ? (
-          // The ceremony's plugin is switched off. Say so plainly: the room is
-          // still here and comes back the moment somebody switches it on.
-          //
-          // This is asked first, before a Room component is looked for. The
-          // server has already said this room's ceremony is not running and has
-          // sent no state to run it with, so a component that happened to be
-          // registered under the name would be a room's controls pointed at
-          // nothing. A plugin kind's iframe is the same: without a live kind
-          // there is no install to frame.
-          <p
-            data-testid="kind-unavailable"
-            className="p-8 text-center text-(color:--tt-ink-soft) text-pretty"
-          >
-            This ceremony isn't running. The plugin that provides
-            “{env.kind}” has been switched off — the room and everything in it
-            are still here, and come back when an admin switches it on again.
-          </p>
-        ) : Room ? (
-          <Suspense fallback={<><Pending>Opening the room…</Pending>{bareToolbar}</>}>
-            <Room
-              key={`${env.id}:${identity.id}`}
-              env={env}
-              me={identity}
-              status={session.status}
-              guest={!!guest}
-              kickReason={session.kickReason}
-              kicked={session.kicked}
-            />
-          </Suspense>
-        ) : pluginUI ? (
-          <>
-          {/* Host presence: the plugin frame never sees throws, so they land here, over it. */}
+        {!env.kindUnavailable && (retro || (!Room && pluginUI)) && <>
           <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">
             {(() => {
               const here = env.participants.filter((p) => env.presence.includes(p.userId));
@@ -410,6 +383,41 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               />
             </div>
           )}
+          {retro && isLive && <FacilitatorClaim env={env} isFacilitator={isFacilitator} guest={!!guest}
+            onClaim={() => chair(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`), "Could not take the chair. Try again.")} />}
+        </>}
+        {env.kindUnavailable ? (
+          // The ceremony's plugin is switched off. Say so plainly: the room is
+          // still here and comes back the moment somebody switches it on.
+          //
+          // This is asked first, before a Room component is looked for. The
+          // server has already said this room's ceremony is not running and has
+          // sent no state to run it with, so a component that happened to be
+          // registered under the name would be a room's controls pointed at
+          // nothing. A plugin kind's iframe is the same: without a live kind
+          // there is no install to frame.
+          <p
+            data-testid="kind-unavailable"
+            className="p-8 text-center text-(color:--tt-ink-soft) text-pretty"
+          >
+            This ceremony isn't running. The plugin that provides
+            “{env.kind}” has been switched off — the room and everything in it
+            are still here, and come back when an admin switches it on again.
+          </p>
+        ) : Room ? (
+          <Suspense fallback={<><Pending>Opening the room…</Pending>{!retro && bareToolbar}</>}>
+            <Room
+              key={`${env.id}:${identity.id}`}
+              env={env}
+              me={identity}
+              status={session.status}
+              guest={!!guest}
+              kickReason={session.kickReason}
+              kicked={session.kicked}
+            />
+          </Suspense>
+        ) : pluginUI ? (
+          <>
           <PluginPanel
             slot="room"
             name={pluginUI.name}
@@ -439,7 +447,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           </Modal>
         )}
         {!Room && <PluginChrome slot="export-menu" env={env} selfId={identity.id} />}
-        {(!Room || env.kindUnavailable) && bareToolbar}
+        {(retro || !Room || env.kindUnavailable) && bareToolbar}
         {endError && <p role="alert" className="p-4 text-center text-(color:--tt-ink-soft)">{endError}</p>}
         {canManage && (
           <FacilitatorHandoff

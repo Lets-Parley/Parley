@@ -29,13 +29,13 @@ See [Contributor architecture](/project/architecture/) for the request flow and 
 | `cmd/parley` | main — config, boot, graceful shutdown |
 | `internal/api` | HTTP router, identity, spaces, sessions, room codes |
 | `internal/auth` | OpenID Connect relying party |
-| `internal/poker`, `internal/standup` | the session kinds |
+| `internal/poker`, `internal/standup`, `internal/retro` | the session kinds |
 | `internal/session` | the registry the kinds plug into, plus CSV |
 | `internal/hub` | WebSocket fan-out and presence |
 | `internal/store` | Postgres queries |
 | `internal/db/migrations` | numbered SQL, applied at boot |
 | `web` | Vite + React frontend, embedded into the binary |
-| `plugins` | Ceremony plugins that must not change the host (`plugins/retrospective`) |
+| `plugins` | Ceremony plugins that must not change the host |
 | `sdk` | `@parley/plugin-sdk`, `@parley/plugin-ui`, and the frozen ABI |
 | `site` | this documentation site |
 
@@ -82,9 +82,9 @@ nothing else — no router surgery, no constraint change, no frontend ternaries.
    in `internal/db/migrations/` rather than editing one that shipped:
 
    ```sql
-   -- 0011_retro_kind.sql
+   -- 0076_native_retro.sql
    insert into session_kinds (kind, provider, display)
-   values ('retro', 'core', 'Retrospective');
+   values ('core.retro', 'core', 'Retrospective');
    ```
 
    Skip this step and the kind still registers, but creating a session of it

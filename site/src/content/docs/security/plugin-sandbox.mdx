@@ -6,7 +6,7 @@ description: What a Parley plugin can and cannot do, and the mechanism behind ea
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/plugin/host.go", "internal/plugin/hostfn.go", "internal/plugin/fetch.go", "internal/plugin/breaker.go", "internal/plugin/kinds.go", "internal/plugin/grants.go", "internal/session/registry.go", "internal/api/plugins.go", "internal/api/pluginpanels.go", "internal/api/pluginpanels_test.go", "internal/db/migrations/0031_plugins.sql", "internal/db/migrations/0032_plugin_pending_upgrade.sql", "internal/db/migrations/0047_plugin_pending_kinds.sql", "internal/api/fanout.go", "web/src/pages/SessionPage.tsx", "web/src/lib/pluginBridge.ts", "web/src/components/PluginPanel.tsx", "scripts/guard-mutation.sh", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/standup_webhook.go", "internal/plugin/describe.go", "internal/plugin/pin.go", "internal/db/migrations/0050_plugin_install_digest.sql", "internal/api/security.go", "internal/api/pluginaudit.go", "web/src/pages/PluginsPage.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0076_native_retro.sql", "internal/plugin/host.go", "internal/plugin/hostfn.go", "internal/plugin/fetch.go", "internal/plugin/breaker.go", "internal/plugin/kinds.go", "internal/plugin/grants.go", "internal/session/registry.go", "internal/api/plugins.go", "internal/api/pluginpanels.go", "internal/api/pluginpanels_test.go", "internal/db/migrations/0031_plugins.sql", "internal/db/migrations/0032_plugin_pending_upgrade.sql", "internal/db/migrations/0047_plugin_pending_kinds.sql", "internal/api/fanout.go", "web/src/pages/SessionPage.tsx", "web/src/lib/pluginBridge.ts", "web/src/components/PluginPanel.tsx", "scripts/guard-mutation.sh", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/standup_webhook.go", "internal/plugin/describe.go", "internal/plugin/pin.go", "internal/db/migrations/0050_plugin_install_digest.sql", "internal/api/security.go", "internal/api/pluginaudit.go", "web/src/pages/PluginsPage.tsx"]} />
 
 A Parley plugin is a WebAssembly module run in-process by
 [Extism](https://extism.org/) over [wazero](https://wazero.io/). Both are pure
@@ -342,9 +342,9 @@ version without applying the staged kinds, and nothing replays them: the
 install runs the new version with its old ceremonies until it is uploaded
 again. Finish the rollout, then approve.
 
-The shipped proof is the [retrospective plugin](/features/retrospective/):
-columns, cards, hidden authorship, grouping, dot voting and action items, with
-no commit under `internal/` or `web/src`.
+The built-in [retrospective](/features/retrospective/) runs outside the
+plugin frame. Installing a ceremony with the same display name gives it
+no access to native boards.
 
 The room itself is the same sandboxed iframe a nested poker panel uses, filling
 the session chrome rather than an `h-64` strip. The envelope carries the
@@ -364,7 +364,7 @@ never offered the kind, is refused when it names it — the same
 rooms never block the owning org's uninstall. The refusal is enforced twice:
 in the registry the create handler checks, and in the insert itself, which
 carries the space's own org in its predicate so a kind cannot be claimed
-between the check and the write. The two core kinds belong to no org and stay
+between the check and the write. The three core kinds belong to no org and stay
 available to every one of them.
 
 ### A plugin reaches its own ceremonies and nothing else
@@ -378,7 +378,7 @@ hidden vote in the room into a readable one. A grant cannot narrow that, since
 an unscoped `session:patch` means "any session id" and a scoped one is chosen
 by whoever writes the manifest. So the boundary is structural instead: every
 call resolves the room's `session_kinds` row and requires that its `provider`
-is this install's name **and** its `org_id` this install's org. The two core
+is this install's name **and** its `org_id` this install's org. The three core
 kinds are `provider = 'core'` with no org, so they are provided by no install
 and are closed to every plugin on the instance — a plugin can neither read a
 poker room nor reveal one.
