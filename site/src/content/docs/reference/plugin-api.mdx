@@ -650,7 +650,7 @@ What the host draws around the frame depends on the slot:
 
 - **`room`**: the frame is the whole page, on the page color. Use `parley-panel` for the cards in it.
 - **`panel` and `nav`**: the host already draws the card. Do not add a `parley-panel`, which would be a card in a card; give your content 20px of padding. A `nav` frame is 96px tall, so keep it to a line or two. A `panel` frame is 256px tall and as wide as the room, so cap text at about `65ch`.
-- **`toolbar` and `export-menu`**: the frame holds one control, 36px tall, or 44px on a touch screen. Make the button `display: block` and as wide as the frame. It sits beside the app's own controls, so keep it quiet: `background: var(--color-felt-deep); color: var(--color-ink)`. The frame cuts off anything drawn outside it, so also set `outline-offset: -2px; transform: none`. Put these in your own class, after the SDK's styles.
+- **`toolbar` and `export-menu`**: the frame holds one control, 36px tall, or 44px on a touch screen. Make the button `display: block` and as wide as the frame. It sits beside the app's own controls, so keep it quiet: `background: var(--color-felt-deep); color: var(--color-ink)`. The frame cuts off anything drawn outside it, so also set `outline-offset: -2px; transform: none`. A `toolbar` frame is square, so also set `padding-inline: 0`. Put these in your own class, after the SDK's styles. If the button can be disabled, give that class's `:disabled` state `color: var(--color-ink-faint)`.
 
 :::note[If your plugin was built against the earlier colors]
 The token and class names are the same, but what they draw has changed:
