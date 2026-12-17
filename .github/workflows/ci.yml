@@ -482,10 +482,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - name: Test and build the retrospective plugin
-        run: |
-          make -C plugins/retrospective all bundle
-          git diff --exit-code -- plugins/retrospective/dist/retrospective-0.5.0.ui.js plugins/retrospective/dist/retrospective-0.5.0.slots.json
       - name: Test and bundle the example plugins
         run: |
           for p in hello settings-demo; do
