@@ -488,7 +488,22 @@ jobs:
             make -C "plugins/$p" test bundle
           done
 
+      - name: Test Lean Coffee and sign a disposable installation fixture
+        run: |
+          node sdk/plugin-sdk/src/cli.js keygen "$RUNNER_TEMP/coffee"
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" \
+            --working-directory="$PWD" --setenv="PATH=$PATH" -p MemoryMax=3G -p TasksMax=128 \
+            make -j1 -C plugins/lean-coffee test KEY="$RUNNER_TEMP/coffee.key"
+          mkdir coffee
+          cp "$RUNNER_TEMP/coffee.pub" plugins/lean-coffee/dist/*.parley coffee/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coffee-install
+          path: coffee/
+          retention-days: 1
+
   docker:
+    needs: plugin-ceremonies
     name: docker build and smoke
     runs-on: ubuntu-24.04
     steps:
@@ -553,6 +568,12 @@ jobs:
           npx playwright install --with-deps chromium-headless-shell
       - name: Verify native Retro on fresh Compose
         run: scripts/tests/retro-image-smoke.sh parley:ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coffee-install
+          path: coffee
+      - name: Install and exercise Lean Coffee
+        run: scripts/tests/coffee-smoke.sh parley:ci coffee/*.parley coffee/coffee.pub
 
       - name: Export image
         run: docker save parley:ci | gzip > parley-ci.tar.gz
@@ -564,6 +585,7 @@ jobs:
           if-no-files-found: error
 
   docker-fips:
+    needs: plugin-ceremonies
     name: docker fips build and smoke
     runs-on: ubuntu-24.04
     steps:
@@ -611,6 +633,12 @@ jobs:
           npx playwright install --with-deps chromium-headless-shell
       - name: Verify native Retro on fresh Compose
         run: scripts/tests/retro-image-smoke.sh parley:ci-fips
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coffee-install
+          path: coffee
+      - name: Install and exercise Lean Coffee
+        run: scripts/tests/coffee-smoke.sh parley:ci-fips coffee/*.parley coffee/coffee.pub
 
   buildx-arg-passthrough:
     name: build-push-action arg passthrough

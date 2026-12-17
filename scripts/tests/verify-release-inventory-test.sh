@@ -52,6 +52,11 @@ for suffix in '' '-fips'; do
   done
   cp "$tmp/standard" "$tmp/assets/parley-$tag$suffix.sigstore.json"
 done
+version=$(jq -r .version "$root/plugins/lean-coffee/manifest.json")
+cp "$root/plugins/lean-coffee/manifest.json" "$tmp/manifest.json"
+tar -czf "$tmp/assets/lean-coffee-$version.parley" -C "$tmp" manifest.json
+# shellcheck disable=SC2016 # backticks are literal text in the sed pattern
+sed -n 's/^- public key (for `PLUGIN_TRUSTED_KEYS`): `\([^\x60]*\)`$/\1/p' "$root/SECURITY.md" >"$tmp/assets/parley-plugin-signing.pub"
 
 cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -83,6 +88,14 @@ case "$*" in
   *'inspect --raw '*'/charts/parley:0.27.0') cat "$INVENTORY_FIXTURE/chart.json" ;;
   *'inspect --raw '*-fips) cat "$INVENTORY_FIXTURE/fips" ;;
   *'inspect --raw '*) cat "$INVENTORY_FIXTURE/standard" ;;
+  *'plugin verify -allow-unsigned '*) printf 'key id: %s\n' "${FIXTURE_SIGNER:-(unsigned)}" ;;
+  *'plugin verify -key '*)
+    if [ "${FIXTURE_BAD_SIGNATURE:-}" = yes ]; then
+      echo 'signature rejected' >&2
+      exit 1
+    fi
+    printf '%s\n' 'key id: fixture'
+    ;;
   *) exit 2 ;;
 esac
 STUB
@@ -130,7 +143,7 @@ metadata() {
 }
 run() {
   "$root/scripts/verify-release-inventory.sh" Lets-Parley/Parley "$tag" "$(git -C "$root" rev-parse HEAD)" \
-    "sha256:$standard" "sha256:$fips" skopeo-fixture >"$tmp/report" 2>"$tmp/errors"
+    "sha256:$standard" "sha256:$fips" skopeo-fixture "$tmp/verified" >"$tmp/report" 2>"$tmp/errors"
 }
 expect_failure() {
   if run || ! grep -qF "$1" "$tmp/errors" || [ -s "$tmp/report" ]; then
@@ -143,12 +156,37 @@ expect_failure() {
 metadata
 run || { cat "$tmp/errors" >&2; exit 1; }
 grep -qF "Verified inventory for" "$tmp/report"
-for stale in retrospective-0.5.0.parley retrospective-0.5.0-UNSIGNED.parley parley-plugin-signing.pub; do
+grep -qF 'Verified signed plugin' "$tmp/report"
+
+plugin="lean-coffee-$version.parley"
+key=parley-plugin-signing.pub
+cmp "$tmp/verified/$plugin" "$tmp/assets/$plugin"
+cmp "$tmp/verified/$key" "$tmp/assets/$key"
+mv "$tmp/verified" "$tmp/signed"
+EXPECTED_PLUGIN="$plugin" EXPECTED_PLUGIN_SHA256="$standard" expect_failure "plugin differs from the signing job"
+EXPECTED_PLUGIN="lean-coffee-$version-UNSIGNED.parley" EXPECTED_PLUGIN_SHA256="$(sha256sum "$tmp/assets/$plugin" | cut -d" " -f1)" expect_failure "plugin differs from the signing job"
+FIXTURE_BAD_SIGNATURE=yes expect_failure 'signature rejected'
+for stale in retrospective-0.5.0.parley retrospective-0.5.0-UNSIGNED.parley lean-coffee-0.0.0.parley "lean-coffee-$version-UNSIGNED.parley"; do
   printf 'stale asset\n' >"$tmp/assets/$stale"
   metadata
-  expect_failure 'unexpected plugin asset'
+  expect_failure 'ambiguous plugin inventory'
   rm "$tmp/assets/$stale"
 done
+mv "$tmp/assets/$key" "$tmp/key"
+metadata
+expect_failure 'missing, empty, duplicate or unhashed asset'
+printf 'wrong key\n' >"$tmp/assets/$key"
+metadata
+expect_failure 'plugin key differs'
+mv "$tmp/key" "$tmp/assets/$key"
+mv "$tmp/assets/$plugin" "$tmp/plugin"
+metadata
+expect_failure 'missing, empty, duplicate or unhashed asset'
+jq '.version = "9.9.9"' "$root/plugins/lean-coffee/manifest.json" >"$tmp/manifest.json"
+tar -czf "$tmp/assets/$plugin" -C "$tmp" manifest.json
+metadata
+expect_failure 'plugin identity or version differs'
+mv "$tmp/plugin" "$tmp/assets/$plugin"
 
 compose="$tmp/assets/parley-$tag-compose.yml"
 cp "$compose" "$tmp/compose"
@@ -180,7 +218,26 @@ metadata
 printf changed >>"$test_asset"
 expect_failure 'FAILED'
 bundle="$tmp/assets/parley-$tag.sigstore.json"
-: >"$bundle"
+mv "$bundle" "$tmp/attestation"
+touch "$bundle"
 metadata
 expect_failure 'missing, empty, duplicate or unhashed asset'
+mv "$tmp/attestation" "$bundle"
+printf '%s\n' '{"bomFormat":"CycloneDX","components":[{}]}' >"$test_asset"
+
+mv "$tmp/assets/lean-coffee-$version.parley" "$tmp/assets/lean-coffee-$version-UNSIGNED.parley"
+metadata
+expect_failure 'ambiguous plugin inventory'
+rm "$tmp/assets/parley-plugin-signing.pub"
+metadata
+FIXTURE_SIGNER=fixture expect_failure 'unsigned filename'
+
+run || { cat "$tmp/errors" >&2; exit 1; }
+cmp "$tmp/verified/lean-coffee-$version-UNSIGNED.parley" "$tmp/assets/lean-coffee-$version-UNSIGNED.parley"
+test ! -e "$tmp/verified/$key"
+grep -qF '**Unsigned plugin**' "$tmp/report"
+if grep -qF 'Verified signed plugin' "$tmp/report"; then
+  echo 'unsigned plugin reported as signed' >&2
+  exit 1
+fi
 echo "release inventory fixture checks passed"

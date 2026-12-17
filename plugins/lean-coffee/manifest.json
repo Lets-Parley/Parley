@@ -1,0 +1,128 @@
+{
+  "manifest": 1,
+  "kind": "plugin",
+  "name": "lean-coffee",
+  "version": "0.1.0",
+  "quotaBytes": 1048576,
+  "capabilities": [
+    {
+      "capability": "kv",
+      "scope": "meeting"
+    },
+    {
+      "capability": "session:read"
+    },
+    {
+      "capability": "session:act"
+    }
+  ],
+  "kinds": [
+    {
+      "kind": "lean-coffee",
+      "display": "Lean Coffee",
+      "actions": [
+        {
+          "name": "add-topic",
+          "verb": "POST"
+        },
+        {
+          "name": "edit-topic",
+          "verb": "POST"
+        },
+        {
+          "name": "delete-topic",
+          "verb": "POST"
+        },
+        {
+          "name": "set-ballot",
+          "verb": "POST"
+        },
+        {
+          "name": "set-check",
+          "verb": "POST"
+        },
+        {
+          "name": "add-outcome",
+          "verb": "POST"
+        },
+        {
+          "name": "edit-outcome",
+          "verb": "POST"
+        },
+        {
+          "name": "delete-outcome",
+          "verb": "POST"
+        },
+        {
+          "name": "set-action-done",
+          "verb": "POST"
+        },
+        {
+          "name": "moderate-topic",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "open-voting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "close-voting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "start-topic",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "timer",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "open-check",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "close-check",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "extend-topic",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "complete-topic",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "moderate-outcome",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "finish-meeting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "resume-meeting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "clear-meeting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        }
+      ]
+    }
+  ]
+}
