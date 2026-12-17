@@ -649,15 +649,15 @@ yours then overrides them, hover, focus and disabled states included.
 What the host draws around the frame depends on the slot:
 
 - **`room`**: the frame is the whole page, on the page color. Use `parley-panel` for the cards in it.
-- **`panel` and `nav`**: the host already draws the card. Do not add a `parley-panel`, which would be a card in a card; give your content 20px of padding. A `nav` frame is 96px tall, so keep it to a line or two.
-- **`toolbar` and `export-menu`**: the frame holds one control, 36px tall, or 44px on a touch screen. Make the button `display: block` and as wide as the frame. The frame cuts off a ring drawn outside the button, so draw it inside: `outline: 2px solid var(--color-accent-ink); outline-offset: -4px`.
+- **`panel` and `nav`**: the host already draws the card. Do not add a `parley-panel`, which would be a card in a card; give your content 20px of padding. A `nav` frame is 96px tall, so keep it to a line or two. A `panel` frame is 256px tall and as wide as the room, so cap text at about `65ch`.
+- **`toolbar` and `export-menu`**: the frame holds one control, 36px tall, or 44px on a touch screen. Make the button `display: block` and as wide as the frame. It sits beside the app's own controls, so keep it quiet: `background: var(--color-felt-deep); color: var(--color-ink)`. The frame cuts off anything drawn outside it, so also set `outline-offset: -2px; transform: none`. Put these in your own class, after the SDK's styles.
 
 :::note[If your plugin was built against the earlier colors]
 The token and class names are the same, but what they draw has changed:
 
 - `accent` was blue and is now near-black or near-white. A link marked only by that color no longer looks like a link, so underline it. `settled` was purple and is now the color of `ink`.
 - `parley-panel` has 20px of padding, 12px corners and no shadow. It and `parley-input` are now `box-sizing: border-box`, so a width you set includes padding and border.
-- `parley-btn` and `parley-input` are 36px tall with 14px text, semibold on buttons. Buttons are 44px tall on a touch screen.
+- `parley-btn` and `parley-input` are 36px tall with 14px text, semibold on buttons. Both are 44px tall on a touch screen.
 - Buttons have hover and press styles, and buttons and inputs have focus and disabled styles.
 - A `room` frame starts on the page color instead of the card color, and a `panel` frame is as wide as the room's layout.
 

@@ -57,7 +57,7 @@ test("controls draw focus, hover, press and disabled states", () => {
 });
 
 test("touch and reduced motion are read from the device, never from the frame's width", () => {
-  assert.match(css, /@media \(pointer: coarse\) \{\s*\.parley-btn \{\s*min-height: 44px;/);
+  assert.match(css, /@media \(pointer: coarse\) \{\s*\.parley-btn,\s*\.parley-input \{\s*min-height: 44px;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.parley-btn \{\s*transition-duration: 1ms;/);
   assert.doesNotMatch(css, /(min|max)-width:/);
 });

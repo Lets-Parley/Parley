@@ -81,7 +81,8 @@
 
 /* Not a width query: inside a frame, that measures the frame. */
 @media (pointer: coarse) {
-  .parley-btn {
+  .parley-btn,
+  .parley-input {
     min-height: 44px;
   }
 }
