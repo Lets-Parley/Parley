@@ -7,6 +7,9 @@ import type { ConnectionStatus } from "./socket";
 const PokerRoom = lazy(() =>
   import("../pages/PokerRoom").then((m) => ({ default: m.PokerRoom })),
 );
+const RetroRoom = lazy(() =>
+  import("../pages/RetroRoom").then((m) => ({ default: m.RetroRoom })),
+);
 const StandupRoom = lazy(() =>
   import("../pages/StandupRoom").then((m) => ({ default: m.StandupRoom })),
 );
@@ -235,6 +238,12 @@ export const KINDS: KindDef[] = [
       },
     ],
   },
+  {
+    id: "core.retro",
+    label: "Retrospective",
+    titlePlaceholder: "Sprint 43 retrospective",
+    Room: RetroRoom,
+  },
 ];
 
 /**
@@ -252,7 +261,10 @@ export function getKind(id: string): KindDef | undefined {
  * no table of plugin kinds here: a name belongs to the data it came with.
  */
 export function kindLabel(id: string, display?: string): string {
-  return getKind(id)?.label ?? (display || id);
+  const builtin = getKind(id);
+  if (builtin) return builtin.label;
+  const name = display || id;
+  return name === "Retrospective" ? "Retrospective (plugin)" : name;
 }
 
 /** The config a new session of this kind starts with: each field's default. */

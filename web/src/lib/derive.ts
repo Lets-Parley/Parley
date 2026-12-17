@@ -132,6 +132,9 @@ export function estimateLabel(story: Story): string {
  * came to, not what it left undone.
  */
 export function progressText(p: SessionProgress | null, ended = false): string {
+  if (p?.kind === "core.retro") {
+    return `${p.notes} ${p.notes === 1 ? "note" : "notes"} · ${p.actions} ${p.actions === 1 ? "action" : "actions"}`;
+  }
   if (!p || p.total === 0) return "";
   if (p.kind === "standup") return `${p.answered} of ${p.total} answered`;
   return ended ? `${p.settled} settled` : `${p.settled} of ${p.total} settled`;

@@ -17,7 +17,7 @@ describe("built-in deck previews", () => {
 
 describe("kind registry", () => {
   it("registers the built-in kinds under their wire ids", () => {
-    expect(KINDS.map((k) => k.id)).toEqual(["poker", "standup"]);
+    expect(KINDS.map((k) => k.id)).toEqual(["poker", "standup", "core.retro"]);
   });
 
   it("looks a kind up by exact id, never loosely", () => {
