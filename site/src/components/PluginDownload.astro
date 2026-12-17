@@ -5,14 +5,10 @@ const { slug } = Astro.props;
 const listing = listings.find(({ manifest }) => manifest.name === slug);
 if (!listing) throw new Error(`Missing download listing for ${slug}`);
 
-const { manifest, prebuilt } = listing;
+const { manifest, prebuilt, sourceCommit } = listing;
 const title = manifest.kinds.find(({ kind }) => kind === slug)?.display;
 const repo = "https://github.com/Lets-Parley/Parley";
 const assetBase = prebuilt && `${repo}/releases/download/${prebuilt.tag}`;
-const sourceRef = prebuilt?.testedSourceCommit ?? "main";
-const sourceZip = prebuilt
-  ? `${repo}/archive/${sourceRef}.zip`
-  : `${repo}/archive/refs/heads/main.zip`;
 ---
 {prebuilt ? (
   <>
@@ -25,8 +21,16 @@ const sourceZip = prebuilt
     </p>
   </>
 ) : <p>Build and sign {title} from source for this version.</p>}
-<p>
-  <a href={sourceZip}>{prebuilt ? "Download the tested source ZIP" : "Download the current source ZIP"}</a>.
-  The archive includes the shared SDK and styles.
-  Follow the <a href={`${repo}/tree/${sourceRef}/plugins/${slug}#build-and-test`}>build and signing instructions</a>.
-</p>
+{sourceCommit ? (
+  <>
+    <p>
+      <a href={`${repo}/archive/${sourceCommit}.zip`}>{prebuilt ? `Download the Parley ${prebuilt.tag} source ZIP` : "Download the source ZIP for this listing"}</a>.
+      The archive includes the shared SDK and styles.
+      Follow the <a href={`${repo}/tree/${sourceCommit}/plugins/${slug}#build-and-test`}>build and signing instructions</a>.
+    </p>
+    <p>
+      <a href={`${repo}/blob/${sourceCommit}/LICENSE`}>MIT license</a> ·
+      <a href={`${repo}/blob/${sourceCommit}/plugins/${slug}/fonts/OFL.txt`}>Font license</a>
+    </p>
+  </>
+) : <p>Use the source checkout that built this page and follow the <a href="/reference/build-your-first-plugin/">plugin build guide</a>.</p>}

@@ -34,7 +34,7 @@ if (slug && selected.length !== 1) throw new Error(`Expected one listing for ${s
       </ul>
     </div>
   ) : (
-    <a class="plugin-card" data-plugin={id} data-availability={availabilityType} href={`/plugins/${name}/`} aria-label={`View ${title} plugin`}>
+    <a class="plugin-card" data-plugin={id} data-availability={availabilityType} href={`/plugins/${name}/`} aria-label={`View ${title} plugin · ${availability}`}>
       <Screenshot {...preview} width={532} eager />
       <div class="info">
         <small>{byline}</small>
