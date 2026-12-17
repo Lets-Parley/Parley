@@ -3,6 +3,20 @@
   "assets": [
     {
       "files": [
+        "site/src/assets/lean-coffee-light.png",
+        "site/src/assets/lean-coffee-dark.png"
+      ],
+      "shot_at": "bcea12e3fafd771a44ad4e9e33f08c621f6fc9f8",
+      "depicts": [
+        "plugins/lean-coffee/ui/base.js",
+        "plugins/lean-coffee/ui/meeting.js",
+        "plugins/lean-coffee/ui/room.js",
+        "plugins/lean-coffee/ui/room.css",
+        "web/src/tabletop.css"
+      ]
+    },
+    {
+      "files": [
         "site/src/assets/landing-light.png",
         "site/src/assets/landing-dark.png"
       ],

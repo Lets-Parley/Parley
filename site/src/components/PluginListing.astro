@@ -1,0 +1,72 @@
+---
+import Screenshot from "./Screenshot.astro";
+import { listings } from "../plugins";
+
+const permissions = new Map([
+  ["kv", "Store meeting records and ballots in the plugin’s storage."],
+  ["session:read", "Read live state and participant details across all rooms this plugin provides in the organization."],
+  ["session:act", "Act without a click in its rooms using the viewer’s permissions, including facilitator controls."],
+]);
+
+const { slug } = Astro.props;
+const selected = slug ? listings.filter(({ manifest }) => manifest.name === slug) : listings;
+if (slug && selected.length !== 1) throw new Error(`Expected one listing for ${slug}`);
+---
+{selected.map(({ manifest, publisher, origin, availability, summary, preview }) => {
+  const { name, version, kinds, capabilities } = manifest;
+  const title = kinds.find(item => item.kind === name)?.display;
+  if (!title || !version) throw new Error(`Incomplete plugin manifest for ${name}`);
+  const byline = `${origin} · ${publisher} · v${version}`;
+  const id = `${name}@${version}`;
+  return slug ? (
+    <div data-plugin={id}>
+      <strong>{byline}</strong> · {availability}
+      <Screenshot {...preview} width={1064} eager />
+      <p><strong>Requested permissions</strong></p>
+      <ul>
+        {capabilities.map(({ capability, scope }) => {
+          const description = permissions.get(capability);
+          if (!description) throw new Error(`Describe ${capability} before publishing ${name}`);
+          return <li><code>{capability}</code>{scope && <> in <code>{scope}</code></>} — {description}</li>;
+        })}
+      </ul>
+    </div>
+  ) : (
+    <a class="plugin-card" data-plugin={id} href={`/plugins/${name}/`} aria-label={`View ${title} plugin`}>
+      <Screenshot {...preview} width={532} eager />
+      <div class="info">
+        <small>{byline}</small>
+        <strong>{title}</strong>
+        <span>{summary}</span>
+        <small>{availability}</small>
+        <b>View plugin →</b>
+      </div>
+    </a>
+  );
+})}
+
+<style>
+  .plugin-card {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    align-items: center;
+    gap: 1.25rem;
+    margin-block: 1.25rem;
+    padding: 1.25rem;
+    background: var(--parley-surface-hi);
+    border: 1px solid var(--parley-line);
+    border-radius: var(--parley-radius-card);
+    box-shadow: var(--parley-shadow-rest);
+    text-decoration: none;
+    color: var(--sl-color-text);
+  }
+  .plugin-card:is(:hover, :focus-visible) {
+    border-color: var(--sl-color-text-accent);
+    box-shadow: var(--parley-shadow-lift);
+  }
+  .plugin-card :global(.shot), .plugin-card .info, .info > * { margin: 0; }
+  .info { display: grid; gap: 0.6rem; line-height: 1.5; }
+  .info strong { font-size: 1.6rem; color: var(--sl-color-white); }
+  .info small { font-size: 0.875rem; color: var(--parley-muted); }
+  .info b { color: var(--sl-color-text-accent); }
+</style>
