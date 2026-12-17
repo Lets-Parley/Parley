@@ -56,6 +56,9 @@ and the [registry rules](https://github.com/lets-parley/parley/blob/main/docs/ag
    [broadcast rule](https://github.com/lets-parley/parley/blob/main/docs/agents/plugins.md#broadcast)
    and the [listener](https://github.com/lets-parley/parley/blob/main/internal/api/fanout.go).
 
+This example shows a successful vote and socket attach. The peer notice and
+local snapshot can finish in either order.
+
 ```text
 Browser A      Replica A / hub       PostgreSQL         Replica B / hub      Browser B
     |                  |                  |                    |                |
@@ -76,11 +79,14 @@ Browser A      Replica A / hub       PostgreSQL         Replica B / hub      Bro
 ## Joining, privacy, and repair
 
 The [WebSocket handler](https://github.com/lets-parley/parley/blob/main/internal/api/ws.go)
-checks origin and room entry before the upgrade and prepares an initial
-snapshot. The [hub attach order](https://github.com/lets-parley/parley/blob/main/docs/agents/http.md#hub)
-rechecks membership and records presence before releasing that snapshot.
-The hub tracks connections on its own replica and stores shared presence in
-PostgreSQL through callbacks.
+checks origin and room entry and tries to build an initial snapshot before the
+upgrade. After the upgrade, the
+[hub](https://github.com/lets-parley/parley/blob/main/internal/hub/hub.go)
+rechecks membership and attempts to record presence before releasing the
+initial frame. It can still send a built snapshot if the presence write fails.
+If snapshot construction fails, the hub can admit the connection to later
+broadcasts without sending an initial snapshot. The hub tracks connections on
+its own replica and stores shared presence in PostgreSQL through callbacks.
 
 The kind's state projection controls what the room can see, including when
 poker vote values become visible. The shared envelope's
@@ -91,16 +97,23 @@ later broadcasts the hub selects between shared member and guest payloads.
 
 A commit survives a delivery failure. PostgreSQL notifications are
 best-effort signals. Each delivery path (local snapshot and peer notice) has
-its own bounded retry queue: up to 128 rooms, three retries per failure, about
-100 ms apart and growing, run by a worker for the life of the service. Failed
-and repaired deliveries are counted in the
-`parley_room_delivery_failures_total` and `parley_room_delivery_repairs_total`
-metrics. If the retries run out, the next broadcast for the room or a listener
-resync repairs it. When a listener reconnects, it reloads the rooms held by
-its local hub. On a browser reconnect, the client gets the initial socket
-snapshot and invalidates its room query. The
-[client cache](https://github.com/lets-parley/parley/blob/main/web/src/lib/useSession.ts)
-ignores REST responses and frames older than the version it already holds.
+its own in-memory queue for up to 128 rooms. A full queue can refuse a new
+room, and pending retries are discarded at shutdown. A queued failure can be
+retried up to three times, with increasing delays starting at 100 ms. A local
+retry that finds the room's snapshot gate busy is deferred without using an
+attempt.
+The `parley_room_delivery_failures_total` and
+`parley_room_delivery_repairs_total` metrics count failures and repairs.
+
+Later broadcasts can refresh stale state. When the listener reconnects, it
+attempts to resync the rooms held by its local hub. After a socket drop, the
+[browser's socket client](https://github.com/lets-parley/parley/blob/main/web/src/lib/socket.ts)
+waits for an accepted room snapshot before marking the reconnected socket live.
+That snapshot can come from the initial frame or a later broadcast. When the
+socket becomes live, or when the user manually retries, the
+[client invalidates the REST room query](https://github.com/lets-parley/parley/blob/main/web/src/lib/useSession.ts).
+The cache ignores REST responses and frames older than the version it already
+holds.
 [Post-commit delivery](https://github.com/lets-parley/parley/issues/1240)
 stays open for a load run of recovery across a large multi-room backlog.
 Follow
@@ -115,6 +128,7 @@ for changes to this path.
 | A vote updates the API and socket state while vote values stay hidden until reveal | [Poker vote serialization tests](https://github.com/lets-parley/parley/blob/main/internal/api/poker_test.go) |
 | Ending a room sends the new version to both connected clients | [Room-end broadcast test](https://github.com/lets-parley/parley/blob/main/internal/api/sessions_test.go) |
 | A second replica receives the update, the origin skips its own echo, and a dropped listener resyncs | [Fan-out integration tests](https://github.com/lets-parley/parley/blob/main/internal/api/fanout_test.go) |
+| A committed vote reaches both sockets after two failures of either the origin read or the peer notification | [Canceled vote fan-out test](https://github.com/lets-parley/parley/blob/main/internal/api/fanout_cancel_test.go#L56-L73) |
 | A guest sees their seat in the first frame and gets the guest projection | [Guest roster tests](https://github.com/lets-parley/parley/blob/main/internal/api/link_roster_test.go) and [guest socket tests](https://github.com/lets-parley/parley/blob/main/internal/api/link_redeem_test.go) |
 | A delayed GET or frame cannot overwrite newer state | [Client cache tests](https://github.com/lets-parley/parley/blob/main/web/src/lib/useSession.test.tsx) |
 
