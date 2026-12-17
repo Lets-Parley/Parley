@@ -619,10 +619,10 @@ describe("themes", () => {
     document.documentElement.setAttribute("data-theme", "light");
     render();
     const reset = await screen.findByRole("button", { name: "Reset" });
-    const said = () => document.getElementById(reset.getAttribute("aria-describedby")!)?.textContent;
-    expect(said()).toBe("Murk 1.0.0 is applied in this browser.");
+    const described = () => document.getElementById(reset.getAttribute("aria-describedby")!)?.textContent;
+    expect(described()).toBe("Murk 1.0.0 is applied in this browser.");
     await act(async () => document.documentElement.setAttribute("data-theme", "dark"));
-    expect(said()).toBe("Murk 1.0.0 is applied in this browser. It has no dark colors, so it is not showing now.");
+    expect(described()).toBe("Murk 1.0.0 is applied in this browser. It has no dark colors, so it is not showing now.");
   });
 
   it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {
