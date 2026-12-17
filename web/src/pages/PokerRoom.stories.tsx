@@ -899,10 +899,10 @@ export const LeadKeepSplitDeal: Story = {
 
 /** Tells `framesAfter` the harness has committed an env, from a layout effect: the update stays in the default lane, as a socket
  *  message does, so passive effects still run after it and a frame can be drawn before them. */
-function useCommitted(env: unknown) {
+function useCommitted(shown: unknown) {
   useLayoutEffect(() => {
     (window as unknown as { envCommitted?: () => void }).envCommitted?.();
-  }, [env]);
+  }, [shown]);
 }
 
 /** Ending the session while a queued Deal leads at 1440: no frame paints two edges as the queue crossfades out and the summary's Download CSV comes in (#1315). */
