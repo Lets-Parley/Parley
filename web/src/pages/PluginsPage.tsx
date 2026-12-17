@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "../lib/ui";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, appWords, errorText } from "../lib/api";
@@ -28,11 +28,13 @@ import { useToast } from "../lib/ui";
 import {
   contrastFailures,
   installThemePack,
-  installedThemePack,
+  pairName,
   parseThemePack,
   uninstallThemePack,
+  useInstalledThemePack,
   type ThemePack,
 } from "../lib/theme";
+import { currentScheme } from "../lib/pluginBridge";
 
 /**
  * The operator's plugin surface — and the consent conversation.
@@ -225,11 +227,9 @@ export function PluginsPage() {
         </Modal>
       )}
 
-      {/* The theme-pack panel stays hidden: packs write only --color-* tokens,
-          most of which Tabletop never reads, and apply to this browser alone.
-          It comes back when packs target --tt-*. A pack stored earlier still
-          paints the page, so its reset stays reachable. */}
-      {!refused && !registry.isLoading && <ThemeReset org={org} onSay={say} />}
+      {/* The panel carries its own reset. A viewer the server refuses gets the
+          reset alone: their browser may still hold a pack. */}
+      {!registry.isLoading && (refused ? <ThemeReset org={org} onSay={say} /> : <ThemePanel org={org} onSay={say} />)}
     </AdminFrame>
   );
 }
@@ -240,8 +240,8 @@ export function PluginsPage() {
  * The escape hatch, and why it is styled the way it is.
  *
  * A theme pack owns every color token in the app, including the ones a button
- * is drawn with. A reset control painted in `--color-accent` on
- * `--color-surface` can be made invisible by the very pack it exists to undo,
+ * is drawn with. A reset control painted in `--tt-action` on
+ * `--tt-surface` can be made invisible by the very pack it exists to undo,
  * so this one is drawn in literal hex with its own `colorScheme`. It never
  * reads a token, which is the whole of what makes it un-hideable: it sits in
  * the theme panel, beside the control that applied the pack, so the undo is
@@ -259,36 +259,44 @@ const escapeHatch: React.CSSProperties = {
   cursor: "pointer",
 };
 
-/** Reset only: shown while a pack is applied in this browser, drawn in literal colors like the panel's own reset. */
-export function ThemeReset({ org, onSay }: { org: string; onSay: (m: string) => void }) {
-  const [, redraw] = useState(0);
-  if (!installedThemePack()) return null;
+/** The one reset: shown while a pack is applied in this browser, in literal colors, words included. */
+function ThemeReset({ org, onSay, onReset }: { org: string; onSay: (m: string) => void; onReset?: () => void }) {
+  const pack = useInstalledThemePack();
+  if (!pack) return null;
+  const mode = currentScheme();
   return (
-    <section style={{ ...escapeHatch, borderRadius: "12px", cursor: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem", marginTop: "1rem" }} data-theme-reset="">
-      <span style={{ fontWeight: 400 }}>A theme pack is applied in this browser.</span>
-      <button type="button" style={escapeHatch} onClick={() => (resetThemePack(org, onSay), redraw((n) => n + 1))}>
+    <div style={{ ...escapeHatch, borderRadius: "12px", cursor: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem", marginTop: "1rem" }} data-theme-reset="">
+      <span style={{ fontWeight: 400 }}>
+        {pack.name} {pack.version} is applied in this browser.{!pack.modes[mode] && ` It has no ${mode} colors, so it is not showing now.`}
+      </span>
+      <button
+        type="button"
+        style={escapeHatch}
+        onClick={() => {
+          uninstallThemePack();
+          api("DELETE", `${pluginsApi(org)}/themes`).catch(() => {});
+          onSay("Back to the built-in colors in this browser.");
+          onReset?.();
+        }}
+      >
         Reset
       </button>
-    </section>
+    </div>
   );
 }
 
-function resetThemePack(org: string, onSay: (m: string) => void) {
-  uninstallThemePack();
-  api("DELETE", `${pluginsApi(org)}/themes`).catch(() => {});
-  onSay("Back to the built-in palette.");
-}
+/** How many problems or weak pairs are listed before the rest are counted. */
+const LISTED = 6;
 
 export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void }) {
   const fileId = useId();
   const ackId = useId();
+  // Apply and Reset both leave the page once used; focus goes here, not to the body.
+  const heading = useRef<HTMLHeadingElement>(null);
   const [pack, setPack] = useState<ThemePack | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [ack, setAck] = useState(false);
-  const [, redraw] = useState(0);
-  const installed = installedThemePack();
   const failures = pack ? contrastFailures(pack) : [];
-  const base = pluginsApi(org);
 
   async function readFile(file: File) {
     setAck(false);
@@ -298,7 +306,7 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
     try {
       parsed = parseThemePack(JSON.parse(await file.text()));
     } catch {
-      setErrors(["that file is not JSON"]);
+      setErrors(["That file is not JSON."]);
       return;
     }
     if (!parsed.ok) setErrors(parsed.errors);
@@ -316,38 +324,29 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
     // The pack itself never leaves this browser — it is applied here. The
     // audit row is written anyway: "every install" has no exception for the
     // tier that executes nothing.
-    api("POST", `${base}/themes`, {
+    api("POST", `${pluginsApi(org)}/themes`, {
       name: pack.name,
       version: pack.version,
       contrastAcknowledged: failures.length > 0,
     }).catch(() => {});
-    onSay(`Applied ${pack.name}.`);
+    const mode = currentScheme();
+    onSay(
+      pack.modes[mode]
+        ? `Applied ${pack.name} in this browser.`
+        : `Saved ${pack.name} in this browser. It has no ${mode} colors, so it shows only in ${mode === "dark" ? "light" : "dark"} mode.`,
+    );
     setPack(null);
-  }
-
-  function reset() {
-    resetThemePack(org, onSay);
-    redraw((n) => n + 1);
+    heading.current?.focus();
   }
 
   return (
-    <section className="tt-card tt-pad">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="tt-h2">Theme packs</h2>
-          <p className="tt-sub mt-1 max-w-prose text-pretty">
-            A theme pack is a value map — sixteen colors and nothing else. It
-            runs no code, reads nothing, and asks for no capabilities, so there
-            is no grant to make. {installed ? `Applied: ${installed.name} ${installed.version}.` : "None applied."}
-          </p>
-        </div>
-        {/* Deliberately not a token in sight — see escapeHatch. */}
-        {installed && (
-          <button type="button" style={escapeHatch} onClick={reset}>
-            Reset to the built-in palette
-          </button>
-        )}
-      </div>
+    <section className="tt-card tt-pad mt-4">
+      <h2 ref={heading} tabIndex={-1} className="tt-h2 focus-target">Theme packs</h2>
+      <p className="tt-sub mt-1 max-w-prose text-pretty">
+        A theme pack changes the app's colors and runs no code. It applies to
+        this browser only, so nobody else sees it.
+      </p>
+      <ThemeReset org={org} onSay={onSay} onReset={() => heading.current?.focus()} />
 
       <div className="tt-drop mt-4">
         <label htmlFor={fileId} className="tt-field">
@@ -359,6 +358,8 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
           accept="application/json,.json"
           onChange={(e) => {
             const f = e.target.files?.[0];
+            // Cleared, so picking the same file again after a reset or a fix is a change.
+            e.target.value = "";
             if (f) void readFile(f);
           }}
         />
@@ -366,17 +367,17 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
 
       {errors.length > 0 && (
         <ul role="alert" className="tt-alert mt-3 space-y-1">
-          {errors.map((e) => (
+          {errors.slice(0, LISTED).map((e) => (
             <li key={e}>{e}</li>
           ))}
+          {errors.length > LISTED && <li>And {errors.length - LISTED} more.</li>}
         </ul>
       )}
 
       {pack && (
-        <div className="tt-card tt-pad mt-4">
+        <div className="mt-4">
           <p className="text-sm">
-            <strong>{pack.name}</strong> {pack.version} — {Object.keys(pack.modes).length} mode
-            {Object.keys(pack.modes).length === 1 ? "" : "s"}
+            <strong>{pack.name}</strong> {pack.version}, for {Object.keys(pack.modes).join(" and ")} mode
           </p>
           {failures.length > 0 && (
             <div className="mt-3">
@@ -386,12 +387,12 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
                 harder to read, and for some people unreadable.
               </p>
               <ul className="mt-2 space-y-0.5 text-[13px] text-(color:--tt-ink-soft)">
-                {failures.slice(0, 6).map((f) => (
-                  <li key={`${f.mode}-${f.foreground}-${f.background}`}>
-                    {f.mode}: {f.foreground} on {f.background} is {f.ratio.toFixed(2)}:1, below{" "}
-                    {f.required}:1
+                {failures.slice(0, LISTED).map((f) => (
+                  <li key={`${f.mode} ${pairName(f)}`}>
+                    {f.mode}, {f.where}: {pairName(f)} is {f.ratio.toFixed(2)}:1, below {f.required}:1
                   </li>
                 ))}
+                {failures.length > LISTED && <li>And {failures.length - LISTED} more.</li>}
               </ul>
               <label htmlFor={ackId} className="mt-3 flex items-start gap-2 text-[13px] text-pretty">
                 <input
@@ -411,7 +412,7 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
             disabled={failures.length > 0 && !ack}
             onClick={apply}
           >
-            Apply this theme
+            Apply in this browser
           </button>
         </div>
       )}

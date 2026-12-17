@@ -6,8 +6,8 @@
    every component rule).
 
    The sixteen `--color-*` names below are a public contract: plugin frames
-   receive them (`lib/pluginBridge.ts`) and theme packs set them
-   (`lib/theme.ts`). Each carries the value of one `--tt-*` token, repeated as a
+   receive them (`lib/pluginBridge.ts`), and a theme pack changes them along
+   with the `--tt-*` tokens (`lib/theme.ts`). Each carries the value of one `--tt-*` token, repeated as a
    literal because `:root` cannot read a scoped token; DESIGN.md, "Public color
    tokens", records the mapping and `tokens.test.ts` holds both sides together.
    `felt` is the page ground, never the green table. New work uses `--tt-*`.
@@ -150,18 +150,13 @@
   --shadow-well: var(--shadow-well);
 }
 
-/* The page behind every Tabletop root (loading screens, overscroll), in
-   --tt-ground. That token exists only under the scope, so its values repeat. */
+/* The page behind every Tabletop root (loading screens, overscroll). --tt-ground
+   exists only under the scope; its public twin follows a theme pack too. */
 body {
-  background: #F3F4F6;
+  background: var(--color-felt);
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-}
-
-:root[data-theme="dark"] body { background: #101216; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) body { background: #101216; }
 }
 
 /* One focus ring for the whole app. :focus-visible so mouse clicks stay quiet;

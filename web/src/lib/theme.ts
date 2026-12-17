@@ -1,37 +1,54 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import { useMediaQuery } from "./ui";
 
 /**
  * Theme packs — the plugin tier that executes nothing.
  *
- * A pack is a value map, not a stylesheet: the host iterates the sixteen known
- * tokens and calls `setProperty` for each one. Author text is never
- * concatenated into CSS, so a selector, an `@import` or a `url()` beacon has
- * nowhere to land, and a token the pack does not name simply cannot be set —
- * which is how motion stays unthemeable and reduced-motion stays honored.
+ * A pack is a value map, not a stylesheet: the host iterates the known tokens
+ * and calls `setProperty` for each one. Author text is never concatenated into
+ * CSS, so a selector, an `@import` or a `url()` beacon has nowhere to land, and
+ * a token the pack does not name simply cannot be set — which is how motion
+ * stays unthemeable and reduced-motion stays honored.
  */
 
-/** The frozen contract: the sixteen color tokens declared in tokens.css. */
+/** The contract: the solid color tokens of tabletop.css, without `--tt-`. */
 export const THEME_TOKENS = [
-  "felt",
-  "felt-deep",
-  "surface",
-  "surface-hi",
-  "ink",
-  "ink-soft",
-  "ink-faint",
-  "line",
-  "line-strong",
-  "accent",
-  "accent-ink",
-  "accent-soft",
-  "brass",
-  "settled",
-  "go",
-  "stop",
+  "ground", "surface", "raised", "sunken", "line", "line-strong",
+  "ink", "ink-soft", "ink-mute",
+  "felt", "felt-hi", "felt-deep", "felt-ink", "felt-ink-soft",
+  "action", "action-ink",
+  "signal", "signal-text", "signal-on", "signal-hi", "signal-wash",
+  "go", "go-ink",
+  "stop", "stop-wash", "stop-solid", "stop-solid-ink",
+  "link", "dim-bg", "dim-ink",
+  "focus", "focus-halo", "focus-felt",
 ] as const;
 
 export type ThemeToken = (typeof THEME_TOKENS)[number];
+
+/**
+ * The sixteen `--color-*` names plugin frames receive, and the Tabletop token
+ * each one carries. The same table is in DESIGN.md, "Public color tokens".
+ */
+export const PUBLIC_COLORS = {
+  felt: "ground",
+  "felt-deep": "sunken",
+  surface: "surface",
+  "surface-hi": "raised",
+  ink: "ink",
+  "ink-soft": "ink-soft",
+  "ink-faint": "ink-mute",
+  line: "line",
+  "line-strong": "line-strong",
+  accent: "action",
+  "accent-ink": "action-ink",
+  "accent-soft": "sunken",
+  brass: "signal-text",
+  settled: "ink",
+  go: "go",
+  stop: "stop",
+} as const satisfies Record<string, ThemeToken>;
+
 export type ThemeMode = "light" | "dark";
 const MODES: ThemeMode[] = ["light", "dark"];
 
@@ -39,7 +56,7 @@ export type ThemePalette = Record<ThemeToken, string>;
 
 export type ThemePack = {
   /** Bumped only by a breaking change to this shape. */
-  manifest: 1;
+  manifest: 2;
   /** `theme` is the no-code-execution tier; later tiers get their own kind. */
   kind: "theme";
   id: string;
@@ -57,6 +74,9 @@ const SEMVER = /^\d+\.\d+\.\d+$/;
  *  this cannot contain. */
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
+const VERSION_1 =
+  "This pack uses manifest version 1, which no longer works. It names colors the app stopped using. Ask its author for a version 2 pack.";
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -66,7 +86,9 @@ export function parseThemePack(input: unknown): ParseResult {
   const errors: string[] = [];
   if (!isRecord(input)) return { ok: false, errors: ["not a theme manifest object"] };
 
-  if (input.manifest !== 1) errors.push(`manifest must be 1, got ${JSON.stringify(input.manifest)}`);
+  // Every other complaint about a version 1 pack follows from its version.
+  if (input.manifest === 1) return { ok: false, errors: [VERSION_1] };
+  if (input.manifest !== 2) errors.push(`manifest must be 2, got ${JSON.stringify(input.manifest)}`);
   if (input.kind !== "theme") errors.push(`kind must be "theme", got ${JSON.stringify(input.kind)}`);
   if (typeof input.id !== "string" || !ID.test(input.id) || input.id.length > 64)
     errors.push("id must be lowercase dot- or hyphen-separated, 64 characters or fewer");
@@ -111,52 +133,134 @@ export function parseThemePack(input: unknown): ParseResult {
 
 /* --------------------------------------------------------------- contrast -- */
 
-function relativeLuminance(hex: string): number {
-  const c = [1, 3, 5]
-    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+function relativeLuminance(rgb: number[]): number {
+  const c = rgb
+    .map((v) => v / 255)
     .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 }
 
-/** WCAG 2.2 contrast ratio between two #rrggbb literals. */
-export function contrastRatio(a: string, b: string): number {
+/** WCAG 2.2 contrast ratio between two `[r, g, b]` colors. */
+function ratioOf(a: number[], b: number[]): number {
   const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/** A token, a `#rrggbb` literal the stylesheet hard-codes, or one laid over another. */
+type Paint = ThemeToken | keyof (typeof FIXED)["light"] | `#${string}` | { color: Paint; alpha: number; over: Paint };
+
 export type GatedPair = {
-  foreground: ThemeToken;
-  background: ThemeToken;
-  /** 4.5 for body text (AA 1.4.3), 3 for non-text and boundaries (AA 1.4.11). */
+  foreground: Paint;
+  background: Paint;
+  /** 4.5 for text (AA 1.4.3), 3 for large text, boundaries and marks (AA 1.4.3, 1.4.11). */
   required: number;
+  /** Where the app or a plugin frame draws it. */
+  where: string;
 };
 
-const GROUNDS: ThemeToken[] = ["felt", "felt-deep", "surface", "surface-hi"];
+/** Artwork a pack cannot set, at its built-in value, for the pairs that meet a token. */
+export const FIXED = {
+  light: { "card-back": "#1B2440", "card-face": "#FFFDF8", "card-ink": "#14171F" },
+  dark: { "card-back": "#1B2440", "card-face": "#F6F3EA", "card-ink": "#14171F" },
+} as const;
+
+const TEXT = 4.5;
+const UI = 3;
+const GROUNDS: ThemeToken[] = ["ground", "surface", "raised", "sunken"];
+const CLOTH: ThemeToken[] = ["felt", "felt-hi"];
+
+/** `color` at `alpha` over `over`. Hover fills mix in oklab; this is within a few percent. */
+const laid = (color: Paint, alpha: number, over: Paint): Paint => ({ color, alpha, over });
+/** One foreground on each of several backgrounds. */
+const on = (foreground: Paint, backgrounds: Paint[], required: number, where: string): GatedPair[] =>
+  backgrounds.map((background) => ({ foreground, background, required, where }));
 
 /**
- * The pairs a pack is held to. Not every combination of sixteen tokens — only
- * the ones a plugin or the page draws with these tokens, each measured against
- * the WCAG level its role requires. `UNGATED_TOKENS` names what this list leaves out.
+ * The pairs a pack is held to, and the ones `tabletop-contrast.test.ts` holds
+ * the built-in palette to: what the app and plugin frames draw, each at the
+ * WCAG level its role requires. A new pairing in the app belongs here.
+ * `UNGATED_TOKENS` names what this list leaves out.
  */
 export const GATED_PAIRS: GatedPair[] = [
-  ...(["ink", "ink-soft", "ink-faint"] as ThemeToken[]).flatMap((foreground) =>
-    GROUNDS.map((background) => ({ foreground, background, required: 4.5 })),
-  ),
-  // `accent-soft` and `brass` are grounds too: selected rows and filled badges.
-  { foreground: "ink", background: "accent-soft", required: 4.5 },
-  { foreground: "accent-ink", background: "accent", required: 4.5 },
-  { foreground: "accent-ink", background: "brass", required: 4.5 },
-  { foreground: "accent-ink", background: "go", required: 4.5 },
-  { foreground: "accent-ink", background: "stop", required: 4.5 },
-  ...(["accent", "brass", "go", "stop", "settled"] as ThemeToken[]).flatMap((foreground) =>
-    GROUNDS.map((background) => ({ foreground, background, required: 4.5 })),
-  ),
-  ...GROUNDS.map((background) => ({ foreground: "line-strong" as const, background, required: 3 })),
+  // The page
+  ...on("ink", GROUNDS, TEXT, "body text"),
+  ...on("ink-soft", GROUNDS, TEXT, "secondary text"),
+  ...on("ink-mute", GROUNDS, TEXT, "quiet text"),
+  ...on("link", GROUNDS, TEXT, "links"),
+  ...on("stop", GROUNDS, TEXT, "error text"),
+  ...on("signal-text", GROUNDS, TEXT, "marigold as text"),
+  ...on("go", GROUNDS, TEXT, "success text"),
+  ...on("action", GROUNDS, TEXT, "main button edge, accent text in plugins"),
+  ...on("line-strong", GROUNDS, UI, "control borders"),
+  ...on("focus", GROUNDS, UI, "focus ring"),
+  ...on("focus-halo", ["focus", "action"], UI, "focus ring halo"),
+  ...on("ground", ["ink"], TEXT, "toasts and tooltips"),
+  ...on("surface", ["ink"], TEXT, "picked vote in Google Meet"),
+  ...on("dim-ink", ["dim-bg"], TEXT, "offline initials"),
+  ...on("ink", ["signal-wash"], TEXT, "selected text"),
+  ...on("signal-text", ["signal-wash"], TEXT, "marigold text on its wash"),
+  ...on("ink", ["stop-wash"], TEXT, "text in an error note"),
+  ...on("stop", ["stop-wash"], TEXT, "error text on its wash"),
+  ...on("go", GROUNDS.map((g) => laid("go", 0.16, g)), TEXT, "success badge"),
+  ...on("ink", [laid("go", 0.14, "surface")], TEXT, "accepted join code"),
+  // Buttons and switches
+  ...on("action-ink", ["action", laid("action", 0.88, "ground")], TEXT, "main button"),
+  ...on("action-ink", ["go", "stop", "signal-text"], TEXT, "filled buttons and badges in plugins"),
+  ...on("ink", [laid("sunken", 0.92, "line-strong")], TEXT, "quiet button, hovered"),
+  ...on("go-ink", ["go"], TEXT, "go button, switch that is on"),
+  ...on("stop-solid-ink", ["stop-solid"], TEXT, "destructive button"),
+  ...on("stop-solid", ["ground", "surface", "raised"], UI, "destructive button edge"),
+  ...on("signal-on", ["signal", "signal-hi"], TEXT, "marigold button and tag"),
+  ...on("#FFFFFF", ["line-strong"], UI, "switch that is off"),
+  // The table
+  ...on("felt-ink", [...CLOTH, "felt-deep"], TEXT, "names on the table"),
+  ...on("felt-ink-soft", [...CLOTH, "felt-deep"], TEXT, "quiet text on the table"),
+  ...on("felt-ink", [laid("#FFFFFF", 0.18, "felt")], TEXT, "button on the shared screen, hovered"),
+  ...CLOTH.flatMap((c) => [
+    ...on("felt-ink", [laid("#000000", 0.32, c)], TEXT, "text on a tinted panel on the table"),
+    ...on("felt-ink-soft", [laid("#000000", 0.22, c)], TEXT, "quiet text on a tinted panel on the table"),
+    ...on(laid("#FFFFFF", 0.6, c), [c], UI, "empty card slot"),
+    ...on("#FFB8AC", [c], UI, "overtime clock"),
+    ...on("#FF9D8E", [c], UI, "overtime ring"),
+    ...on(laid("felt-ink-soft", 0.6, laid("#000000", 0.16, c)), [laid("#000000", 0.16, c)], UI, "missing card, shared screen"),
+  ]),
+  ...on("felt-deep", ["felt-ink"], TEXT, "consensus badge"),
+  ...on("signal", [...CLOTH, "felt-deep"], UI, "your seat and turn ring"),
+  ...on("focus-felt", [...CLOTH, "felt-deep"], UI, "focus ring on the table"),
+  ...on("signal-on", ["felt-ink"], UI, "resting baton"),
+  // Cards, which a pack cannot set, against what it can
+  ...on("card-face", CLOTH, UI, "card edge on the table"),
+  ...on("card-ink", ["signal"], UI, "picked card band"),
+  ...on("felt-ink", ["card-back"], UI, "room tile mark"),
+  ...on("felt-ink-soft", ["card-back"], UI, "face-down card frame"),
+  ...on(laid("felt-ink-soft", 0.9, "card-back"), ["card-back"], UI, "face-down card diamond"),
 ];
+
+/** A paint as `[r, g, b]`, resolved against one mode's colors. */
+function channels(paint: Paint, colors: Record<string, string>): number[] {
+  if (typeof paint === "object") {
+    const under = channels(paint.over, colors);
+    return channels(paint.color, colors).map((v, i) => v * paint.alpha + under[i] * (1 - paint.alpha));
+  }
+  const hex = paint.startsWith("#") ? paint : colors[paint];
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+
+/** A gated pair's contrast in one mode. `colors` holds the palette and the fixed artwork. */
+export function pairRatio(pair: GatedPair, colors: Record<string, string>): number {
+  return ratioOf(channels(pair.foreground, colors), channels(pair.background, colors));
+}
+
+/** A pair as an admin reads it: "ink on sunken". */
+export function pairName({ foreground, background }: Pick<GatedPair, "foreground" | "background">): string {
+  const name = (p: Paint): string =>
+    typeof p === "object" ? `${name(p.color)} at ${Math.round(p.alpha * 100)}% over ${name(p.over)}` : p;
+  return `${name(foreground)} on ${name(background)}`;
+}
 
 /**
  * What the gate does not measure. Written down rather than left implied: an
- * unlisted pair is unchecked, not proven safe.
+ * unlisted pair is unchecked, not proven safe. The docs page repeats it.
  */
 export const UNGATED_TOKENS: { token: string; why: string }[] = [
   {
@@ -164,12 +268,16 @@ export const UNGATED_TOKENS: { token: string; why: string }[] = [
     why: "a hairline divider, deliberately faint. `line-strong` is the boundary that identifies a control, and that one is gated at 3:1.",
   },
   {
-    token: "ink on brass",
-    why: "brass is a ground for `accent-ink`, never for `ink`. The pair the UI draws is gated; this one is not rendered anywhere.",
+    token: "signal on the page",
+    why: "marigold is gated on the table and under its own text. On the page it is a ring or a mark beside words that say the same, and the built-in value is under 3:1 there too.",
   },
   {
-    token: "card-back",
-    why: "not themeable at all — the playing-card faces are artwork, not palette.",
+    token: "felt on the page",
+    why: "the table and the room tiles are large shapes with their own content, not controls.",
+  },
+  {
+    token: "card-back, card-face, card-ink",
+    why: "not themeable at all — the playing cards are artwork, not palette.",
   },
   {
     token: "color-blind separability",
@@ -185,8 +293,9 @@ export function contrastFailures(pack: ThemePack): ContrastFailure[] {
   for (const mode of MODES) {
     const palette = pack.modes[mode];
     if (!palette) continue;
+    const colors = { ...palette, ...FIXED[mode] };
     for (const pair of GATED_PAIRS) {
-      const ratio = contrastRatio(palette[pair.foreground], palette[pair.background]);
+      const ratio = pairRatio(pair, colors);
       if (ratio < pair.required) failures.push({ ...pair, mode, ratio });
     }
   }
@@ -196,17 +305,42 @@ export function contrastFailures(pack: ThemePack): ContrastFailure[] {
 /* ------------------------------------------------------------ application -- */
 
 /**
+ * The one rule a pack writes to. Its text is fixed here; values reach it only
+ * through `setProperty`. Two more `:root`s than it needs to match put it above
+ * both dark blocks in tabletop.css in any order, and it covers every Tabletop
+ * root, dialogs and later mounts included. The CSP allows it (`style-src
+ * 'unsafe-inline'`), in the Google Meet add-on's frame as well.
+ */
+function packRule(create: boolean): CSSStyleDeclaration | null {
+  let el = document.querySelector<HTMLStyleElement>("style[data-theme-pack]");
+  if (!el) {
+    if (!create) return null;
+    el = document.createElement("style");
+    el.dataset.themePack = "";
+    el.textContent = ':root:root:root [data-world="tabletop"] {}';
+    document.head.append(el);
+  }
+  return (el.sheet!.cssRules[0] as CSSStyleRule).style;
+}
+
+/**
  * Apply a pack's palette for one mode, or hand the page back to the built-in
  * tokens when the pack is null or does not declare that mode. Every token is
  * written or cleared in the same pass, so there is no half-applied palette.
+ *
+ * The public `--color-*` names go on the root element's own style: that is what
+ * an open plugin panel watches, so its frame is re-sent the colors.
  */
 export function applyThemePack(pack: ThemePack | null, mode: ThemeMode): void {
-  const style = document.documentElement.style;
   const palette = pack?.modes[mode];
-  for (const token of THEME_TOKENS) {
-    if (palette) style.setProperty(`--color-${token}`, palette[token]);
-    else style.removeProperty(`--color-${token}`);
-  }
+  const set = (style: CSSStyleDeclaration, name: string, token: ThemeToken) => {
+    if (palette) style.setProperty(name, palette[token]);
+    else style.removeProperty(name);
+  };
+  const rule = packRule(!!palette);
+  if (rule) for (const token of THEME_TOKENS) set(rule, `--tt-${token}`, token);
+  for (const [name, token] of Object.entries(PUBLIC_COLORS))
+    set(document.documentElement.style, `--color-${name}`, token);
 }
 
 /* ------------------------------------------------------------------ store -- */
@@ -223,14 +357,19 @@ function readRaw(): string | null {
   }
 }
 
-/** The installed pack, or null — including when the stored one no longer validates. */
+/**
+ * The installed pack, or null — including when the stored one no longer
+ * validates. A stored version 1 pack can never apply again, so it is removed.
+ */
 export function installedThemePack(): ThemePack | null {
   const raw = readRaw();
   if (raw === cached.raw) return cached.pack;
   let pack: ThemePack | null = null;
   try {
-    const parsed = raw === null ? null : parseThemePack(JSON.parse(raw));
-    if (parsed?.ok) pack = parsed.pack;
+    const value: unknown = raw === null ? null : JSON.parse(raw);
+    const parsed = parseThemePack(value);
+    if (parsed.ok) pack = parsed.pack;
+    else if (isRecord(value) && value.manifest === 1) localStorage.removeItem(PACK_KEY);
   } catch {
     pack = null;
   }
@@ -251,7 +390,7 @@ export function installThemePack(pack: ThemePack, opts?: { acknowledgeContrast?:
   if (failures.length > 0 && !opts?.acknowledgeContrast) {
     const worst = failures[0];
     throw new Error(
-      `contrast gate: ${worst.mode} ${worst.foreground} on ${worst.background} is ${worst.ratio.toFixed(2)}:1, below ${worst.required}:1 (${failures.length} failing pairs)`,
+      `contrast gate: ${worst.mode} ${pairName(worst)} is ${worst.ratio.toFixed(2)}:1, below ${worst.required}:1 (${failures.length} failing pairs)`,
     );
   }
   try {
@@ -300,6 +439,9 @@ function subscribePinned(notify: () => void): () => void {
 
 const pinnedTheme = () => document.documentElement.getAttribute("data-theme");
 
+/** The installed pack, kept current across components and browser tabs. */
+export const useInstalledThemePack = () => useSyncExternalStore(subscribe, installedThemePack, () => null);
+
 /**
  * Keeps the document's palette in step with the installed pack and the
  * resolved mode. Unpinned resolves through the media query, live, so a pack
@@ -310,9 +452,10 @@ export function useThemePack() {
   const pinned = useSyncExternalStore(subscribePinned, pinnedTheme, () => null);
   const mode: ThemeMode =
     pinned === "dark" || pinned === "light" ? pinned : prefersDark ? "dark" : "light";
-  const pack = useSyncExternalStore(subscribe, installedThemePack, () => null);
+  const pack = useInstalledThemePack();
 
-  useEffect(() => {
+  // Before paint, so a reload does not flash the built-in palette.
+  useLayoutEffect(() => {
     applyThemePack(pack, mode);
   }, [pack, mode]);
 

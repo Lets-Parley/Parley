@@ -1,0 +1,115 @@
+import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import { PluginsPage } from "./PluginsPage";
+import { ToastProvider } from "../lib/ui";
+import { uninstallThemePack, useThemePack } from "../lib/theme";
+import beacon from "../themes/beacon.theme.json";
+
+/** App.tsx keeps the applied pack in step with the page; a story has no App. */
+function PackHost() {
+  useThemePack();
+  return null;
+}
+
+const providers: Decorator = (Story) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  qc.setQueryData(["plugins", "acme"], { hostRunning: true, installs: [], changes: [] });
+  return (
+    <QueryClientProvider client={qc}>
+      <PackHost />
+      <MemoryRouter initialEntries={["/o/acme/admin/plugins"]}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/o/:org/admin/plugins" element={<Story />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+};
+
+const meta = {
+  component: PluginsPage,
+  decorators: [providers],
+  parameters: { layout: "fullscreen" },
+  beforeEach: () => {
+    uninstallThemePack();
+    return uninstallThemePack;
+  },
+} satisfies Meta<typeof PluginsPage>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {};
+export const Dark: Story = { globals: { theme: "dark" } };
+
+const root = () => document.querySelector<HTMLElement>('[data-world="tabletop"][data-admin]')!;
+const token = (name: string, el: Element = root()) => getComputedStyle(el).getPropertyValue(name).trim().toUpperCase();
+
+/** Applies Beacon through the panel, reads what the page resolves to, resets, and applies it again for the axe pass. */
+async function applyAndReset(canvasElement: HTMLElement, mode: "light" | "dark", builtInGround: string) {
+  const c = within(canvasElement);
+  const palette = beacon.modes[mode];
+  const apply = async () => {
+    const file = new File([JSON.stringify(beacon)], "beacon.theme.json", { type: "application/json" });
+    await userEvent.upload(await c.findByLabelText(/Theme pack file/), file);
+    await userEvent.click(await c.findByRole("button", { name: "Apply in this browser" }));
+  };
+  await expect(token("--tt-ground")).toBe(builtInGround);
+  const ring = token("--tt-focus-ring");
+
+  await apply();
+  await waitFor(() => expect(token("--tt-ground")).toBe(palette.ground));
+  await expect(token("--tt-felt")).toBe(palette.felt);
+  await expect(token("--color-felt", document.documentElement)).toBe(palette.ground);
+  // A token built from others follows, and so does a root mounted after the pack.
+  await expect(token("--tt-focus-ring")).toContain(palette.focus);
+  const late = document.createElement("div");
+  late.dataset.world = "tabletop";
+  late.style.background = "var(--tt-ground)";
+  document.body.append(late);
+  const probe = document.createElement("div");
+  probe.style.background = palette.ground;
+  document.body.append(probe);
+  await expect(getComputedStyle(late).backgroundColor).toBe(getComputedStyle(probe).backgroundColor);
+  late.remove();
+  probe.remove();
+
+  await userEvent.click(c.getByRole("button", { name: "Reset" }));
+  await waitFor(() => expect(token("--tt-ground")).toBe(builtInGround));
+  await expect(token("--tt-focus-ring")).toBe(ring);
+  await apply();
+}
+
+/** Applying a pack restyles the page and Reset restores it, in the pinned light and dark themes. */
+export const PackApplied: Story = {
+  play: ({ canvasElement, globals }) =>
+    globals.theme === "dark" ? applyAndReset(canvasElement, "dark", "#101216") : applyAndReset(canvasElement, "light", "#F3F4F6"),
+};
+
+/** Every `prefers-color-scheme: dark` block in the page's stylesheets. */
+function darkBlocks(rules: CSSRuleList): CSSMediaRule[] {
+  return [...rules].flatMap((r) =>
+    r instanceof CSSMediaRule && r.conditionText === "(prefers-color-scheme: dark)" ? [r] : r instanceof CSSGroupingRule ? darkBlocks(r.cssRules) : [],
+  );
+}
+
+/** The other dark path: nothing pinned, and the system asking for dark. */
+export const PackAppliedSystemDark: Story = {
+  beforeEach: () => {
+    const real = window.matchMedia;
+    window.matchMedia = (q) => real.call(window, q === "(prefers-color-scheme: dark)" ? "all" : q);
+    const blocks = [...document.styleSheets].flatMap((s) => darkBlocks(s.cssRules));
+    for (const b of blocks) b.media.mediaText = "all";
+    return () => {
+      window.matchMedia = real;
+      for (const b of blocks) b.media.mediaText = "(prefers-color-scheme: dark)";
+    };
+  },
+  play: async ({ canvasElement }) => {
+    document.documentElement.removeAttribute("data-theme");
+    await applyAndReset(canvasElement, "dark", "#101216");
+  },
+};

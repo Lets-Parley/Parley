@@ -1,4 +1,6 @@
 import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
+import beacon from "../themes/beacon.theme.json";
+import { applyThemePack, type ThemePack } from "../lib/theme";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { Envelope } from "../lib/api";
@@ -243,6 +245,24 @@ describe("PluginPanel", () => {
       '{"type":"tokens","tokens":{"surface":"#111111"},"scheme":"dark"}',
       '{"type":"tokens","tokens":{"surface":"#1d2b3a"},"scheme":"dark"}',
     ]);
+  });
+
+  it("re-sends the mapped colors to an open frame when a pack is applied and again when it is reset", async () => {
+    const root = document.documentElement;
+    root.removeAttribute("style");
+    root.setAttribute("data-theme", "light");
+    const posted = vi.spyOn(MessagePort.prototype, "postMessage");
+    panel();
+    fireEvent.load(screen.getByTitle("retro plugin panel"));
+    const sent = () => posted.mock.calls.map((c) => (JSON.parse(String(c[0])) as { tokens: Record<string, string> }).tokens);
+    applyThemePack(beacon as ThemePack, "light");
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(Object.keys(sent()[1])).toHaveLength(16);
+    // The frame's `felt` is the page ground, never the green table.
+    expect(sent()[1]).toMatchObject({ felt: beacon.modes.light.ground, accent: beacon.modes.light.action });
+    applyThemePack(null, "light");
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual({});
   });
 
   /** jsdom has no matchMedia; this one is flipped by hand. */

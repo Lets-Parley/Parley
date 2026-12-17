@@ -6,7 +6,7 @@ description: "Light, dark, or follow the system: Parley's three theme states, th
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp source={["web/src/lib/ui.tsx", "web/src/lib/theme.ts", "web/src/tokens.css", "web/src/pages/PluginsPage.tsx"]} />
+<VerifiedStamp version="unreleased" source={["web/src/lib/ui.tsx", "web/src/lib/theme.ts", "web/src/themes/beacon.theme.json", "web/src/tabletop.css", "web/src/tokens.css", "web/src/pages/PluginsPage.tsx"]} />
 
 Parley has three theme states, not two: **light**, **dark**, and **system**,
 which follows the operating system and changes with it. System is the default,
@@ -25,70 +25,116 @@ stop animating when the operating system asks them to.
 
 ## Theme packs
 
-A **theme pack** is the plugin tier that executes nothing. It is a JSON value
-map — never CSS text — so installing one carries roughly the risk of changing a
-setting. Parley ships one first-party pack, **Beacon**
-(`web/src/themes/beacon.theme.json`), a higher-contrast reading of the same
-palette.
+A **theme pack** recolors the app. It is the plugin tier that executes nothing:
+a JSON value map, never CSS text, so applying one carries roughly the risk of
+changing a setting.
+
+An org admin applies a pack from **Admin, Plugins, Theme packs**: choose the
+file, read what the contrast gate says, and select **Apply in this browser**.
+
+:::note[A pack applies to one browser]
+The pack is stored in the browser that applied it and is never sent to the
+server. Nobody else in the org sees it, and neither do you on another device.
+The server records in the audit log that a pack was applied or reset.
+:::
+
+Every page follows the pack, and so do the plugin panels on it, at once and
+without a reload. **Reset** on the same page brings back the built-in palette.
+Inside Google Meet, most browsers keep a separate store for the add-on, so a
+pack applied on Parley's own page does not show there.
+
+Parley ships one first-party pack, **Beacon**, a higher-contrast reading of the
+same palette. It is not in the app itself: download
+[`beacon.theme.json`](https://github.com/Lets-Parley/Parley/blob/main/web/src/themes/beacon.theme.json)
+from the repository and apply it as a file.
 
 ```json
 {
-  "manifest": 1,
+  "manifest": 2,
   "kind": "theme",
   "id": "parley.beacon",
   "name": "Beacon",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "modes": {
-    "light": { "felt": "#EFEEE9", "ink": "#0A0F16", "...": "all sixteen tokens" },
-    "dark":  { "felt": "#070C14", "ink": "#F2F1EC", "...": "all sixteen tokens" }
+    "light": { "ground": "#DDE3EC", "ink": "#000000", "...": "all 33 colors" },
+    "dark":  { "ground": "#000000", "ink": "#FFFFFF", "...": "all 33 colors" }
   }
 }
 ```
 
 ### What a pack may set
 
-The sixteen color tokens, and nothing else: `felt`, `felt-deep`, `surface`,
-`surface-hi`, `ink`, `ink-soft`, `ink-faint`, `line`, `line-strong`, `accent`,
-`accent-ink`, `accent-soft`, `brass`, `settled`, `go`, `stop`. Every one of them
-is required in every mode the pack declares; a mode it does not declare falls
-back to the built-in palette.
+Thirty-three solid colors, and nothing else. Every one of them is required in
+every mode the pack declares. A mode it does not declare falls back to the
+built-in palette.
+
+| Colors | What they paint |
+| --- | --- |
+| `ground`, `surface`, `raised`, `sunken` | The page, cards, dialogs and menus, and wells or quiet buttons |
+| `line`, `line-strong` | Hairline dividers, and the border of a control |
+| `ink`, `ink-soft`, `ink-mute` | Text: primary, secondary and quiet |
+| `felt`, `felt-hi`, `felt-deep` | The card table, the light on it, and its rail |
+| `felt-ink`, `felt-ink-soft` | Text on the table |
+| `action`, `action-ink` | A main button and its text |
+| `signal`, `signal-hi`, `signal-on` | The marigold that means you or now, its lighter fill, and text on either |
+| `signal-text`, `signal-wash` | That marigold as text on the page, and the text selection |
+| `go`, `go-ink` | Success, live marks and a switch that is on, and text on that fill |
+| `stop`, `stop-wash` | Error text, and the fill behind it |
+| `stop-solid`, `stop-solid-ink` | A destructive button and its text |
+| `link` | Links |
+| `dim-bg`, `dim-ink` | The avatar of somebody who is offline |
+| `focus`, `focus-halo`, `focus-felt` | The keyboard focus ring, the gap inside it, and the ring on the table |
 
 - **Values are literals.** `#rrggbb` and nothing else. `var()`, `url()`, `env()`,
   `attr()`, `!important` and CSS punctuation are all rejected, so a selector or a
   `url()` beacon has nowhere to be smuggled in.
-- **Motion is not themeable.** Durations, easings and the reduced-motion rules
-  are not in the contract, so a pack cannot fight a reduced-motion preference.
-- **The card faces are not themeable** — `card-back` is artwork.
+- **Only solid colors.** Durations, easings, fonts, spacing, corners, shadows and
+  images are not in the contract, so a pack cannot fight a reduced-motion
+  preference.
+- **The playing cards are not themeable.** Their faces and backs are artwork.
+- **Plugins follow.** The sixteen colors a
+  [plugin frame](/reference/plugin-api/#theme-and-styling) receives are taken
+  from the same pack.
 
-The host applies a pack by iterating those known keys and setting a custom
-property on the document; author text is never concatenated into a stylesheet.
-Because the properties land on top of `tokens.css`, every existing utility
-re-themes with no component changes, and removing a pack restores the built-in
-palette immediately, with no reload.
+The host applies a pack by setting those known names one at a time as custom
+properties. Author text is never concatenated into a stylesheet.
 
-The installed pack itself is stored separately from the light/dark/system
-choice, under `parley:theme-pack`; clearing that key uninstalls it.
+The pack is stored separately from the light/dark/system choice, under
+`parley:theme-pack`. Clearing that key removes it.
+
+### Version 1 packs
+
+Packs with `"manifest": 1` named sixteen older colors that the app's pages no
+longer use. They do not work any more. Choosing one shows a message that asks
+for a version 2 pack, and one already stored in a browser is removed the next
+time Parley opens there. Nothing is converted: the older names do not cover the
+table, the signals or the focus ring, so the author has to choose those colors.
 
 ### The contrast gate
 
-A pack is measured against the pairs the interface actually renders, at the
-WCAG 2.2 AA level each role requires — body text (`ink`, `ink-soft`,
-`ink-faint`, and `accent-ink` on `accent` and on `brass`) at 4.5:1, and the
-non-text roles (`line-strong`, `accent`, `go`, `stop`, `settled` on each of the
-four grounds) at 3:1. A pack that fails is refused unless the failure is
-acknowledged explicitly, and an installed pack can always be removed.
+A pack is measured on the pairs the app and the plugin frames draw, in each mode
+it declares, at the WCAG 2.2 AA level each one needs: 4.5:1 for text, and 3:1
+for large text, control borders, focus rings and marks. That includes text on
+the table, text over tinted panels and hovered buttons. Where a pack color meets
+a playing card, the card's built-in color is used. The built-in palette is held
+to the same list.
 
-Ungated, and named rather than implied safe: `line` (a hairline divider — the
-control boundary is `line-strong`, which *is* gated), `ink` on `brass` (brass is
-a ground for `accent-ink`, never for `ink`), the untheme-able card artwork, and
-color-blind separability — a ratio cannot see hue, so a pack can pass every
-pair and still make `go` and `stop` the same color to a viewer with
-deuteranopia.
+A pack that fails is refused unless the failure is acknowledged explicitly. The
+panel names the weakest spots before you decide, and the reset is drawn in fixed
+colors so that no pack can hide it.
+
+Not measured, and named rather than implied safe:
+
+- `line`, a hairline divider. The border of a control is `line-strong`, which is measured.
+- `signal` on the page, where it is a ring or a mark beside words that say the same. It is measured on the table.
+- `felt` against the page. The table is a large shape, not a control.
+- Colors the app fixes itself, such as avatar discs, card artwork, confetti and shadows.
+- Color-blind separability. A ratio cannot see hue, so a pack can pass every pair and still make `go` and `stop` the same color to a viewer with deuteranopia.
 
 ## What is not here
 
 <Capability rows={[
-  { name: "A screen for installing a theme pack", status: "not-built", detail: "The manifest, validation, contrast gate and application pipeline are in place; the operator surface that installs a pack is still to come. While a pack stored earlier is applied in a browser, the Plugins admin page there shows a literal-color Reset." },
+  { name: "A theme pack for a whole org", status: "not-built", detail: "A pack applies to the browser that chose it. There is no gallery of packs in the app either: you need the file." },
   { name: "A verified mobile layout", status: "not-built", detail: "The layout is responsive but has never been formally tested on a handset. Use a tablet or a laptop for a session you care about." },
   { name: "A per-space theme", status: "out-of-scope", detail: "The theme is a reader preference, not a property of a room." },
 ]} />

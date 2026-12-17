@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
@@ -7,6 +7,8 @@ import { expectNoViolations } from "../test/axe";
 import type { Catalog, DescribedGrant, PluginPreview, PluginRegistry, PluginSettings } from "../lib/plugins";
 import { api, ApiError } from "../lib/api";
 import { PluginsPage, ThemePanel } from "./PluginsPage";
+import { THEME_TOKENS, installThemePack, uninstallThemePack, type ThemePack } from "../lib/theme";
+import beacon from "../themes/beacon.theme.json";
 import { noOrgMemberships } from "../test/queryFixtures";
 import { guardUndefinedQueries } from "../test/queryDiagnostics";
 
@@ -530,62 +532,51 @@ describe("health", () => {
 });
 
 describe("themes", () => {
-  const failing = {
-    manifest: 1,
-    kind: "theme",
-    id: "murk",
-    name: "Murk",
-    version: "1.0.0",
-    modes: {
-      light: Object.fromEntries(
-        [
-          "felt",
-          "felt-deep",
-          "surface",
-          "surface-hi",
-          "ink",
-          "ink-soft",
-          "ink-faint",
-          "line",
-          "line-strong",
-          "accent",
-          "accent-ink",
-          "accent-soft",
-          "brass",
-          "settled",
-          "go",
-          "stop",
-        ].map((t) => [t, "#808080"]),
-      ),
-    },
-  };
-
-  // Hidden from the page (packs write --color-*, which Tabletop never reads),
-  // so the panel is tested on its own; the routes it calls stay.
-  const renderPanel = () => renderApp(<ThemePanel org="acme" onSay={() => {}} />);
-
-  it("is not on the plugins page, and with no pack applied neither is a reset", async () => {
-    render();
-    await screen.findByRole("heading", { name: "Nothing is installed" });
-    expect(screen.queryByRole("heading", { name: "Theme packs" })).toBeNull();
-    expect(screen.queryByLabelText(/theme pack file/i)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
-    expect(document.querySelector("[data-theme-reset]")).toBeNull();
+  const mode = Object.fromEntries(THEME_TOKENS.map((t) => [t, "#808080"]));
+  const failing = { manifest: 2, kind: "theme", id: "murk", name: "Murk", version: "1.0.0", modes: { light: mode } };
+  const store = (pack: unknown) => localStorage.setItem("parley:theme-pack", JSON.stringify(pack));
+  const choose = async (pack: unknown) =>
+    userEvent.setup().upload(
+      await screen.findByLabelText(/theme pack file/i),
+      new File([typeof pack === "string" ? pack : JSON.stringify(pack)], "theme.json", { type: "application/json" }),
+    );
+  const said: string[] = [];
+  const renderPanel = () => renderApp(<ThemePanel org="acme" onSay={(m) => said.push(m)} />);
+  beforeEach(() => {
+    said.length = 0;
+    uninstallThemePack();
+  });
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-theme");
+    uninstallThemePack();
   });
 
-  it("keeps a literal-color reset on the page while a stored pack is applied in this browser", async () => {
-    localStorage.setItem("parley:theme-pack", JSON.stringify(failing));
+  it("is on the plugins page, says it is for this browser only, and with no pack applied has no reset", async () => {
     render();
-    expect(await screen.findByText("A theme pack is applied in this browser.")).toBeTruthy();
-    const reset = screen.getByRole("button", { name: "Reset" });
-    const style = (reset.getAttribute("style") ?? "").toLowerCase();
-    expect(style).not.toContain("var(");
-    expect(style).toMatch(/background:\s*rgb\(255, 255, 255\)/);
-    expect(reset.className).toBe("");
+    const panel = (await screen.findByRole("heading", { name: "Theme packs" })).closest("section")!;
+    expect(panel.textContent).toContain("this browser only");
+    expect(within(panel).getByLabelText(/theme pack file/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+  });
+
+  it("shows exactly one reset while a pack is applied, drawn in literal colors a hostile pack cannot hide", async () => {
+    store(failing);
+    render();
+    expect(await screen.findByText("Murk 1.0.0 is applied in this browser.")).toBeTruthy();
+    // getByRole throws on a second match, so this is also the "only one" check.
+    const reset = screen.getByRole("button", { name: /reset/i });
+    for (const el of [reset, reset.parentElement!]) {
+      const style = (el.getAttribute("style") ?? "").toLowerCase();
+      expect(style).not.toContain("var(");
+      expect(style).toMatch(/background:\s*rgb\(255, 255, 255\)/);
+      expect(style).toMatch(/color:\s*rgb\(17, 17, 17\)/);
+      expect(el.className).toBe("");
+    }
     await userEvent.setup().click(reset);
     expect(localStorage.getItem("parley:theme-pack")).toBe(null);
     expect(calls.some(([m, p]) => m === "DELETE" && p === "/api/orgs/acme/admin/plugins/themes")).toBe(true);
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Theme packs" }));
   });
 
   it("puts the theme file input in the same drop surface as the bundle upload", async () => {
@@ -598,44 +589,42 @@ describe("themes", () => {
   it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {
     renderPanel();
     const user = userEvent.setup();
-    await user.upload(
-      await screen.findByLabelText(/theme pack file/i),
-      new File([JSON.stringify(failing)], "theme.json", { type: "application/json" }),
-    );
-    const apply = await screen.findByRole("button", { name: /apply this theme/i });
+    await choose(failing);
+    const apply = await screen.findByRole("button", { name: "Apply in this browser" });
     expect((apply as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByText(/fails the contrast gate/i).length).toBeGreaterThan(0);
+    expect(screen.getByText("light, body text: ink on ground is 1.00:1, below 4.5:1")).toBeTruthy();
 
     await user.click(screen.getByRole("checkbox", { name: /apply it anyway/i }));
     expect((apply as HTMLButtonElement).disabled).toBe(false);
     await user.click(apply);
     expect(localStorage.getItem("parley:theme-pack")).toContain("Murk");
+    expect(said).toEqual(["Applied Murk in this browser."]);
     // The tier that executes nothing is still accountable to the same log.
     const audit = calls.find(([m, p]) => m === "POST" && p.endsWith("/themes"));
     expect(audit).toBeTruthy();
     expect((audit![2] as { contrastAcknowledged: boolean }).contrastAcknowledged).toBe(true);
   });
 
-  it("offers a reset drawn in literal colors, so a hostile pack cannot hide it", async () => {
-    localStorage.setItem("parley:theme-pack", JSON.stringify(failing));
+  it("does not claim a pack is applied when it has no colors for the mode on screen", async () => {
+    document.documentElement.setAttribute("data-theme", "dark");
     renderPanel();
-    const reset = await screen.findByRole("button", { name: /reset to the built-in palette/i });
-    // Not a single themeable token: a control painted in --color-accent on
-    // --color-surface is exactly what a hostile pack turns invisible.
-    const style = (reset.getAttribute("style") ?? "").toLowerCase();
-    expect(style).not.toContain("var(--color-");
-    // Literal values, present and opaque — jsdom serializes the hex as rgb().
-    expect(style).toMatch(/background:\s*rgb\(/);
-    expect(style).toMatch(/color:\s*rgb\(/);
-    expect(style).toMatch(/border:\s*1px solid rgb\(/);
-    // And no themeable class is doing the work instead.
-    expect(reset.className).toBe("");
+    const user = userEvent.setup();
+    await choose(failing);
+    await user.click(await screen.findByRole("checkbox", { name: /apply it anyway/i }));
+    await user.click(screen.getByRole("button", { name: "Apply in this browser" }));
+    expect(said).toEqual(["Saved Murk in this browser. It has no dark colors, so it shows only in light mode."]);
+    expect(screen.getByText(/It has no dark colors, so it is not showing now/)).toBeTruthy();
+  });
 
-    await userEvent.setup().click(reset);
-    expect(localStorage.getItem("parley:theme-pack")).toBe(null);
-    // With nothing applied there is nothing to reset, so the control goes.
-    expect(screen.queryByRole("button", { name: /reset to the built-in palette/i })).toBeNull();
-    expect(calls.some(([m, p]) => m === "DELETE" && p.endsWith("/themes"))).toBe(true);
+  it("explains a version 1 pack in one line and caps a long list of problems", async () => {
+    renderPanel();
+    await choose({ ...failing, manifest: 1 });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/version 1.*version 2 pack/);
+    await choose({ ...failing, modes: { light: {} } });
+    // 33 missing tokens: six listed, the rest counted.
+    expect(await screen.findByText("And 27 more.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply in this browser" })).toBeNull();
   });
 });
 
@@ -713,9 +702,13 @@ describe("a viewer the server has refused", () => {
       return original(m, p, b);
     });
 
+    // A pack this browser already holds can still be undone here.
+    installThemePack(beacon as ThemePack);
+    onTestFinished(uninstallThemePack);
     render();
 
     expect(await screen.findByText(/you are not an administrator of acme/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Plugins");
     expect(screen.queryByText("Install from the catalog")).toBeNull();
     expect(screen.queryByText(/theme/i, { selector: "h2" })).toBeNull();

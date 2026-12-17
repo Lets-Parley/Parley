@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { GATED_PAIRS, THEME_TOKENS, type ThemeToken } from "./lib/theme";
+import { PUBLIC_COLORS } from "./lib/theme";
 
 // jsdom does not compute CSS custom properties, so this test reads the
 // stylesheet source directly and asserts on its text instead of on
@@ -425,7 +425,7 @@ describe("tabletop scope", () => {
 
   // The sixteen public color tokens, hand-copied: [token, Tabletop role, light, dark].
   // The mapping is recorded in DESIGN.md, "Public color tokens".
-  const PUBLIC: [ThemeToken, string, string, string][] = [
+  const PUBLIC: [string, string, string, string][] = [
     ["felt", "ground", "#F3F4F6", "#101216"], ["felt-deep", "sunken", "#E6E8EC", "#0A0B0E"],
     ["surface", "surface", "#FFFFFF", "#1A1D23"], ["surface-hi", "raised", "#FFFFFF", "#20242B"],
     ["ink", "ink", "#14171F", "#F1F2F4"], ["ink-soft", "ink-soft", "#474F5E", "#B5BBC7"],
@@ -436,8 +436,8 @@ describe("tabletop scope", () => {
     ["go", "go", "#14594B", "#5FC9A8"], ["stop", "stop", "#B8301F", "#F0796A"],
   ];
 
-  it("pins every public color token", () => {
-    expect(PUBLIC.map(([t]) => t)).toEqual([...THEME_TOKENS]);
+  it("pins every public color token, and the mapping a theme pack goes through", () => {
+    expect(PUBLIC.map(([t, role]) => [t, role])).toEqual(Object.entries(PUBLIC_COLORS));
   });
 
   it.each(PUBLIC)("--color-%s carries --tt-%s in light and both dark paths", (token, role, light, dark) => {
@@ -448,13 +448,6 @@ describe("tabletop scope", () => {
       expect(tokenValue(scoped, `--tt-${role}`)).toBe(want);
     }
   });
-
-  for (const [name, colors] of [["light", rootBlock], ["dark", darkAttrBlock]] as const) {
-    it.each(GATED_PAIRS)(`${name}: built-in $foreground on $background clears $required:1`, ({ foreground, background, required }) => {
-      const ratio = contrastRatio(tokenValue(colors, `--color-${foreground}`), tokenValue(colors, `--color-${background}`));
-      expect(ratio).toBeGreaterThanOrEqual(required);
-    });
-  }
 
   it("declares every tabletop token only inside the scope", () => {
     expect(css).not.toMatch(/--tt-[a-z0-9-]+\s*:/);
