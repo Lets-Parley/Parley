@@ -94,8 +94,9 @@ choose the org that will host the meetings. A session kind name can be active
 only once across the instance. If another install already provides
 `lean-coffee`, resolve that conflict before enabling it elsewhere.
 
-1. Download the Lean Coffee bundle from the
-   [release assets](https://github.com/Lets-Parley/Parley/releases).
+1. Check the [Lean Coffee listing](/plugins/lean-coffee/) for source and
+   build instructions. If your [release](https://github.com/Lets-Parley/Parley/releases)
+   includes a signed Lean Coffee bundle, download that asset.
    [Verify the release and signing key](/security/supply-chain/#release-inventory-and-plugin-trust),
    then [trust the publisher](#trust-a-publisher) on every replica.
 2. A default-org admin uploads the signed bundle at `/catalog`. The target
@@ -224,5 +225,5 @@ host, which runs either way.
   ([#737](https://github.com/Lets-Parley/Parley/issues/737)).
 - **A trust-lowering re-pin has no warning**, as above.
 - **Revoking a key needs a restart of every replica.**
-- The catalog has one curator group, the admins of the default org. A marketplace
-  with several publishers is a roadmap item.
+- The catalog has one curator group, the admins of the default org. The public
+  [plugin marketplace](/plugins/) supports discovery. Imports are manual.
