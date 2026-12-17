@@ -5,14 +5,18 @@ description: "From an empty directory to an installed plugin: scaffold, implemen
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/settings.js", "web/src/lib/pluginBridge.ts", "sdk/plugin-sdk/extism.mk", "plugins/hello/", "plugins/settings-demo/", "internal/api/catalog.go"]} />
+<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/settings.js", "web/src/lib/pluginBridge.ts", "sdk/plugin-sdk/extism.mk", "plugins/hello/", "plugins/settings-demo/", "plugins/lean-coffee/", "internal/api/catalog.go"]} />
 
 This runbook takes a plugin from an empty directory to an install running in
 an org. Every command is the `parley-plugin` CLI from `sdk/plugin-sdk`; run it
-as `node sdk/plugin-sdk/src/cli.js` from a Parley checkout. Two finished
+as `node sdk/plugin-sdk/src/cli.js` from a Parley checkout. Two small
 examples sit in the repository: `plugins/hello` (one session kind, a tiny UI,
 no capabilities) and `plugins/settings-demo` (an admin settings schema with a
-secret). Copying one is the quickest start.
+secret). For a complete ceremony, follow a private ballot from the UI through
+the guest to storage and back to the shared view in the
+[Lean Coffee walkthrough](https://github.com/Lets-Parley/Parley/tree/main/plugins/lean-coffee#follow-a-ballot-through-the-plugin).
+The [facilitator guide](/features/lean-coffee/) explains how to exercise the
+full meeting with a second participant.
 
 You need Node.js 22.2 or newer, `make`, `curl`, and an instance where you are an
 admin of the **default** org, which is who may upload to the plugin catalog.

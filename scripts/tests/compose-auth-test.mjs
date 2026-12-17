@@ -3,10 +3,9 @@
 // resolved environments, sign-in URLs, cookies, tokens or container logs.
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
-import { once } from 'node:events'
+import { randomBytes } from 'node:crypto'
+import { provider } from './oidc-provider.mjs'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -86,47 +85,6 @@ async function checkMapping(manifest) {
   assert.ok(mixed.AUTH_MODE === 'oidc' && mixed.OIDC_CLIENT_ID === 'override', 'mixed settings lost')
 }
 
-// Only the app on the disposable bridge needs discovery, token and key
-// endpoints. The test plays the browser and approves a single synthetic user.
-async function provider(host) {
-  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
-  const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url')
-  const idp = createServer(async (req, res) => {
-    const issuer = idp.issuer
-    res.setHeader('Content-Type', 'application/json')
-    if (req.url === '/.well-known/openid-configuration') {
-      res.end(JSON.stringify({
-        issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
-        jwks_uri: issuer + '/keys', id_token_signing_alg_values_supported: ['RS256'],
-      }))
-    } else if (req.url === '/keys') {
-      res.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'test', alg: 'RS256', use: 'sig' }] }))
-    } else if (req.url === '/token') {
-      let body = ''
-      for await (const chunk of req) body += chunk
-      const form = new URLSearchParams(body)
-      const basic = 'Basic ' + Buffer.from(client + ':' + idp.secret).toString('base64')
-      if (!form.get('code_verifier') || (req.headers.authorization !== basic &&
-        (form.get('client_id') !== client || (form.get('client_secret') || '') !== idp.secret))) {
-        res.writeHead(400).end()
-        return
-      }
-      const now = Math.floor(Date.now() / 1000)
-      const payload = encode({ alg: 'RS256', kid: 'test' }) + '.' + encode({
-        iss: issuer, sub: 'test', aud: client, iat: now, exp: now + 60, nonce: idp.nonce, name: 'Compose Test',
-      })
-      const jwt = payload + '.' + sign('RSA-SHA256', Buffer.from(payload), privateKey).toString('base64url')
-      res.end(JSON.stringify({ access_token: 'test', token_type: 'Bearer', id_token: jwt }))
-    } else {
-      res.writeHead(404).end()
-    }
-  })
-  idp.listen(0, host)
-  await once(idp, 'listening')
-  idp.issuer = 'http://' + host + ':' + idp.address().port
-  return idp
-}
-
 function request(path, options) {
   // The same address serves a new container after each configuration change.
   return fetch(base + path, {
@@ -162,7 +120,7 @@ async function signIn(idp, expectedSecret, scopes) {
   const q = location.searchParams
   assert.equal(q.get('scope'), scopes)
   assert.ok(q.get('state') && q.get('nonce'))
-  idp.nonce = q.get('nonce')
+  idp.users.set('test', { sub: 'test', name: 'Compose Test', nonce: q.get('nonce') })
   idp.secret = expectedSecret
   const callback = await request('/auth/callback?code=test&state=' + encodeURIComponent(q.get('state')), {
     headers: { Cookie: cookie(login, 'parley_signin') },

@@ -9,3 +9,4 @@ the CI leg.
 | --- | --- |
 | `hello/` | One kind, a tiny UI, no capabilities |
 | `settings-demo/` | An admin settings schema with a secret, read by the guest |
+| [lean-coffee/](lean-coffee/) | Reference ceremony with private ballots, a timed agenda, decisions, actions and a recap |

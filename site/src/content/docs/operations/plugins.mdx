@@ -5,7 +5,7 @@ description: Trusting a publisher, filling the catalog, installing per org, rota
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp source={["cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md"]} />
+<VerifiedStamp source={["cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
 
 This is the operator's side of the plugin system: who is trusted, where bundles
 live, who may install them, and what to do when a key changes. The bundle format
@@ -44,10 +44,9 @@ entry stops the boot.
    `parley plugin verify -key BASE64_PUBLIC_KEY bundle.parley` prints the digest
    and key id or the reason for refusal.
 
-The Parley project's own key id will be published in
-[SECURITY.md](https://github.com/lets-parley/parley/blob/main/SECURITY.md); it is
-not in this page, because a page you fetched from the same place as the bundle
-proves nothing.
+The Parley project publishes its signing key and key ID in
+[SECURITY.md](https://github.com/lets-parley/parley/blob/main/SECURITY.md). Confirm
+the key ID through an independent channel before trusting it.
 
 Removing a key revokes it. Take it out of `PLUGIN_TRUSTED_KEYS` and restart each
 replica; trust is checked on every call, so the bundle stops running on that
@@ -87,6 +86,30 @@ in another.
 
 Every install, upgrade, approval, rollback, enable, disable and uninstall writes
 a row to `org_audit_log`.
+
+## Lean Coffee
+
+Lean Coffee is an optional room plugin. Use an OIDC-enabled instance and
+choose the org that will host the meetings. A session kind name can be active
+only once across the instance. If another install already provides
+`lean-coffee`, resolve that conflict before enabling it elsewhere.
+
+1. Download the Lean Coffee bundle from the
+   [release assets](https://github.com/Lets-Parley/Parley/releases).
+   [Verify the release and signing key](/security/supply-chain/#release-inventory-and-plugin-trust),
+   then [trust the publisher](#trust-a-publisher) on every replica.
+2. A default-org admin uploads the signed bundle at `/catalog`. The target
+   org's admin reviews the grants and installs it. The room UI uses
+   `session:read` and `session:act`. The guest uses `kv` in the `meeting`
+   scope. No external service or plugin secret is required.
+3. Create a [Lean Coffee room](/features/lean-coffee/) in that org. Check
+   that a participant can submit a topic and that the facilitator can open
+   voting.
+
+Meeting records share a 1 MiB install quota. Ask facilitators to copy the
+recap and use **Clear meeting** before ending or deleting rooms. Deleting a
+room leaves its record behind. Disabling preserves all records. Uninstalling
+removes data for the entire install and requires deleting all its rooms first.
 
 ## Settings and secrets
 
