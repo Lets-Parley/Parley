@@ -89,6 +89,51 @@ export const PackApplied: Story = {
     globals.theme === "dark" ? applyAndReset(canvasElement, "dark", "#101216") : applyAndReset(canvasElement, "light", "#F3F4F6"),
 };
 
+const choose = async (canvasElement: HTMLElement, pack: object) =>
+  userEvent.upload(
+    await within(canvasElement).findByLabelText(/Theme pack file/),
+    new File([JSON.stringify(pack)], "my.theme.json", { type: "application/json" }),
+  );
+
+/** A pack with gray text: what is hard to see is listed, and Apply waits for the checkbox. */
+export const PackFailsGate: Story = {
+  play: async ({ canvasElement }) => {
+    const gray = { "ink-soft": "#808080", "line-strong": "#808080" };
+    const modes = { light: { ...beacon.modes.light, ...gray }, dark: { ...beacon.modes.dark, ...gray } };
+    await choose(canvasElement, { ...beacon, modes });
+    const c = within(canvasElement);
+    await expect(await c.findByRole("alert")).toHaveTextContent(/too close together in \d+ places/);
+    await expect(c.getByRole("button", { name: "Apply in this browser" })).toBeDisabled();
+  },
+};
+
+/** A pack written for the first manifest version. */
+export const PackVersionOne: Story = {
+  play: async ({ canvasElement }) => {
+    await choose(canvasElement, { ...beacon, manifest: 1 });
+    await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(/older version of Parley/);
+  },
+};
+
+/** White for every color: the reset, its words and its focus ring still show. The rest is unreadable on purpose, so axe is off. */
+export const HostilePack: Story = {
+  parameters: { a11y: { test: "off" } },
+  play: async ({ canvasElement }) => {
+    const white = Object.fromEntries(Object.keys(beacon.modes.light).map((t) => [t, "#FFFFFF"]));
+    await choose(canvasElement, { ...beacon, name: "Blank", modes: { light: white, dark: white } });
+    const c = within(canvasElement);
+    await userEvent.click(await c.findByRole("checkbox"));
+    await userEvent.click(c.getByRole("button", { name: "Apply in this browser" }));
+    // Focus is on the panel's heading; the guide link comes before the reset.
+    await userEvent.tab();
+    await userEvent.tab();
+    const reset = c.getByRole("button", { name: "Reset" });
+    await expect(reset).toHaveFocus();
+    const ring = getComputedStyle(reset);
+    await expect([ring.outlineStyle, ring.outlineWidth, ring.outlineColor, ring.boxShadow]).toEqual(["solid", "3px", "rgb(17, 17, 17)", "none"]);
+  },
+};
+
 /** Every `prefers-color-scheme: dark` block in the page's stylesheets. */
 function darkBlocks(rules: CSSRuleList): CSSMediaRule[] {
   return [...rules].flatMap((r) =>

@@ -30,7 +30,7 @@ describe("theme packs reach the app", () => {
     render(<App />);
     await waitFor(() => {
       const sheet = document.querySelector<HTMLStyleElement>("style[data-theme-pack]")?.sheet;
-      expect((sheet?.cssRules[0] as CSSStyleRule).style.getPropertyValue("--tt-ground")).toBe(beacon.modes.light.ground);
+      expect((sheet!.cssRules[0] as CSSStyleRule).style.getPropertyValue("--tt-ground")).toBe(beacon.modes.light.ground);
       expect(document.documentElement.style.getPropertyValue("--color-felt")).toBe(beacon.modes.light.ground);
     });
   });

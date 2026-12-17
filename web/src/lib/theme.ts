@@ -74,8 +74,8 @@ const SEMVER = /^\d+\.\d+\.\d+$/;
  *  this cannot contain. */
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
-const VERSION_1 =
-  "This pack uses manifest version 1, which no longer works. It names colors the app stopped using. Ask its author for a version 2 pack.";
+export const VERSION_1 =
+  "This pack was made for an older version of Parley and no longer works. Ask its author for a version 2 pack.";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -169,7 +169,11 @@ const UI = 3;
 const GROUNDS: ThemeToken[] = ["ground", "surface", "raised", "sunken"];
 const CLOTH: ThemeToken[] = ["felt", "felt-hi"];
 
-/** `color` at `alpha` over `over`. Hover fills mix in oklab; this is within a few percent. */
+/**
+ * `color` at `alpha` over `over`, mixed in sRGB. Hover fills mix in oklab, where
+ * the ratio can differ by about 16%, so a pack near the limit can pass here and
+ * still hover below it.
+ */
 const laid = (color: Paint, alpha: number, over: Paint): Paint => ({ color, alpha, over });
 /** One foreground on each of several backgrounds. */
 const on = (foreground: Paint, backgrounds: Paint[], required: number, where: string): GatedPair[] =>
@@ -309,7 +313,8 @@ export function contrastFailures(pack: ThemePack): ContrastFailure[] {
  * through `setProperty`. Two more `:root`s than it needs to match put it above
  * both dark blocks in tabletop.css in any order, and it covers every Tabletop
  * root, dialogs and later mounts included. The CSP allows it (`style-src
- * 'unsafe-inline'`), in the Google Meet add-on's frame as well.
+ * 'unsafe-inline'`), in the Google Meet add-on's frame as well. Null when there
+ * is no rule, or when a stricter policy added in front of Parley blocks it.
  */
 function packRule(create: boolean): CSSStyleDeclaration | null {
   let el = document.querySelector<HTMLStyleElement>("style[data-theme-pack]");
@@ -320,7 +325,7 @@ function packRule(create: boolean): CSSStyleDeclaration | null {
     el.textContent = ':root:root:root [data-world="tabletop"] {}';
     document.head.append(el);
   }
-  return (el.sheet!.cssRules[0] as CSSStyleRule).style;
+  return (el.sheet?.cssRules[0] as CSSStyleRule | undefined)?.style ?? null;
 }
 
 /**
@@ -332,12 +337,14 @@ function packRule(create: boolean): CSSStyleDeclaration | null {
  * an open plugin panel watches, so its frame is re-sent the colors.
  */
 export function applyThemePack(pack: ThemePack | null, mode: ThemeMode): void {
-  const palette = pack?.modes[mode];
+  const wanted = pack?.modes[mode];
+  const rule = packRule(!!wanted);
+  // Without the rule the pages cannot follow, so plugin frames do not either.
+  const palette = rule ? wanted : undefined;
   const set = (style: CSSStyleDeclaration, name: string, token: ThemeToken) => {
     if (palette) style.setProperty(name, palette[token]);
     else style.removeProperty(name);
   };
-  const rule = packRule(!!palette);
   if (rule) for (const token of THEME_TOKENS) set(rule, `--tt-${token}`, token);
   for (const [name, token] of Object.entries(PUBLIC_COLORS))
     set(document.documentElement.style, `--color-${name}`, token);
@@ -442,16 +449,20 @@ const pinnedTheme = () => document.documentElement.getAttribute("data-theme");
 /** The installed pack, kept current across components and browser tabs. */
 export const useInstalledThemePack = () => useSyncExternalStore(subscribe, installedThemePack, () => null);
 
+/** The mode on screen, live: the pinned theme, or the system's when none is pinned. */
+export function useThemeMode(): ThemeMode {
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const pinned = useSyncExternalStore(subscribePinned, pinnedTheme, () => null);
+  return pinned === "dark" || pinned === "light" ? pinned : prefersDark ? "dark" : "light";
+}
+
 /**
  * Keeps the document's palette in step with the installed pack and the
  * resolved mode. Unpinned resolves through the media query, live, so a pack
  * follows the OS flipping to dark.
  */
 export function useThemePack() {
-  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
-  const pinned = useSyncExternalStore(subscribePinned, pinnedTheme, () => null);
-  const mode: ThemeMode =
-    pinned === "dark" || pinned === "light" ? pinned : prefersDark ? "dark" : "light";
+  const mode = useThemeMode();
   const pack = useInstalledThemePack();
 
   // Before paint, so a reload does not flash the built-in palette.

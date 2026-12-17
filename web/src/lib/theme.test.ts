@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import beacon from "../themes/beacon.theme.json";
 import {
@@ -52,12 +54,11 @@ function errors(input: unknown): string[] {
 
 describe("the frozen token contract", () => {
   it("is the solid color tokens tabletop.css declares, and nothing else", () => {
-    expect([...THEME_TOKENS].sort()).toEqual([
-      "action", "action-ink", "dim-bg", "dim-ink", "felt", "felt-deep", "felt-hi", "felt-ink", "felt-ink-soft",
-      "focus", "focus-felt", "focus-halo", "go", "go-ink", "ground", "ink", "ink-mute", "ink-soft", "line",
-      "line-strong", "link", "raised", "signal", "signal-hi", "signal-on", "signal-text", "signal-wash", "stop",
-      "stop-solid", "stop-solid-ink", "stop-wash", "sunken", "surface",
-    ]);
+    // A new solid color belongs in THEME_TOKENS, or here with the reason a pack cannot set it.
+    const notThemeable = ["card-back", "card-face", "card-ink", /* artwork */ "scrim" /* translucent */];
+    const css = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../tabletop.css"), "utf8");
+    const colors = [...css.matchAll(/--tt-([\w-]+):\s*(?:#[0-9a-f]{3,8}|(?:rgb|hsl|oklch|oklab)a?\([^()]*\))\s*;/gi)].map((m) => m[1]);
+    expect([...new Set(colors)].sort()).toEqual([...THEME_TOKENS, ...notThemeable].sort());
   });
 
   it("requires every token in every declared mode", () => {
@@ -125,11 +126,11 @@ describe("manifest shape", () => {
     expect(errors(input).length).toBeGreaterThan(0);
   });
 
-  it("refuses a version 1 pack with one message that names the new version", () => {
+  it("refuses a version 1 pack with one message that asks for a new one", () => {
     const old = pack({ manifest: 1, modes: { light: { felt: "#EFEEE9" } } });
-    expect(errors(old)).toHaveLength(1);
-    expect(errors(old)[0]).toContain("version 1");
-    expect(errors(old)[0]).toContain("version 2");
+    expect(errors(old)).toEqual([
+      "This pack was made for an older version of Parley and no longer works. Ask its author for a version 2 pack.",
+    ]);
   });
 
   it("collects every problem rather than stopping at the first", () => {
@@ -169,6 +170,12 @@ describe("the contrast gate", () => {
 
   it("passes the first-party pack", () => {
     expect(contrastFailures(ok(beacon))).toEqual([]);
+  });
+
+  it.each(["light", "dark"] as const)("the first-party pack keeps quiet text apart from body text, %s", (mode) => {
+    // Placeholders and disabled controls are drawn in ink-mute. The built-in pair is 2.96:1 in light.
+    const quiet = { foreground: "ink-mute", background: "ink", required: 2.4, where: "" } as const;
+    expect(pairRatio(quiet, beacon.modes[mode])).toBeGreaterThanOrEqual(quiet.required);
   });
 
   it("holds exactly these pairs to exactly these thresholds", () => {
@@ -283,6 +290,15 @@ describe("applying and removing a pack", () => {
     applyThemePack(lightOnly, "dark");
     expect(tt("ink")).toBe("");
     expect(pub("ink")).toBe("");
+  });
+
+  it("applies nothing, and does not throw, when the browser gives the rule no stylesheet", () => {
+    // A proxy that tightens style-src blocks the rule; a throw here would blank the app on every load.
+    vi.spyOn(HTMLStyleElement.prototype, "sheet", "get").mockReturnValue(null);
+    onTestFinished(() => void vi.restoreAllMocks());
+    expect(() => applyThemePack(ok(beacon), "light")).not.toThrow();
+    for (const name of Object.keys(PUBLIC_COLORS)) expect(pub(name)).toBe("");
+    expect(() => applyThemePack(null, "light")).not.toThrow();
   });
 
   it("never leaves half a palette applied", () => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
@@ -579,11 +579,50 @@ describe("themes", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Theme packs" }));
   });
 
-  it("puts the theme file input in the same drop surface as the bundle upload", async () => {
+  it("draws the file input as a plain field, since it takes no drops, and says where to get a pack", async () => {
     renderPanel();
     const input = (await screen.findByLabelText(/Theme pack file/)) as HTMLInputElement;
-    expect(input.closest(".tt-drop")).not.toBeNull();
+    expect(input.closest(".tt-drop")).toBeNull();
     expect(input.accept).toBe("application/json,.json");
+    expect(screen.getByRole("link", { name: "theme packs guide" }).getAttribute("href")).toBe(
+      "https://www.letsparley.io/features/themes/#theme-packs",
+    );
+  });
+
+  it("keeps the chosen file's name on the input, and reads the same file again when it is picked again", async () => {
+    renderPanel();
+    const input = (await screen.findByLabelText(/Theme pack file/)) as HTMLInputElement;
+    const user = userEvent.setup();
+    const pick = async (content: string) => {
+      const file = new File([content], "theme.json", { type: "application/json" });
+      await user.upload(input, file);
+      return file;
+    };
+    await pick(JSON.stringify(beacon));
+    await screen.findByRole("button", { name: "Apply in this browser" });
+    expect(input.files?.[0]?.name).toBe("theme.json");
+    await pick(JSON.stringify(failing));
+    await screen.findByRole("checkbox");
+    expect(input.files?.[0]?.name).toBe("theme.json");
+    const broken = await pick("{");
+    expect((await screen.findByRole("alert")).textContent).toBe("This file isn't a theme pack Parley can use. It is not valid JSON.");
+    expect(input.files?.[0]?.name).toBe("theme.json");
+    // The browser fires no change event for a file the input already holds.
+    const read = vi.spyOn(broken, "text");
+    await user.upload(input, broken);
+    await screen.findByRole("alert");
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("describes the reset, and follows a light or dark switch made while it shows", async () => {
+    store(failing);
+    document.documentElement.setAttribute("data-theme", "light");
+    render();
+    const reset = await screen.findByRole("button", { name: "Reset" });
+    const said = () => document.getElementById(reset.getAttribute("aria-describedby")!)?.textContent;
+    expect(said()).toBe("Murk 1.0.0 is applied in this browser.");
+    await act(async () => document.documentElement.setAttribute("data-theme", "dark"));
+    expect(said()).toBe("Murk 1.0.0 is applied in this browser. It has no dark colors, so it is not showing now.");
   });
 
   it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {
@@ -592,8 +631,11 @@ describe("themes", () => {
     await choose(failing);
     const apply = await screen.findByRole("button", { name: "Apply in this browser" });
     expect((apply as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getAllByText(/fails the contrast gate/i).length).toBeGreaterThan(0);
-    expect(screen.getByText("light, body text: ink on ground is 1.00:1, below 4.5:1")).toBeTruthy();
+    // 101 pairs, all gray on gray but the few that meet a fixed color it can be told from.
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /^Some colors in this pack are too close together in \d+ places\. Text, borders or focus rings there may be hard to see\.$/,
+    );
+    expect(screen.getByText("Light mode, body text: 1.0:1, needs 4.5:1 (ink on ground)")).toBeTruthy();
 
     await user.click(screen.getByRole("checkbox", { name: /apply it anyway/i }));
     expect((apply as HTMLButtonElement).disabled).toBe(false);
@@ -604,6 +646,15 @@ describe("themes", () => {
     const audit = calls.find(([m, p]) => m === "POST" && p.endsWith("/themes"));
     expect(audit).toBeTruthy();
     expect((audit![2] as { contrastAcknowledged: boolean }).contrastAcknowledged).toBe(true);
+  });
+
+  it("counts one weak place as one, and never rounds a failing ratio up to the one it needs", async () => {
+    renderPanel();
+    // #777777 on white is 4.478:1, which rounds to 4.5.
+    const light = { ...beacon.modes.light, "dim-ink": "#777777", "dim-bg": "#FFFFFF" };
+    await choose({ ...beacon, modes: { light } });
+    expect((await screen.findByRole("alert")).textContent).toContain("too close together in 1 place. Text");
+    expect(screen.getByText("Light mode, offline initials: 4.4:1, needs 4.5:1 (dim-ink on dim-bg)")).toBeTruthy();
   });
 
   it("does not claim a pack is applied when it has no colors for the mode on screen", async () => {
@@ -620,8 +671,11 @@ describe("themes", () => {
   it("explains a version 1 pack in one line and caps a long list of problems", async () => {
     renderPanel();
     await choose({ ...failing, manifest: 1 });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/version 1.*version 2 pack/);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This pack was made for an older version of Parley and no longer works. Ask its author for a version 2 pack.",
+    );
     await choose({ ...failing, modes: { light: {} } });
+    expect(await screen.findByText("This file isn't a theme pack Parley can use. Ask its author to fix these:")).toBeTruthy();
     // 33 missing tokens: six listed, the rest counted.
     expect(await screen.findByText("And 27 more.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Apply in this browser" })).toBeNull();
@@ -715,6 +769,10 @@ describe("a viewer the server has refused", () => {
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("link", { name: /go back to acme/i })).toBeTruthy();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   });
 
   it("still offers a retry when the register fails for any other reason", async () => {
