@@ -284,22 +284,38 @@ export async function oneLeadEveryFrame(frames: Painted[][], handoff?: { to: Reg
   if (handoff) await expect(arrived, "the incoming lead never came").toBe(true);
 }
 
-/** An entrance moves: what `selector` finds on the first frame it is drawn after `act` sits elsewhere a few frames later, so a pop-in fails. */
+/** Entrance animations still playing: a finished one, or one that loops, is not waited on. */
+const entering = () => document.getAnimations().some((a) => (a.playState === "running" || a.pending) && a.effect?.getTiming().iterations !== Infinity);
+
+/** An entrance moves: what `selector` is at when it is drawn differs from where it is on a later frame, so a pop-in fails. It is
+ *  read the moment it joins the page, before any frame is drawn, so a stalled runner cannot read it after its motion is over;
+ *  then frames are drawn until it has moved or its animations are over. No sleep stands for that: a timer says nothing about
+ *  frames, and a loaded runner can fire it before the next one is drawn. */
 export async function entersWithMotion(act: () => Promise<void>, selector: string) {
   const at = (el: Element) => `${getComputedStyle(el).transform} ${el.getBoundingClientRect().top}`;
-  await act();
-  const before = await new Promise<string>((resolve, reject) => {
-    const t0 = performance.now();
-    const tick = () => {
-      const el = document.querySelector(selector);
-      if (el) resolve(at(el));
-      else if (performance.now() - t0 > 1000) reject(new Error(`${selector} never drawn`));
-      else requestAnimationFrame(tick);
-    };
-    tick();
+  const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  let el: HTMLElement | null = null;
+  let before = "";
+  const watch = new MutationObserver(() => {
+    const found = document.querySelector<HTMLElement>(selector);
+    if (!el && found) {
+      el = found;
+      before = at(found);
+    }
   });
-  await new Promise((r) => setTimeout(r, 60));
-  await expect(at(document.querySelector(selector)!)).not.toBe(before);
+  watch.observe(document, { childList: true, subtree: true, attributes: true });
+  try {
+    await act();
+    await waitFor(() => expect(el, `${selector} never drawn`).not.toBeNull(), { timeout: 4000 });
+  } finally {
+    watch.disconnect();
+  }
+  let moved = false;
+  do {
+    await frame();
+    moved = el!.isConnected && at(el!) !== before;
+  } while (!moved && entering());
+  await expect(moved, `${selector} entered without motion`).toBe(true);
 }
 
 /** The edges painted on the very frame the open dialog leaves the page, so a lead that fades back in is caught. */

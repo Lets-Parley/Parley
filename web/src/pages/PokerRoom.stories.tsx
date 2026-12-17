@@ -6,7 +6,7 @@ import { PokerRoom } from "./PokerRoom";
 import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, useState, type ComponentProps } from "react";
 import { dialogLeads, edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, leadsNow, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
@@ -678,7 +678,9 @@ const confirms = (round: Round, viewport: string, theme: string, open: RegExp, a
     await oneEdge(document.body, action, [/Close/, /Keep/, action]);
     // The dialog still enters with motion, not a pop-in.
     await pressEscape();
-    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    // Gone from the page, not only closed: Escape closes the dialog now and its close event unmounts it a task later, and an
+    // opener clicked in between is undone by that event.
+    await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await entersWithMotion(() => userEvent.click(within(canvasElement).getByRole("button", { name: open })), "dialog[data-modal][open]");
   },
 });
@@ -895,6 +897,14 @@ export const LeadKeepSplitDeal: Story = {
   },
 };
 
+/** Tells `framesAfter` the harness has committed an env, from a layout effect: the update stays in the default lane, as a socket
+ *  message does, so passive effects still run after it and a frame can be drawn before them. */
+function useCommitted(shown: unknown) {
+  useLayoutEffect(() => {
+    (window as unknown as { envCommitted?: () => void }).envCommitted?.();
+  }, [shown]);
+}
+
 /** Ending the session while a queued Deal leads at 1440: no frame paints two edges as the queue crossfades out and the summary's Download CSV comes in (#1315). */
 function EndsLater(props: ComponentProps<typeof PokerRoom>) {
   const [e, setEnv] = useState(props.env);
@@ -903,6 +913,7 @@ function EndsLater(props: ComponentProps<typeof PokerRoom>) {
     w.endRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: new Date().toISOString() }));
     w.reopenRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: null }));
   }, []);
+  useCommitted(e);
   return <PokerRoom {...props} env={e} />;
 }
 export const LeadEndWhileDealLeads: Story = {
@@ -1184,9 +1195,24 @@ const pendingSave = (theme: "light" | "dark"): Story => ({
 export const LeadSavePending = pendingSave("light");
 export const LeadSavePendingDark = pendingSave("dark");
 
-/** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. */
+/** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. Sampling starts when the
+ *  harness signals its commit (useCommitted), so the first frame is the first one drawn with the new room, and passive effects
+ *  have run only if the browser ran them before drawing: a lead missing until an effect runs is seen, as it is on screen. */
 async function framesAfter(act: () => void, ms: number) {
   const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean; leads: string[] }[] = [];
+  const w = window as unknown as { envCommitted?: () => void };
+  let timer: ReturnType<typeof setTimeout>;
+  const committed = new Promise<void>((resolve, reject) => {
+    w.envCommitted = resolve;
+    timer = setTimeout(() => reject(new Error("the room never committed after act")), 4000);
+  });
+  try {
+    act();
+    await committed;
+  } finally {
+    clearTimeout(timer!);
+    w.envCommitted = undefined;
+  }
   await new Promise<void>((done) => {
     const t0 = performance.now();
     const tick = () => {
@@ -1198,7 +1224,6 @@ async function framesAfter(act: () => void, ms: number) {
       if (performance.now() - t0 < ms) requestAnimationFrame(tick);
       else done();
     };
-    act();
     requestAnimationFrame(tick);
   });
   return frames;
@@ -1284,6 +1309,7 @@ function RevealsLater(props: ComponentProps<typeof PokerRoom>) {
   useEffect(() => {
     (window as unknown as { revealRoom?: () => void }).revealRoom = () => setEnv(tableEnv("revealed"));
   }, []);
+  useCommitted(e);
   return <PokerRoom {...props} env={e} />;
 }
 export const LeadRevealDockPhone: Story = {
@@ -1327,6 +1353,7 @@ function DealsLater(props: ComponentProps<typeof PokerRoom>) {
   useEffect(() => {
     (window as unknown as { dealRoom?: () => void }).dealRoom = () => setEnv(tableEnv("voting"));
   }, []);
+  useCommitted(e);
   return <PokerRoom {...props} env={e} />;
 }
 export const LeadFirstDealPhone: Story = {
