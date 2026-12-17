@@ -285,7 +285,34 @@ Rejected: the earlier Maritime UI (anti-reference), and the category default of 
 - Fonts are self-hosted from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` as `"Geist Variable"` and `"Geist Mono Variable"`. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.
 - Composite tokens (focus rings, felt rail, seat rings, the felt image) resolve at the scope root: overriding `--tt-focus` inside a component does not re-theme `--tt-focus-ring`; re-declare the composite.
 - The phone breakpoint is `max-width: 760px`, written literally because a custom property cannot sit in a media query.
-- The Maritime `--color-*` tokens stay declared in `tokens.css`. The sixteen theme tokens are pinned by `tokens.test.ts`. The Beacon theme pack (`web/src/themes/beacon.theme.json`) targets them and does not theme the Tabletop scope. Maritime `felt` is a page ground, not the green table. New work uses `--tt-*` only.
+- New work uses `--tt-*` only. The `--color-*` tokens are for plugin frames and theme packs; see below.
+
+### Public color tokens
+
+Sixteen `--color-*` names are a published contract: every plugin frame receives them, and a theme pack sets them. They sit on `:root` in `tokens.css`, where `--tt-*` is out of reach, so each repeats the value of one Tabletop token. `tokens.test.ts` fails when the two differ in either theme.
+
+| `--color-*` | `--tt-*` |
+|---|---|
+| `felt` | `ground` |
+| `felt-deep` | `sunken` |
+| `surface` | `surface` |
+| `surface-hi` | `raised` |
+| `ink` | `ink` |
+| `ink-soft` | `ink-soft` |
+| `ink-faint` | `ink-mute` |
+| `line` | `line` |
+| `line-strong` | `line-strong` |
+| `accent` | `action` |
+| `accent-ink` | `action-ink` |
+| `accent-soft` | `sunken` |
+| `brass` | `signal-text` |
+| `settled` | `ink` |
+| `go` | `go` |
+| `stop` | `stop` |
+
+- `felt` is the page ground, not the green table. No public token stands for the table surface; `go` happens to share its green in light only.
+- `settled` was a purple with no Tabletop role. The app draws an agreed estimate in ink, so it is `ink`.
+- The Beacon theme pack (`web/src/themes/beacon.theme.json`) sets these names only, so it does not theme the Tabletop scope.
 
 ### Known gaps in shipped code
 
@@ -482,4 +509,4 @@ One word per thing, in every view that shows it. API names and stored values kee
 - **Don't** fade, freeze, or time uniformly any motion that represents a physical thing.
 - **Don't** drop below 12px text or below AA contrast in either theme.
 - **Don't** dim with opacity; use the dim disc tokens.
-- **Don't** reach for the Maritime `--color-*` tokens or their Tailwind utilities in new work.
+- **Don't** reach for the public `--color-*` tokens or their Tailwind utilities in new work.

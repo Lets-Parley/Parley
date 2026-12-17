@@ -153,7 +153,7 @@ const pluginFrameDocument = `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="` + pluginFrameCSP + `">
 <title>Plugin</title>
 <style>
-html,body{margin:0;padding:0;height:100%%;background:var(--color-surface,#fff);color:var(--color-ink,#111);
+html,body{margin:0;padding:0;height:100%%;background:var(--color-surface,#fff);color:var(--color-ink,#14171f);
 font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;}
 </style>
 </head><body><div id="root"></div>

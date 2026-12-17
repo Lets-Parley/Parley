@@ -11,7 +11,9 @@ import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 fast in the guest when a grant is missing, then still call the Extism bridge,
 which remains the enforcing check. `@parley/plugin-ui` is optional CSS: add a
 class (`parley-btn`, `parley-panel`, `parley-input`) and the rule uses the host
-color tokens (`--color-accent`, `--color-surface`, `--color-ink`).
+color tokens (`--color-accent`, `--color-surface`, `--color-ink`), so it matches
+the app's own panels, buttons and fields in light and dark. What each token is
+for is in [Theme and styling](/reference/plugin-api/#theme-and-styling).
 
 ```sh
 node sdk/plugin-sdk/src/cli.js scaffold ./my-plugin

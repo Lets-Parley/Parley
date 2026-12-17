@@ -1,26 +1,59 @@
+/* Only the host's colors cross into a plugin frame. Everything else here is a
+   literal, or a custom property the plugin may set itself. Sizes are in px
+   because the frame's root font size is 14px. */
 .parley-panel {
+  box-sizing: border-box;
   background: var(--color-surface);
   color: var(--color-ink);
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-panel, 20px);
-  box-shadow: var(--shadow-rest);
-  padding: 1rem;
+  border-radius: var(--radius-panel, 12px);
+  box-shadow: var(--shadow-rest, none);
+  padding: 20px;
 }
 
 .parley-btn {
   background: var(--color-accent);
   color: var(--color-accent-ink);
-  border: 1px solid var(--color-line-strong);
+  border: 1px solid transparent; /* drawn in forced-colors mode */
   border-radius: var(--radius-chip, 8px);
   font: inherit;
-  padding: 0.4rem 0.8rem;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  padding: 7px 13px;
 }
 
 .parley-input {
+  box-sizing: border-box;
   background: var(--color-surface-hi);
   color: var(--color-ink);
   border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-chip, 8px);
   font: inherit;
-  padding: 0.35rem 0.6rem;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  padding: 7px 12px;
+}
+
+.parley-input::placeholder {
+  color: var(--color-ink-faint);
+  opacity: 1;
+}
+
+.parley-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.parley-input:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 0;
+}
+
+.parley-btn:disabled,
+.parley-input:disabled {
+  background: var(--color-felt-deep);
+  color: var(--color-ink-faint);
+  cursor: not-allowed;
 }

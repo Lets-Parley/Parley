@@ -611,13 +611,31 @@ Parley sets its color tokens as CSS custom properties on the frame's root
 element when the frame loads, and again whenever the viewer changes theme, so
 `var(--color-surface)` works with no JavaScript and follows the app without a
 reload. It also sets the root's `color-scheme` to `light` or `dark` to match,
-so native controls and scrollbars are drawn for the theme in use. The tokens
-are `felt`, `felt-deep`, `surface`, `surface-hi`, `ink`, `ink-soft`,
-`ink-faint`, `line`, `line-strong`, `accent`, `accent-ink`, `accent-soft`,
-`brass`, `settled`, `go` and `stop`, each as `--color-<name>`.
+so native controls and scrollbars are drawn for the theme in use.
+
+There are sixteen tokens, each set as `--color-<name>`. By default they carry
+the same colors as the app's own pages, in light and in dark. A theme pack
+stored in the viewer's browser replaces them.
+
+| Token | Use it for |
+| --- | --- |
+| `felt` | The page background. Despite the name, it is the neutral page color, not the green card table. No token stands for the table |
+| `felt-deep` | Wells, quiet buttons and disabled controls, a step below the page |
+| `surface` | Panels and cards |
+| `surface-hi` | Raised surfaces such as dialogs and menus, and text fields |
+| `ink`, `ink-soft`, `ink-faint` | Text: primary, secondary, and captions or placeholders |
+| `line` | Decorative dividers and panel edges. Too faint to be the only edge of a control |
+| `line-strong` | The border of a control |
+| `accent`, `accent-ink` | The fill of a primary button and the text on it. The accent is near-black in light and near-white in dark, not a hue |
+| `accent-soft` | The background of a selected row or chip, with `ink` text |
+| `brass` | Marigold as text: something that is about the viewer, or happening now |
+| `settled` | An agreed result. It is the same color as `ink` |
+| `go`, `stop` | Success, and errors or destructive actions, as text or as a fill under `accent-ink` |
 
 `sdk/plugin-ui/parley.css` offers three classes built on them: `parley-panel`,
-`parley-btn` and `parley-input`. The frame cannot load a stylesheet, so create
+`parley-btn` and `parley-input`, shaped like the app's own cards, buttons and
+fields. Only colors are sent to the frame: fonts, corner radii and shadows are
+not. The frame cannot load a stylesheet, so create
 a `<style>` element from your script, or set styles inline.
 
 ### What the frame cannot do
