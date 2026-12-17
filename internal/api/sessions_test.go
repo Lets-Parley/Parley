@@ -809,7 +809,7 @@ func TestSessionCreationRejectsAnUnknownKindWithTheRegisteredList(t *testing.T) 
 		t.Fatalf("creating a session of an unknown kind: got %d, want 400 (%v)", resp.StatusCode, body)
 	}
 	msg, _ := body["error"].(string)
-	if msg != "kind must be one of poker, standup" {
+	if msg != "kind must be one of core.retro, poker, standup" {
 		t.Fatalf("error %q does not name exactly the registered kinds", msg)
 	}
 }

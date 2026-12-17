@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -101,11 +102,13 @@ type standupProgress struct {
 	Total    int    `json:"total"`
 }
 
-// progressOf is the kind-specific half of a session row. The two core kinds
+// progressOf is the kind-specific half of a session row. The core kinds
 // are named here because the counts come out of their own tables; any other
 // kind reports none rather than a zero that would read as "nothing done".
 func progressOf(s store.SessionSummary) any {
 	switch s.Kind {
+	case "core.retro":
+		return map[string]any{"kind": s.Kind, "notes": s.RetroNotes, "actions": s.RetroActions}
 	case "poker":
 		return pokerProgress{Kind: "poker", Settled: s.StoriesEstimated, Total: s.Stories}
 	case "standup":
@@ -725,12 +728,22 @@ func (a *app) handleDeleteRoom(w http.ResponseWriter, r *http.Request) {
 	sp := spaceFrom(r.Context())
 
 	id := chi.URLParam(r, "id")
-	if err := a.sessions.Delete(r.Context(), id, sp.ID); errors.Is(err, store.ErrNoSession) {
+	next, err := a.sessions.DeleteReturningSuccessor(r.Context(), id, sp.ID)
+	if errors.Is(err, store.ErrNoSession) {
 		http.Error(w, `{"error":"no such session"}`, http.StatusNotFound)
 		return
 	} else if err != nil {
 		http.Error(w, `{"error":"could not delete this room"}`, http.StatusInternalServerError)
 		return
+	}
+	if next != "" {
+		ctx, cancel := context.WithTimeout(a.deliveryCtx, roomDeliveryIOTimeout)
+		defer cancel()
+		if changed, err := a.sessions.BumpLiveVersion(ctx, next); err != nil {
+			slog.Error("refreshing retrospective", "error", err)
+		} else if changed {
+			a.broadcastState(ctx, next)
+		}
 	}
 	// Closes the sockets on every replica — see handleDeleteSpace.
 	a.broadcastState(r.Context(), id)

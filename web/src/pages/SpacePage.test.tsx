@@ -873,10 +873,10 @@ describe("SpacePage create dialog", () => {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       // The room names the plugin kind by its display name, not its id.
       const card = (await screen.findByText("Retro of record", { selector: "[data-live-title]" })).closest("li")!;
-      expect(within(card).getAllByText(/^Retrospective ·/)).not.toHaveLength(0);
+      expect(within(card).getAllByText(/^Retrospective \(plugin\) ·/)).not.toHaveLength(0);
       await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
-      await userEvent.click(dialog.getByRole("radio", { name: "Retrospective" }));
+      await userEvent.click(dialog.getByRole("radio", { name: "Retrospective (plugin)" }));
       await userEvent.type(dialog.getByLabelText("Title"), "Sprint 12 retro");
       await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       await waitFor(() => {
@@ -3040,7 +3040,7 @@ describe("SpacePage first run", () => {
     const heading = screen.getByText("No rooms yet");
     const empty = within(heading.parentElement!);
     const names = empty.getAllByRole("button").map((b) => b.textContent);
-    expect(names).toEqual(["Start a poker room", "Start a standup"]);
+    expect(names).toEqual(["Start a poker room", "Start a standup", "Start a retrospective"]);
     expect(empty.getByRole("button", { name: "Start a poker room" }).className).toContain("tt-btn-piece");
     expect(empty.getByRole("button", { name: "Start a standup" }).className).not.toContain("tt-btn-piece");
   });

@@ -55,7 +55,7 @@ Input:
 ```json
 {
   "session": "c0a8012e-...",
-  "kind": "retrospective",
+  "kind": "workshop",
   "phase": "collect",
   "config": {},
   "spaceKey": "9c41e0...b27f"
@@ -73,7 +73,7 @@ Input:
 
 Output without `spaceHistory`: any JSON document. It becomes the room's
 ordinary `state`, which every participant may see. Hide a card's
-author until reveal by leaving the field out, as `plugins/retrospective` does.
+author until reveal by leaving the field out.
 An empty output is read as `{}`. Output that is not JSON fails the call.
 
 State is built for the room. The host can select a separate projection for
@@ -110,7 +110,7 @@ Input:
 ```json
 {
   "session": "c0a8012e-...",
-  "kind": "retrospective",
+  "kind": "workshop",
   "action": "add-card",
   "user": "5f2b9d0c-...",
   "body": { "columnId": "went-well", "text": "Shipped on time" },
@@ -278,8 +278,6 @@ declare module "extism:host" {
 
 **Bytes are base64.** `value` in the two `kv` functions and `body` in `fetch`
 are byte fields. Send them as base64 strings and decode what comes back.
-`plugins/retrospective/guest.js` has `utf8ToB64` and `b64ToUtf8` helpers you
-can copy.
 
 ### Summary
 
@@ -413,11 +411,11 @@ the next matching time; to repeat, enqueue the next run from inside `on_job`.
 
 Request `{ "topic": "card-added", "payload": { ... } }`. The topic is
 published as `plugin.<your plugin name>.<topic>`, and the response returns
-that full name: `{ "topic": "plugin.retrospective.card-added" }`.
+that full name: `{ "topic": "plugin.workshop.card-added" }`.
 
 To receive an event, a plugin holds an `events` grant whose scope is the full
 published topic, for example
-`{ "capability": "events", "scope": "plugin.retrospective.card-added" }`.
+`{ "capability": "events", "scope": "plugin.workshop.card-added" }`.
 
 ### `parley_log`
 
@@ -635,7 +633,7 @@ a `<style>` element from your script, or set styles inline.
 {
   "manifest": 1,
   "kind": "plugin",
-  "name": "retrospective",
+  "name": "workshop",
   "version": "0.1.0",
   "quotaBytes": 1048576,
   "capabilities": [
@@ -645,8 +643,8 @@ a `<style>` element from your script, or set styles inline.
   ],
   "kinds": [
     {
-      "kind": "retrospective",
-      "display": "Retrospective",
+      "kind": "workshop",
+      "display": "Workshop",
       "actions": [
         { "name": "add-card", "verb": "POST" },
         { "name": "reveal", "verb": "POST", "facilitatorOnly": true }

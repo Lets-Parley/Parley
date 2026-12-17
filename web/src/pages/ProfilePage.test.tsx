@@ -393,6 +393,8 @@ describe("/profile Jira section", () => {
     expect(go).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(btn.hasAttribute("aria-disabled")).toBe(false);
+    // Discard moves focus to the restored face a frame later; let it land before taking focus back.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Bo" })));
     btn.focus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(go).toHaveBeenCalledTimes(1));

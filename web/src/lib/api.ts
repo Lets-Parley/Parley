@@ -410,6 +410,7 @@ export type PresentPerson = { id: string; name: string; facilitator: boolean };
  */
 export type SessionProgress =
   | { kind: "poker"; settled: number; total: number }
+  | { kind: "core.retro"; notes: number; actions: number }
   | { kind: "standup"; answered: number; total: number };
 export type HistogramRow = { value: string; count: number };
 export type Results = {

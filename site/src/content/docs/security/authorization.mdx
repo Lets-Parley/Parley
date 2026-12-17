@@ -6,7 +6,7 @@ description: Membership, facilitator rights, and what the server checks on every
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/enroll.go", "internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/passcode.go", "internal/api/client_address.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx", "internal/api/spaces.go"]} />
+<VerifiedStamp version="unreleased" source={["web/src/pages/SessionPage.tsx", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/passcode.go", "internal/api/client_address.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx", "internal/api/spaces.go"]} />
 
 Parley has five authorization concepts and no more: **you are a member of the
 org**, **you are a member of the space**, **you own the space**, **you are the
@@ -309,6 +309,11 @@ keyed by the user id on the request rather than anything in the body. They
 cannot mutate the story queue or control session progression — readiness is
 advisory, and `start` does not read it.
 
+In a [retrospective](/features/retrospective/#actions-and-limits) the
+facilitator controls author reveal and concealment, stage, timer and shared
+ranking. They can remove any note and move or remove any sticker. Only the
+original author can edit a note.
+
 ### Claiming an abandoned session
 
 If the facilitator disappears — closes the laptop mid-round — any member can
@@ -323,10 +328,8 @@ rather than two facilitators.
 The claim is broadcast and attributed by name — taking over is visible to the
 room, not silent.
 
-:::note[This banner is only in the poker room]
-The endpoint is kind-agnostic, but the countdown-and-claim UI is only wired into
-poker. If a standup's facilitator vanishes, end the session and start another.
-:::
+Poker and native retrospective rooms show the countdown and claim control.
+The endpoint works across session kinds.
 
 ## Signed-link guests
 
@@ -422,7 +425,12 @@ cannot read its seat as a member's either. This matters most with sign-in
 turned on, where a member's display name comes from the identity provider and
 is not otherwise choosable.
 
-Taking part is uniform across both kinds. Standup entries and poker votes are
+In a retrospective, signed-link guests participate in the current board.
+They cannot read or decide follow-ups. Revealed author names and IDs are
+limited to people visible on their guest roster. Vote and sticker ownership
+remain private even after reveal.
+
+Standup entries and poker votes are
 keyed to the user, not to a membership, and the round each one belongs to is
 built from the space's non-spectating members **plus** the guests redeemed into
 that room: a guest is placed in the standup's running order and holds the turn
