@@ -655,6 +655,72 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 
+  lean-coffee-bundle:
+    needs: [validate]
+    runs-on: ubuntu-24.04
+    environment: release
+    outputs:
+      asset: ${{ steps.sign.outputs.asset }}
+      sha256: ${{ steps.attach.outputs.sha256 }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.release_commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Test and pack Lean Coffee
+        run: |
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" \
+            --working-directory="$PWD" --setenv="HOME=$HOME" --setenv="PATH=$PATH" \
+            -p MemoryMax=4G -p TasksMax=128 make -j1 -C plugins/lean-coffee test bundle
+      - name: Sign the bundle with the release key
+        id: sign
+        env:
+          SIGNING_KEY: ${{ secrets.PARLEY_PLUGIN_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          base=$(jq -er 'select(.name == "lean-coffee") | .name + "-" + .version' plugins/lean-coffee/manifest.json)
+          [[ "$base" =~ ^lean-coffee-[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bundle="plugins/lean-coffee/dist/$base.parley"
+          if [ -z "$SIGNING_KEY" ]; then
+            mv "$bundle" "${bundle%.parley}-UNSIGNED.parley"
+            echo "::warning::PARLEY_PLUGIN_SIGNING_KEY is unset. Publishing Lean Coffee unsigned."
+            echo "Lean Coffee is UNSIGNED ($base-UNSIGNED.parley)." >> "$GITHUB_STEP_SUMMARY"
+            echo "asset=$base-UNSIGNED.parley" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node --input-type=module - "$bundle" <<'JS'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { loadKey, sign } from "./sdk/plugin-sdk/src/bundle.js";
+          const file = process.argv[2];
+          writeFileSync(file, sign(readFileSync(file), loadKey(process.env.SIGNING_KEY)));
+          JS
+          # MANIFEST.sig starts with the 32-byte Ed25519 public key.
+          pub=plugins/lean-coffee/dist/parley-plugin-signing.pub
+          tar -xzOf "$bundle" MANIFEST.sig | head -c 32 | base64 > "$pub"
+          grep -Fxq -- "- public key (for \`PLUGIN_TRUSTED_KEYS\`): \`$(cat "$pub")\`" SECURITY.md
+          echo "asset=$base.parley" >> "$GITHUB_OUTPUT"
+      - name: Attach Lean Coffee
+        id: attach
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          ASSET: ${{ steps.sign.outputs.asset }}
+        run: |
+          files=("plugins/lean-coffee/dist/$ASSET")
+          digest=$(sha256sum "${files[0]}")
+          echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
+          if [[ "$ASSET" != *-UNSIGNED.parley ]]; then
+            files+=(plugins/lean-coffee/dist/parley-plugin-signing.pub)
+          fi
+          gh release upload "$TAG" "${files[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+
   release-assets:
     needs: [validate, publish, chart]
     runs-on: ubuntu-24.04
@@ -700,7 +766,7 @@ jobs:
   # receipt that only repeats `needs` would confirm the workflow's opinion of
   # itself, which is the failure mode being fixed.
   publish-receipt:
-    needs: [validate, publish, publish-fips, chart, release-assets, attestation-assets, attestation-assets-fips]
+    needs: [validate, publish, publish-fips, chart, release-assets, lean-coffee-bundle, attestation-assets, attestation-assets-fips]
     runs-on: ubuntu-24.04
     # No registry credential, deliberately. The sbom jobs above split reading
     # the registry from writing to the release precisely so no single job holds
@@ -770,6 +836,7 @@ jobs:
           echo "fips sigstore bundle asset size: $fips_size"
       - name: Record the receipt on the release
         env:
+          PLUGIN: ${{ needs.lean-coffee-bundle.outputs.asset }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
@@ -777,6 +844,11 @@ jobs:
           FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
         run: |
           set -eu
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets |
+            jq -e --arg plugin "$PLUGIN" '
+              [.assets[] | select(.name | endswith(".parley"))] |
+              length == 1 and .[0].name == $plugin and .[0].size > 0
+            ' >/dev/null
           # `.body // ""` because a release created with no notes returns a JSON
           # null, which --jq renders as the literal word "null" and would be
           # prepended to the notes as text.
@@ -816,6 +888,7 @@ jobs:
               "$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')" "$VERSION" "$FIPS_DIGEST"
             printf -- '- chart `oci://ghcr.io/%s/charts/parley` version `%s`\n' \
               "$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')" "$VERSION"
+            printf -- '- Lean Coffee plugin `%s` attached to this release\n' "$PLUGIN"
             printf -- '- offline-verifiable Sigstore bundle `parley-%s.sigstore.json` attached to this release\n' "$TAG"
             printf -- '- offline-verifiable Sigstore bundle `parley-%s-fips.sigstore.json` attached to this release\n\n' "$TAG"
             printf 'Checked by resolving both from the registry, not by trusting the jobs that made them. If this block is absent from a release, do not deploy it without checking by hand — a red run means the artifacts may be missing, incomplete, or fine, and the badge alone does not say which.\n'
@@ -823,7 +896,7 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file /tmp/body.md
 
   verify-release-inventory:
-    needs: [validate, publish, publish-fips, chart, release-assets, attestation-assets, attestation-assets-fips, sbom-assets, sbom-assets-fips, publish-receipt]
+    needs: [validate, publish, publish-fips, chart, release-assets, lean-coffee-bundle, attestation-assets, attestation-assets-fips, sbom-assets, sbom-assets-fips, publish-receipt]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -837,28 +910,36 @@ jobs:
         run: sudo apt-get install --yes --no-install-recommends python3-yaml
       - name: Check published inventory, provenance, and plugin status
         env:
+          EXPECTED_PLUGIN: ${{ needs.lean-coffee-bundle.outputs.asset }}
+          EXPECTED_PLUGIN_SHA256: ${{ needs.lean-coffee-bundle.outputs.sha256 }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.validate.outputs.tag }}
           SOURCE: ${{ needs.validate.outputs.release_commit }}
           DIGEST: ${{ needs.publish.outputs.digest }}
           FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
         run: |
+          test -n "$EXPECTED_PLUGIN" && test -n "$EXPECTED_PLUGIN_SHA256" || exit 1
           scripts/verify-release-inventory.sh "$GITHUB_REPOSITORY" "$TAG" "$SOURCE" \
-            "$DIGEST" "$FIPS_DIGEST" "$SKOPEO_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+            "$DIGEST" "$FIPS_DIGEST" "$SKOPEO_IMAGE" "$RUNNER_TEMP/verified-plugin" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - name: Prepare Retro browser checks
+      - name: Prepare browser checks
         working-directory: web
         run: |
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium-headless-shell
-      - name: Exercise both verified Retro images
+      - name: Exercise native Retro and Lean Coffee on both verified images
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}
           FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
         run: |
+          plugin=("$RUNNER_TEMP/verified-plugin/"*.parley)
+          key="$RUNNER_TEMP/verified-plugin/parley-plugin-signing.pub"
+          if [ -f "$key" ]; then plugin+=("$key"); fi
           for digest in "$DIGEST" "$FIPS_DIGEST"; do
             scripts/tests/retro-image-smoke.sh "ghcr.io/${GITHUB_REPOSITORY,,}@$digest"
             echo "Native Retro passed on $digest" >> "$GITHUB_STEP_SUMMARY"
+            scripts/tests/coffee-smoke.sh "ghcr.io/${GITHUB_REPOSITORY,,}@$digest" "${plugin[@]}"
+            echo "Lean Coffee passed on $digest" >> "$GITHUB_STEP_SUMMARY"
           done
