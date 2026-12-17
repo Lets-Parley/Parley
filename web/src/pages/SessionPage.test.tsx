@@ -676,7 +676,7 @@ describe("SessionPage wiring", () => {
     const posted = vi.spyOn(MessagePort.prototype, "postMessage");
     renderApp(<SessionPage />);
     const frame = await screen.findByTitle("retro plugin panel");
-    expect(frame.getAttribute("src")).toBe("/plugin-ui/retro/1.0.0");
+    expect(frame.getAttribute("src")).toBe("/plugin-ui/retro/1.0.0?slot=room");
     expect(frame.className.split(/\s+/)).not.toContain("h-64");
     expect(frame.className.split(/\s+/)).toContain("h-full");
     expect(screen.getByLabelText(/retro room/i).className).toContain("h-[calc(100dvh-3.5rem)]");

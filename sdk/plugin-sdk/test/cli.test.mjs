@@ -28,6 +28,10 @@ test("scaffold writes a manifest at protocol 1 and verify accepts it", () => {
     const pkg = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     assert.equal(pkg.manifest, 1);
     assert.equal(pkg.kind, "plugin");
+    // The host draws the card around a panel, so the starter UI pads the page and adds no card of its own.
+    const ui = readFileSync(join(dir, "ui.js"), "utf8");
+    assert.match(ui, /document\.body\.style\.padding = "20px";/);
+    assert.doesNotMatch(ui, /parley-panel/);
     const built = run("build", dir);
     assert.equal(built.status, 0, built.stderr + built.stdout);
     const verified = run("verify", dir);

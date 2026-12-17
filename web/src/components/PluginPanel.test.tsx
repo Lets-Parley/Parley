@@ -66,6 +66,37 @@ describe("PluginPanel", () => {
     expect(pluginFramePath("a/b", "1.0")).toBe("/plugin-ui/a%2Fb/1.0");
   });
 
+  it("names the slot to the framed route only for a full room", () => {
+    for (const [slot, title] of [["toolbar", "toolbar"], ["nav", "nav"], ["export-menu", "export-menu"], ["panel", "panel"]] as const) {
+      const { unmount } = panel({ slot });
+      expect(screen.getByTitle(`retro plugin ${title}`).getAttribute("src")).toBe("/plugin-ui/retro/1.0.0");
+      unmount();
+    }
+    panel({ slot: "room" });
+    expect(screen.getByTitle("retro plugin panel").getAttribute("src")).toBe("/plugin-ui/retro/1.0.0?slot=room");
+  });
+
+  it("draws the panel and nav frames as full-width cards", () => {
+    for (const [slot, title] of [["panel", "panel"], ["nav", "nav"]] as const) {
+      const { unmount } = panel({ slot });
+      const frame = screen.getByTitle(`retro plugin ${title}`);
+      expect(frame.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-full", "rounded-(--tt-r-card)"]));
+      unmount();
+    }
+    // The room lays its children out in a wrapping row, where a section with no width shrinks to the frame's default 300px.
+    panel();
+    expect(screen.getByLabelText("retro panel").className.split(/\s+/)).toContain("w-full");
+  });
+
+  it("leaves a whole SDK button inside the toolbar and export frames, 44px on touch", () => {
+    for (const slot of ["toolbar", "export-menu"] as const) {
+      const { unmount } = panel({ slot });
+      // box-content puts the 1px border outside the 36px (h-9) a button needs.
+      expect(screen.getByTitle(`retro plugin ${slot}`).className.split(/\s+/)).toEqual(expect.arrayContaining(["box-content", "h-9", "pointer-coarse:h-11"]));
+      unmount();
+    }
+  });
+
   it("sandboxes toolbar and nav chrome without allow-same-origin", () => {
     panel({ slot: "toolbar" });
     const toolbar = screen.getByTitle("retro plugin toolbar");

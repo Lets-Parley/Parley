@@ -3,8 +3,9 @@
    Every token is prefixed `--tt-` and declared only under
    `[data-world="tabletop"]`, which every page root, the app shell, the admin
    frame, the dead end, the name gate and the toast region carry. The
-   `--color-*` tokens in tokens.css are a separate, older set and stay
-   untouched. Light/dark follows the same `<html data-theme>` switch as the
+   `--color-*` tokens in tokens.css repeat some of these values for plugin
+   frames and theme packs; change both together (DESIGN.md, "Public color
+   tokens"). Light/dark follows the same `<html data-theme>` switch as the
    rest of the app: pinned dark, or the system asking for dark while light is
    not pinned. */
 
