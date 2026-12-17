@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -180,6 +181,38 @@ func TestThePluginFrameInlinesTheUIBundle(t *testing.T) {
 	}
 	if !strings.Contains(body, "parleyBridgeReady") {
 		t.Fatalf("the frame document does not carry the bridge bootstrap:\n%s", body)
+	}
+}
+
+// A full-room frame stands on the page color, where a card shows; every other
+// slot is drawn inside a host card. The query picks between two literals and is
+// never written out, so anything but the exact word changes nothing.
+func TestThePluginFramePageColorFollowsTheSlotAndNeverEchoesIt(t *testing.T) {
+	srv, _ := pluginFrameServer(t, "window.parley.ready();")
+	const surface, page = "background:var(--color-surface,#fff);", "background:var(--color-felt,#f3f4f6);"
+
+	plainResp, plain := get(t, srv, "/plugin-ui/demo/1.0.0")
+	if !strings.Contains(plain, surface) || strings.Contains(plain, page) {
+		t.Fatalf("a frame with no slot is not drawn on the surface color:\n%s", plain)
+	}
+	roomResp, room := get(t, srv, "/plugin-ui/demo/1.0.0?slot=room")
+	if room != strings.Replace(plain, surface, page, 1) {
+		t.Fatalf("a room frame differs from a plain one by more than its page color:\n%s", room)
+	}
+	for _, h := range []string{"Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options", "Cache-Control", "Content-Type"} {
+		if roomResp.Header.Get(h) != plainResp.Header.Get(h) {
+			t.Fatalf("the slot changed %s: %q, want %q", h, roomResp.Header.Get(h), plainResp.Header.Get(h))
+		}
+	}
+	for _, slot := range []string{"", "panel", "Room", "room ", "rooms", "red;}</style><script>window.__evil=1</script>", "%s%d", "var(--color-felt)"} {
+		resp, body := get(t, srv, "/plugin-ui/demo/1.0.0?slot="+url.QueryEscape(slot))
+		if resp.StatusCode != http.StatusOK || body != plain {
+			t.Fatalf("slot %q changed the document (status %d):\n%s", slot, resp.StatusCode, body)
+		}
+	}
+	// The first value decides, as it does for every query this server reads.
+	if _, body := get(t, srv, "/plugin-ui/demo/1.0.0?slot=x&slot=room"); body != plain {
+		t.Fatalf("a repeated slot changed the document:\n%s", body)
 	}
 }
 

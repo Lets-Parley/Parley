@@ -135,14 +135,14 @@ const GROUNDS: ThemeToken[] = ["felt", "felt-deep", "surface", "surface-hi"];
 
 /**
  * The pairs a pack is held to. Not every combination of sixteen tokens — only
- * the ones the shipped UI actually renders, each measured against the WCAG
- * level its role requires. `UNGATED_TOKENS` names what this list leaves out.
+ * the ones a plugin or the page draws with these tokens, each measured against
+ * the WCAG level its role requires. `UNGATED_TOKENS` names what this list leaves out.
  */
 export const GATED_PAIRS: GatedPair[] = [
   ...(["ink", "ink-soft", "ink-faint"] as ThemeToken[]).flatMap((foreground) =>
     GROUNDS.map((background) => ({ foreground, background, required: 4.5 })),
   ),
-  // `accent-soft` and `brass` are grounds too: chips and the facilitator badge.
+  // `accent-soft` and `brass` are grounds too: selected rows and filled badges.
   { foreground: "ink", background: "accent-soft", required: 4.5 },
   { foreground: "accent-ink", background: "accent", required: 4.5 },
   { foreground: "accent-ink", background: "brass", required: 4.5 },

@@ -1175,7 +1175,7 @@
       "Don't fade, freeze, or time uniformly any motion that represents a physical thing.",
       "Don't drop below 12px text or below AA contrast in either theme.",
       "Don't dim with opacity; use the dim disc tokens.",
-      "Don't reach for the Maritime `--color-*` tokens or their Tailwind utilities in new work."
+      "Don't reach for the public `--color-*` tokens or their Tailwind utilities in new work."
     ]
   }
 }

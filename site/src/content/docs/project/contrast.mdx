@@ -31,9 +31,9 @@ and compute the WCAG 2.x relative-luminance ratio:
 The Storybook suite runs axe in a real browser against the components, in
 both themes. axe reads no non-text contrast and misses text drawn over the felt
 image, which is why those pairs are pinned from the tokens above rather than
-left to it. The older `--color-*` tokens are still gated by `lib/theme.ts` and
-`tokens.test.ts`, but the pages no longer draw from them, so they are not
-tabulated here.
+left to it. The `--color-*` tokens that plugin frames receive repeat values from
+the tables below, and `tokens.test.ts` checks both that they match and that
+their own pairs pass, so they are not tabulated here.
 
 The ratios below were computed from the token values in `tabletop.css` with the
 same formula, and rounded to two decimals. Where a pair is repeated across the

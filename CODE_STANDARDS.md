@@ -169,9 +169,11 @@ image build (TS6053).
 
 Every page draws from the Tabletop tokens: put `data-world="tabletop"` on the
 page root and use the `--tt-*` tokens from `web/src/tabletop.css`. Do not add
-`--tt-*` declarations outside that scope or change Maritime `--color-*` values
-for a Tabletop need; `tokens.test.ts` enforces both and gates every Tabletop
-text pair at AA. The phone breakpoint is a literal `max-width: 760px`, since
+`--tt-*` declarations outside that scope. The sixteen `--color-*` tokens are the
+public contract for plugin frames and theme packs: each repeats the value of one
+`--tt-*` token, so change both together. `tokens.test.ts` enforces both rules
+and gates every text pair at AA. The mapping is in DESIGN.md, "Public color
+tokens". The phone breakpoint is a literal `max-width: 760px`, since
 a custom property cannot sit in a media query. See DESIGN.md, "Adopting the
 Tabletop scope".
 

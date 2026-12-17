@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { THEME_TOKENS } from "./lib/theme";
+import { GATED_PAIRS, THEME_TOKENS, type ThemeToken } from "./lib/theme";
 
 // jsdom does not compute CSS custom properties, so this test reads the
 // stylesheet source directly and asserts on its text instead of on
@@ -274,7 +274,7 @@ describe("responsive tokens", () => {
  *
  * `line-strong` exists for exactly one reason: WCAG 2.2 AA 1.4.11 wants 3:1 on
  * the boundary that identifies a control, and `line` — a deliberately faint
- * hairline — measures 1.17–1.75 against the grounds those controls sit on. A
+ * hairline — measures 1.18–1.49 against the grounds those controls sit on. A
  * number that lives only in a commit message is a number nothing defends, and
  * the next person to warm up a surface by a few percent would take the token
  * under the floor with nothing going red.
@@ -411,8 +411,8 @@ describe("card wobble keyframes", () => {
 });
 
 /* --- Tabletop scope ---------------------------------------------------------
- * The redesign ships opt-in: `--tt-*` tokens exist only under
- * `[data-world="tabletop"]`, so an unmigrated page keeps every Maritime value.
+ * `--tt-*` tokens exist only under `[data-world="tabletop"]`, so `:root` cannot
+ * read them: the public `--color-*` tokens repeat their values as literals.
  */
 describe("tabletop scope", () => {
   const tt = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
@@ -423,27 +423,38 @@ describe("tabletop scope", () => {
     ':root:not([data-theme="light"]) [data-world="tabletop"]',
   );
 
-  // All sixteen Maritime theme tokens, hand-copied: [token, light, dark].
-  const MARITIME: [string, string, string][] = [
-    ["felt", "#E9E7E1", "#0E1726"], ["felt-deep", "#DBD8D0", "#0A101B"],
-    ["surface", "#F7F6F2", "#162032"], ["surface-hi", "#FFFFFF", "#1E2B3F"],
-    ["ink", "#12202F", "#E9E7E1"], ["ink-soft", "#46596B", "#A3B1C0"],
-    ["ink-faint", "#4F5D6A", "#8494A4"], ["line", "#C7C4BA", "#2A3648"],
-    ["line-strong", "#77746D", "#6D7A8A"], ["accent", "#1D4E6E", "#5FA8D3"],
-    ["accent-ink", "#F4F8FB", "#08131F"], ["accent-soft", "#D6E4EE", "#1C3247"],
-    ["brass", "#725411", "#D9AE54"], ["settled", "#5B3A63", "#C89BD1"],
-    ["go", "#266454", "#5FBFA6"], ["stop", "#AD2F23", "#EC786A"],
+  // The sixteen public color tokens, hand-copied: [token, Tabletop role, light, dark].
+  // The mapping is recorded in DESIGN.md, "Public color tokens".
+  const PUBLIC: [ThemeToken, string, string, string][] = [
+    ["felt", "ground", "#F3F4F6", "#101216"], ["felt-deep", "sunken", "#E6E8EC", "#0A0B0E"],
+    ["surface", "surface", "#FFFFFF", "#1A1D23"], ["surface-hi", "raised", "#FFFFFF", "#20242B"],
+    ["ink", "ink", "#14171F", "#F1F2F4"], ["ink-soft", "ink-soft", "#474F5E", "#B5BBC7"],
+    ["ink-faint", "ink-mute", "#5B6372", "#8D95A4"], ["line", "line", "#D3D7DE", "#2B303A"],
+    ["line-strong", "line-strong", "#767E8D", "#737C8C"], ["accent", "action", "#14171F", "#F1F2F4"],
+    ["accent-ink", "action-ink", "#FFFFFF", "#101216"], ["accent-soft", "sunken", "#E6E8EC", "#0A0B0E"],
+    ["brass", "signal-text", "#7A5200", "#F0B429"], ["settled", "ink", "#14171F", "#F1F2F4"],
+    ["go", "go", "#14594B", "#5FC9A8"], ["stop", "stop", "#B8301F", "#F0796A"],
   ];
 
-  it("pins every Maritime theme token", () => {
-    expect(MARITIME.map(([t]) => t)).toEqual([...THEME_TOKENS]);
+  it("pins every public color token", () => {
+    expect(PUBLIC.map(([t]) => t)).toEqual([...THEME_TOKENS]);
   });
 
-  it.each(MARITIME)("leaves --color-%s unchanged in light and both dark paths", (token, light, dark) => {
-    expect(tokenValue(rootBlock, `--color-${token}`)).toBe(light);
-    expect(tokenValue(darkAttrBlock, `--color-${token}`)).toBe(dark);
-    expect(tokenValue(darkMediaBlock, `--color-${token}`)).toBe(dark);
+  it.each(PUBLIC)("--color-%s carries --tt-%s in light and both dark paths", (token, role, light, dark) => {
+    for (const [pub, scoped, want] of [
+      [rootBlock, ttLight, light], [darkAttrBlock, ttDarkAttr, dark], [darkMediaBlock, ttDarkMedia, dark],
+    ]) {
+      expect(tokenValue(pub, `--color-${token}`)).toBe(want);
+      expect(tokenValue(scoped, `--tt-${role}`)).toBe(want);
+    }
   });
+
+  for (const [name, colors] of [["light", rootBlock], ["dark", darkAttrBlock]] as const) {
+    it.each(GATED_PAIRS)(`${name}: built-in $foreground on $background clears $required:1`, ({ foreground, background, required }) => {
+      const ratio = contrastRatio(tokenValue(colors, `--color-${foreground}`), tokenValue(colors, `--color-${background}`));
+      expect(ratio).toBeGreaterThanOrEqual(required);
+    });
+  }
 
   it("declares every tabletop token only inside the scope", () => {
     expect(css).not.toMatch(/--tt-[a-z0-9-]+\s*:/);

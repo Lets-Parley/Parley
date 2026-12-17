@@ -5,12 +5,12 @@
    Tabletop scope (tabletop.css, imported above, owns every `--tt-*` token and
    every component rule).
 
-   The `--color-*` palette below is the older "Maritime" set. The pages draw
-   from `--tt-*`, but these sixteen names stay declared in both themes because
-   they are a public contract: theme packs set them (`lib/theme.ts`), plugin
-   frames receive them (`lib/pluginBridge.ts`), and `tokens.test.ts` pins their
-   values. `felt` names the page ground here, not a card-table cloth. New work
-   uses `--tt-*`.
+   The sixteen `--color-*` names below are a public contract: plugin frames
+   receive them (`lib/pluginBridge.ts`) and theme packs set them
+   (`lib/theme.ts`). Each carries the value of one `--tt-*` token, repeated as a
+   literal because `:root` cannot read a scoped token; DESIGN.md, "Public color
+   tokens", records the mapping and `tokens.test.ts` holds both sides together.
+   `felt` is the page ground, never the green table. New work uses `--tt-*`.
 
    Theme resolution: the palette below is the light default. Dark applies when
    the system asks for it and the user has not pinned light, or when the user
@@ -22,29 +22,28 @@
      this, not our tokens. Without it the dark theme ships light chrome. */
   color-scheme: light;
 
-  /* Light: chart paper */
-  --color-felt:        #E9E7E1;
-  --color-felt-deep:   #DBD8D0;
-  --color-surface:     #F7F6F2;
+  --color-felt:        #F3F4F6;
+  --color-felt-deep:   #E6E8EC;
+  --color-surface:     #FFFFFF;
   --color-surface-hi:  #FFFFFF;
-  --color-ink:         #12202F;
-  --color-ink-soft:    #46596B;
-  --color-ink-faint:   #4F5D6A;
-  --color-line:        #C7C4BA;
+  --color-ink:         #14171F;
+  --color-ink-soft:    #474F5E;
+  --color-ink-faint:   #5B6372;
+  --color-line:        #D3D7DE;
   /* `line` is a hairline divider and is deliberately faint — but WCAG 2.2 AA
      1.4.11 wants 3:1 on the boundary that *identifies a control*, and a quiet
      button or an input has no other edge. `line-strong` is that boundary, and
-     nothing else: it clears 3.26:1 at worst against all four grounds in its
+     nothing else: it clears 3.33:1 at worst against all four grounds in its
      own theme. The margin over 3.0 is deliberate — a value sitting at 3.007
      passes today and drops under the floor the moment a surface is nudged. */
-  --color-line-strong: #77746D;
-  --color-accent:      #1D4E6E;
-  --color-accent-ink:  #F4F8FB;
-  --color-accent-soft: #D6E4EE;
-  --color-brass:       #725411;
-  --color-settled:     #5B3A63;
-  --color-go:          #266454;
-  --color-stop:        #AD2F23;
+  --color-line-strong: #767E8D;
+  --color-accent:      #14171F;
+  --color-accent-ink:  #FFFFFF;
+  --color-accent-soft: #E6E8EC;
+  --color-brass:       #7A5200;
+  --color-settled:     #14171F;
+  --color-go:          #14594B;
+  --color-stop:        #B8301F;
 
   --font-sans: "Geist Variable", -apple-system, "Segoe UI", sans-serif;
   --font-display: "Geist Variable", -apple-system, "Segoe UI", sans-serif;
@@ -74,26 +73,25 @@
   --safe-left: env(safe-area-inset-left, 0px);
 }
 
-/* Dark: night watch — deep navy hull, paper-warm text. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --color-felt:        #0E1726;
-    --color-felt-deep:   #0A101B;
-    --color-surface:     #162032;
-    --color-surface-hi:  #1E2B3F;
-    --color-ink:         #E9E7E1;
-    --color-ink-soft:    #A3B1C0;
-    --color-ink-faint:   #8494A4;
-    --color-line:        #2A3648;
-    --color-line-strong: #6D7A8A;
-    --color-accent:      #5FA8D3;
-    --color-accent-ink:  #08131F;
-    --color-accent-soft: #1C3247;
-    --color-brass:       #D9AE54;
-    --color-settled:     #C89BD1;
-    --color-go:          #5FBFA6;
-    --color-stop:        #EC786A;
+    --color-felt:        #101216;
+    --color-felt-deep:   #0A0B0E;
+    --color-surface:     #1A1D23;
+    --color-surface-hi:  #20242B;
+    --color-ink:         #F1F2F4;
+    --color-ink-soft:    #B5BBC7;
+    --color-ink-faint:   #8D95A4;
+    --color-line:        #2B303A;
+    --color-line-strong: #737C8C;
+    --color-accent:      #F1F2F4;
+    --color-accent-ink:  #101216;
+    --color-accent-soft: #0A0B0E;
+    --color-brass:       #F0B429;
+    --color-settled:     #F1F2F4;
+    --color-go:          #5FC9A8;
+    --color-stop:        #F0796A;
     --shadow-rest: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 8px rgb(0 0 0 / 0.3);
     --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.45), 0 12px 28px rgb(0 0 0 / 0.4);
     --shadow-well: inset 0 2px 6px rgb(0 0 0 / 0.45);
@@ -102,22 +100,22 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-felt:        #0E1726;
-  --color-felt-deep:   #0A101B;
-  --color-surface:     #162032;
-  --color-surface-hi:  #1E2B3F;
-  --color-ink:         #E9E7E1;
-  --color-ink-soft:    #A3B1C0;
-  --color-ink-faint:   #8494A4;
-  --color-line:        #2A3648;
-  --color-line-strong: #6D7A8A;
-  --color-accent:      #5FA8D3;
-  --color-accent-ink:  #08131F;
-  --color-accent-soft: #1C3247;
-  --color-brass:       #D9AE54;
-  --color-settled:     #C89BD1;
-  --color-go:          #5FBFA6;
-  --color-stop:        #EC786A;
+  --color-felt:        #101216;
+  --color-felt-deep:   #0A0B0E;
+  --color-surface:     #1A1D23;
+  --color-surface-hi:  #20242B;
+  --color-ink:         #F1F2F4;
+  --color-ink-soft:    #B5BBC7;
+  --color-ink-faint:   #8D95A4;
+  --color-line:        #2B303A;
+  --color-line-strong: #737C8C;
+  --color-accent:      #F1F2F4;
+  --color-accent-ink:  #101216;
+  --color-accent-soft: #0A0B0E;
+  --color-brass:       #F0B429;
+  --color-settled:     #F1F2F4;
+  --color-go:          #5FC9A8;
+  --color-stop:        #F0796A;
   --shadow-rest: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 8px rgb(0 0 0 / 0.3);
   --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.45), 0 12px 28px rgb(0 0 0 / 0.4);
   --shadow-well: inset 0 2px 6px rgb(0 0 0 / 0.45);
@@ -181,7 +179,7 @@ body {
    around the invisible target reads as a box around nothing. */
 .pill-hit:focus-visible { outline: none; }
 .pill-hit:focus-visible > .pill-face {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--tt-focus, var(--color-accent));
   outline-offset: 2px;
 }
 /* Fields already carry a border — hug it. */
@@ -191,10 +189,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 
 /* The parts we did not draw still carry the design. Selection, the caret, the
    placeholder and the scrollbar all ship with a UA default that belongs to no
-   palette; on chart paper an OS-blue selection is the loudest thing on screen. */
+   palette. Selection inverts: `accent-soft` is too close to the page ground to
+   show. The Tabletop scope sets its own. */
 ::selection {
-  background: var(--color-accent-soft);
-  color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-felt);
 }
 ::placeholder {
   color: var(--color-ink-faint);

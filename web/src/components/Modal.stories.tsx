@@ -8,8 +8,8 @@ const tabletop: Decorator = (Story) => (
   </div>
 );
 
-/** The computed corner and border prove which look applied: Maritime is a
- *  20px panel with a 1px line, Tabletop a 16px dialog with none. */
+/** The computed corner and border prove which look applied: outside the
+ *  Tabletop scope a 20px panel with a 1px line, inside it a 16px dialog with none. */
 const looks = (radius: string, border: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
   const dialog = canvasElement.ownerDocument.querySelector("dialog")!;
   const s = getComputedStyle(dialog);

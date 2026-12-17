@@ -17,7 +17,7 @@ import {
  *
  * Two rules for anything added here: nothing that collides with the deck (☕ is
  * a card value, so drink glyphs are out — a flying emoji must never read as
- * somebody's vote), and it has to read against `--color-felt-deep`.
+ * somebody's vote), and it has to read against `--tt-felt-deep`.
  */
 export const PILE_ON_EMOJI = [
   "😤", "😠", "🙄", "🤨", "😒", "🤦", "🥱",
