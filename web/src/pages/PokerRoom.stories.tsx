@@ -6,8 +6,7 @@ import { PokerRoom } from "./PokerRoom";
 import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
-import { useEffect, useState, type ComponentProps } from "react";
-import { flushSync } from "react-dom";
+import { useEffect, useLayoutEffect, useState, type ComponentProps } from "react";
 import { dialogLeads, edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, leadsNow, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
@@ -898,15 +897,23 @@ export const LeadKeepSplitDeal: Story = {
   },
 };
 
+/** Tells `framesAfter` the harness has committed an env, from a layout effect: the update stays in the default lane, as a socket
+ *  message does, so passive effects still run after it and a frame can be drawn before them. */
+function useCommitted(env: unknown) {
+  useLayoutEffect(() => {
+    (window as unknown as { envCommitted?: () => void }).envCommitted?.();
+  }, [env]);
+}
+
 /** Ending the session while a queued Deal leads at 1440: no frame paints two edges as the queue crossfades out and the summary's Download CSV comes in (#1315). */
 function EndsLater(props: ComponentProps<typeof PokerRoom>) {
   const [e, setEnv] = useState(props.env);
   useEffect(() => {
     const w = window as unknown as { endRoom?: () => void; reopenRoom?: () => void };
-    // Committed before they return, so a frame sampled after the call is a frame of the new room, never the old one.
-    w.endRoom = () => flushSync(() => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: new Date().toISOString() })));
-    w.reopenRoom = () => flushSync(() => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: null })));
+    w.endRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: new Date().toISOString() }));
+    w.reopenRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: null }));
   }, []);
+  useCommitted(e);
   return <PokerRoom {...props} env={e} />;
 }
 export const LeadEndWhileDealLeads: Story = {
@@ -1188,10 +1195,24 @@ const pendingSave = (theme: "light" | "dark"): Story => ({
 export const LeadSavePending = pendingSave("light");
 export const LeadSavePendingDark = pendingSave("dark");
 
-/** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. `act` must commit its
- *  change before it returns (flushSync): a frame sampled before the commit is the room as it was, not an exit frame. */
+/** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. Sampling starts when the
+ *  harness signals its commit (useCommitted), so the first frame is the first one drawn with the new room, and passive effects
+ *  have run only if the browser ran them before drawing: a lead missing until an effect runs is seen, as it is on screen. */
 async function framesAfter(act: () => void, ms: number) {
   const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean; leads: string[] }[] = [];
+  const w = window as unknown as { envCommitted?: () => void };
+  let timer: ReturnType<typeof setTimeout>;
+  const committed = new Promise<void>((resolve, reject) => {
+    w.envCommitted = resolve;
+    timer = setTimeout(() => reject(new Error("the room never committed after act")), 4000);
+  });
+  try {
+    act();
+    await committed;
+  } finally {
+    clearTimeout(timer!);
+    w.envCommitted = undefined;
+  }
   await new Promise<void>((done) => {
     const t0 = performance.now();
     const tick = () => {
@@ -1203,11 +1224,6 @@ async function framesAfter(act: () => void, ms: number) {
       if (performance.now() - t0 < ms) requestAnimationFrame(tick);
       else done();
     };
-    const changed = new MutationObserver(() => {});
-    changed.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
-    act();
-    if (changed.takeRecords().length === 0) throw new Error("act changed nothing before it returned: its frames would be the old room's");
-    changed.disconnect();
     requestAnimationFrame(tick);
   });
   return frames;
@@ -1291,8 +1307,9 @@ export const LeadSplitDoneQueueDealsPhone: Story = {
 function RevealsLater(props: ComponentProps<typeof PokerRoom>) {
   const [e, setEnv] = useState(props.env);
   useEffect(() => {
-    (window as unknown as { revealRoom?: () => void }).revealRoom = () => flushSync(() => setEnv(tableEnv("revealed")));
+    (window as unknown as { revealRoom?: () => void }).revealRoom = () => setEnv(tableEnv("revealed"));
   }, []);
+  useCommitted(e);
   return <PokerRoom {...props} env={e} />;
 }
 export const LeadRevealDockPhone: Story = {
@@ -1334,8 +1351,9 @@ export const RevealByKeyDockPhone: Story = {
 function DealsLater(props: ComponentProps<typeof PokerRoom>) {
   const [e, setEnv] = useState(props.env);
   useEffect(() => {
-    (window as unknown as { dealRoom?: () => void }).dealRoom = () => flushSync(() => setEnv(tableEnv("voting")));
+    (window as unknown as { dealRoom?: () => void }).dealRoom = () => setEnv(tableEnv("voting"));
   }, []);
+  useCommitted(e);
   return <PokerRoom {...props} env={e} />;
 }
 export const LeadFirstDealPhone: Story = {
