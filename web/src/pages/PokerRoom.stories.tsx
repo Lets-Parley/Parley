@@ -7,6 +7,7 @@ import { AppShell } from "../components/AppShell";
 import { ToastProvider } from "../lib/ui";
 import type { Envelope } from "../lib/api";
 import { useEffect, useState, type ComponentProps } from "react";
+import { flushSync } from "react-dom";
 import { dialogLeads, edgedControls, edgesAfterDismiss, entersWithMotion, firstFrame, leadsNow, pressEscape, focusKeepsEdge, oneEdge, oneLeadEveryFrame, oneLeadPainted, paintedNow, probe, type Painted } from "../test/oneEdge";
 
 const now = new Date().toISOString();
@@ -678,7 +679,9 @@ const confirms = (round: Round, viewport: string, theme: string, open: RegExp, a
     await oneEdge(document.body, action, [/Close/, /Keep/, action]);
     // The dialog still enters with motion, not a pop-in.
     await pressEscape();
-    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    // Gone from the page, not only closed: Escape closes the dialog now and its close event unmounts it a task later, and an
+    // opener clicked in between is undone by that event.
+    await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await entersWithMotion(() => userEvent.click(within(canvasElement).getByRole("button", { name: open })), "dialog[data-modal][open]");
   },
 });
@@ -900,8 +903,9 @@ function EndsLater(props: ComponentProps<typeof PokerRoom>) {
   const [e, setEnv] = useState(props.env);
   useEffect(() => {
     const w = window as unknown as { endRoom?: () => void; reopenRoom?: () => void };
-    w.endRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: new Date().toISOString() }));
-    w.reopenRoom = () => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: null }));
+    // Committed before they return, so a frame sampled after the call is a frame of the new room, never the old one.
+    w.endRoom = () => flushSync(() => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: new Date().toISOString() })));
+    w.reopenRoom = () => flushSync(() => setEnv((was) => ({ ...was, version: was.version + 1, endedAt: null })));
   }, []);
   return <PokerRoom {...props} env={e} />;
 }
@@ -1184,7 +1188,8 @@ const pendingSave = (theme: "light" | "dark"): Story => ({
 export const LeadSavePending = pendingSave("light");
 export const LeadSavePendingDark = pendingSave("dark");
 
-/** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. */
+/** Every frame for `ms` after `act`: the edges painted, and the queue ghost's transform if one is up. `act` must commit its
+ *  change before it returns (flushSync): a frame sampled before the commit is the room as it was, not an exit frame. */
 async function framesAfter(act: () => void, ms: number) {
   const frames: { painted: Painted[]; ghost: string | null; dialog: Painted[] | null; queue: string | null; docked: boolean; leaving: boolean; leads: string[] }[] = [];
   await new Promise<void>((done) => {
@@ -1198,7 +1203,11 @@ async function framesAfter(act: () => void, ms: number) {
       if (performance.now() - t0 < ms) requestAnimationFrame(tick);
       else done();
     };
+    const changed = new MutationObserver(() => {});
+    changed.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
     act();
+    if (changed.takeRecords().length === 0) throw new Error("act changed nothing before it returned: its frames would be the old room's");
+    changed.disconnect();
     requestAnimationFrame(tick);
   });
   return frames;
@@ -1282,7 +1291,7 @@ export const LeadSplitDoneQueueDealsPhone: Story = {
 function RevealsLater(props: ComponentProps<typeof PokerRoom>) {
   const [e, setEnv] = useState(props.env);
   useEffect(() => {
-    (window as unknown as { revealRoom?: () => void }).revealRoom = () => setEnv(tableEnv("revealed"));
+    (window as unknown as { revealRoom?: () => void }).revealRoom = () => flushSync(() => setEnv(tableEnv("revealed")));
   }, []);
   return <PokerRoom {...props} env={e} />;
 }
@@ -1325,7 +1334,7 @@ export const RevealByKeyDockPhone: Story = {
 function DealsLater(props: ComponentProps<typeof PokerRoom>) {
   const [e, setEnv] = useState(props.env);
   useEffect(() => {
-    (window as unknown as { dealRoom?: () => void }).dealRoom = () => setEnv(tableEnv("voting"));
+    (window as unknown as { dealRoom?: () => void }).dealRoom = () => flushSync(() => setEnv(tableEnv("voting")));
   }, []);
   return <PokerRoom {...props} env={e} />;
 }
