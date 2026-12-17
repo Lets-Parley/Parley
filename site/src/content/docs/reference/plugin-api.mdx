@@ -626,17 +626,43 @@ stored in the viewer's browser replaces them.
 | `ink`, `ink-soft`, `ink-faint` | Text: primary, secondary, and captions or placeholders |
 | `line` | Decorative dividers and panel edges. Too faint to be the only edge of a control |
 | `line-strong` | The border of a control |
-| `accent`, `accent-ink` | The fill of a primary button and the text on it. The accent is near-black in light and near-white in dark, not a hue |
-| `accent-soft` | The background of a selected row or chip, with `ink` text |
-| `brass` | Marigold as text: something that is about the viewer, or happening now |
-| `settled` | An agreed result. It is the same color as `ink` |
-| `go`, `stop` | Success, and errors or destructive actions, as text or as a fill under `accent-ink` |
+| `accent`, `accent-ink` | The fill of a primary button and the text on it. The accent is near-black in light and near-white in dark, not a hue, so it does not mark a link or a selected item |
+| `accent-soft` | The fill of a selected row or chip, with `ink` text. By default it is the same color as `felt-deep`, so the fill alone looks like a quiet or disabled control |
+| `brass` | Text about the viewer, or about something happening now. Brown in light, marigold in dark |
+| `settled` | An agreed result. The same color as `ink` by default; a theme pack can set it apart |
+| `go` | Success, as text or as a fill under `accent-ink` |
+| `stop` | Errors and destructive actions, as text and edges. A button filled with it does not match the app's destructive button in dark |
+
+Three states need more than a color:
+
+- **Selected.** Add an inset ring to a chip, `box-shadow: inset 0 0 0 2px var(--color-ink)`, and bold text to a row. Never fill a selected item with `accent`: that is a primary button.
+- **Links.** Use `ink` text with an underline in `line-strong`.
+- **Focus.** Every control needs a visible ring. The SDK classes draw one.
 
 `sdk/plugin-ui/parley.css` offers three classes built on them: `parley-panel`,
 `parley-btn` and `parley-input`, shaped like the app's own cards, buttons and
 fields. Only colors are sent to the frame: fonts, corner radii and shadows are
-not. The frame cannot load a stylesheet, so create
-a `<style>` element from your script, or set styles inline.
+not. The frame cannot load a stylesheet, so create a `<style>` element from your
+script, or set styles inline. Put your own rules after the SDK's: any class of
+yours then overrides them, hover, focus and disabled states included.
+
+What the host draws around the frame depends on the slot:
+
+- **`room`**: the frame is the whole page, on the page color. Use `parley-panel` for the cards in it.
+- **`panel` and `nav`**: the host already draws the card. Do not add a `parley-panel`, which would be a card in a card; give your content 20px of padding. A `nav` frame is 96px tall, so keep it to a line or two.
+- **`toolbar` and `export-menu`**: the frame holds one control, 36px tall, or 44px on a touch screen. Make the button `display: block` and as wide as the frame. The frame cuts off a ring drawn outside the button, so draw it inside: `outline: 2px solid var(--color-accent-ink); outline-offset: -4px`.
+
+:::note[If your plugin was built against the earlier colors]
+The token and class names are the same, but what they draw has changed:
+
+- `accent` was blue and is now near-black or near-white. A link marked only by that color no longer looks like a link, so underline it. `settled` was purple and is now the color of `ink`.
+- `parley-panel` has 20px of padding, 12px corners and no shadow. It and `parley-input` are now `box-sizing: border-box`, so a width you set includes padding and border.
+- `parley-btn` and `parley-input` are 36px tall with 14px text, semibold on buttons. Buttons are 44px tall on a touch screen.
+- Buttons have hover and press styles, and buttons and inputs have focus and disabled styles.
+- A `room` frame starts on the page color instead of the card color, and a `panel` frame is as wide as the room's layout.
+
+`parley.css` is copied into your bundle, so the class changes reach you when you copy the new file. The token values and the frame changes apply as soon as the server is upgraded.
+:::
 
 ### What the frame cannot do
 

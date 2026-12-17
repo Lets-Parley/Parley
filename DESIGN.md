@@ -253,7 +253,7 @@ components:
 
 # Design System: Parley (Tabletop)
 
-Recorded from the shipped app under `web/src`: `tabletop.css` (tokens and every component rule), `tokens.css` (base layer, keyframes, the retained Maritime tokens), `lib/ui.tsx`, `lib/motionPreference.ts`, `lib/motion/`, the components and pages, and the Storybook stories. Values here are the light theme unless a dark value is named; frontmatter keys prefixed `dark-` are the dark theme's overrides.
+Recorded from the shipped app under `web/src`: `tabletop.css` (tokens and every component rule), `tokens.css` (base layer, keyframes, the public color tokens), `lib/ui.tsx`, `lib/motionPreference.ts`, `lib/motion/`, the components and pages, and the Storybook stories. Values here are the light theme unless a dark value is named; frontmatter keys prefixed `dark-` are the dark theme's overrides.
 
 Named Rules and Words on screen are the target. Where shipped code differs, the code is the defect.
 

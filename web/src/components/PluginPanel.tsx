@@ -155,7 +155,7 @@ export function PluginPanel({
         key={attempt}
         ref={frame}
         title={frameTitle(name, slot)}
-        src={pluginFramePath(name, version)}
+        src={pluginFramePath(name, version, room)}
         sandbox={PLUGIN_SANDBOX}
         // referrerPolicy keeps the room URL out of a frame that has no
         // business knowing which room it is in beyond what the bridge tells it.
@@ -183,22 +183,23 @@ function frameTitle(name: string, slot: PluginSlot): string {
 }
 
 function chromeClass(slot: PluginSlot): string {
-  if (slot === "panel") return "mt-6";
+  if (slot === "panel") return "mt-6 w-full";
   if (slot === "nav") return "mt-3";
   return "shrink-0";
 }
 
+/** box-content keeps the border outside, so a 36px button (44px on touch) fits whole. */
 function frameClass(slot: PluginSlot): string {
   if (slot === "room") return "min-h-0 h-full w-full";
-  if (slot === "toolbar") return "h-9 w-9 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
-  if (slot === "nav") return "h-24 w-full rounded-lg border border-(color:--tt-line) bg-(--tt-surface)";
-  if (slot === "export-menu") return "h-9 w-28 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
-  return "h-64 w-full rounded-lg border border-(color:--tt-line) bg-(--tt-surface)";
+  if (slot === "toolbar") return "box-content h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
+  if (slot === "nav") return "h-24 w-full rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface)";
+  if (slot === "export-menu") return "box-content h-9 w-28 pointer-coarse:h-11 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
+  return "h-64 w-full rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface)";
 }
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div role="status" className="mt-2 rounded-lg border border-(color:--tt-line) bg-(--tt-surface) p-4 text-sm text-(color:--tt-ink-soft)">
+    <div role="status" className="mt-2 rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface) p-4 text-sm text-(color:--tt-ink-soft)">
       <p className="font-medium text-(color:--tt-ink)">{title}</p>
       {children}
     </div>

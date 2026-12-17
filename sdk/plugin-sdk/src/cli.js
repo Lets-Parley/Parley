@@ -162,7 +162,7 @@ module.exports = { on_session_state: on_session_state, on_session_action: on_ses
   );
   writeFileSync(
     join(root, "ui.js"),
-    `document.body.className = "parley-panel";
+    `document.body.style.padding = "20px";
 document.body.textContent = "example plugin";
 `,
   );
