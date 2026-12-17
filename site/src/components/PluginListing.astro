@@ -12,14 +12,16 @@ const { slug } = Astro.props;
 const selected = slug ? listings.filter(({ manifest }) => manifest.name === slug) : listings;
 if (slug && selected.length !== 1) throw new Error(`Expected one listing for ${slug}`);
 ---
-{selected.map(({ manifest, publisher, origin, availability, summary, preview }) => {
+{selected.map(({ manifest, publisher, origin, prebuilt, summary, preview }) => {
   const { name, version, kinds, capabilities } = manifest;
   const title = kinds.find(item => item.kind === name)?.display;
   if (!title || !version) throw new Error(`Incomplete plugin manifest for ${name}`);
   const byline = `${origin} · ${publisher} · v${version}`;
   const id = `${name}@${version}`;
+  const availability = prebuilt ? "Signed prebuilt bundle available" : "Available from source";
+  const availabilityType = prebuilt ? "prebuilt" : "source";
   return slug ? (
-    <div data-plugin={id}>
+    <div data-plugin={id} data-availability={availabilityType}>
       <strong>{byline}</strong> · {availability}
       <Screenshot {...preview} width={1064} eager />
       <p><strong>Requested permissions</strong></p>
@@ -32,7 +34,7 @@ if (slug && selected.length !== 1) throw new Error(`Expected one listing for ${s
       </ul>
     </div>
   ) : (
-    <a class="plugin-card" data-plugin={id} href={`/plugins/${name}/`} aria-label={`View ${title} plugin`}>
+    <a class="plugin-card" data-plugin={id} data-availability={availabilityType} href={`/plugins/${name}/`} aria-label={`View ${title} plugin`}>
       <Screenshot {...preview} width={532} eager />
       <div class="info">
         <small>{byline}</small>

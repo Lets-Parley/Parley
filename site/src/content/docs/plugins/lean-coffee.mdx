@@ -1,9 +1,10 @@
 ---
 title: Lean Coffee
-description: Preview Parley’s discussion room plugin, check its permissions and get the source.
+description: Preview Parley’s discussion room plugin, review its permissions, and get the bundle or source.
 ---
 
 import PluginListing from "../../../components/PluginListing.astro";
+import PluginDownload from "../../../components/PluginDownload.astro";
 
 Start without an agenda. Everyone proposes topics and votes. The facilitator
 runs timed discussions and uses a group check to decide whether to extend
@@ -17,16 +18,12 @@ to free shared storage. [Read the meeting guide](/features/lean-coffee/).
 
 ## Get Lean Coffee
 
-**Compatibility** — Tested with [Parley bcea12e3](https://github.com/Lets-Parley/Parley/commit/bcea12e3fafd771a44ad4e9e33f08c621f6fc9f8).
-Installation requires OIDC and an org admin. Only one organization per instance
-can register the Lean Coffee room type.
+<PluginDownload slug="lean-coffee" />
 
-- [Download the tested source ZIP](https://github.com/Lets-Parley/Parley/archive/bcea12e3fafd771a44ad4e9e33f08c621f6fc9f8.zip).
-  The archive includes the whole repository because the build uses the shared SDK and styles.
-  Follow the [build and signing instructions](https://github.com/Lets-Parley/Parley/tree/main/plugins/lean-coffee#build-and-test).
-- For a prebuilt bundle, check [Parley releases](https://github.com/Lets-Parley/Parley/releases)
-  for a signed Lean Coffee `.parley` asset. Only upload a verified bundle to your
-  instance’s catalog. [Follow the admin installation guide](/operations/plugins/#lean-coffee).
+Installation requires an OIDC-enabled Parley instance. A default-org admin
+uploads the bundle to the instance catalog. An admin of the org that will host
+the meetings reviews the permissions and installs it. Lean Coffee can register
+its room type in one org per instance. [Follow the admin installation guide](/operations/plugins/#lean-coffee).
 
 ## Version history
 
