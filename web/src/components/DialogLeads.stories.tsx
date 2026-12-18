@@ -141,7 +141,7 @@ export const NewRoomPhone: Story = { render: newRoomRender, ...newRoom[0] };
 export const NewRoomWide: Story = { render: newRoomRender, ...newRoom[1] };
 
 const room = { id: "s1", kind: "poker", title: "Sprint 34 planning" } as SessionSummary;
-const manageRender = () => <RoomManageModal org="acme" slug="platform-team" room={room} onClose={() => {}} onChanged={() => {}} onError={() => {}} />;
+const manageRender = () => <RoomManageModal org="acme" slug="platform-team" room={room} busy={false} runWrite={(write) => write()} onClose={() => {}} onChanged={() => {}} onError={() => {}} />;
 const manage = dialogLeads(/^Rename$/);
 export const ManageRoomPhone: Story = { render: manageRender, ...manage[0] };
 export const ManageRoomWide: Story = { render: manageRender, ...manage[1] };

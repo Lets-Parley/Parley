@@ -1461,6 +1461,88 @@ describe("SpacePage room admin", () => {
     ]);
   });
 
+  it("sends one rename while pending and allows retry after a refusal", async () => {
+    view = owned;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
+
+    const dialog = screen.getByRole("dialog");
+    const field = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Room name" });
+    const rename = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Rename" });
+    const form = rename.form;
+    if (!form) throw new Error("Rename button must submit a form");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Sprint 13 grooming");
+
+    let refuseRename!: (reason: Error) => void;
+    const pending = new Promise<never>((_, reject) => { refuseRename = reject; });
+    vi.mocked(api).mockImplementationOnce(() => pending);
+    const writes = () => calls().filter(([method, path]) =>
+      method === "PATCH" && path === "/api/orgs/acme/spaces/platform-team/sessions/s4",
+    );
+
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(writes()).toHaveLength(1);
+    expect(rename.disabled).toBe(true);
+
+    await act(async () => {
+      refuseRename(new ApiError(409, "That title was refused"));
+    });
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("That title was refused");
+    expect(field.value).toBe("Sprint 13 grooming");
+    expect(rename.disabled).toBe(false);
+    await userEvent.click(rename);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes()).toHaveLength(2);
+  });
+
+  it("holds a pending rename across reopening and keeps a newer room dialog open", async () => {
+    view = owned;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+
+    async function openRoom(name: RegExp) {
+      await userEvent.click(await screen.findByRole("button", { name }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
+      return screen.getByRole("dialog");
+    }
+
+    const first = await openRoom(/^Actions for Pokerful planning/);
+    const firstTitle = within(first).getByRole("textbox", { name: "Room name" });
+    await userEvent.clear(firstTitle);
+    await userEvent.type(firstTitle, "New planning title");
+    let confirmRename!: () => void;
+    const pending = new Promise<void>((resolve) => { confirmRename = resolve; });
+    vi.mocked(api).mockImplementationOnce(() => pending);
+    const writes = () => calls().filter(([method, path]) =>
+      method === "PATCH" && path === "/api/orgs/acme/spaces/platform-team/sessions/s4",
+    );
+    await userEvent.click(within(first).getByRole("button", { name: "Rename" }));
+    expect(writes()).toHaveLength(1);
+    await userEvent.click(within(first).getByRole("button", { name: "Close" }));
+
+    const reopened = await openRoom(/^Actions for Pokerful planning/);
+    const reopenedTitle = within(reopened).getByRole("textbox", { name: "Room name" });
+    await userEvent.clear(reopenedTitle);
+    await userEvent.type(reopenedTitle, "Another planning title");
+    const rename = within(reopened).getByRole<HTMLButtonElement>("button", { name: "Rename" });
+    const form = rename.form;
+    if (!form) throw new Error("Rename button must submit a form");
+    fireEvent.submit(form);
+    expect(writes()).toHaveLength(1);
+    expect(rename.disabled).toBe(true);
+    expect(within(reopened).getByRole<HTMLButtonElement>("button", { name: "Delete this room…" }).disabled).toBe(true);
+    await userEvent.click(within(reopened).getByRole("button", { name: "Close" }));
+
+    const newer = await openRoom(/^Actions for Sprint 12 grooming/);
+    await act(async () => { confirmRename(); });
+    expect(await screen.findByText("Room renamed")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Rename or delete Sprint 12 grooming" })).toBe(newer);
+  });
+
   it("deletes one room behind a second click, and says who it affects", async () => {
     view = owned;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
