@@ -4,6 +4,7 @@ import type { Person } from "../lib/api";
 import type { ReceivedReaction } from "../lib/useSession";
 import { StandupCircle } from "./StandupCircle";
 import { ThrowsProvider } from "./Throws";
+import { loadThrowEngine } from "../lib/motion/engine";
 
 const CAST: Person[] = [
   { userId: "carrie", name: "Carrie", avatarHue: 200, spectator: false, acceptsThrows: true },
@@ -37,6 +38,8 @@ function Standup({ script, reduce = false }: { script: Script; reduce?: boolean 
 }
 
 const meta = {
+  // The engine is its own chunk: a story starts with it loaded, as a settled room has it.
+  loaders: [loadThrowEngine],
   component: Standup,
   // The seat is named for the person ("Kyle, Ready"); axe reads the face's aria-hidden initials as a visible label.
   parameters: { layout: "fullscreen", a11y: { config: { rules: [{ id: "label-content-name-mismatch", enabled: false }] } } },

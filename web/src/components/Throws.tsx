@@ -5,7 +5,9 @@ import { REACTION_TTL_MS, type ReactionFeed, type ReceivedReaction } from "../li
 import { useMotionPreference } from "../lib/motionPreference";
 import { useMediaQuery } from "../lib/ui";
 import { motionReduced } from "../lib/motion";
-import { DISC, addDisc, advance, paintAt, createWorld, squashFor, type Disc, type Head } from "../lib/motion/throw";
+import type { Disc, Head } from "../lib/motion/throw";
+import { DISC, addStill, advance, createWorld, paintAt } from "../lib/motion/still";
+import { loadThrowEngine, throwEngine } from "../lib/motion/engine";
 import { ThrowsContext, fullName, firstName, useThrows, type Throws } from "../lib/throws";
 import { Avatar } from "./Avatar";
 import { TableIcon } from "./TableIcon";
@@ -66,6 +68,11 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
     }
   });
   const [lastEmote, setLastEmote] = useState<SeatEmote | null>(null);
+  // Fetched while the room settles, not on the first throw; reduced motion never needs it.
+  const { reduced } = useMotionPreference();
+  useEffect(() => {
+    if (throwsOn && !reduced) void loadThrowEngine();
+  }, [throwsOn, reduced]);
   // Confirmations go straight to the stage's queue, never through state a render could coalesce.
   const speaker = useRef<((text: string) => void) | null>(null);
   const confirm = useCallback((text: string) => speaker.current?.(text), []);
@@ -333,14 +340,28 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
   // New reactions wait here until their seats are on screen: a roster that has
   // not committed yet (a catch-up after a reconnect) never drops or places one.
   const pending = useRef<ReceivedReaction[]>([]);
+  /** Events that waited on the engine load: never aged out by REACTION_TTL_MS. */
+  const waited = useRef(new WeakSet<ReceivedReaction>());
+  const alive = useRef(true);
   const spawnRef = useRef<(frame: Reader) => Shown[]>(() => []);
   spawnRef.current = (frame) => {
     const cur = live.current;
     const added: Shown[] = [];
     if (!cur) return added;
     pending.current = pending.current.filter((r) => {
+      const still = reduced || motionReduced();
+      // A moving disc waits for the engine; throws switched off meanwhile cancel it, self reactions still show.
+      const engine = throwEngine.mod;
+      if (!still && !engine && !throwEngine.failed) {
+        if (cur.throwsOn === false && r.from !== r.to) return false;
+        waited.current.add(r);
+        void loadThrowEngine().then(() => {
+          if (alive.current && !raf.current) raf.current = requestAnimationFrame(loopRef.current);
+        });
+        return true;
+      }
       // Past its lifetime an event is dropped, however late its seat arrives.
-      if (Date.now() - r.at > REACTION_TTL_MS) return false;
+      if (!waited.current.has(r) && Date.now() - r.at > REACTION_TTL_MS) return false;
       const head = frame.measure(r.to), sender = frame.measure(r.from), from = sender ?? head;
       // Only a missing target is waited for; a thrower with no seat is placed now.
       if (!head || !from) return true;
@@ -349,11 +370,12 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       const flights = world.current.discs.filter((d) => d.mode === "air" && !d.landed).length;
       // Reduced motion is shown whole in its slot, held, then gone; Calm (not you), overflow and a thrower with no seat on
       // screen land asleep and roll off like the rest.
-      const how = reduced || motionReduced() ? "still" : (calm && !involvesMe) || flights >= MAX_FLIGHTS || (!sender && r.from !== r.to) ? "place" : "fly";
-      const disc = addDisc(world.current, { id: r.id, from: r.from, to: r.to, emote: r.emote }, head, from, how);
+      const how = still || !engine ? "still" : (calm && !involvesMe) || flights >= MAX_FLIGHTS || (!sender && r.from !== r.to) ? "place" : "fly";
+      const ev = { id: r.id, from: r.from, to: r.to, emote: r.emote };
+      const disc = how === "still" ? addStill(world.current, ev, head) : engine!.addDisc(world.current, ev, head, from, how);
       heads.current.set(disc, { cx: head.cx, cy: head.cy });
       if (how === "fly" && r.from !== r.to) fx.current.push({ id: r.from, kind: "kick", t0: performance.now(), amt: 0, dir: Math.sign(disc.vx) || 1 });
-      added.push({ disc, emote: r.emote, chip: (reduced || motionReduced()) && r.from !== r.to ? cur.people.get(r.from) ?? null : null, back: false });
+      added.push({ disc, emote: r.emote, chip: how === "still" && r.from !== r.to ? cur.people.get(r.from) ?? null : null, back: false });
       return false;
     });
     return added;
@@ -396,7 +418,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       if (back.current) back.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${Math.max(0, innerHeight - fall)}px ${f.left + k}px)`;
     }
     // Fixed 60Hz steps whatever the display rate, painted between the last two.
-    const a = (blend.current = advance(w, clock.current, now));
+    const a = (blend.current = advance(w, clock.current, now, throwEngine.mod?.stepWorld));
     let gone = false, fell = false;
     for (const d of [...heads.current.keys()]) if (!w.discs.includes(d)) { heads.current.delete(d); landed.current.delete(d.id); gone = true; }
     for (const d of w.discs) {
@@ -404,7 +426,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       if (d.hit && el && !landed.current.has(d.id)) {
         landed.current.add(d.id);
         const speaking = anchor(d.to)?.el.closest('[data-st="speaking"]');
-        if (!speaking) fx.current.push({ id: d.to, kind: "squash", t0: now, amt: squashFor(d.hit.speed), dir: Math.sign(d.hit.vx) });
+        if (!speaking) fx.current.push({ id: d.to, kind: "squash", t0: now, amt: throwEngine.mod!.squashFor(d.hit.speed), dir: Math.sign(d.hit.vx) });
         if (d.to === live.current?.meId && d.from !== d.to) {
           fx.current.push({ id: d.to, kind: "ring", t0: now, amt: 0, dir: 0 });
           if (!reducedNow.current && "vibrate" in navigator) try { navigator.vibrate(12); } catch { /* not allowed */ }
@@ -446,13 +468,20 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     if (w.discs.length || fx.current.length || pending.current.length) raf.current = requestAnimationFrame(loop);
     else clock.current.last = 0;
   }, []);
+  const loopRef = useRef(loop);
+  loopRef.current = loop;
 
   // Leaving the room (unmount, or a room switch remounting the stage) stops
   // the loop and clears every spring it wrote: a reused avatar never freezes.
   const faces = useRef(new Map<string, HTMLElement>());
-  useLayoutEffect(() => () => {
-    cancelAnimationFrame(raf.current);
-    faces.current.forEach(unstyle);
+  useLayoutEffect(() => {
+    alive.current = true;
+    const held = faces.current;
+    return () => {
+      alive.current = false;
+      cancelAnimationFrame(raf.current);
+      held.forEach(unstyle);
+    };
   }, []);
 
   // New reactions start a disc each. Fixed 60Hz steps; rAF paints.
