@@ -131,16 +131,18 @@ describe("the throw engine loads on its own", () => {
   });
 
   it("retries the load on the next mount after a failure", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     gate.fail = true;
     const first = render(<Room reactions={[]} />);
     await settle();
     expect(Engine.throwEngine.failed).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
     first.unmount();
     gate.fail = false;
+    // Only the second mount may ask again: nothing below calls the loader itself.
     render(<Room reactions={[]} />);
-    expect(await act(() => Engine.loadThrowEngine())).not.toBeNull();
+    await act(() => vi.waitFor(() => expect(Engine.throwEngine.failed).toBe(false)));
     expect(gate.requested).toBe(2);
-    expect(Engine.throwEngine.failed).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
