@@ -340,8 +340,10 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
   // New reactions wait here until their seats are on screen: a roster that has
   // not committed yet (a catch-up after a reconnect) never drops or places one.
   const pending = useRef<ReceivedReaction[]>([]);
-  /** Events that waited on the engine load: never aged out by REACTION_TTL_MS. */
+  /** Events that waited on the engine load: not aged out by REACTION_TTL_MS until it settles. */
   const waited = useRef(new WeakSet<ReceivedReaction>());
+  /** One callback on the load in flight, not one per waiting event per frame. */
+  const kicking = useRef(false);
   const alive = useRef(true);
   const spawnRef = useRef<(frame: Reader) => Shown[]>(() => []);
   spawnRef.current = (frame) => {
@@ -355,13 +357,18 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       if (!still && !engine && !throwEngine.failed) {
         if (cur.throwsOn === false && r.from !== r.to) return false;
         waited.current.add(r);
-        void loadThrowEngine().then(() => {
-          if (alive.current && !raf.current) raf.current = requestAnimationFrame(loopRef.current);
-        });
+        if (!kicking.current) {
+          kicking.current = true;
+          void loadThrowEngine().then(() => {
+            kicking.current = false;
+            if (alive.current && !raf.current) raf.current = requestAnimationFrame(loopRef.current);
+          });
+        }
         return true;
       }
-      // Past its lifetime an event is dropped, however late its seat arrives.
-      if (!waited.current.has(r) && Date.now() - r.at > REACTION_TTL_MS) return false;
+      // Past its lifetime an event is dropped, however late its seat arrives. One that waited on the engine ages from its arrival.
+      const born = waited.current.has(r) ? Math.max(r.at, throwEngine.settledAt) : r.at;
+      if (Date.now() - born > REACTION_TTL_MS) return false;
       const head = frame.measure(r.to), sender = frame.measure(r.from), from = sender ?? head;
       // Only a missing target is waited for; a thrower with no seat is placed now.
       if (!head || !from) return true;

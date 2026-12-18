@@ -115,4 +115,32 @@ describe("the throw engine loads on its own", () => {
     tick();
     expect([...container.querySelectorAll<HTMLElement>("[data-reaction]")].map((d) => d.dataset.reaction)).toEqual(["s"]);
   });
+
+  it("ages a held throw from the engine's arrival, so one whose seat never mounts is dropped and the loop stops", async () => {
+    let clock = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const { rerender } = render(<Room reactions={[]} />);
+    rerender(<Room reactions={[{ ...late("g"), to: "ghost" }]} />);
+    await settle();
+    tick();
+    expect(frames.length).toBe(1);
+    clock += REACTION_TTL_MS + 1;
+    tick();
+    tick();
+    expect(frames.length).toBe(0);
+  });
+
+  it("retries the load on the next mount after a failure", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    gate.fail = true;
+    const first = render(<Room reactions={[]} />);
+    await settle();
+    expect(Engine.throwEngine.failed).toBe(true);
+    first.unmount();
+    gate.fail = false;
+    render(<Room reactions={[]} />);
+    expect(await act(() => Engine.loadThrowEngine())).not.toBeNull();
+    expect(gate.requested).toBe(2);
+    expect(Engine.throwEngine.failed).toBe(false);
+  });
 });
