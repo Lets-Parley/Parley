@@ -1,20 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { SEATS, SEATS1440, arrivals, at1440, ev, mulberry, seat, seat1440 } from "./throwFixtures";
 import { MAX_PUSH, addDisc, advance, columnOf, createWorld, paintAt, stepWorld, type Disc, type Head, type World } from "./throw";
-
-function mulberry(a: number) {
-  return () => {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // Head radius 24: a disc's center rests 24 + 19 + 2 = 45px above the head's
 // center, so slot 0 rests at y 155, slot 1 at 133, slot 2 at 111.
 const meghan: Head = { cx: 300, cy: 200, r: 24, w: 800, fall: 330 };
 const kyle: Head = { cx: 120, cy: 210, r: 24, w: 800, fall: 330 };
-const ev = (id: string, from: string, to: string) => ({ id, from, to, emote: "heart" });
 
 type Row = { f: number; id: string; x: number; y: number; ang: number; contact: boolean; op: number; mode: Disc["mode"]; px: number; py: number; vx: number; vy: number; rest: boolean; landed: boolean; seq: number; rail?: number; ax: number; ay: number; fx: number; fy: number; gain: number };
 
@@ -232,13 +223,6 @@ describe("throw engine", () => {
     expect(apex(100)).toBeGreaterThanOrEqual(125);
   });
 
-  // The poker table at 1440x900, six seats round the ellipse: the felt's clip at y 236 (rail
-  // included), x 26..1414; heads of radius 23. Chrome sits over the felt (the room's top bar, the
-  // story strip): its lowest edge, `sky`, is 30px above the felt, at 196. You sit at the bottom
-  // center; Meghan's resting spot (y 240) is over the felt's clip, so a disc rests on her at the
-  // clip's ceiling, 236 + 19 = 255. Yolanda rests at 345 - 44 = 301. No center may go above 196 + 19 = 215.
-  const TABLE: Record<string, [number, number]> = { you: [683, 527], meghan: [683, 284], yolanda: [135, 345] };
-  const at1440 = (id: string): Head => ({ cx: TABLE[id][0], cy: TABLE[id][1], r: 23, w: 1440, fall: 605, top: 236, xmin: 26, xmax: 1414, sky: 196 });
   const upTo = (to: string, seed: number) => {
     const world = createWorld();
     const d = addDisc(world, ev("a", "you", to), at1440(to), at1440("you"), "fly", mulberry(seed));
@@ -309,9 +293,6 @@ describe("throw engine", () => {
     expect(first.wantLeave).toBe(true);
   });
 
-  /** One-frame moves at 1440 with the shipped sky: four discs at `to`, as the 390 sweeps throw them. */
-  const SEATS1440: Record<string, [number, number]> = { you: [683, 527], topC: [683, 284], TL: [400, 292], TR: [966, 292], L: [135, 345], R: [1305, 345], BL: [300, 500], BR: [1066, 500] };
-  const seat1440 = (id: string): Head => ({ cx: SEATS1440[id][0], cy: SEATS1440[id][1], r: 23, w: 1440, fall: 605, top: 236, xmin: 26, xmax: 1414, sky: 196 });
   function jump1440(seed: number, to: string, from: string[], ticks: number[], how: ("fly" | "place")[]) {
     const world = createWorld(), rnd = mulberry(seed), at: Record<number, () => void> = {};
     from.forEach((f, i) => { const prev = at[ticks[i]]; at[ticks[i]] = () => { prev?.(); addDisc(world, ev(`d${i}`, f, to), seat1440(to), seat1440(f), how[i], rnd); }; });
@@ -389,12 +370,6 @@ describe("throw engine", () => {
     expect(b.mode).toBe("roll");
     expect(Math.abs(b.x - 300)).toBeLessThan(2);
   });
-
-  // The 390 standup, measured in the browser: felt 16..374 x 16..324, rail 6,
-  // heads of radius 23, a two-disc cap. Clips: x 22..368, top 22.
-  const SEATS: Record<string, [number, number]> = { carrie: [66.8, 123], kyle: [152.3, 123], yolanda: [237.8, 123], derek: [323.3, 123], meghan: [66.8, 223] };
-  // Under 760px the stage gives no head a `sky`: flights stay under the felt's clip.
-  const seat = (id: string): Head => ({ cx: SEATS[id][0], cy: SEATS[id][1], r: 23, w: 390, fall: 318, top: 22, cap: 2, xmin: 22, xmax: 368 });
 
   /** Every tick, every disc painted inside the rails, and nothing lifted faster than a bounce once it has touched down. */
   function inBounds(rows: Row[], label: string) {
@@ -539,17 +514,6 @@ describe("throw engine", () => {
   ] as const)("seed %i at %s stays under the top rail and inside the side rails", (seed, to, from, ticks) => {
     inBounds(burst(seed, to, [...from], [...ticks]), `seed ${seed}`);
   });
-
-  /** Seeded arrivals at `to`: four within 3 ticks of each other (tight), or 3 to 7 up to 90 ticks apart (staggered); one in four placed. */
-  function arrivals(seed: number, to: string, staggered: boolean) {
-    const ids = Object.keys(SEATS), pick = mulberry(seed * 7919 + (staggered ? 1 : 0));
-    const n = staggered ? 3 + Math.floor(pick() * 5) : 4;
-    const from = Array.from({ length: n }, () => ids[Math.floor(pick() * ids.length)]);
-    let t = 0;
-    const ticks = from.map(() => (t += Math.floor(pick() * (staggered ? 91 : 4))));
-    const how = from.map(() => (pick() < 0.25 ? "place" : "fly") as "fly" | "place");
-    return [seed, to, from, ticks, how] as const;
-  }
 
   it.each([false, true])("5,000 seeded bursts at 390 (staggered: %s), flown and placed, paint nothing outside the top or side clip", (staggered) => {
     const bad: string[] = [];
