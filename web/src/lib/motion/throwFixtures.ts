@@ -174,3 +174,11 @@ export function cost(): Scenario[] {
 export function scenarios(seeds = 12): Scenario[] {
   return [...bursts390(), ...named390(), ...pinned(), ...arrivals390(seeds), ...bursts1440(seeds), ...up1440(), ...up390(), ...up390Far()];
 }
+
+/** One flown disc at each 390 seat from each seat (itself included), seeds 1 to 6: the lone arrivals #1505's pass bar is read on. Not in `scenarios()`. */
+export function lone390(): Scenario[] {
+  const ids = Object.keys(SEATS), out: Scenario[] = [];
+  for (const to of ids) for (const from of ids) for (let seed = 1; seed <= 6; seed++)
+    out.push({ id: `lone:${seed}@${from}>${to}`, group: "lone", seed, to, heads: seat, seats: ids, frames: 400, throws: [{ tick: 0, from, how: "fly" }] });
+  return out;
+}

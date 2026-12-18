@@ -84,7 +84,9 @@ const MU = 1, E = 0.25, DENSITY = 1;
 /** Rails and the ceiling are felt and chrome: slick, as soft as the discs. */
 const MU_WALL = 0.3;
 /** The cup: the surface of a circle of this radius (the old dish's 60px plus the disc's radius), cut at this half width. */
-const CUP_R = 79, CUP_W = 38, CUP_SEG = 10;
+const CUP_SEG = 10;
+/** The cup's radius and half width: the shipped cup, or the weighted mode's (`weight.cupR`, `weight.cupW`). */
+const cupR = () => (tuning.weighted ? weight.cupR : 79), cupW = () => (tuning.weighted ? weight.cupW : 38);
 const ABOVE = 2;
 /**
  * Rolling resistance, once a disc has landed (flight has none worth modeling). Box2D has no rolling friction, so
@@ -102,7 +104,7 @@ const NEAR = 70;
 
 type Kind = { k: "disc"; d: Disc } | { k: "cup" } | { k: "wall" };
 type Rec = { body: Body; nudges: number };
-type Sub = { pw: PWorld; statics: Body | null; sig: string; recs: Map<Disc, Rec>; head: Head; touched: Set<Disc> };
+type Sub = { pw: PWorld; statics: Body | null; sig: string; recs: Map<Disc, Rec>; head: Head; touched: Set<Disc>; normal: Map<Disc, number> };
 const subsOf = new WeakMap<World, Map<string, Sub>>();
 
 // Geometry of a seat.
@@ -112,10 +114,15 @@ const ceiling = (h: Head) => (h.top ?? -Infinity) + R;
 /** The y of a disc's center resting at the middle of the cup: on the head, or under the felt's clip where the head is over it. */
 const seatY = (h: Head) => Math.max(headTop(h), ceiling(h) + 3);
 /** A cup needs the room under the felt's clip to rise: where the head is over it, the seat is a flat shelf and a disc rolls off sideways. */
-const cupped = (h: Head) => headTop(h) >= ceiling(h) + 3 + CUP_W ** 2 / (2 * CUP_R);
+const cupped = (h: Head) => headTop(h) >= ceiling(h) + 3 + sag(cupW());
 const capOf = (h: Head) => Math.min(h.cap ?? MAX_COLUMN, 1 + Math.max(0, Math.floor((headTop(h) - ceiling(h)) / COLUMN_GAP)));
 /** Height of the cup's surface above its lowest point, `dx` from the middle. */
-const sag = (dx: number, h?: Head) => h && !cupped(h) ? 0 : CUP_R - Math.sqrt(CUP_R * CUP_R - Math.min(Math.abs(dx), CUP_W) ** 2);
+const sag = (dx: number, h?: Head) => {
+  if (h && !cupped(h)) return 0;
+  // The weighted cup has a flat floor of half width `weight.flat`, then the circle's rim.
+  const x = Math.min(Math.abs(dx), cupW()) - (tuning.weighted ? weight.flat : 0);
+  return x <= 0 ? 0 : cupR() - Math.sqrt(cupR() * cupR() - x * x);
+};
 /** The cup's surface line at `x`: its lowest point is a disc's radius under where its center rests. */
 const surface = (h: Head, x: number) => seatY(h) + R + SK / 2 - sag(x - h.cx, h);
 const sigOf = (h: Head) => `${h.cx},${h.cy},${h.r},${h.top},${h.xmin},${h.xmax},${h.sky},${h.fall}`;
@@ -130,12 +137,15 @@ function build(sub: Sub, h: Head) {
   const b = sub.pw.createBody({ type: "static" });
   const wall = { friction: MU_WALL, restitution: E, userData: { k: "wall" } satisfies Kind };
   const verts: Vec2[] = [];
-  const a = Math.asin(CUP_W / CUP_R), low = seatY(h) + R + SK / 2;
-  for (let i = -CUP_SEG; i <= CUP_SEG; i++) {
+  const a = Math.asin(cupW() / cupR()), low = seatY(h) + R + SK / 2;
+  if (tuning.weighted) {
+    const seg = 2 * CUP_SEG;
+    for (let i = -seg; i <= seg; i++) verts.push(new Vec2((h.cx + (i / seg) * cupW()) / S, (low - sag((i / seg) * cupW(), h)) / S));
+  } else for (let i = -CUP_SEG; i <= CUP_SEG; i++) {
     const t = (i / CUP_SEG) * a;
-    verts.push(new Vec2((h.cx + CUP_R * Math.sin(t)) / S, (low - (cupped(h) ? CUP_R * (1 - Math.cos(t)) : 0)) / S));
+    verts.push(new Vec2((h.cx + cupR() * Math.sin(t)) / S, (low - (cupped(h) ? cupR() * (1 - Math.cos(t)) : 0)) / S));
   }
-  b.createFixture(new Chain(verts, false), { friction: MU, restitution: E, userData: { k: "cup" } satisfies Kind });
+  b.createFixture(new Chain(verts, false), { friction: tuning.weighted ? weight.mu : MU, restitution: E, userData: { k: "cup" } satisfies Kind });
   // The walls sit a skin inside the clip: Box2D parks a disc up to 0.75 of a skin short of its total radius.
   const lo = (h.xmin ?? -EXTENT) + SK, hi = (h.xmax ?? EXTENT) - SK;
   const top = (h.sky ?? h.top ?? -Infinity) + SK, bottom = h.fall + DISC * 2;
@@ -152,7 +162,7 @@ function subFor(world: World, h: Head, to: string): Sub {
   let sub = all.get(to);
   if (sub) return sub;
   const pw = new PWorld({ gravity: new Vec2(0, G), allowSleep: true });
-  sub = { pw, statics: null, sig: "", recs: new Map(), head: h, touched: new Set() };
+  sub = { pw, statics: null, sig: "", recs: new Map(), head: h, touched: new Set(), normal: new Map() };
   const s = sub;
   const kind = (c: Contact) => [c.getFixtureA().getUserData() as Kind, c.getFixtureB().getUserData() as Kind] as const;
   pw.on("pre-solve", (c: Contact) => {
@@ -178,20 +188,35 @@ function subFor(world: World, h: Head, to: string): Sub {
       if (me.k !== "disc" || other.k === "wall" || me.d.landed || closing <= 0.3) continue;
       me.d.landed = true;
       me.d.hit = { speed: Math.abs(closing), vx: v.x * PXF };
-      s.recs.get(me.d)?.body.setAngularDamping(ROLL_DAMP);
+      s.recs.get(me.d)?.body.setAngularDamping(rollDamp());
     }
   });
   // A disc any solved contact touched this step is in contact, whether or not it is still touching at the end of it.
-  pw.on("post-solve", (c: Contact) => {
-    for (const k of kind(c)) if (k.k === "disc") s.touched.add(k.d);
+  pw.on("post-solve", (c: Contact, imp: { normalImpulses: number[] }) => {
+    const ks = kind(c);
+    for (const k of ks) if (k.k === "disc") s.touched.add(k.d);
+    // The cup's normal impulse this step, per disc: what Coulomb rolling resistance scales with (read here, applied after the step).
+    const d = ks[0].k === "disc" ? ks[0].d : ks[1].k === "disc" ? ks[1].d : null;
+    if (d && (ks[0].k === "cup" || ks[1].k === "cup")) s.normal.set(d, (s.normal.get(d) ?? 0) + imp.normalImpulses.reduce((a, b) => a + b, 0));
   });
   all.set(to, sub);
   return sub;
 }
 
-function addBody(sub: Sub, d: Disc, wRad: number) {
+function addBody(sub: Sub, d: Disc, wRad: number, fly: boolean) {
+  // A weighted disc's mass, not its middle, follows the launch parabola: start the mass where the arc starts and give it the arc's velocity.
+  if (fly && tuning.weighted) {
+    const c = centerOf({ ...d, x: 0, y: 0 });
+    d.x -= c.x; d.y -= c.y; d.px = d.x; d.py = d.y;
+  }
   const body = sub.pw.createBody({ type: "dynamic", position: new Vec2(d.x / S, d.y / S), angle: d.ang / RAD, linearVelocity: new Vec2(d.vx / PXF, d.vy / PXF), angularVelocity: wRad });
-  body.createFixture(new Circle(R / S), { density: DENSITY, friction: MU, restitution: E, userData: { k: "disc", d } satisfies Kind });
+  body.createFixture(new Circle(R / S), { density: DENSITY, friction: tuning.weighted ? weight.mu : MU, restitution: E, userData: { k: "disc", d } satisfies Kind });
+  // Weighted: the center of mass sits below the disc's middle, so gravity rights it. Set before any step; the origin's velocity is kept.
+  if (tuning.weighted) {
+    const m = body.getMass(), r = R / S;
+    body.setMassData({ mass: m, center: new Vec2(0, (weight.d * R) / S), I: weight.iGeo * m * r * r });
+    if (fly) body.setLinearVelocity(new Vec2(d.vx / PXF, d.vy / PXF));
+  }
   sub.recs.set(d, { body, nudges: 0 });
 }
 
@@ -211,6 +236,7 @@ export function stepWorld(world: World) {
       if (sigOf(h) !== sub.sig) build(sub, h);
     }
     sub.touched.clear();
+    sub.normal.clear();
     for (const [d, rec] of live) {
       const body = rec.body;
       d.px = d.x; d.py = d.y; d.pa = d.ang;
@@ -221,7 +247,7 @@ export function stepWorld(world: World) {
       if (d.landed && d.mode !== "free") {
         d.sleepN++;
         if (d.wantLeave || d.sleepN * THROW_DT >= d.hold) {
-          const dir = d.head.cx < d.head.w / 2 ? 1 : -1, c = body.getWorldCenter();
+          const dir = d.head.cx < d.head.w / 2 ? 1 : -1, c = tuning.weighted ? body.getPosition() : body.getWorldCenter();
           // A flick on the top of the disc, harder each time it fails to go: the speed it is to leave at, whatever it was doing.
           const dv = (dir * NUDGE * (1 + 0.5 * rec.nudges++) - d.vx) / PXF;
           body.applyLinearImpulse(new Vec2(dv * body.getMass(), 0), new Vec2(c.x, c.y - R / S), true);
@@ -232,6 +258,15 @@ export function stepWorld(world: World) {
       }
     }
     sub.pw.step(DT, VI, PI);
+    // Coulomb rolling resistance: a torque impulse c r N against the spin, never more than stops it.
+    if (tuning.weighted && weight.roll > 0) {
+      for (const [d, { body }] of live) {
+        const n = sub.normal.get(d), w = body.getAngularVelocity();
+        if (!n || !d.landed || w === 0) continue;
+        const j = Math.min(weight.roll * (R / S) * n, Math.abs(w) * (body.getInertia() - body.getMass() * ((weight.d * R) / S) ** 2));
+        body.applyAngularImpulse(-Math.sign(w) * j, false);
+      }
+    }
     for (const [d, { body }] of live) {
       const p = body.getPosition(), v = body.getLinearVelocity(), h = d.head;
       d.x = p.x * S; d.y = p.y * S; d.vx = v.x * PXF; d.vy = v.y * PXF;
@@ -302,14 +337,23 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
   b.px = b.x; b.py = b.y; b.pa = b.ang;
   world.discs.push(b);
   if (sub) {
-    addBody(sub, b, w);
-    if (how === "place") sub.recs.get(b)!.body.setAngularDamping(ROLL_DAMP);
+    addBody(sub, b, w, how === "fly");
+    if (how === "place") sub.recs.get(b)!.body.setAngularDamping(rollDamp());
   }
   return b;
 }
 
 /** `phoneArc`: an upward throw to a head with no `sky` (under 760px) arcs as tall as the room under the felt's clip allows (#1409). */
-export const tuning = { phoneArc: true };
+export const tuning = { phoneArc: true, weighted: false };
+
+/**
+ * The weighted disc (#1505), used when `tuning.weighted`: `d` is how far under its middle the center of mass sits, in
+ * radii; `iGeo` its inertia about the middle, in m r^2 (a uniform disc is 0.5); `mu` the disc-cup friction; `roll`
+ * the Coulomb rolling-resistance coefficient (torque c r N against the spin, replacing ROLL_DAMP); `damp` any
+ * viscous spin damping kept on top (not derived: a stand-in for air and hysteresis); `spin` the share of the thrower's back spin kept at launch; `maxSpin` its cap, deg per frame. The cup has a flat floor of half width `flat`, then a rim of radius `cupR`, to a half width `cupW`: a weighted disc rolling without slipping on a slope rests tilted by asin(sin(slope) R / d), so it is upright only on a flat floor.
+ */
+export const weight = { d: 0.5, iGeo: 0.5, mu: 1, roll: 0.03, damp: 8, spin: 1, maxSpin: 50, cupR: 79, cupW: 55, flat: 30 };
+const rollDamp = () => (tuning.weighted ? weight.damp : ROLL_DAMP);
 
 /** Launch velocity for a flight of `n` frames that lands `dx`, `dy` away, as the solver integrates pure gravity (v += g, then x += v): exact. */
 const shoot = (dx: number, dy: number, n: number) => ({ vx: dx / n, vy: (dy - (THROW_G * n * (n + 1)) / 2) / n });
@@ -329,7 +373,8 @@ function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rn
   const N0 = Math.round(Math.max(34, Math.min(54, 28 + dist * 0.055)) * (0.92 + rnd() * 0.16));
   let N = N0, v = shoot(dx, dy, N), ok = false;
   // Keep the apex under the clip (the felt's top): fewer frames means a flatter arc.
-  const ceil = Math.max(a.top ?? 0, hd.top ?? 0) + R + 6;
+  // A weighted disc's middle wobbles about its mass's arc by its offset, so the arc keeps that much more room.
+  const wob = tuning.weighted ? weight.d * R : 0, ceil = Math.max(a.top ?? 0, hd.top ?? 0) + R + 6 + wob;
   for (; N >= 22; N--) {
     v = shoot(dx, dy, N);
     if (apexOf(y0, v.vy, N) >= ceil) { ok = true; break; }
@@ -339,7 +384,12 @@ function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rn
   const spin = (n: number, vx: number) => {
     // Angular momentum about the contact point is kept through a gripping landing: it leaves the disc rolling at
     // (vt + R w / 2) / 1.5. Back spin w = (2 vt - 3 keep) / R leaves it `keep`, or a third of vt for a short throw.
-    const vt = Math.abs(vx), keep = Math.min(KEEP * jitter, vt / 3), w = Math.min(MAX_SPIN, ((2 * vt - 3 * keep) / R) * RAD);
+    const vt = Math.abs(vx), keep = Math.min(KEEP * jitter, vt / 3);
+    // Weighted: angular momentum about the contact point, with the mass d under the middle (inertia K about it, Q from the contact to it), leaves it rolling at `keep` for w = ((R-d) vt - (K+Q) keep / R) / K.
+    const K = (weight.iGeo - weight.d ** 2) * R * R, Q = ((1 - weight.d) * R) ** 2;
+    const w = tuning.weighted
+      ? Math.max(0, Math.min(weight.maxSpin, ((((1 - weight.d) * R * vt - ((K + Q) * keep) / R) / K) * RAD))) * weight.spin
+      : Math.min(MAX_SPIN, ((2 * vt - 3 * keep) / R) * RAD);
     const va = -Math.sign(dx || 1) * w;
     // It is released at the angle that has it turn a whole number of times by touchdown, so it arrives upright, give or take the toss.
     return { ang: (((tilt - va * (n + TAU)) % 360) + 540) % 360 - 180, va };
@@ -350,7 +400,7 @@ function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rn
   const ty1 = Math.max(ty, ceiling(hd));
   let h = Math.min(hNat, ty1 - ceil), over: number | undefined, floor = ceil;
   // Over the rail it may rise to 2px under the chrome above the felt.
-  if (h < hNat / 2 && hd.sky !== undefined) { h = Math.min(hNat, ty1 - hd.sky - R - 2); over = hd.sky + R; floor = hd.sky + R + 2; }
+  if (h < hNat / 2 && hd.sky !== undefined) { h = Math.min(hNat, ty1 - hd.sky - R - 2 - wob); over = hd.sky + R; floor = hd.sky + R + 2 + wob; }
   if (h <= above) return plain();
   // The frame count whose arc peaks nearest `h` over the target without rising past the room there is.
   let best: { n: number; err: number } | null = null;
@@ -365,6 +415,13 @@ function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rn
   const s = shoot(dx, ty1 - y0, N);
   return { state: { x: x0, y: y0, ...s, ...spin(N, s.vx), sky: over } };
 }
+
+/** Where a disc's mass is centered, px: its middle, or the weighted mode's center of mass below it. A free disc's mass follows the parabola; its painted middle wobbles about it while it spins. */
+export const centerOf = (d: Disc) => {
+  if (!tuning.weighted) return { x: d.x, y: d.y };
+  const a = d.ang / RAD, o = weight.d * R;
+  return { x: d.x - Math.sin(a) * o, y: d.y + Math.cos(a) * o };
+};
 
 /** Squash on first contact: amount from the impact speed. */
 export const squashFor = (speed: number) => Math.max(0.06, Math.min(0.17, speed * 0.012));

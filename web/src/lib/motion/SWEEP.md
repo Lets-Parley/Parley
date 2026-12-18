@@ -91,3 +91,20 @@ Mean and p99 wall time of one `stepWorld` call over a 12-disc burst, five
 repeats after a warm-up, via `performance.now` in Node. This is unthrottled
 desktop-class Node; the 4x CPU throttle budget (under 4 ms) is measured
 separately in the browser demo.
+
+## Weighted mode (#1505)
+
+`tuning.weighted` (default off) gives a disc its mass below its middle and the cup a flat floor (`weight` in
+`throw.ts`). The sweep adds, for the first flown disc of each scenario (read until it is flicked off):
+
+| Metric | Definition |
+| --- | --- |
+| `tilt.at1s`, `tilt.atHold` | `|angle|` in degrees 60 and 66 steps after touchdown |
+| `tilt.settle` | steps from touchdown until the tilt is under 5 degrees and stays so to the end of the hold (-1: never) |
+| upside down | `at1s` or `atHold` over 150 degrees |
+| `spinNoTravel` | steps, 12 or more after touchdown, of a landed disc in contact turning over 0.5 degrees while its center moves under a quarter of a roll's `R dtheta` |
+| `rockTravel` | the same turning steps with the center moving at least that: rocking while translating, allowed |
+
+`centerOf` gives the mass's position; `energyGain` and `maxJump` read it, since a weighted disc's middle wobbles about
+the mass's parabola while it spins. The pass bar is asserted on the 150 lone arrivals (`lone390()`), not on the whole
+list, whose bursts, stacks and long flights are reported only.
