@@ -2,7 +2,7 @@
 
 Compares engines that resolve contacts between thrown discs on identical
 scenarios (#1501 phase 1, issue #1502). Candidates: **C** (`throw.ts`, status
-quo), **A** (in-house sub-step solver), **B** (Planck.js adapter). A candidate
+quo), **A** (in-house sub-step solver), **B** (Planck.js adapter), **B2** (`throwB2.ts`: physics-first on Planck, no scripted seat; `SWEEP_ENGINE=b2`). A candidate
 exports the same API as `throw.ts`; the sweep needs `createWorld`, `addDisc`,
 `stepWorld`, `columnOf`, `restY`, `DISC`, `COLUMN_GAP`, `THROW_G` (the
 `SweepEngine` type in `throwSweep.ts`).

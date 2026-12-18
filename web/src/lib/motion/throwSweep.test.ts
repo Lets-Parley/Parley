@@ -9,6 +9,7 @@ import { sweep, table, type Limits, type SweepEngine } from "./throwSweep";
 const ENGINES: Record<string, () => Promise<SweepEngine>> = {
   throw: async () => current,
   a: () => import("./throwA"),
+  b2: () => import("./throwB2"),
 };
 
 /**
@@ -17,7 +18,8 @@ const ENGINES: Record<string, () => Promise<SweepEngine>> = {
  * compared on this number and set their own limit.
  */
 /** A's pair overlap is held to its previous settled worst (3.56px, 1440-burst:1@you); its seat checks (no turning in place, home within 3px and 3 degrees) are asserted, C's are only reported. */
-const LIMITS: Record<string, Limits> = { throw: { overlapSettled: 20.7 }, a: { overlapSettled: 3.56, seat: true } };
+/** B2 (Planck, physics-first): pair overlap, spinStill and the seat checks (centering, crossings, spacing) are reported, not asserted: the owner relaxed choreography for physics. */
+const LIMITS: Record<string, Limits> = { throw: { overlapSettled: 20.7 }, a: { overlapSettled: 3.56, seat: true }, b2: {} };
 
 const name = process.env.SWEEP_ENGINE ?? "throw";
 
