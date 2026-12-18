@@ -9,28 +9,38 @@ are actually using the thing.
 For implementation status, see the GitHub Project:
 [Parley Roadmap](https://github.com/orgs/Lets-Parley/projects/1)
 
-Project maintainers update this file when priorities change and reconcile the
-published priorities with the project board during weekly backlog review. Entries
-under Now and entries with an explicit Status need at least one Tracking issue.
-The scheduled check reviews tracked entries across the published roadmap and
-reports closed issues and unavailable GitHub data separately. The docs build
-generates the site summary from this file without querying project data.
-Edits to this file alone publish on the next scheduled daily site build.
+Project maintainers update this file when priorities change. During weekly
+backlog review, compare the published priorities with the project board and
+check whether each linked issue is still open. When a tracked issue closes,
+remove it from active work and record it under Completed if it shipped.
+Entries under Now and entries with an explicit Status need at least one
+Tracking issue. The scheduled check reports closed issues and unavailable
+GitHub data separately. The docs build generates the site summary from this
+file without querying project data. Edits to this file alone publish on the
+next scheduled daily site build.
 
 ## Now
 
 Work in progress or expected in the current development cycle.
 
-### Tabletop usability fixes
+### The estimate lands on the ticket
 
-A usability review of the finished Tabletop pages found an invite button with
-an invisible label, a full table whose cards cannot be matched to seats, join
-paths that skip the face picker, and settings that save in seven different
-ways. Fix the 19 serious findings first, then consistency, wording and accent
-use by theme.
+Let facilitators publish a saved poker estimate to the configured Jira
+story-point field. The [first write-back slice](https://github.com/lets-parley/parley/issues/391)
+covers the saved estimate, with ongoing work on an org-scoped connection and a
+per-space write switch.
 
-- Status: Backlog
-- Tracking: [#1367](https://github.com/lets-parley/parley/issues/1367)
+- Status: In Progress
+- Tracking: [#765](https://github.com/lets-parley/parley/issues/765), [#767](https://github.com/lets-parley/parley/issues/767)
+
+### Independent ticket splitting
+
+Validate split-ticket workflows and complete the first optional tracker
+publication path. The original ticket stays as context while each child
+story keeps its own estimate.
+
+- Status: In Progress
+- Tracking: [#788](https://github.com/lets-parley/parley/issues/788)
 
 ## Next
 
@@ -65,20 +75,6 @@ host. Data ownership is a claim until it is a file you are holding.
 A database dump is not portability, it is coupling. This is also the backup
 story for the many people whose backup story is currently nothing at all.
 Export lands first and on its own — it is half the work and most of the trust.
-
-### The estimate lands on the ticket
-
-A poker story can carry a Jira issue key, and the agreed estimate writes to the
-story point field when it is saved. That is the whole of the first slice.
-
-The wide version — importing a board, syncing status, filing issues from the
-room — is what the tools in this space already shipped, and it is also what
-their users still complain about. Breadth is not the gap. One write path that
-always works is. The same job for GitHub does not start until this one is
-boring.
-
-- Status: Backlog
-- Tracking: [#391](https://github.com/lets-parley/parley/issues/391), under [#378](https://github.com/lets-parley/parley/issues/378)
 
 ## Later
 
@@ -128,10 +124,8 @@ and the less-used one quietly rots.
 
 ### The rest of the ceremonies
 
-User story mapping, a sprint board, team health checks. Retrospectives with
-grouping, dot voting and action items already ship as a plugin
-([#21](https://github.com/lets-parley/parley/issues/21)).
-The meetings a delivery team already runs, in the tool they already have open.
+User story mapping, a sprint board, team health checks. These are meetings
+delivery teams already run, in the tools they already have open.
 
 Most of these will arrive as plugins rather than core features, which is rather
 the point of the plugin system
@@ -157,10 +151,10 @@ Ideas under consideration, not committed to.
   self-hosted tool, and nearly free once a conflict-free document engine exists
 - Retro synthesis and meeting recaps, with a bring-your-own model endpoint;
   document whether it is local or external, what leaves, and provider data use
-- The rest of two-way issue sync — importing a board, syncing status, filing
-  from the room — beyond the write-back now under Next
-  ([#378](https://github.com/lets-parley/parley/issues/378)); the same job for GitHub, once Jira works
-  ([#383](https://github.com/lets-parley/parley/issues/383)); Linear to follow
+- Broader two-way issue sync, including status sync and filing from the room.
+  See [Jira sync #378](https://github.com/lets-parley/parley/issues/378) and
+  [GitHub sync #383](https://github.com/lets-parley/parley/issues/383).
+  Future tracker work could also include Linear.
 - Replaying how a board or a ceremony actually evolved
 - Spaces a creator can open to anyone, no sign-in required, on an instance
   that otherwise requires an identity provider
@@ -173,8 +167,8 @@ Ideas under consideration, not committed to.
 - White-label theming, for anyone hosting Parley on someone else's behalf
 - Configurable timers for poker and standup — as one control rather than a
   ceremony of its own ([#380](https://github.com/lets-parley/parley/issues/380))
-- Feature flags, once there is a third ceremony to turn off; machinery in
-  search of a problem while there are two ([#381](https://github.com/lets-parley/parley/issues/381))
+- Feature flags to enable and disable modules per instance
+  ([#381](https://github.com/lets-parley/parley/issues/381))
 - Slack: a card posted when a session ends. The bot that runs a standup in a
   thread is a fight with the bots, on the axis where Parley is weakest
   ([#382](https://github.com/lets-parley/parley/issues/382))
@@ -190,6 +184,19 @@ Ideas under consideration, not committed to.
   ([#727](https://github.com/lets-parley/parley/issues/727))
 
 ## Completed
+
+### v0.34.0
+
+- Retrospectives are built in, with hidden authorship, grouping, voting and
+  action items. Existing plugin rooms remain separate
+  ([#1476](https://github.com/lets-parley/parley/pull/1476)).
+
+### v0.33.0
+
+- The Tabletop usability follow-up updated room layouts, join flows, settings
+  and accent use, and refreshed the site screenshots
+  ([#1367](https://github.com/lets-parley/parley/issues/1367),
+  [#1461](https://github.com/lets-parley/parley/pull/1461)).
 
 ### v0.29.0
 

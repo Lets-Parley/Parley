@@ -94,15 +94,16 @@ sit at.
 
 ### Retrospectives
 
-Native Retro requires a build that includes migration 0076. In v0.33.1,
-Retro is available only as a plugin.
+Retro is built in starting with v0.34.0. Write notes with authors hidden until
+reveal, group them, vote and agree on actions. Follow up on open items in the
+next retro in the same space. Built-in Retro is available in every
+organization and in open mode.
 
-Write notes with authors hidden until reveal, group them, vote and agree on
-actions. Follow up on open items in the next retro in the same space. Available
-in every organization and in open mode without installing a plugin.
-
+The [v0.33.1 release](https://github.com/Lets-Parley/Parley/releases/tag/v0.33.1)
+provides Retro as a signed plugin bundle. See the
+[plugin verification and installation guide](https://www.letsparley.io/operations/plugins/).
 Existing plugin rooms remain separate. See the
-[upgrade and optional test cleanup guide](https://www.letsparley.io/features/retrospective/#upgrading).
+[Retro upgrade guide](https://www.letsparley.io/features/retrospective/#upgrading).
 
 ### Spaces
 
@@ -628,9 +629,10 @@ migration seeding its `session_kinds` row, and an entry in
 
 ## Roadmap
 
-Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) has the
-direction — Now, Next, Later, and what is still only being explored — and the
-[project board](https://github.com/orgs/Lets-Parley/projects/1) has the detail.
+[ROADMAP.md](ROADMAP.md) is the maintained roadmap. The
+[site roadmap](https://www.letsparley.io/project/roadmap/) is generated from it.
+See the [GitHub project](https://github.com/orgs/Lets-Parley/projects/1) and
+linked issues for live status. Priorities can change.
 
 ## Contributing
 
