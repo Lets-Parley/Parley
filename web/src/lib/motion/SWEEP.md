@@ -30,6 +30,7 @@ tests and the sweep share one fixture source. Runs are fixed-seed (`mulberry`).
 - `390-arrivals`, `390-arrivals-staggered`: `arrivals()` seeds 1 to 12 at every seat.
 - `1440-burst`: four discs at each of the 1440 seats, seeds 1 to 12, one in four placed.
 - `1440-up`: a throw up from the bottom center to Yolanda and Meghan, seeds 1 to 5.
+- `390-up-far`: the same upward throw to Yolanda and Derek (171 and 257px sideways under the same 32px of headroom), seeds 1 to 5. Not `up`, so the #1409 set stays ten.
 - `390-up`: #1409. At 390x844 the thrower sits in the bottom row (Meghan) and throws to Carrie or Kyle above, seeds 1 to 5. Heads are built as `seat()` does: felt clips x 22..368, top 22, cap 2, no `sky`.
 - `cost-390`, `cost-1440`: twelve discs, one a tick.
 
@@ -56,6 +57,22 @@ Overlap is the number the candidates are compared on. C measures up to
 20.68px settled (a leaving disc and the one behind it share a seat for ~20
 steps), so C's test holds it to that as a ratchet. A candidate sets its own
 limit once the decision names one.
+
+## Seat checks (engine-independent, asserted for A, reported for C)
+
+Computed from painted positions and angles only (`spinStill`) or from the first flown disc of a scenario (`seat`).
+
+| Metric | Definition | A |
+| --- | --- | --- |
+| `spinStill` | steps after first contact where a disc in a seat (mode `air`) turns more than 0.5 degrees while moving under 0.1px sideways | 0 |
+| `seat.cross` | sign changes of `x - head.cx` after touchdown (a lone disc) | at most 1 |
+| `seat.peak` | farthest `|x - head.cx|` from touchdown to 66 steps after (THROW_HOLD_MS) | reported |
+| `seat.finalX`, `seat.finalAng` | `|x - head.cx|` and `|ang|` 66 steps after touchdown, or at the last step still in a seat | at most 3px and 3 degrees (lone discs) |
+| `seat.settleFrames` | steps from touchdown until both stay within those bounds (-1: not by the end) | reported |
+| `seat.arrival` | `hit.speed / |hit.vx|` at first contact: normal over tangential speed (engine state) | reported |
+
+A lone disc is one flown disc and nothing else (`lone`): only it has a seat to itself, so the cross and final checks are
+asserted there (390-up, 390-up-far, 1440-up, and the Derek to Carrie bursts of 390-sweep) and reported elsewhere.
 
 ## Model-specific metrics (reported; throw.ts's state)
 

@@ -137,6 +137,15 @@ export function up390(): Scenario[] {
   return out;
 }
 
+/** The same upward throw across the table: from Meghan (bottom left) to Yolanda and Derek, so it flies 171 and 257px sideways under the same 32px of headroom. Not `up`: the #1409 scenarios stay ten. */
+export function up390Far(): Scenario[] {
+  const out: Scenario[] = [];
+  for (const to of ["yolanda", "derek"]) for (const seed of [1, 2, 3, 4, 5]) {
+    out.push({ ...burst("390-up-far", seed, to, ["meghan"], [0]), id: `390-up-far:${seed}@${to}`, frames: 600 });
+  }
+  return out;
+}
+
 /** Twelve discs, one a tick, from a seeded mix of seats: the frame-time burst. */
 export function cost(): Scenario[] {
   const pickFrom = (ids: string[], seed: number, n: number) => { const p = mulberry(seed); return Array.from({ length: n }, () => ids[Math.floor(p() * ids.length)]); };
@@ -149,5 +158,5 @@ export function cost(): Scenario[] {
 
 /** Everything the sweep and its test run, `seeds` sizing the seeded sweeps. */
 export function scenarios(seeds = 12): Scenario[] {
-  return [...bursts390(), ...named390(), ...arrivals390(seeds), ...bursts1440(seeds), ...up1440(), ...up390()];
+  return [...bursts390(), ...named390(), ...arrivals390(seeds), ...bursts1440(seeds), ...up1440(), ...up390(), ...up390Far()];
 }

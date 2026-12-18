@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as current from "./throw";
 import { cost, scenarios } from "./throwFixtures";
-import { sweep, table, type SweepEngine } from "./throwSweep";
+import { sweep, table, type Limits, type SweepEngine } from "./throwSweep";
 
 /** Engines the sweep can drive. A candidate registers with one line: `solver: () => import("./throwSolver")`. */
 const ENGINES: Record<string, () => Promise<SweepEngine>> = {
@@ -16,7 +16,8 @@ const ENGINES: Record<string, () => Promise<SweepEngine>> = {
  * disc and the one behind it share a seat for ~20 steps), so the baseline may not get worse. Candidates are
  * compared on this number and set their own limit.
  */
-const LIMITS: Record<string, { overlapSettled?: number }> = { throw: { overlapSettled: 20.7 }, a: { overlapSettled: 20.7 } };
+/** A's pair overlap is held to its previous settled worst (3.56px, 1440-burst:1@you); its seat checks (no turning in place, home within 3px and 3 degrees) are asserted, C's are only reported. */
+const LIMITS: Record<string, Limits> = { throw: { overlapSettled: 20.7 }, a: { overlapSettled: 3.56, seat: true } };
 
 const name = process.env.SWEEP_ENGINE ?? "throw";
 

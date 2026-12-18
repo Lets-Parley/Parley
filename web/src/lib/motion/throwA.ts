@@ -12,6 +12,14 @@
  * (a resting disc, a rolling one and a clip hold their ground). Position
  * correction never feeds velocity, so it adds no energy. Fixed SUB and ITER,
  * no Math.random in the step path.
+ *
+ * What a disc does on the way in and in its seat follows from the same state:
+ * a flight feels a little air drag, so it comes in steeper than it left and the
+ * impact's Coulomb friction takes the sideways speed it has; a seat is a cup
+ * with a critically damped restoring force, so a disc goes home without passing
+ * the middle; and the angle is never a state of its own: in the air it is steered
+ * to land upright (a whole number of turns), seated it is the tilt of the surface
+ * under it, a function of where the disc is.
  */
 import { COLUMN_GAP, DISC, MAX_COLUMN, STILL_HOLD_MS, THROW_DT, THROW_G, THROW_HOLD_MS } from "./throw";
 import type { Bounce, Disc, Head, ThrowEvent, World } from "./throw";
@@ -24,17 +32,25 @@ const SUB = 4, ITER = 4, H = 1 / SUB;
 /** Closest two discs on one seat may center (COLUMN_GAP less 1px of slop). */
 const MIN_PAIR = COLUMN_GAP - 1;
 const ABOVE = 2;
-/** Seat dish radius, Coulomb friction, rolling resistance per frame. */
-const RD = 60, MU = 0.9, RES = 0.9;
-const E2 = 0.3, SLEEP_V = 1.2, TOP = 1.5;
+/** Seat dish radius and Coulomb friction of the impact. */
+const RD = 60, MU = 0.9;
+/** The dish's natural frequency per frame, and the damping that is critical for it (velocity kept per frame, e^(-2w)): a disc goes home and never past it. */
+const OMEGA = Math.sqrt(THROW_G / RD), RES = Math.exp(-2 * OMEGA);
+/** Friction in the cup: it holds a disc where the dish's pull is under mu g, a dead zone of mu RD (2.7px) either side of the middle. A resting disc is "in the middle" within MID. */
+const MU_CUP = 0.03, MID = 3;
+/** The most a seated disc turns a frame beyond what its own sideways motion tilts it (degrees; under the sweep's 0.5). */
+const SLEW = 0.38;
+const E2 = 0.3, SLEEP_V = 1.2;
+/** Air drag a disc in flight feels, per frame: a light disc falls toward a terminal speed of g/DRAG, so it arrives steeper than it left. */
+const DRAG = 0.035;
 /** How much of a rolling support's sideways velocity a disc on it picks up per frame. */
 const CARRY = 0.08;
 const RAD = 180 / Math.PI;
 /** Per-frame decay and pickup rates, as the sub-step takes them. */
-const RES_H = RES ** H, CARRY_H = 1 - (1 - CARRY) ** H;
+const RES_H = RES ** H, CARRY_H = 1 - (1 - CARRY) ** H, DRAG_H = (1 - DRAG) ** H, SPIN_UP_H = 1 - 0.65 ** H;
 
 /** Where a disc stood before the sub-step: contacts are relative to the surface's own motion this sub-step, in px per frame. */
-type Sub = Disc & { qx: number; qy: number };
+type Sub = Disc & { qx: number; qy: number; turns: number };
 const Q = (d: Disc) => d as Sub;
 const sv = (d: Disc) => (d.y - Q(d).qy) / H;
 
@@ -49,6 +65,10 @@ const rollCy = (h: Head) => Math.max(h.cy, ceiling(h) + rollR(h));
 const capOf = (h: Head) => Math.min(h.cap ?? MAX_COLUMN, 1 + Math.max(0, Math.floor((headTop(h) - ceiling(h)) / COLUMN_GAP)));
 /** A seat is a shallow dish: gravity along its slope pulls a disc to the middle. */
 const dish = (sy: number, sx: number, x: number) => sy - Math.min(Math.abs(x - sx), DISC) ** 2 / (2 * RD);
+/** How far off the seat's middle a disc is, as the dish counts it: past DISC the floor is flat and pulls no more. */
+const off = (x: number, sx: number) => Math.max(-DISC, Math.min(DISC, x - sx));
+/** The tilt of the seat under a disc `dx` off its middle, in degrees: the slope of the dish there. */
+const tilt = (dx: number) => RAD * Math.atan(Math.max(-DISC, Math.min(DISC, dx)) / RD);
 
 /**
  * The disc under this one: on the column (landed or still in the air: a disc
@@ -76,11 +96,32 @@ function floorAt(s: ReturnType<typeof support>, h: Head, x: number) {
   return s.u ? fl : Math.max(fl, ceiling(h));
 }
 
-/** Damped torque toward upright: no snap. */
-function settle(b: Disc) {
-  b.va += (-0.012 * b.ang - 0.14 * b.va) * H;
-  b.ang += b.va * H;
-  if (Math.abs(b.ang) < 0.04 && Math.abs(b.va) < 0.04) { b.ang = 0; b.va = 0; }
+/**
+ * A disc in its seat lies along the surface: its angle is the tilt there, so it turns only as it moves
+ * and is upright at rest. What spin it came in with is gone in the impact (the friction torque): a
+ * flight steers to land upright, so there is nothing left to snap, and a whole turn it carried is dropped.
+ * In a frame it turns no more than the ground it moves over tilts, plus SLEW degrees: a support
+ * that changes under a disc standing still (the disc below leaves) tips it over a few frames, never in one.
+ */
+function seat(b: Disc, sx: number) {
+  const a = tilt(b.x - sx), T = 360 * Math.round((b.ang - a) / 360);
+  if (T) { b.ang -= T; b.pa -= T; }
+  const lim = (RAD / RD) * Math.abs(b.x - b.px) + SLEW;
+  b.ang = Math.max(b.pa - lim, Math.min(b.pa + lim, a)); b.va = 0;
+}
+
+/**
+ * A disc in the air turns so as to land upright: the angle it must reach is the tilt of the seat where
+ * it will touch down plus its whole turns, and the spin is what gets it there in the time left. On the
+ * flight the launch solved, this is the spin the launch gave it; after a knock it is what still lands it upright.
+ */
+function steer(b: Disc, s: ReturnType<typeof support>, fl: number) {
+  const left = fl - b.y;
+  if (left <= 0) return;
+  // Frames to fall to the floor under the drag it feels, and where it will be.
+  const a = Math.max(0.05, THROW_G - DRAG * b.vy), t = Math.max(H, (-b.vy + Math.sqrt(b.vy * b.vy + 2 * a * left)) / a);
+  const xl = b.x + (b.vx * (1 - (1 - DRAG) ** t)) / -Math.log(1 - DRAG);
+  b.va = (Q(b).turns * 360 + tilt(xl - s.sx) - b.ang) / t;
 }
 
 function startRoll(b: Disc) {
@@ -116,7 +157,8 @@ function stepDisc(world: World, b: Disc, hits: Bounce[]) {
     // A seat whose top is over the rail's clip is rolled off from under the rail: the same curve, lowered to start where it rests.
     const nx = h.cx + R * Math.sin(b.th), ny = rollCy(h) - R * Math.cos(b.th);
     b.vx = (nx - b.x) / H; b.vy = (ny - b.y) / H; b.x = nx; b.y = ny;
-    b.va = b.w * RAD * (1 + h.r / (DISC / 2)); // rolling without slipping
+    // Rolling without slipping, reached over a few frames: the spin it had in its seat (none) becomes the roll's, never a jump.
+    b.va += (b.w * RAD * (1 + h.r / (DISC / 2)) - b.va) * SPIN_UP_H;
     b.ang += b.va * H;
     return;
   }
@@ -125,7 +167,7 @@ function stepDisc(world: World, b: Disc, hits: Bounce[]) {
     // Friction with a support rolling away carries this disc along with it;
     // off the middle the dish pulls it home; at rest it stays put.
     const carried = s.u?.mode === "roll";
-    const vx = carried ? b.vx + ((s.u!.x - Q(s.u!).qx) / H - b.vx) * CARRY_H : b.slide ? (b.vx - (THROW_G / RD) * (b.x - s.sx) * H) * RES_H : 0;
+    const vx = carried ? b.vx + ((s.u!.x - Q(s.u!).qx) / H - b.vx) * CARRY_H : b.slide ? cup(b, s.sx) : 0;
     const fl = floorAt(s, h, b.x + vx * H);
     // In contact only while the floor is no lower than free fall would take
     // it: a floor dropping away faster lets go, and the disc falls from here.
@@ -141,12 +183,12 @@ function stepDisc(world: World, b: Disc, hits: Bounce[]) {
       // Tracks the floor, but a jump up onto it (a support newly under it) corrects
       // position only: it never rises faster than the support itself does.
       const su = s.u ? sv(s.u) : 0;
-      b.vy = Math.max((fl - b.y) / H, Math.min(0, su)); b.y = fl; b.contact = true; rail(b, hits); settle(b);
-      const mid = Math.abs(b.x - s.sx) < TOP + 0.5;
+      b.vy = Math.max((fl - b.y) / H, Math.min(0, su)); b.y = fl; b.contact = true; rail(b, hits); seat(b, s.sx);
+      const mid = Math.abs(b.x - s.sx) < MID;
       if (b.asleep) b.sleepN += H;
       if (carried) return;
       if (!mid) { b.asleep = false; b.slide = true; return; }
-      if (b.slide && Math.abs(b.vx) < 0.12) { b.slide = false; b.asleep = true; b.vx = 0; }
+      if (b.slide && Math.abs(b.vx) < 0.03) { b.slide = false; b.asleep = true; b.vx = 0; }
       if (b.asleep) b.vx = 0;
       // On the head itself, in the middle: told to leave, or held long enough, it tips.
       if (!s.u && (b.wantLeave || (b.asleep && b.sleepN * THROW_DT >= b.hold))) startRoll(b);
@@ -155,6 +197,12 @@ function stepDisc(world: World, b: Disc, hits: Bounce[]) {
     b.asleep = false; b.slide = false;
   }
   const py = b.y;
+  if (!b.landed) {
+    // The air resists a flight; it turns to land upright (its support, the floor it lands on, is read where it flies from).
+    b.vx *= DRAG_H; b.vy *= DRAG_H;
+    const s0 = support(world, b, py);
+    steer(b, s0, floorAt(s0, h, b.x));
+  }
   b.vy += G; b.x += b.vx * H; b.y += b.vy * H; b.ang += b.va * H;
   const s = support(world, b, py), fl = floorAt(s, h, b.x);
   // Impacts are relative to the contact surface's own motion.
@@ -187,12 +235,18 @@ function stepDisc(world: World, b: Disc, hits: Bounce[]) {
     if (!b.landed) { b.landed = true; b.hit = { speed: vn, vx: b.vx }; }
     b.vy = fv - vn * E2;
     const fr = MU * (1 + E2) * vn; // Coulomb: at most mu times the normal impulse
-    b.vx = Math.sign(b.vx) * Math.max(0, Math.abs(b.vx) - fr); b.va *= 0.8;
+    b.vx = Math.sign(b.vx) * Math.max(0, Math.abs(b.vx) - fr);
     if (vn * E2 < SLEEP_V) { b.vy = fv; b.slide = true; }
   }
   // The rails stop a flight as they stop a rest, after every contact: it bounces off, never passes them.
   rail(b, hits);
-  if (b.contact) settle(b);
+  if (b.landed && b.mode === "air") seat(b, s.sx);
+}
+
+/** The cup's pull on a sliding disc for one sub-step: the dish's slope, the critical damping, then Coulomb friction, which holds a disc whose pull is under mu g. */
+function cup(b: Disc, sx: number) {
+  const v = (b.vx - THROW_G / RD * off(b.x, sx) * H) * RES_H, f = MU_CUP * THROW_G * H;
+  return Math.abs(v) <= f ? 0 : v - Math.sign(v) * f;
 }
 
 /** The highest a disc's center goes: its radius under the top clip. */
@@ -266,7 +320,7 @@ const LIFT = 2;
  */
 function solve(world: World, ke: { before: number; after: number }, touched: Set<Disc>) {
   const hit = (d: Disc) => !d.dead && (d.mode === "air" || d.mode === "roll");
-  const under = (b: Disc, o: Disc) => o.seq < b.seq && Math.abs(o.x - b.x) < DISC * 0.9 && o.y - COLUMN_GAP >= Q(b).qy - 2;
+  const under = (b: Disc, o: Disc) => o.seq < b.seq && Math.abs(o.x - b.x) < DISC * 0.9 && o.y - COLUMN_GAP >= (b.landed ? Q(b).qy : Math.min(Q(b).qy, b.py)) - 2;
   const pairs: [Disc, Disc][] = [];
   const ds = world.discs.filter(hit);
   for (let i = 0; i < ds.length; i++) for (let j = i + 1; j < ds.length; j++) {
@@ -354,17 +408,33 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
   // Never received outside the clip: on a column still holding its leaver it starts under the top rail, on the top disc, and is squeezed off.
   else Object.assign(b, { x: head.cx + jx, y: Math.max(ceiling(head), how === "place" && top < Infinity ? top : restY(head, n, head.cx + jx)), sc: 1 }, how === "still" ? { mode: "still" } : { landed: true, asleep: true });
   b.hold = THROW_HOLD_MS * (0.85 + rnd() * 0.3);
-  b.px = b.x; b.py = b.y; b.pa = b.ang;
   Q(b).qx = b.x; Q(b).qy = b.y;
   world.discs.push(b);
+  // A placed disc lies along the seat from its first step.
+  if (how === "place") b.ang = tilt(b.x - support(world, b).sx);
+  b.px = b.x; b.py = b.y; b.pa = b.ang;
   return b;
 }
 
 /** `phoneArc`: an upward throw to a head with no `sky` (under 760px) arcs as tall as the room under the felt's clip allows (#1409). */
-export const tuning = { phoneArc: false };
+export const tuning = { phoneArc: true };
 
-/** How far a flight of `n` frames falls under gravity, as SUB sub-steps a frame integrate it (the 60Hz step's (n+1) is n + 1/SUB here). */
-const fall = (n: number) => (THROW_G * n * (n + 1 / SUB)) / 2;
+/**
+ * The launch velocity for a flight of `n` frames that lands `dx`, `dy` from where it starts, as the sub-steps
+ * integrate it under gravity and drag: v <- v a + g (a per sub-step), x += v/SUB. Closed form (geometric sums),
+ * so it lands where it is aimed, to rounding.
+ */
+function shoot(dx: number, dy: number, n: number) {
+  const m = SUB * n, sum = (DRAG_H * (1 - DRAG_H ** m)) / (1 - DRAG_H), vt = (THROW_G * H) / (1 - DRAG_H);
+  return { vx: dx / (H * sum), vy: vt + (dy / H - vt * m) / sum };
+}
+
+/** The highest y (the least) a flight of `n` frames reaches from `y0` at `vy`, run as the sub-steps run it. */
+function apexOf(y0: number, vy: number, n: number) {
+  let y = y0, top = y0;
+  for (let i = 0; i < SUB * n; i++) { vy = vy * DRAG_H + THROW_G * H; y += vy * H; top = Math.min(top, y); }
+  return top;
+}
 
 /** Launch velocity solved so the arc reaches the top of the target's column. */
 function flightFor(a: Head, hd: Head, self: boolean, n: number, jx: number, rnd: () => number) {
@@ -372,31 +442,45 @@ function flightFor(a: Head, hd: Head, self: boolean, n: number, jx: number, rnd:
   const x0 = a.cx, y0 = self ? a.cy - a.r * 0.2 : a.cy - a.r * 0.55;
   const dx = tx - x0, dy = ty - y0, dist = Math.hypot(dx, dy);
   const N0 = Math.round(Math.max(34, Math.min(54, 28 + dist * 0.055)) * (0.92 + rnd() * 0.16));
-  let N = N0, vy0 = 0, ok = false;
+  let N = N0, v = shoot(dx, dy, N), ok = false;
   // Keep the apex under the clip (the felt's top): fewer frames means a flatter arc.
   const ceil = Math.max(a.top ?? 0, hd.top ?? 0) + DISC / 2 + 6;
   for (; N >= 22; N--) {
-    vy0 = (dy - fall(N)) / N;
-    if (y0 - (vy0 * vy0) / (2 * THROW_G) >= ceil) { ok = true; break; }
+    v = shoot(dx, dy, N);
+    if (apexOf(y0, v.vy, N) >= ceil) { ok = true; break; }
   }
-  if (!ok) { N = 22; vy0 = (dy - fall(N)) / N; }
-  const spin = { ang: (rnd() - 0.5) * 12, va: (dx < 0 ? -1 : 1) * (1 + rnd() * 1.6) };
+  if (!ok) { N = 22; v = shoot(dx, dy, N); }
+  // A random spin sets how far it turns; the turns it makes are whole, so it lands upright (the way a baton does).
+  const ang = (rnd() - 0.5) * 12, va = (dx < 0 ? -1 : 1) * (1 + rnd() * 1.6);
+  const spinFor = (frames: number) => {
+    const land = tilt(tx - hd.cx), turns = Math.round((va * frames + ang - land) / 360);
+    return { ang, va: (360 * turns + land - ang) / frames, turns };
+  };
   // Up to a seat above the thrower and near the top rail, that clip leaves the arc no fall onto the
   // seat: fewer frames is not a flatter arc for a steep throw. Solve for the
   // arc instead: the rise a level throw of this length has over its target
-  // (g N^2 / 8), or all the room over the seat, then the frames it takes to
+  // (the apex of a level throw of N0 frames), or all the room over the seat, then the frames it takes to
   // climb there and drop. With too little room under the felt's clip, the
   // flight rises over the rail into the stage above it.
-  const hNat = (THROW_G * N0 * N0) / 8, above = ty - Math.max(ceil - 6, Math.min(y0, y0 - (vy0 * vy0) / (2 * THROW_G)));
-  if (self || (hd.sky === undefined && !tuning.phoneArc) || hd.cy > a.cy - a.r || above >= hNat / 2) return { x: x0, y: y0, vx: dx / N, vy: vy0, ...spin };
+  const hNat = y0 - apexOf(y0, shoot(dx, 0, N0).vy, N0), above = ty - Math.max(ceil - 6, apexOf(y0, v.vy, N));
+  const plain = () => ({ x: x0, y: y0, ...v, ...spinFor(N) });
+  if (self || (hd.sky === undefined && !tuning.phoneArc) || hd.cy > a.cy - a.r || above >= hNat / 2) return plain();
   const ty1 = Math.max(ty, ceiling(hd));
-  let h = Math.min(hNat, ty1 - ceil), over: number | undefined;
+  let h = Math.min(hNat, ty1 - ceil), over: number | undefined, floor = ceil;
   // Over the rail it may rise to 2px under the chrome above the felt.
-  if (h < hNat / 2 && hd.sky !== undefined) { h = Math.min(hNat, ty1 - hd.sky - DISC / 2 - 2); over = hd.sky + DISC / 2; }
-  if (h <= above) return { x: x0, y: y0, vx: dx / N, vy: vy0, ...spin };
-  const dy1 = ty1 - y0;
-  N = Math.round(Math.sqrt((2 * (h - dy1)) / THROW_G) + Math.sqrt((2 * h) / THROW_G));
-  return { x: x0, y: y0, vx: dx / N, vy: (dy1 - fall(N)) / N, ...spin, sky: over };
+  if (h < hNat / 2 && hd.sky !== undefined) { h = Math.min(hNat, ty1 - hd.sky - DISC / 2 - 2); over = hd.sky + DISC / 2; floor = hd.sky + DISC / 2 + 2; }
+  if (h <= above) return plain();
+  // The frame count whose arc peaks nearest `h` over the target without rising past the room there is.
+  let best: { n: number; err: number } | null = null;
+  for (let k = 22; k <= 140; k++) {
+    const top = apexOf(y0, shoot(dx, ty1 - y0, k).vy, k);
+    if (top < floor - 1e-9) break;
+    const err = Math.abs(top - (ty1 - h));
+    if (!best || err < best.err) best = { n: k, err };
+  }
+  if (!best) return plain();
+  N = best.n;
+  return { x: x0, y: y0, ...shoot(dx, ty1 - y0, N), ...spinFor(N), sky: over };
 }
 
 /** Squash on first contact: amount from the impact speed. */
