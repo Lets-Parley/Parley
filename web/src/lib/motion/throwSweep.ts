@@ -16,10 +16,18 @@ export type SweepEngine = Pick<typeof import("./throw"), "createWorld" | "addDis
 
 /** Center distance a pair of discs on one head keeps (COLUMN_GAP less 1px of slop), as throw.test.ts holds them. */
 export const MIN_PAIR = 21;
-/** A vertical step this far or more is a jump (throw.test.ts's 1440 sweep; a flight's sideways speed, up to ~54px a step across a table, is not one). */
+/**
+ * A vertical step this far or more is a jump (throw.test.ts's 1440 sweep; a flight's sideways speed, up to ~54px a step
+ * across a table, is not one). Nor is a free disc's, off its head and falling behind the seats: one knocked off a 1440 seat
+ * by a 42px-a-step flight falls past 22px a step, down the rail or clear of it (#1507); energyGain holds its contact-free steps.
+ */
 export const JUMP = 22;
 /** Steps a pair may stay under MIN_PAIR before it counts as unresolved (throw.test.ts holds a rail bounce's pair to 6). */
 export const SETTLE = 6;
+/** The deepest a pair may stay short of MIN_PAIR after SETTLE steps, px (#1507). */
+export const OVERLAP_SETTLED = 2;
+/** The cup's half width, px: a disc at rest on a head is within it (there is no surface past it to rest on). */
+export const CUP_HALF = 55;
 /** A rise in a disc's mechanical energy per step, in px^2 per frame^2, that is not integrator noise. */
 export const ENERGY_TOL = 1e-6;
 /** A turn this many degrees a step, in a disc that has moved under MOVED px sideways, is rotation without motion. */
@@ -48,7 +56,7 @@ export type ScenarioMetrics = {
   overlapSettled: number; // the same, counting only pairs still short after SETTLE steps
   overlapAny: number; // the same shortfall between any two discs in play, flights passing each other included
   energyGain: number; // steps a disc with no contact gained energy
-  maxJump: number; // largest one-step vertical move after a disc's second step, roll excluded
+  maxJump: number; // largest one-step vertical move of the mass after a disc's second step, while on its way to or on its head (not free)
   maxSpeed: number; // largest one-step displacement of any disc, for context
   cleared: boolean;
   clearFrames: number | null;
@@ -136,7 +144,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
       const c = e.centerOf(d), cstep = Math.hypot(c.x - t.cx, c.y - t.cy), energy = cstep * cstep / 2 - e.THROW_G * c.y;
       if (d.mode !== "still") {
         m.maxSpeed = Math.max(m.maxSpeed, step);
-        if (t.age > 2 && d.mode !== "roll") m.maxJump = Math.max(m.maxJump, Math.abs(e.centerOf(d).y - t.cy));
+        if (t.age > 2 && d.mode !== "roll" && d.mode !== "free") m.maxJump = Math.max(m.maxJump, Math.abs(e.centerOf(d).y - t.cy));
         // A disc with no contact this step or last, whose speed and height together rose, was given energy.
         if (t.age > 2 && !d.contact && !t.contact && energy - t.e > ENERGY_TOL) m.energyGain++;
         if (d.landed && t.land < 0) t.land = t.age;
@@ -247,7 +255,10 @@ export function measureCost(e: SweepEngine, s: Scenario, reps = 5): Cost {
   return { scenario: s.id, steps: times.length, meanMs: times.reduce((a, b) => a + b, 0) / times.length, p99Ms: sorted[Math.max(0, Math.ceil(sorted.length * 0.99) - 1)], maxMs: sorted[sorted.length - 1] };
 }
 
-/** The engine-independent invariants; empty when all hold. Pair overlap and the seat checks are reported, not asserted: the owner relaxed choreography for physics (#1502). */
+/**
+ * The invariants; empty when all hold. A settled overlap over OVERLAP_SETTLED and a rest outside the cup are breaches
+ * (#1507); transient overlap, centering, spacing and the seat checks are reported: the owner relaxed choreography for physics (#1502).
+ */
 export function breaches(m: ScenarioMetrics): string[] {
   const out: string[] = [];
   if (m.railX) out.push(`${m.id}: ${m.railX} steps outside the side rails`);
@@ -256,6 +267,8 @@ export function breaches(m: ScenarioMetrics): string[] {
   if (m.energyGain) out.push(`${m.id}: ${m.energyGain} energy gains with no contact`);
   if (m.maxJump >= JUMP) out.push(`${m.id}: one-step vertical jump ${m.maxJump.toFixed(1)}px`);
   if (!m.cleared) out.push(`${m.id}: discs still in play at the end of the run`);
+  if (m.overlapSettled > OVERLAP_SETTLED) out.push(`${m.id}: a pair still ${m.overlapSettled.toFixed(1)}px short after ${SETTLE} steps`);
+  if (m.restOffset > CUP_HALF) out.push(`${m.id}: a disc at rest ${m.restOffset.toFixed(1)}px from its head, past the cup`);
   return out;
 }
 

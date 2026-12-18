@@ -15,8 +15,10 @@ systemd-run --user --scope -q -p MemoryMax=5G -p MemorySwapMax=0 \
   npx vitest run src/lib/motion/throwSweep.test.ts --maxWorkers=2
 ```
 
-`SWEEP_REPORT=1` prints a table and writes `web/throw-sweep.throw.json`
-(git-ignored).
+`SWEEP_REPORT=1` prints a table and writes `web/throw-sweep.throw.json` and
+`web/throw-sweep.lone.json` (git-ignored). `SWEEP_DEEP=1` runs the seeded groups
+at 60 seeds instead of 12 (1,151 scenarios, about 10 seconds), as the old
+suite's 5,000-burst fuzz did; it holds the same invariants.
 
 Scenarios live in `throwFixtures.ts`, which `throw.test.ts` imports too, so the
 tests and the sweep share one fixture source. Runs are fixed-seed (`mulberry`).
@@ -44,17 +46,18 @@ Computed only from where the discs are painted and from the heads' clips.
 | `ceilRest` | steps a disc at rest (3 steps under 0.05px) is above `top + DISC/2` | 0 |
 | `energyGain` | steps where a disc with no contact this step or the last has `E = step^2/2 - g*y` rise by more than 1e-6, `step` being its displacement that step (y is down, so `-g*y` is potential). Free flight loses `g^2/2` a step, so a gain is energy from nowhere. Contact steps are exempt: a bounce, push, or dish slide is the engine's to account for. | 0 |
 | `cleared`, `clearFrames` | every disc is removed before the run ends; the frame it empties, after the last throw | cleared |
-| `maxJump` | largest one-step vertical move of a disc after its second step (throw.test.ts's 1440 check, 22px) | under 22 |
-| `overlapSettled` | deepest shortfall under `MIN_PAIR` (21px, COLUMN_GAP less 1) of a pair that meets on one head (both landed, or one under the other) and stays short for more than 6 steps | reported |
+| `maxJump` | largest one-step vertical move of a disc's mass after its second step, while it flies to or sits on its head (throw.test.ts's 1440 check, 22px). A `free` disc, off its head and falling behind the seats, is not held to it: a 1440 flight at up to 42px a step can knock one off downward, and it falls past 22px a step (#1507); `energyGain` holds its contact-free steps | under 22 |
+| `overlapSettled` | deepest shortfall under `MIN_PAIR` (21px, COLUMN_GAP less 1) of a pair that meets on one head (both landed, or one under the other) and stays short for more than 6 steps | at most 2 |
+| `restOffset` | largest `|x - head.cx|` of a disc asleep on a head | at most 55, the cup's half width |
 
 Reported, not asserted: `overlapHead` (the same shortfall, transient
 arrivals included), `overlapAny` (any two discs in play, flights passing
 each other included), `maxSpeed` (largest one-step displacement; a flight
 across a 1440 table is ~54px, so it is not a jump).
 
-Overlap and the seat checks below are reported, not asserted: the owner
-relaxed choreography for physics in #1502, so a disc may rest off center or
-tilted, and two may sit closer than a column's spacing while they settle.
+Transient overlap and the seat checks below are reported, not asserted: the
+owner relaxed choreography for physics in #1502, so a disc may rest off center
+or tilted, and two may overlap while they meet.
 
 ## Seat checks (reported)
 
@@ -73,7 +76,7 @@ A lone disc is one flown disc and nothing else (`lone`).
 
 ## Model-specific metrics (reported; the engine's state)
 
-`restOffset` (largest `|x - head.cx|` of a disc asleep on a head), `spacingMin`
+`spacingMin`
 and `spacingMax` (distance between neighbors of one column, both asleep, against
 `COLUMN_GAP`) and `maxResting` against the head's `cap`.
 
@@ -92,10 +95,10 @@ repeats after a warm-up, via `performance.now` in Node. This is unthrottled
 desktop-class Node; the 4x CPU throttle budget (under 4 ms) is measured
 separately in the browser demo.
 
-## Weighted mode (#1505)
+## Weighted disc (#1505, #1507)
 
-`tuning.weighted` (default off) gives a disc its mass below its middle and the cup a flat floor (`weight` in
-`throw.ts`). The sweep adds, for the first flown disc of each scenario (read until it is flicked off):
+Every disc has its mass below its middle, and the cup a flat floor (`weight` in `throw.ts`). The sweep adds, for
+the first flown disc of each scenario (read until it is flicked off):
 
 | Metric | Definition |
 | --- | --- |
@@ -106,5 +109,6 @@ separately in the browser demo.
 | `rockTravel` | the same turning steps with the center moving at least that: rocking while translating, allowed |
 
 `centerOf` gives the mass's position; `energyGain` and `maxJump` read it, since a weighted disc's middle wobbles about
-the mass's parabola while it spins. The pass bar is asserted on the 150 lone arrivals (`lone390()`), not on the whole
-list, whose bursts, stacks and long flights are reported only.
+the mass's parabola while it spins. The pass bar is asserted on the 150 lone arrivals (`lone390()`): at least 95% upright by 1.0s, at least 95%
+settled before 66 steps (THROW_HOLD_MS), none upside down, no `spinNoTravel`. On the whole list, whose bursts,
+stacks and long flights may rest tilted (owner decision, #1505), they are reported only.
