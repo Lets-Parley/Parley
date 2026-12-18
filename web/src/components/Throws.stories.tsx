@@ -7,6 +7,7 @@ import { Felt } from "./Felt";
 import { PlayingCard } from "./PlayingCard";
 import { Seat } from "./Seat";
 import { ThrowsProvider } from "./Throws";
+import { loadThrowEngine } from "../lib/motion/engine";
 
 const CAST: Person[] = [
   { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, spectator: false, acceptsThrows: true },
@@ -49,6 +50,8 @@ function Reduced({ children }: { children: ReactNode }) {
 }
 
 const meta = {
+  // The engine is its own chunk: a story starts with it loaded, as a settled room has it.
+  loaders: [loadThrowEngine],
   component: Room,
   parameters: {
     layout: "fullscreen",
