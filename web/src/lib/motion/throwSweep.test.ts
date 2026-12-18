@@ -8,6 +8,7 @@ import { sweep, table, type SweepEngine } from "./throwSweep";
 /** Engines the sweep can drive. A candidate registers with one line: `solver: () => import("./throwSolver")`. */
 const ENGINES: Record<string, () => Promise<SweepEngine>> = {
   throw: async () => current,
+  a: () => import("./throwA"),
 };
 
 /**
@@ -15,7 +16,7 @@ const ENGINES: Record<string, () => Promise<SweepEngine>> = {
  * disc and the one behind it share a seat for ~20 steps), so the baseline may not get worse. Candidates are
  * compared on this number and set their own limit.
  */
-const LIMITS: Record<string, { overlapSettled?: number }> = { throw: { overlapSettled: 20.7 } };
+const LIMITS: Record<string, { overlapSettled?: number }> = { throw: { overlapSettled: 20.7 }, a: { overlapSettled: 20.7 } };
 
 const name = process.env.SWEEP_ENGINE ?? "throw";
 
