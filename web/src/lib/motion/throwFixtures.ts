@@ -1,5 +1,5 @@
 /**
- * Scenarios and heads shared by throw.test.ts and the contact-solver sweep
+ * Scenarios and heads shared by throw.test.ts and the contact sweep
  * (throwSweep.ts), so both measure the same rooms. DOM-free: heads are the
  * numbers the stage's measure() produces in the browser.
  */
@@ -85,7 +85,7 @@ export function bursts390(): Scenario[] {
 }
 
 /**
- * The right-rail seat's bursts from #1409. 5719 is pinned in throw.test.ts;
+ * The right-rail seat's bursts from #1409. 5719 was pinned in the old engine's tests;
  * 337, 482 and 596 are not, so they are the tight-arrivals draw at Derek, the
  * seat beside the right rail (an assumption: the issue gives seeds, not rooms).
  */
@@ -93,6 +93,20 @@ export function named390(): Scenario[] {
   return [
     burst("390-named", 5719, "derek", ["yolanda", "meghan", "kyle", "carrie"], [1, 3, 4, 5], ["fly", "fly", "place", "fly"]),
     ...[337, 482, 596].map((s) => fromArrivals("390-named", s, "derek", false)),
+  ];
+}
+
+/**
+ * Seeds an older engine pinned as regressions (rail bounces, pushes, a drop onto the seat in one frame).
+ * Their trajectories are the old engine's, so they are kept as scenarios held to the sweep's invariants.
+ */
+export function pinned(): Scenario[] {
+  return [
+    burst("pinned", 3846, "carrie", ["meghan", "meghan", "derek", "kyle"], [1, 4, 6, 8], ["fly", "place", "fly", "fly"]),
+    burst("pinned", 7043, "derek", ["yolanda", "yolanda", "meghan", "meghan"], [0, 3, 3, 3], ["fly", "fly", "place", "fly"]),
+    burst("pinned", 11255, "carrie", ["kyle", "yolanda", "yolanda", "yolanda"], [34, 62, 65, 86]),
+    ...[128, 6643, 9556].map((s) => fromArrivals("pinned", s, "derek", false)),
+    { id: "pinned:16@topC", group: "pinned", seed: 16, to: "topC", heads: seat1440, seats: Object.keys(SEATS1440), frames: 1200, throws: [{ tick: 2, from: "L", how: "place" }, { tick: 3, from: "you", how: "fly" }, { tick: 3, from: "you", how: "fly" }, { tick: 6, from: "you", how: "place" }] },
   ];
 }
 
@@ -158,5 +172,5 @@ export function cost(): Scenario[] {
 
 /** Everything the sweep and its test run, `seeds` sizing the seeded sweeps. */
 export function scenarios(seeds = 12): Scenario[] {
-  return [...bursts390(), ...named390(), ...arrivals390(seeds), ...bursts1440(seeds), ...up1440(), ...up390(), ...up390Far()];
+  return [...bursts390(), ...named390(), ...pinned(), ...arrivals390(seeds), ...bursts1440(seeds), ...up1440(), ...up390(), ...up390Far()];
 }
