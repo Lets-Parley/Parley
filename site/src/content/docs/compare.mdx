@@ -44,6 +44,16 @@ feature.
   [daily standup](/features/daily-standup/) that runs live (round-robin with a
   per-person timer) or [async](/features/async-standup-guide/),
   [retrospectives](/features/retrospective/) and [kudos](/features/kudos/).
+- **Retrospective:** [built in](/features/retrospective/), in open mode and in
+  every organization. It needs no plugin, catalog entry, or signing key.
+  **Retrospective (plugin)** is a separate ceremony and is not preinstalled.
+  Like any optional plugin, it is a signed `.parley` bundle. The operator
+  trusts the signer's public key in `PLUGIN_TRUSTED_KEYS`. On an OIDC install,
+  an admin of the default org uploads the bundle to the plugin catalog and an
+  org admin installs it for that org. Open mode has no org admin, so catalog
+  upload and install happen on an OIDC install. Unsigned bundles are refused
+  unless `PLUGIN_ALLOW_UNSIGNED=true`. See [Plugins](/operations/plugins/) and
+  [Plugin bundle format](/reference/plugin-bundle/).
 - **No story mapping**, sprint board or other ceremonies today.
 - **Sign-in:** open mode (a display name only), or OpenID Connect. A
   facilitator can also mint a [guest link](/features/guest-links/) that admits
