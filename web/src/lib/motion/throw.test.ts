@@ -276,22 +276,25 @@ describe("throw engine", () => {
         const how = from.map(() => (pick() < 0.25 ? "place" : "fly") as "fly" | "place");
         const world = createWorld(), rnd = mulberry(seed);
         let worst = 0, over = 0;
-        const was = new Map<Disc, number>();
+        const was = new Map<Disc, { x: number; y: number }>();
+        let freeWorst = 0;
         for (let f = 0; f < 1200; f++) {
           from.forEach((fr, i) => { if (ticks[i] === f) addDisc(world, ev(`d${i}`, fr, to), seat1440(to), seat1440(fr), how[i], rnd); });
           stepWorld(world);
           for (const d of world.discs) {
             // The mass's step: the painted middle swings about it by up to 2 * 9.5px while the disc spins.
             // A free disc, off its head, is not held to it: a fast flight can knock one off downward (#1507).
-            const cy = engine.centerOf(d).y, p = was.get(d);
-            if (d.n > 1 && p !== undefined && d.mode !== "free") worst = Math.max(worst, Math.abs(cy - p));
-            was.set(d, cy);
+            const c = engine.centerOf(d), cy = c.y, p = was.get(d);
+            if (d.n > 1 && p !== undefined && d.mode !== "free") worst = Math.max(worst, Math.abs(cy - p.y));
+            // Once landed (no longer a bullet) it is still bounded: its mass moves less than a disc's width, 38px, a step.
+            if (d.n > 1 && p !== undefined && d.mode === "free" && d.landed) freeWorst = Math.max(freeWorst, Math.hypot(c.x - p.x, cy - p.y));
+            was.set(d, { x: c.x, y: cy });
             // Over the felt's clip (ceiling 255) only in a flight over the rail, never at rest there.
             if (d.y < 255 - 1e-9 && d.asleep) over++;
           }
         }
         // The fastest vertical step of a disc not yet off its head is a launch, under 22px a frame.
-        if (worst >= 22 || over) bad.push(`${seed} ${to} ${from} ${ticks} ${how} jump ${worst.toFixed(1)} over ${over}`);
+        if (worst >= 22 || over || freeWorst >= 38) bad.push(`${seed} ${to} ${from} ${ticks} ${how} jump ${worst.toFixed(1)} free ${freeWorst.toFixed(1)} over ${over}`);
       }
     }
     expect(bad).toEqual([]);

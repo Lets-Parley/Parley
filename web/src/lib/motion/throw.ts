@@ -9,20 +9,17 @@
  * What is chosen, not solved: the launch (a closed-form parabola to the cup, with the back spin a thrower
  * would give it to check its roll), where a disc is released when another covers its spot, the cup's shape, the
  * materials, and the flick after the hold (harder on each retry, to a cap). What is not physical, and why: the cup
- * lets a disc up through it from below (the head is not solid); a full column, or a disc come to rest over the
- * felt's clip, is flicked off; and spin is damped while a disc touches something (`weight.damp`, a stand-in for
+ * lets a disc up through it from below (the head is not solid); a full column flicks its oldest disc off; and spin is damped while a disc touches something (`weight.damp`, a stand-in for
  * air and contact hysteresis the owner accepted in #1505). Discs bound for one head share its Planck world and
  * collide, in flight too; heads share nothing, so each target has its own. Units: the stage is px, Planck meters
  * at S px per meter, time in seconds at a fixed 60Hz step; the Disc fields stay px and px per frame.
  */
 import { Chain, Circle, Edge, Settings, Vec2, World as PWorld, type Body, type Contact } from "planck";
+import { CUP, DISC, R, capOf, ceiling, restY, sag, seatY } from "./seat";
 
 export const THROW_DT = 1000 / 60;
 export const THROW_G = 0.45;
-export const DISC = 38;
-/** Center spacing of a column of discs on one head. */
-export const COLUMN_GAP = 22;
-export const MAX_COLUMN = 3;
+export { COLUMN_GAP, DISC, MAX_COLUMN, restY } from "./seat";
 /** How long a disc rests on a head before it tips off, give or take 15% so a column never drains on a beat. */
 export const THROW_HOLD_MS = 1100;
 /** Reduced motion: shown whole in its slot, held, then gone. */
@@ -79,7 +76,6 @@ const S = 50, DT = 1 / 60, VI = 10, PI = 8, RAD = 180 / Math.PI;
 const G = (THROW_G * 3600) / S;
 /** px per frame, per m/s. */
 const PXF = S / 60;
-const R = DISC / 2;
 /** Edge shapes carry a skin of Box2D's polygonRadius (0.01 m): a disc rests this far off them. */
 const SK = 0.01 * S;
 /** Disc and cup materials are `weight.mu` and `weight.e`. Box2D mixes friction as sqrt(mu1 mu2) and restitution as the larger. */
@@ -89,7 +85,6 @@ const E = 0.25;
 const MU_WALL = 0.3;
 /** Segments of the cup's chain on each side of its middle. */
 const CUP_SEG = 20;
-const ABOVE = 2;
 /** Speed, px per frame, the first flick gives a disc after its hold; each retry adds half as much again, up to three times as much. */
 const NUDGE = 3;
 /** The sideways speed, px per frame, a thrower's back spin aims to leave a landed disc rolling at; TAU is the extra frames of turning the landing adds before the disc grips. */
@@ -101,22 +96,6 @@ type Rec = { body: Body; nudges: number };
 type Sub = { pw: PWorld; statics: Body | null; shape: string; recs: Map<Disc, Rec>; head: Head; touched: Set<Disc>; normal: Map<Disc, number> };
 const subsOf = new WeakMap<World, Map<string, Sub>>();
 
-// Geometry of a seat.
-const rollR = (h: Head) => h.r + R + ABOVE;
-const headTop = (h: Head) => h.cy - rollR(h);
-const ceiling = (h: Head) => (h.top ?? -Infinity) + R;
-/** The y of a disc's center resting at the middle of the cup: on the head, or under the felt's clip where the head is over it. */
-const seatY = (h: Head) => Math.max(headTop(h), ceiling(h) + 3);
-/** Kept (#1507): a cup needs the room under the felt's clip to rise; where the head is over it, the seat is a flat shelf and a disc rolls off sideways. */
-const cupped = (h: Head) => headTop(h) >= ceiling(h) + 3 + sag(weight.cupW);
-const capOf = (h: Head) => Math.min(h.cap ?? MAX_COLUMN, 1 + Math.max(0, Math.floor((headTop(h) - ceiling(h)) / COLUMN_GAP)));
-/** Height of the cup's surface above its lowest point, `dx` from the middle. */
-const sag = (dx: number, h?: Head) => {
-  if (h && !cupped(h)) return 0;
-  // A flat floor of half width `weight.flat`, then the rim, a circle of radius `weight.cupR`.
-  const x = Math.min(Math.abs(dx), weight.cupW) - weight.flat;
-  return x <= 0 ? 0 : weight.cupR - Math.sqrt(weight.cupR ** 2 - x * x);
-};
 /** The cup's surface line at `x`: its lowest point is a disc's radius under where its center rests. */
 const surface = (h: Head, x: number) => seatY(h) + R + SK / 2 - sag(x - h.cx, h);
 /**
@@ -127,8 +106,6 @@ const shapeOf = (h: Head) => `${h.r},${h.top! - h.cy},${h.xmin! - h.cx},${h.xmax
 
 export const createWorld = (): World => ({ discs: [], seq: 0 });
 
-/** The rest y of slot `n` (0 is on the head) for a disc at `x`; only the still path stacks by slot. */
-export const restY = (head: Head, n: number, x = head.cx) => seatY(head) - sag(x - head.cx, head) - COLUMN_GAP * n;
 
 /** The statics of a seat (cup, rails, ceiling), in a body at the head's center, so a moved head moves them. */
 function build(sub: Sub, h: Head) {
@@ -137,7 +114,7 @@ function build(sub: Sub, h: Head) {
   const at = (x: number, y: number) => new Vec2((x - h.cx) / S, (y - h.cy) / S);
   const wall = { friction: MU_WALL, restitution: E, userData: { k: "wall" } satisfies Kind };
   const verts: Vec2[] = [], low = seatY(h) + R + SK / 2;
-  for (let i = -CUP_SEG; i <= CUP_SEG; i++) { const dx = (i / CUP_SEG) * weight.cupW; verts.push(at(h.cx + dx, low - sag(dx, h))); }
+  for (let i = -CUP_SEG; i <= CUP_SEG; i++) { const dx = (i / CUP_SEG) * CUP.w; verts.push(at(h.cx + dx, low - sag(dx, h))); }
   b.createFixture(new Chain(verts, false), { friction: weight.mu, restitution: weight.e, userData: { k: "cup" } satisfies Kind });
   // The walls sit a skin inside the clip: Box2D parks a disc up to 0.75 of a skin short of its total radius.
   const lo = (h.xmin ?? h.cx - EXTENT) + SK, hi = (h.xmax ?? h.cx + EXTENT) - SK;
@@ -238,8 +215,6 @@ export function stepWorld(world: World) {
       // After its hold (or when a newer arrival wants the place) a disc is nudged toward the middle of the table, and again after a while if it is still there.
       if (d.landed && d.mode !== "free") {
         d.sleepN++;
-        // Like a full column, a disc come to rest over the felt's clip (on another, where the seat has room for one) has no place: it is flicked off.
-        if (d.y < ceiling(d.head) && Math.hypot(d.vx, d.vy) < 0.5) d.wantLeave = true;
         if (d.wantLeave || d.sleepN * THROW_DT >= d.hold) {
           const dir = d.head.cx < d.head.w / 2 ? 1 : -1, c = body.getPosition();
           // A flick on the top of the disc, harder each time it fails to go: the speed it is to leave at, whatever it was doing.
@@ -357,10 +332,9 @@ export const tuning = { phoneArc: true };
  * coefficient (a torque c r N against the spin; c r / d is under sin 5 degrees, so it cannot hold a disc tilted past 5);
  * `damp` the viscous spin damping applied while in contact (the accepted stand-in); `e` the disc and cup restitution
  * (a drop from 100px rebounds 1px); `maxSpin` the launch back spin's cap, deg per frame (it binds only for flights
- * landing over ~9px a frame sideways; 15 or 25 leaves too many lone landings rolling to right themselves in time). The cup has a flat floor of half width `flat`, then a rim of radius `cupR`, to a half width `cupW`:
- * a weighted disc rolling without slipping on a slope rests tilted by asin(sin(slope) R / d), so it is upright only on a flat floor.
+ * landing over ~9px a frame sideways; 15 or 25 leaves too many lone landings rolling to right themselves in time). The cup's shape is `CUP` in seat.ts.
  */
-export const weight = { e: 0.1, d: 0.5, iGeo: 0.5, mu: 1.5, roll: 0.03, damp: 8, maxSpin: 50, cupR: 79, cupW: 55, flat: 30 };
+export const weight = { e: 0.1, d: 0.5, iGeo: 0.5, mu: 1.5, roll: 0.03, damp: 8, maxSpin: 50 };
 
 /** Launch velocity for a flight of `n` frames that lands `dx`, `dy` away, as the solver integrates pure gravity (v += g, then x += v): exact. */
 const shoot = (dx: number, dy: number, n: number) => ({ vx: dx / n, vy: (dy - (THROW_G * n * (n + 1)) / 2) / n });
