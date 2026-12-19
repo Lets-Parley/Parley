@@ -9,7 +9,7 @@ import { focusedParentId, splitFanOf, storyName } from "../lib/splitFan";
 import { StoryTree } from "../components/StoryTree";
 import { listNames, safeDisplayName } from "../lib/displayName";
 import { faceOf } from "../components/Table";
-import { FRAME_MS, RESULT_BEAT_MS, batonFlight, fadeInRamp, fallFrames, flipPlan, motionReduced, springSettle, squash } from "../lib/motion";
+import { FRAME_MS, RESULT_BEAT_MS, batonFlight, GRAVITY, fadeInRamp, fallFrames, flipPlan, motionReduced, springSettle, squash } from "../lib/motion";
 import { useRemaining } from "./StandupRoom";
 import { sessionTally } from "../lib/derive";
 import { resultStats, tally } from "../lib/tally";
@@ -49,7 +49,7 @@ function drop(el: Element | null | undefined, h: number, delay: number, squashBy
 const touchdownMs = (h: number) => fallFrames(h).findIndex((y) => y >= 0) * FRAME_MS;
 
 /** Fallen through the felt under gravity, fading as it goes: a block leaving the table. */
-function sink(el: Element | null | undefined, depth = 90, g = 2600) {
+function sink(el: Element | null | undefined, depth = 90, g = GRAVITY) {
   const T = Math.sqrt((2 * depth) / g);
   const n = Math.max(2, Math.ceil(T / (FRAME_MS / 1000)));
   play(

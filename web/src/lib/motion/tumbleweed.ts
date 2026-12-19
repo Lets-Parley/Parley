@@ -7,6 +7,7 @@
  * Coordinates: x is the center's horizontal position, y is the height of the
  * body's lowest point above the felt's baseline, angle/w are clockwise.
  */
+import { G, TUMBLEWEED_PX_PER_M_PER_R } from "./world";
 
 export type Weed = {
   x: number;
@@ -63,8 +64,8 @@ export function makeWeed(r: number, over: Partial<Weed> = {}): Weed {
     r,
     m,
     I: (2 / 3) * m * r * r,
-    // A 0.6 m weed under 9.8 m/s²: 40 px ≈ 0.6 m, so g ≈ 33 r per s².
-    g: 33 * r,
+    // A 0.6 m weed, 40 px ≈ 0.6 m, at the tumbleweed scale.
+    g: G * TUMBLEWEED_PX_PER_M_PER_R * r,
     e: 0.45,
     mu: 0.6,
     crr: 0.035,

@@ -55,7 +55,7 @@ function dropFrames(i: number): Keyframe[] {
   const n = Math.round(LEAVE_MS / FRAME_MS);
   return Array.from({ length: n + 1 }, (_, k) => {
     const t = (k / n) * (LEAVE_MS / 1000);
-    const y = 0.5 * 2600 * t * t;
+    const y = 0.5 * GRAVITY * t * t;
     return { transform: `translateY(${y.toFixed(1)}px) rotate(${((i % 2 ? 1 : -1) * y * 0.012).toFixed(2)}deg)`, opacity: Math.min(1, 3 * (1 - k / n)) };
   });
 }
@@ -73,7 +73,7 @@ import {
   useFanReflow,
   useMotionHold,
 } from "../lib/fanMotion";
-import { motionReduced, revealSettledAt } from "../lib/motion";
+import { GRAVITY, motionReduced, revealSettledAt } from "../lib/motion";
 import {
   blockerLinks,
   canBeSplit,

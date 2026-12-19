@@ -14,6 +14,7 @@
  *   state is the same on the reduced path, the normal path, and where WAAPI is
  *   missing. Reduced plays a 1ms animation so the promise and `finish` fire.
  */
+import { G, cardThrowScale } from "./world";
 import { prefersReducedMotion, springDurationMs, springSamples, type SpringTuning } from "../fanMotion";
 
 export const SQUASH_SPRING: SpringTuning = { stiffness: 700, damping: 18 };
@@ -21,7 +22,7 @@ export const SQUASH_SPRING: SpringTuning = { stiffness: 700, damping: 18 };
 export const THROW_ARC_PX = 120;
 export const THROW_MS = 620;
 /** A normal throw's gravity, px/ms²; a retarget keeps it. */
-const THROW_G = (8 * THROW_ARC_PX) / THROW_MS ** 2;
+const THROW_G = (G * cardThrowScale(THROW_ARC_PX, THROW_MS)) / 1e6;
 const RETARGET_MIN_MS = 200;
 const THROW_SPIN_DEG = 36;
 const THROW_SAMPLES = 30;

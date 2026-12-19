@@ -15,10 +15,11 @@
  * at S px per meter, time in seconds at a fixed 60Hz step; the Disc fields stay px and px per frame.
  */
 import { Chain, Circle, Edge, Settings, Vec2, World as PWorld, type Body, type Contact } from "planck";
+import { G as WORLD_G, THROWS_PX_PER_M } from "./world";
 import { CUP, DISC, R, capOf, ceiling, restY, sag, seatY } from "./seat";
 
 export const THROW_DT = 1000 / 60;
-export const THROW_G = 0.45;
+export const THROW_G = (WORLD_G * THROWS_PX_PER_M) / 3600;
 export { COLUMN_GAP, DISC, MAX_COLUMN, restY } from "./seat";
 /** How long a disc rests on a head before it tips off, give or take 15% so a column never drains on a beat. */
 export const THROW_HOLD_MS = 1100;
