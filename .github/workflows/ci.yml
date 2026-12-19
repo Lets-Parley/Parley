@@ -13,23 +13,18 @@ on:
 permissions:
   contents: read
 
+env:
+  CI_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+
 jobs:
   go:
     name: go
     runs-on: ubuntu-24.04
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U test" --health-interval 5s
-          --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start CI PostgreSQL
+        id: postgres
+        run: scripts/ci-postgres.sh start
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -88,6 +83,9 @@ jobs:
           if-no-files-found: ignore
       - name: Check known Go vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
+      - name: Remove CI PostgreSQL
+        if: ${{ always() && steps.postgres.outcome != 'skipped' }}
+        run: scripts/ci-postgres.sh stop
 
   # The -fips image is a different Go build (GOFIPS140 selects the frozen
   # module) running with GODEBUG=fips140=on. only is not used: RFC 6455 SHA-1
@@ -98,19 +96,11 @@ jobs:
   go-fips:
     name: go fips140
     runs-on: ubuntu-24.04
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U test" --health-interval 5s
-          --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start CI PostgreSQL
+        id: postgres
+        run: scripts/ci-postgres.sh start
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -144,6 +134,9 @@ jobs:
             | .Package + (if .Test then "." + .Test else " (whole package)" end)
           ' test-output.json)
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
+      - name: Remove CI PostgreSQL
+        if: ${{ always() && steps.postgres.outcome != 'skipped' }}
+        run: scripts/ci-postgres.sh stop
 
   # The dev-register route only exists under -tags plugindev, and the
   # route-table tests have to walk it. Its own job so the go job does not run
@@ -151,19 +144,11 @@ jobs:
   go-plugindev:
     name: go plugindev
     runs-on: ubuntu-24.04
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U test" --health-interval 5s
-          --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start CI PostgreSQL
+        id: postgres
+        run: scripts/ci-postgres.sh start
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -193,6 +178,9 @@ jobs:
             | .Package + (if .Test then "." + .Test else " (whole package)" end)
           ' plugindev-test-output.json)
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
+      - name: Remove CI PostgreSQL
+        if: ${{ always() && steps.postgres.outcome != 'skipped' }}
+        run: scripts/ci-postgres.sh stop
 
   guard-mutation:
     name: plugin guard mutation ${{ matrix.shard }}
@@ -204,19 +192,11 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3]
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U test" --health-interval 5s
-          --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start CI PostgreSQL
+        id: postgres
+        run: scripts/ci-postgres.sh start
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -244,6 +224,9 @@ jobs:
           TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
           GUARD_SHARD: ${{ strategy.job-index }}
           GUARD_SHARDS: ${{ strategy.job-total }}
+      - name: Remove CI PostgreSQL
+        if: ${{ always() && steps.postgres.outcome != 'skipped' }}
+        run: scripts/ci-postgres.sh stop
 
   web:
     name: web
@@ -418,6 +401,8 @@ jobs:
           scripts/tests/verify-release-inventory-test.sh
       - name: Test CI docker smoke uses hardened compose
         run: scripts/tests/ci-workflow-test.sh
+      - name: Test CI PostgreSQL registry and service handling
+        run: scripts/tests/ci-postgres-test.sh
       - name: Test Dockerfile FIPS target
         run: scripts/tests/dockerfile-fips-test.sh
       - name: Test image pin checker
@@ -596,10 +581,11 @@ jobs:
         run: |
           set -eu
           trap 'docker rm -f parley-ci-fips-app parley-ci-fips-db >/dev/null 2>&1 || true; docker network rm parley-ci-fips >/dev/null 2>&1 || true' EXIT
+          postgres_image=$(scripts/ci-postgres.sh pull)
           docker network create parley-ci-fips
-          docker run -d --name parley-ci-fips-db --network parley-ci-fips \
+          docker run --pull=never -d --name parley-ci-fips-db --network parley-ci-fips \
             -e POSTGRES_USER=parley -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=parley \
-            public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+            "$postgres_image"
           for _ in $(seq 1 30); do
             docker exec parley-ci-fips-db pg_isready -U parley && break
             sleep 1
