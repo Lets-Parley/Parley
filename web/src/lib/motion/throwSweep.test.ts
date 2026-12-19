@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as engine from "./throw";
-import { cost, lone390, scenarios } from "./throwFixtures";
+import { cost, lone1440, lone390, scenarios } from "./throwFixtures";
 import { sweep, table } from "./throwSweep";
 
 /** `SWEEP_DEEP=1` runs 60 seeds a seated sweep instead of 12 (about 1,300 scenarios), as the old suite's fuzz did. */
@@ -17,6 +17,13 @@ describe("throw sweep", () => {
   it("holds the engine-independent invariants on every scenario", () => {
     const r = sweep("throw", engine, scenarios(SEEDS), cost());
     report("throw", r);
+    expect(r.breaches).toEqual([]);
+  }, 600_000);
+
+  it("every lone throw comes to rest in its target's cup at 390 and 1440 (restedOnTarget, #1526)", () => {
+    const r = sweep("lone1440", engine, lone1440(SEEDS === 60 ? 12 : 3), []);
+    report("lone1440", r);
+    expect(r.scenarios).toHaveLength(SEEDS === 60 ? 672 : 168);
     expect(r.breaches).toEqual([]);
   }, 600_000);
 

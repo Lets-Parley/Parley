@@ -24,7 +24,7 @@ const MUTED_KEY = "parley:throws:muted";
 const OPTOUT_KEY = "parley:throws:optout";
 const HINT_KEY = "parley:throws:hint";
 /** Room-wide flights at once; extras are placed at rest. */
-const MAX_FLIGHTS = 6;
+const MAX_FLIGHTS = 12;
 
 const read = (key: string) => {
   try {
@@ -401,8 +401,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     const anchor = reader.anchor;
     // Events still waiting for a seat to commit start here, from the same reads.
     const spawned = pending.current.length ? spawnRef.current(reader) : [];
-    let felt: { f: DOMRect; k: number; fall: number; sky?: number } | null = null;
-    let kept: number | undefined;
+    let felt: { f: DOMRect; k: number; fall: number } | null = null;
     // Heads move with scroll and layout: carry each disc with its head.
     for (const d of w.discs) {
       const m = reader.measure(d.to);
@@ -411,17 +410,17 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       if (was && d.mode !== "free") { const dx = m.cx - was.cx, dy = m.cy - was.cy; d.x += dx; d.px += dx; d.y += dy; d.py += dy; }
       heads.current.set(d, { cx: m.cx, cy: m.cy });
       Object.assign(d.head, { cx: m.cx, cy: m.cy, r: m.r, w: m.w, fall: m.fall, top: m.top, cap: m.cap, xmin: m.xmin, xmax: m.xmax, sky: m.sky });
-      // A flight over the rail keeps to the chrome as it is now, scrolled or not.
-      // Resized to a phone mid-flight: no sky now, so the flight keeps the one it had and the clip holds it.
-      if (d.sky !== undefined && m.sky !== undefined) d.sky = m.sky + DISC / 2;
-      if (m.sky === undefined && d.sky !== undefined && !d.asleep) kept = d.sky - DISC / 2;
-      if (m.felt) felt = { f: m.felt, k: m.rail, fall: m.fall, sky: m.sky ?? kept };
+      if (m.felt) felt = { f: m.felt, k: m.rail, fall: m.fall };
     }
     for (const id of fx.current.map((f) => f.id).concat([...fxTouched.current])) anchor(id);
     if (felt) {
-      const { f, k, fall, sky } = felt;
-      // A flight may arc over the top rail, up to the chrome above the felt (it rests and rolls under the rail).
-      if (front.current) front.current.style.clipPath = `inset(${sky ?? f.top + k}px ${innerWidth - f.right + k}px ${innerHeight - f.bottom + k}px ${f.left + k}px)`;
+      const { f, k, fall } = felt;
+      // A flight arcs over the page (#1526): while one is in the air the top of the clip lifts to the viewport's;
+      // the sides stay at the rails, and what has landed rests and rolls under the rail.
+      // In flight the clip opens to the page top; after, it closes no lower than the highest live disc, so none pops (#1526).
+      const flying = w.discs.some((d) => !d.landed && d.mode === "air");
+      const top = flying ? 0 : Math.max(0, Math.min(f.top + k, ...w.discs.filter((d) => !d.dead).map((d) => d.y - DISC)));
+      if (front.current) front.current.style.clipPath = `inset(${top}px ${innerWidth - f.right + k}px ${innerHeight - f.bottom + k}px ${f.left + k}px)`;
       if (back.current) back.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${Math.max(0, innerHeight - fall)}px ${f.left + k}px)`;
     }
     // Fixed 60Hz steps whatever the display rate, painted between the last two.

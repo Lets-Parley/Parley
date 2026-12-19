@@ -28,10 +28,10 @@ export const STILL_HOLD_MS = 1800;
 
 /**
  * A head in stage space: center, radius, `w` (twice the x of the table's
- * middle), the y the fall is clipped at, the y flight is clipped at, how many
- * discs its column holds, the side clips a resting disc's center keeps inside,
- * and `sky`, the lowest room chrome above the felt, which a flight may rise to
- * when the felt leaves too little room over the seat for an arc.
+ * middle), the y the fall is clipped at, the top clip a landed disc stays under
+ * (a flight arcs over the page, #1526), how many discs its column holds, the
+ * side clips a disc's center keeps inside, and `sky`, the lowest room chrome
+ * above the felt (measured; no longer bounds a flight).
  */
 export type Head = { cx: number; cy: number; r: number; w: number; fall: number; top?: number; cap?: number; xmin?: number; xmax?: number; sky?: number };
 
@@ -91,8 +91,10 @@ const NUDGE = 3;
 /** The sideways speed, px per frame, a thrower's back spin aims to leave a landed disc rolling at; TAU is the extra frames of turning the landing adds before the disc grips. */
 const KEEP = 0.4, TAU = 0.9;
 const EXTENT = 4000;
+/** The collision category of the felt's top clip, which only landed discs meet. */
+const CEIL = 2;
 
-type Kind = { k: "disc"; d: Disc } | { k: "cup" } | { k: "wall" };
+type Kind = { k: "disc"; d: Disc } | { k: "cup" } | { k: "wall" } | { k: "ceil" };
 type Rec = { body: Body; nudges: number };
 type Sub = { pw: PWorld; statics: Body | null; shape: string; recs: Map<Disc, Rec>; head: Head; touched: Set<Disc>; normal: Map<Disc, number> };
 const subsOf = new WeakMap<World, Map<string, Sub>>();
@@ -117,12 +119,15 @@ function build(sub: Sub, h: Head) {
   const verts: Vec2[] = [], low = seatY(h) + R + SK / 2;
   for (let i = -CUP_SEG; i <= CUP_SEG; i++) { const dx = (i / CUP_SEG) * CUP.w; verts.push(at(h.cx + dx, low - sag(dx, h))); }
   b.createFixture(new Chain(verts, false), { friction: weight.mu, restitution: weight.e, userData: { k: "cup" } satisfies Kind });
-  // The walls sit a skin inside the clip: Box2D parks a disc up to 0.75 of a skin short of its total radius.
-  const lo = (h.xmin ?? h.cx - EXTENT) + SK, hi = (h.xmax ?? h.cx + EXTENT) - SK;
-  const top = (h.sky ?? h.top ?? -Infinity) + SK, bottom = h.fall + DISC * 2, up = Number.isFinite(top) ? top : h.cy - EXTENT;
+  // The walls sit one and a half skins inside the clip: Box2D parks a disc up to 0.75 of a skin short of its total radius, and a
+  // column pressed by a steep arrival (#1526) pushes one up to half a skin further.
+  const lo = (h.xmin ?? h.cx - EXTENT) + 1.5 * SK, hi = (h.xmax ?? h.cx + EXTENT) - 1.5 * SK;
+  // The rails reach up past the felt: a flight paints over the page above it, inside the felt's sides (#1526).
+  const top = (h.top ?? -Infinity) + SK, bottom = h.fall + DISC * 2, up = h.cy - EXTENT;
   if (h.xmin !== undefined) b.createFixture(new Edge(at(lo, up), at(lo, bottom)), wall);
   if (h.xmax !== undefined) b.createFixture(new Edge(at(hi, up), at(hi, bottom)), wall);
-  if (Number.isFinite(top)) b.createFixture(new Edge(at(lo, top), at(hi, top)), wall);
+  // The felt's top clip holds what has landed; a flight does not collide with it and passes over the page (#1526).
+  if (Number.isFinite(top)) b.createFixture(new Edge(at(lo, top), at(hi, top)), { ...wall, filterCategoryBits: CEIL, userData: { k: "ceil" } satisfies Kind });
   sub.statics = b;
   sub.shape = shapeOf(h);
   for (const { body } of sub.recs.values()) body.setAwake(true);
@@ -163,7 +168,7 @@ function subFor(world: World, h: Head, to: string): Sub {
     const va = c.getFixtureA().getBody().getLinearVelocity(), vb = c.getFixtureB().getBody().getLinearVelocity();
     const closing = ((va.x - vb.x) * wm.normal.x + (va.y - vb.y) * wm.normal.y) * PXF;
     for (const [me, other, v] of [[ka, kb, va], [kb, ka, vb]] as const) {
-      if (me.k !== "disc" || other.k === "wall" || (other.k === "disc" && !other.d.landed) || me.d.landed || closing <= 0.3) continue;
+      if (me.k !== "disc" || other.k === "wall" || other.k === "ceil" || (other.k === "disc" && !other.d.landed) || me.d.landed || closing <= 0.3) continue;
       me.d.landed = true;
       me.d.hit = { speed: Math.abs(closing), vx: v.x * PXF };
     }
@@ -188,7 +193,7 @@ function addBody(sub: Sub, d: Disc, wRad: number, fly: boolean) {
   }
   // A flight is a bullet: at up to ~54px a step it would pass through a 38px disc between steps without continuous collision.
   const body = sub.pw.createBody({ type: "dynamic", bullet: fly, position: new Vec2(d.x / S, d.y / S), angle: d.ang / RAD, linearVelocity: new Vec2(d.vx / PXF, d.vy / PXF), angularVelocity: wRad });
-  body.createFixture(new Circle(R / S), { density: DENSITY, friction: weight.mu, restitution: weight.e, userData: { k: "disc", d } satisfies Kind });
+  body.createFixture(new Circle(R / S), { density: DENSITY, friction: weight.mu, restitution: weight.e, filterMaskBits: d.landed ? 0xffff : 0xffff & ~CEIL, userData: { k: "disc", d } satisfies Kind });
   // The center of mass sits below the disc's middle, so gravity rights it. Set before any step; the origin's velocity is kept.
   const m = body.getMass(), r = R / S;
   body.setMassData({ mass: m, center: new Vec2(0, (weight.d * R) / S), I: weight.iGeo * m * r * r });
@@ -251,6 +256,9 @@ export function stepWorld(world: World) {
       d.contact = sub.touched.has(d);
       // Continuous collision is for flight: a landed disc moves slowly, and a bullet's TOI sub-step pops an overlap out whole.
       if (d.landed && body.isBullet()) body.setBullet(false);
+      const fx = body.getFixtureList()!;
+      // It meets the clip once its middle is under it: one that lands on a disc near the clip is not caught over it.
+      if (d.landed && fx.getFilterMaskBits() !== 0xffff && d.y > (h.top ?? -Infinity) + R) fx.setFilterData({ groupIndex: 0, categoryBits: fx.getFilterCategoryBits(), maskBits: 0xffff });
       for (let e = body.getContactList(); e; e = e.next) if (e.contact.isTouching() && e.contact.isEnabled()) d.contact = true;
       // Below its seat and falling, having been over it: off the head, it falls behind the seats.
       if (d.mode === "air" && d.y > seatY(h) + 6 && d.vy > 0) d.mode = "free";
@@ -326,18 +334,17 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
   return b;
 }
 
-/** `phoneArc`: an upward throw to a head with no `sky` (under 760px) arcs as tall as the room under the felt's clip allows (#1409). */
-export const tuning = { phoneArc: true };
-
 /**
  * The weighted disc (#1505): `d` is how far under its middle the center of mass sits, in radii; `iGeo` its inertia
  * about the middle, in m r^2 (a uniform disc is 0.5); `mu` the disc-cup friction; `roll` the Coulomb rolling-resistance
  * coefficient (a torque c r N against the spin; c r / d is under sin 5 degrees, so it cannot hold a disc tilted past 5);
  * `damp` the viscous spin damping applied while in contact (the accepted stand-in); `e` the disc and cup restitution
  * (a drop from 100px rebounds 1px); `maxSpin` the launch back spin's cap, deg per frame (it binds only for flights
- * landing over ~9px a frame sideways; 15 or 25 leaves too many lone landings rolling to right themselves in time). The cup's shape is `CUP` in seat.ts.
+ * landing over ~9px a frame sideways; 15 or 25 leaves too many lone landings rolling to right themselves in time); `spin` the
+ * share of that back spin a thrower gives (#1526): a steep arrival grips at once, and the full solve rolls it back out of
+ * the cup (L>R at 1440, 0.8 measured on the lone sweeps). The cup's shape is `CUP` in seat.ts.
  */
-export const weight = { e: 0.1, d: 0.5, iGeo: 0.5, mu: 1.5, roll: 0.03, damp: 8, maxSpin: 50 };
+export const weight = { e: 0.1, d: 0.5, iGeo: 0.5, mu: 1.5, roll: 0.03, damp: 8, maxSpin: 50, spin: 0.8 };
 
 /** Launch velocity for a flight of `n` frames that lands `dx`, `dy` away, as the solver integrates pure gravity (v += g, then x += v): exact. */
 const shoot = (dx: number, dy: number, n: number) => ({ vx: dx / n, vy: (dy - (THROW_G * n * (n + 1)) / 2) / n });
@@ -348,6 +355,14 @@ function apexOf(y0: number, vy: number, n: number) {
   return top;
 }
 
+/**
+ * The arc (#1526): its apex rises `APEX` (a share, drawn per throw) of the sideways span over the higher of the two ends,
+ * at least `APEX.min` px, and the flight is lengthened until it arrives no faster sideways than `APEX.vt` px a frame, the
+ * speed the cup's back spin can still hold. A flight paints over the page (the stage lifts its top clip while one flies),
+ * so a long throw may peak off screen. Gravity is the one in `world.ts`; nothing steers the disc after release.
+ */
+export const APEX = { lo: 0.25, hi: 0.35, min: 60, vt: 9 };
+
 /** The launch for a throw at `head`'s cup: the arc, and the backspin that leaves it a speed the cup can hold. */
 function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rnd: () => number, taken: (x: number, y: number) => boolean) {
   const tx = (self ? a.cx + (rnd() - 0.5) * 20 : hd.cx) + jx, ty = seatY(hd);
@@ -355,54 +370,31 @@ function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rn
   // The release point is the mass's: the middle may sit up to `wob` over it, so that much more room is kept under the clip.
   const wob = weight.d * R;
   let x0 = a.cx, y0 = self ? Math.max(ceiling(hd) + 1 + wob, top - DISC * 0.6) : a.cy - a.r * 0.55;
-  // A taken release point moves a disc's width toward the target, else away, else up, inside the rails and under the clip.
-  const lo = (hd.xmin ?? -Infinity) + R + 1, hi = (hd.xmax ?? Infinity) - R - 1, up = (hd.sky ?? hd.top ?? -Infinity) + R + 1 + wob;
+  // A taken release point moves a disc's width toward the target, else away, else up, inside the rails.
+  const lo = (hd.xmin ?? -Infinity) + R + 1, hi = (hd.xmax ?? Infinity) - R - 1;
   const gap = DISC + weight.d * R, toward = tx >= x0 ? gap : -gap;
-  const spot = [[0, 0], [toward, 0], [-toward, 0], [0, -gap]].map(([ox, oy]) => [x0 + ox, y0 + oy]).find(([x, y]) => x >= lo && x <= hi && y >= up && !taken(x, y));
+  const spot = [[0, 0], [toward, 0], [-toward, 0], [0, -gap]].map(([ox, oy]) => [x0 + ox, y0 + oy]).find(([x, y]) => x >= lo && x <= hi && !taken(x, y));
   if (spot) [x0, y0] = spot;
-  const dx = tx - x0, dy = ty - y0, dist = Math.hypot(dx, dy);
-  const N0 = Math.round(Math.max(34, Math.min(54, 28 + dist * 0.055)) * (0.92 + rnd() * 0.16));
-  let N = N0, v = shoot(dx, dy, N), ok = false;
-  // Keep the apex under the clip (the felt's top): fewer frames means a flatter arc.
-  // A disc's middle wobbles about its mass's arc by its offset, so the arc keeps that much more room.
-  const ceil = Math.max(a.top ?? 0, hd.top ?? 0) + R + 6 + wob;
-  for (; N >= 22; N--) {
-    v = shoot(dx, dy, N);
-    if (apexOf(y0, v.vy, N) >= ceil) { ok = true; break; }
+  const dx = tx - x0, dy = ty - y0;
+  const apex = Math.min(y0, ty) - Math.max(APEX.min, Math.abs(dx) * (APEX.lo + rnd() * (APEX.hi - APEX.lo)));
+  // The frame count whose apex is nearest, then longer until the sideways speed is one the cup holds.
+  let N = 10, err = Infinity;
+  for (let k = 10; k <= 300; k++) {
+    const e = Math.abs(apexOf(y0, shoot(dx, dy, k).vy, k) - apex);
+    if (e < err) { N = k; err = e; }
   }
-  if (!ok) { N = 22; v = shoot(dx, dy, N); }
+  N = Math.max(N, Math.ceil(Math.abs(dx) / APEX.vt));
+  const v = shoot(dx, dy, N);
   const tilt = (rnd() - 0.5) * 12, jitter = 0.85 + rnd() * 0.3;
-  const spin = (n: number, vx: number) => {
-    // Angular momentum about the contact point is kept through a gripping landing. With the mass d under the middle
-    // (inertia K about it, Q from the contact to it), back spin w = ((R-d) vt - (K+Q) keep / R) / K leaves the disc
-    // rolling at `keep`, or a third of vt for a short throw; a capped spin leaves it rolling faster.
-    const vt = Math.abs(vx), keep = Math.min(KEEP * jitter, vt / 3);
-    const K = (weight.iGeo - weight.d ** 2) * R * R, Q = ((1 - weight.d) * R) ** 2;
-    const w = Math.max(0, Math.min(weight.maxSpin, (((1 - weight.d) * R * vt - ((K + Q) * keep) / R) / K) * RAD));
-    const va = -Math.sign(dx || 1) * w;
-    // It is released at the angle that has it turn a whole number of times by touchdown, so it arrives upright, give or take the toss.
-    return { ang: (((tilt - va * (n + TAU)) % 360) + 540) % 360 - 180, va };
-  };
-  const hNat = y0 - apexOf(y0, shoot(dx, 0, N0).vy, N0), above = ty - Math.max(ceil - 6, apexOf(y0, v.vy, N));
-  const plain = () => ({ state: { x: x0, y: y0, ...v, ...spin(N, v.vx) } });
-  if (self || (hd.sky === undefined && !tuning.phoneArc) || hd.cy > a.cy - a.r || above >= hNat / 2) return plain();
-  const ty1 = Math.max(ty, ceiling(hd));
-  let h = Math.min(hNat, ty1 - ceil), over: number | undefined, floor = ceil;
-  // Over the rail it may rise to 2px under the chrome above the felt.
-  if (h < hNat / 2 && hd.sky !== undefined) { h = Math.min(hNat, ty1 - hd.sky - R - 2 - wob); over = hd.sky + R; floor = hd.sky + R + 2 + wob; }
-  if (h <= above) return plain();
-  // The frame count whose arc peaks nearest `h` over the target without rising past the room there is.
-  let best: { n: number; err: number } | null = null;
-  for (let k = 22; k <= 140; k++) {
-    const t = apexOf(y0, shoot(dx, ty1 - y0, k).vy, k);
-    if (t < floor - 1e-9) break;
-    const err = Math.abs(t - (ty1 - h));
-    if (!best || err < best.err) best = { n: k, err };
-  }
-  if (!best) return plain();
-  N = best.n;
-  const s = shoot(dx, ty1 - y0, N);
-  return { state: { x: x0, y: y0, ...s, ...spin(N, s.vx), sky: over } };
+  // Angular momentum about the contact point is kept through a gripping landing. With the mass d under the middle
+  // (inertia K about it, Q from the contact to it), back spin w = ((R-d) vt - (K+Q) keep / R) / K leaves the disc
+  // rolling at `keep`, or a third of vt for a short throw; a capped spin leaves it rolling faster.
+  const vt = Math.abs(v.vx), keep = Math.min(KEEP * jitter, vt / 3);
+  const K = (weight.iGeo - weight.d ** 2) * R * R, Q = ((1 - weight.d) * R) ** 2;
+  const w = Math.max(0, Math.min(weight.maxSpin, (((1 - weight.d) * R * vt - ((K + Q) * keep) / R) / K) * RAD));
+  const va = -Math.sign(dx || 1) * w * weight.spin;
+  // It is released at the angle that has it turn a whole number of times by touchdown, so it arrives upright, give or take the toss.
+  return { state: { x: x0, y: y0, ...v, ang: (((tilt - va * (N + TAU)) % 360) + 540) % 360 - 180, va } };
 }
 
 /** Where a disc's mass is centered, px, below its middle. A free disc's mass follows the parabola; its painted middle wobbles about it while it spins. */
