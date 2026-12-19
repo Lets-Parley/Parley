@@ -285,7 +285,7 @@ export const columnOf = (world: World, to: string) => world.discs.filter((b) => 
  * (Calm for a throw not involving you, or past the flight cap); "still" is reduced motion, shown whole in its
  * slot and then gone. A full column nudges its oldest disc off.
  */
-export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, how: "fly" | "place" | "still", rnd: () => number = Math.random): Disc {
+export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, how: "fly" | "place" | "still", rnd: () => number = Math.random, flick?: Flick): Disc {
   const col = columnOf(world, ev.to);
   // Kept (#1507): a full column flicks its oldest off, so a seat never stacks past the room under the clip.
   if (col.length >= capOf(head)) col[0].wantLeave = true;
@@ -305,7 +305,7 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
   const taken = (x: number, y: number) => others.some((d) => Math.hypot(d.x - x, d.y - y) < DISC + weight.d * R);
   if (how === "fly") {
     const f = flightFor(from, head, ev.from === ev.to, top, jx, rnd, taken);
-    Object.assign(b, f.state);
+    Object.assign(b, f.state, release(f.state, flick));
     w = (f.state.va / RAD) * 60;
   } else if (how === "place") {
     // On top of what is there, or beside it (outer side first) where the felt's clip leaves no room above, inside the rails.
@@ -324,6 +324,23 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
   world.discs.push(b);
   if (sub) addBody(sub, b, w, how === "fly");
   return b;
+}
+
+/**
+ * A flick (#1521): `ang` degrees off the thrower-to-target line (positive turns clockwise on screen) and `spd` percent
+ * of the solved launch speed. No flick is `{ ang: 0, spd: 100 }`. Values outside `FLICK` are clamped. The wire allows `spd`
+ * up to 130; the engine caps it at 125, where a steep 1440 flight's vertical step stays under the sweep's 22px jump bound
+ * (at 130 a 15-degree flick reaches 22.4px).
+ */
+export type Flick = { ang: number; spd: number };
+export const FLICK = { ang: 15, spdMin: 75, spdMax: 125 };
+
+/** The release velocity: the nominal launch turned by `ang` and scaled by `spd`. Planck flies it unchanged; nothing re-aims it. */
+function release(v: { vx: number; vy: number }, flick?: Flick) {
+  if (!flick || (flick.ang === 0 && flick.spd === 100)) return {};
+  const a = (Math.max(-FLICK.ang, Math.min(FLICK.ang, flick.ang)) * Math.PI) / 180;
+  const k = Math.max(FLICK.spdMin, Math.min(FLICK.spdMax, flick.spd)) / 100;
+  return { vx: k * (v.vx * Math.cos(a) - v.vy * Math.sin(a)), vy: k * (v.vx * Math.sin(a) + v.vy * Math.cos(a)) };
 }
 
 /** `phoneArc`: an upward throw to a head with no `sky` (under 760px) arcs as tall as the room under the felt's clip allows (#1409). */

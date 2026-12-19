@@ -34,6 +34,7 @@ tests and the sweep share one fixture source. Runs are fixed-seed (`mulberry`).
 - `1440-up`: a throw up from the bottom center to Yolanda and Meghan, seeds 1 to 5.
 - `390-up-far`: the same upward throw to Yolanda and Derek (171 and 257px sideways under the same 32px of headroom), seeds 1 to 5. Not `up`, so the #1409 set stays ten.
 - `390-up`: #1409. At 390x844 the thrower sits in the bottom row (Meghan) and throws to Carrie or Kyle above, seeds 1 to 5. Heads are built as `seat()` does: felt clips x 22..368, top 22, cap 2, no `sky`.
+- `flick-390`, `flick-1440` (#1521): one flown disc per flick, `ang` {-15, -8, 0, 8, 15} x `spd` {75, 100, 130} x seat pair x seeds 1 to 3. At 390: the #1409 upward pairs (Meghan to Carrie and Kyle), Meghan to Derek, Derek to Carrie, Kyle to Yolanda. At 1440: you to topC and L (upward), L to R, TR to BL. The engine caps `spd` at 125 (`FLICK` in `throw.ts`), so the 130 bin flies at 125.
 - `cost-390`, `cost-1440`: twelve discs, one a tick.
 
 ## Engine-independent metrics (asserted)
@@ -49,6 +50,7 @@ Computed only from where the discs are painted and from the heads' clips.
 | `cleared`, `clearFrames` | every disc is removed before the run ends; the frame it empties, after the last throw | cleared |
 | `maxJump` | largest one-step vertical move of a disc's mass after its second step, while it flies to or sits on its head (throw.test.ts's 1440 check, 22px). A `free` disc, off its head and falling behind the seats, is not held to it: a 1440 flight at up to 42px a step can knock one off downward, and it falls past 22px a step (#1507); `energyGain` holds its contact-free steps | under 22 |
 | `overlapSettled` | deepest shortfall under `MIN_PAIR` (21px, COLUMN_GAP less 1) of a pair that meets on one head (both landed, or one under the other) and stays short for more than 6 steps | at most 2 |
+| `maxFlightStep` | largest one-step move of a disc's mass before it first lands (#1521). Under it a flying bullet's continuous collision still meets a landed disc, and it is half Planck's `maxTranslation` (100px a step at 50px a meter), past which Planck would cap the speed | under 76 (`MAX_FLIGHT_STEP`) |
 | `restOffset` | largest `|x - head.cx|` of a disc asleep on a head | at most 55, the cup's half width |
 
 Reported, not asserted: `overlapHead` (the same shortfall, transient
@@ -59,6 +61,12 @@ across a 1440 table is ~54px, so it is not a jump).
 Transient overlap and the seat checks below are reported, not asserted: the
 owner relaxed choreography for physics in #1502, so a disc may rest off center
 or tilted, and two may overlap while they meet.
+
+## Flick bins (reported)
+
+Per `flick-*` group, `ang` and `spd`: the share of throws whose disc came to rest in its target's cup (`rested`: 3 steps
+under 0.05px, landed, in its seat) against the rest, which missed, glanced off or rolled away. Misses are the physics'
+(owner decision, #1501): nothing is asserted on the share.
 
 ## Seat checks (reported)
 

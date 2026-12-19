@@ -3,7 +3,7 @@
  * (throwSweep.ts), so both measure the same rooms. DOM-free: heads are the
  * numbers the stage's measure() produces in the browser.
  */
-import type { Head } from "./throw";
+import type { Flick, Head } from "./throw";
 
 export function mulberry(a: number) {
   return () => {
@@ -58,7 +58,7 @@ export type Scenario = {
   heads: (id: string) => Head;
   /** Every id the scenario may draw "?" from. */
   seats: string[];
-  throws: { tick: number; from: string; how: "fly" | "place" }[];
+  throws: { tick: number; from: string; how: "fly" | "place"; flick?: Flick }[];
   frames: number;
   /** An upward throw whose apex and rebound the sweep measures (#1409). */
   up?: boolean;
@@ -172,9 +172,26 @@ export function cost(): Scenario[] {
   ];
 }
 
+/**
+ * #1521: one flown disc per flick, `ang` {-15, -8, 0, 8, 15} x `spd` {75, 100, 130} x seat pair x seeds 1 to 3. At 390 the
+ * #1409 upward pairs (Meghan to Carrie, Kyle) and the far one (to Derek), plus two level throws; at 1440 the upward throws
+ * from the bottom center, one across the table, and one diagonal down.
+ */
+export function flicks(): Scenario[] {
+  const sets = [
+    { group: "flick-390", heads: seat, seats: Object.keys(SEATS), frames: 600, pairs: [["meghan", "carrie"], ["meghan", "kyle"], ["meghan", "derek"], ["derek", "carrie"], ["kyle", "yolanda"]] },
+    { group: "flick-1440", heads: seat1440, seats: Object.keys(SEATS1440), frames: 1200, pairs: [["you", "topC"], ["you", "L"], ["L", "R"], ["TR", "BL"]] },
+  ];
+  const out: Scenario[] = [];
+  for (const { group, heads, seats, frames, pairs } of sets) for (const [from, to] of pairs) for (const ang of [-15, -8, 0, 8, 15]) for (const spd of [75, 100, 130]) for (const seed of [1, 2, 3]) {
+    out.push({ id: `${group}:${seed}@${from}>${to}:${ang}/${spd}`, group, seed, to, heads, seats, frames, throws: [{ tick: 0, from, how: "fly", flick: { ang, spd } }] });
+  }
+  return out;
+}
+
 /** Everything the sweep and its test run, `seeds` sizing the seeded sweeps. */
 export function scenarios(seeds = 12): Scenario[] {
-  return [...bursts390(), ...named390(), ...pinned(), ...arrivals390(seeds), ...bursts1440(seeds), ...up1440(), ...up390(), ...up390Far()];
+  return [...bursts390(), ...named390(), ...pinned(), ...arrivals390(seeds), ...bursts1440(seeds), ...up1440(), ...up390(), ...up390Far(), ...flicks()];
 }
 
 /** One flown disc at each 390 seat from each seat (itself included), seeds 1 to 6: the lone arrivals #1505's pass bar is read on. Not in `scenarios()`. */
