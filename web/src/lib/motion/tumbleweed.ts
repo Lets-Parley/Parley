@@ -64,7 +64,6 @@ export function makeWeed(r: number, over: Partial<Weed> = {}): Weed {
     r,
     m,
     I: (2 / 3) * m * r * r,
-    // A 0.6 m weed, 40 px ≈ 0.6 m, at the tumbleweed scale.
     // A 0.6 m weed under 9.8 m/s²: 40 px ≈ 0.6 m, so g ≈ 33 r per s².
     g: WORLD_G * TUMBLEWEED_PX_PER_M_PER_R * r,
     e: 0.45,
