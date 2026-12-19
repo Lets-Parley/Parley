@@ -13,6 +13,15 @@ Reviewed December 12, 2026 against [Parley source at `55f09a6`](https://github.c
 | Dependency response | 2026-12-12. [Dependabot configuration](../../.github/dependabot.yml) covers repository dependency updates. The Scorecard scan reported three known dependency vulnerabilities. | Maintainer | Review affected builds and track remediation, including the documentation build advisories in [#1260](https://github.com/Lets-Parley/Parley/issues/1260). |
 | Private vulnerability reporting | 2026-12-12. [Security policy](../../SECURITY.md) lists private channels and response targets. | Project lead | Verify privately whether actual initial responses met the upstream 14-day criterion in the last six months, or document why the criterion is inapplicable. Keep submissions and personal information private. |
 
+
+## Temporary site SVG override
+
+The maintainer responsible for dependency response should recheck by **January 18, 2027** (proposed), or sooner if a release includes the SVGO upgrade. This is a review checkpoint. Keep the override in place until the removal checks below pass. If supported releases still need it, record the next recheck date in #1260. [Upstream upgrade](https://github.com/svg/svgo/pull/2357) · [Parley tracking issue](https://github.com/Lets-Parley/Parley/issues/1260)
+
+For removal, use a released Astro/SVGO combination supported on the site's CI Node version. Remove both site SVGO overrides in a separate change, regenerate the site lockfile, and run a clean `npm ci` in `site`. Use `npm ls css-what --all`, `npm explain css-what`, and `npm audit --json` to verify the direct SVGO path and the path through `css-select` against all three advisories in #1260. Each copy must resolve to `8.1.0` or a later unaffected version. Confirm the app web lockfile still has no `css-what`. Run `npm run build` in `site` and check that a representative SVG retains its styling after optimization and that the homepage skip link and retrospective anchor still resolve.
+
+On December 17, 2026, the public Scorecard run reported zero detected vulnerabilities on `2b0e1c7b6910cf9a15bbdbe9cf8fb3edd003605a`. Private Dependabot alert status still needs verification by a maintainer with repository security access. [Scorecard run](https://github.com/Lets-Parley/Parley/actions/runs/50112870574)
+
 ## Scorecard snapshot
 
 The [Scorecard result for `55f09a6`](https://api.securityscorecards.dev/projects/github.com/Lets-Parley/Parley?commit=55f09a6c82a1035bca244726e4912df3f00462b9) at **2026-12-12 05:27:55 UTC** was **7.3/10**. Confirm the payload reports commit `55f09a6c82a1035bca244726e4912df3f00462b9` and compare it with the commit on each Actions run before interpreting the result. `CI-Tests` and `SAST` were unavailable (`-1`) because the scanner reported a GitHub API access error. The same-revision Actions evidence is linked in the table. The `Fuzzing` and `CII-Best-Practices` checks scored zero. The `Code-Review` check counted 0/30 approved changesets under its own method. The `Signed-Releases` check sampled five releases and detected signed artifacts. Use the per-release inventory for deployment decisions.
