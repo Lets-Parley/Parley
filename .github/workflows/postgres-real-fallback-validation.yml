@@ -80,17 +80,19 @@ jobs:
           "$REAL_DOCKER" port "$container" 5432/tcp
           "$REAL_DOCKER" container inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' "$container" |
             sed '/^$/d' > "$RUNNER_TEMP/fallback-test-volumes"
+          pg_bin=/usr/lib/postgresql/16/bin
+          "$pg_bin/psql" --version
           for _ in {1..15}; do
-            if "$REAL_DOCKER" exec "$container" pg_isready -h 127.0.0.1 -U test -d test; then break; fi
+            if "$pg_bin/pg_isready" -h 127.0.0.1 -p 5432 -U test -d test -t 2; then break; fi
             sleep 1
           done
 
-          if "$REAL_DOCKER" exec --env PGPASSWORD=incorrect "$container" psql -h 127.0.0.1 -U test -d test -Atqc 'SELECT 1' >"$RUNNER_TEMP/fallback-wrong-password.log" 2>&1; then
+          if PGPASSWORD=incorrect PGCONNECT_TIMEOUT=3 "$pg_bin/psql" -h 127.0.0.1 -p 5432 -U test -d test -Atqc 'SELECT 1' >"$RUNNER_TEMP/fallback-wrong-password.log" 2>&1; then
             echo 'Expected PostgreSQL to reject incorrect credentials' >&2
             exit 1
           fi
           grep -F 'password authentication failed for user "test"' "$RUNNER_TEMP/fallback-wrong-password.log"
-          result=$("$REAL_DOCKER" exec --env PGPASSWORD=test "$container" psql -h 127.0.0.1 -U test -d test -Atqc "SELECT current_database(), current_user, current_setting('server_version')")
+          result=$(PGPASSWORD=test PGCONNECT_TIMEOUT=3 "$pg_bin/psql" -h 127.0.0.1 -p 5432 -U test -d test -Atqc "SELECT current_database(), current_user, current_setting('server_version'), inet_client_addr()")
           [[ $result == 'test|test|16.'* ]]
           printf 'Authenticated PostgreSQL result %s\n' "$result"
       - name: Remove container and verify cleanup
