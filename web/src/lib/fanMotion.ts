@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
+import { sampleSpring } from "./motion/spring";
+
 const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
 const CAPTION_MS = 320;
 const FLIP_ID = "fan-reflow";
@@ -26,19 +28,16 @@ export function springSamples(tuning: SpringTuning): number[] {
   const cacheKey = `${tuning.stiffness}/${tuning.damping}`;
   const cached = sampledSprings.get(cacheKey);
   if (cached) return cached;
-  const samples = [0];
-  const stepSeconds = SPRING_FRAME_MS / 1000 / SPRING_SUBSTEPS;
-  let position = 0;
-  let velocity = 0;
-  for (let frame = 1; frame <= SPRING_MAX_FRAMES; frame += 1) {
-    for (let substep = 0; substep < SPRING_SUBSTEPS; substep += 1) {
-      velocity += (tuning.stiffness * (1 - position) - tuning.damping * velocity) * stepSeconds;
-      position += velocity * stepSeconds;
-    }
-    if (Math.abs(1 - position) < 0.002 && Math.abs(velocity) < 0.03) break;
-    samples.push(position);
-  }
-  samples.push(1);
+  const samples = sampleSpring({
+    ...tuning,
+    from: 1,
+    velocity: 0,
+    dt: SPRING_FRAME_MS / 1000,
+    substeps: SPRING_SUBSTEPS,
+    eps: { x: 0.002, v: 0.03 },
+    cap: SPRING_MAX_FRAMES,
+    keepSettled: false,
+  }).map((d) => 1 - d);
   sampledSprings.set(cacheKey, samples);
   return samples;
 }
