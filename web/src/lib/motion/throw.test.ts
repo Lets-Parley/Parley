@@ -38,6 +38,14 @@ describe("throw engine", () => {
     expect(run({ ang: 0, spd: 100 })).toEqual(run());
   });
 
+  it("an unflicked throw releases where and as fast as main's nominal solve does (#1521)", () => {
+    const d = addDisc(createWorld(), ev("d", "derek", "carrie"), seat("carrie"), seat("derek"), "fly", mulberry(7));
+    expect(d.x).toBeCloseTo(327.9458229207, 9);
+    expect(d.y).toBeCloseTo(118.6365149121, 9);
+    expect(d.vx).toBeCloseTo(-10.3185954296, 9);
+    expect(d.vy).toBeCloseTo(-7.104, 9);
+  });
+
   it("a flick turns the release velocity by ang and scales it by spd, clamped to 15 degrees and 75..125% (#1521)", () => {
     const launch = (flick?: engine.Flick) => {
       const d = addDisc(createWorld(), ev("d", "derek", "carrie"), seat("carrie"), seat("derek"), "fly", mulberry(7), flick);

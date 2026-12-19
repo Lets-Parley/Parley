@@ -337,7 +337,7 @@ export const FLICK = { ang: 15, spdMin: 75, spdMax: 125 };
 
 /** The release velocity: the nominal launch turned by `ang` and scaled by `spd`. Planck flies it unchanged; nothing re-aims it. */
 function release(v: { vx: number; vy: number }, flick?: Flick) {
-  if (!flick || (flick.ang === 0 && flick.spd === 100)) return {};
+  if (!flick) return {};
   const a = (Math.max(-FLICK.ang, Math.min(FLICK.ang, flick.ang)) * Math.PI) / 180;
   const k = Math.max(FLICK.spdMin, Math.min(FLICK.spdMax, flick.spd)) / 100;
   return { vx: k * (v.vx * Math.cos(a) - v.vy * Math.sin(a)), vy: k * (v.vx * Math.sin(a) + v.vy * Math.cos(a)) };

@@ -10,6 +10,7 @@
  */
 import type { Disc, Flick, Head, World } from "./throw";
 import { ev, mulberry, type Scenario } from "./throwFixtures";
+import { seatY } from "./seat";
 
 /** What a candidate engine must export: the API throw.ts has, restricted to what the sweep drives. */
 export type SweepEngine = Pick<typeof import("./throw"), "createWorld" | "addDisc" | "stepWorld" | "columnOf" | "restY" | "centerOf" | "DISC" | "COLUMN_GAP" | "THROW_G">;
@@ -27,6 +28,10 @@ export const JUMP = 22;
  * still meets a landed disc, and half Planck's `maxTranslation` (2m, 100px at 50px a meter), past which it would cap the speed.
  */
 export const MAX_FLIGHT_STEP = 76;
+const segDist = (ax: number, ay: number, bx: number, by: number, px: number, py: number) => {
+  const vx = bx - ax, vy = by - ay, l = vx * vx + vy * vy, k = l ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l)) : 0;
+  return Math.hypot(ax + k * vx - px, ay + k * vy - py);
+};
 /** A landed free disc's mass moves less than this a step: a disc's width (#1507). */
 export const FREE_STEP = 38;
 /** Steps a pair may stay under MIN_PAIR before it counts as unresolved (throw.test.ts holds a rail bounce's pair to 6). */
@@ -69,6 +74,7 @@ export type ScenarioMetrics = {
   maxFlightStep: number; // largest one-step move of a flight's mass before it lands (#1521)
   /** The first flown disc came to rest on its head (asleep in the cup), and the flick it was thrown with: a landed throw, else a miss (#1521). */
   rested: boolean; flick?: Flick;
+  tunnel: number; // flight steps that pass through another disc's middle or the cup's floor (#1521)
   cleared: boolean;
   clearFrames: number | null;
   /** Model-specific (throw.ts's state). */
@@ -131,7 +137,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
   s.throws.forEach((t, i) => at.set(t.tick, [...(at.get(t.tick) ?? []), i]));
   const lastTick = Math.max(...s.throws.map((t) => t.tick));
   const track = new Map<Disc, Track>(), short = new Map<string, number>();
-  const m: ScenarioMetrics = { id: s.id, group: s.group, railX: 0, ceilFlight: 0, ceilRest: 0, overlapHead: 0, overlapSettled: 0, overlapAny: 0, energyGain: 0, maxJump: 0, maxSpeed: 0, maxFreeStep: 0, maxFlightStep: 0, rested: false, flick: s.throws.find((t) => t.how === "fly")?.flick, cleared: false, clearFrames: null, restOffset: 0, spacingMin: null, spacingMax: null, maxResting: 0, cap: s.heads(s.to).cap ?? NaN, spinStill: 0, tilt: null, rockTravel: 0, spinNoTravel: 0, seat: null, lone: s.throws.length === 1 && s.throws[0].how === "fly" };
+  const m: ScenarioMetrics = { id: s.id, group: s.group, railX: 0, ceilFlight: 0, ceilRest: 0, overlapHead: 0, overlapSettled: 0, overlapAny: 0, energyGain: 0, maxJump: 0, maxSpeed: 0, maxFreeStep: 0, maxFlightStep: 0, tunnel: 0, rested: false, flick: s.throws.find((t) => t.how === "fly")?.flick, cleared: false, clearFrames: null, restOffset: 0, spacingMin: null, spacingMax: null, maxResting: 0, cap: s.heads(s.to).cap ?? NaN, spinStill: 0, tilt: null, rockTravel: 0, spinNoTravel: 0, seat: null, lone: s.throws.length === 1 && s.throws[0].how === "fly" };
   let flown: Disc | null = null, seatT = -1, side = 0, lastAir: { x: number; ang: number } | null = null, settledAt = -1;
   const tilts: number[] = [];
   let flicked = false, hold0 = NaN;
@@ -157,8 +163,13 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
         m.maxSpeed = Math.max(m.maxSpeed, step);
         // A free disc that has landed (no longer a bullet) is still bounded: its mass moves less than a disc's width a step,
         // so it cannot pass through one. A flight that never landed keeps its launch speed, up to 42px, and continuous collision.
-        if (!d.landed) m.maxFlightStep = Math.max(m.maxFlightStep, cstep);
-        
+        if (!d.landed) {
+          m.maxFlightStep = Math.max(m.maxFlightStep, cstep);
+          // Tunneling (#1521): the step's segment passes through the middle half of another disc, or drops through the cup's floor.
+          for (const o of live) if (o !== d && o.landed && o.mode === "air" && o.to === d.to && segDist(t.x, t.y, d.x, d.y, o.x, o.y) < D / 2) m.tunnel++;
+          const floor = seatY(h) + D / 2;
+          if (t.y < floor && d.y > floor + D / 2 && Math.abs(t.x - h.cx) < D && Math.abs(d.x - h.cx) < D) m.tunnel++;
+        }
         if (t.age > 2 && d.mode === "free" && d.landed) m.maxFreeStep = Math.max(m.maxFreeStep, cstep);
         if (t.age > 2 && d.mode !== "roll" && d.mode !== "free") m.maxJump = Math.max(m.maxJump, Math.abs(e.centerOf(d).y - t.cy));
         // A disc with no contact this step or last, whose speed and height together rose, was given energy.
@@ -283,6 +294,7 @@ export function breaches(m: ScenarioMetrics): string[] {
   if (m.ceilRest) out.push(`${m.id}: ${m.ceilRest} steps at rest above the top clip`);
   if (m.energyGain) out.push(`${m.id}: ${m.energyGain} energy gains with no contact`);
   if (m.maxFreeStep >= FREE_STEP) out.push(`${m.id}: a free disc moved ${m.maxFreeStep.toFixed(1)}px in one step`);
+  if (m.tunnel) out.push(`${m.id}: ${m.tunnel} flight steps through a disc or the cup`);
   if (m.maxFlightStep >= MAX_FLIGHT_STEP) out.push(`${m.id}: a flight moved ${m.maxFlightStep.toFixed(1)}px in one step`);
   if (m.maxJump >= JUMP) out.push(`${m.id}: one-step vertical jump ${m.maxJump.toFixed(1)}px`);
   if (!m.cleared) out.push(`${m.id}: discs still in play at the end of the run`);
