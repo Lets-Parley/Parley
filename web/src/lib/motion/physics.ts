@@ -8,6 +8,8 @@
  * sampled in *time* with `easing: "linear"`. Fast-slow-fast is gravity doing
  * the work, not a bezier imitating it.
  */
+import { GRAVITY } from "./world";
+export { GRAVITY };
 
 export type Vec = { x: number; y: number };
 export type Size = { width: number; height: number };
@@ -18,8 +20,6 @@ export type Frame = { offset: number; transform: string; opacity: number };
  * Measured once in `measure.ts` — nothing here reads the DOM.
  */
 export type Bounds = { box: Size; viewport: Size; offset: Vec };
-
-export const GRAVITY = 2600; // px/s²
 
 /** The fixed timestep the arcs are sampled at, matching a 60Hz frame. */
 const SAMPLE_S = 0.016;

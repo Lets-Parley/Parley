@@ -5,6 +5,7 @@ scenarios and asserts the engine-independent invariants (#1501). The engine
 was chosen in #1502 against two others on these same scenarios. The sweep
 drives `createWorld`, `addDisc`, `stepWorld`, `columnOf`, `restY`, `DISC`,
 `COLUMN_GAP` and `THROW_G` (the `SweepEngine` type in `throwSweep.ts`).
+`THROW_G` is derived in `world.ts` terms: `WORLD_G` x `THROWS_PX_PER_M`, per frame squared.
 
 ## Run
 

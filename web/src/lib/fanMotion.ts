@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { sampleSpring } from "./motion/spring";
+import { GRAVITY } from "./motion/world";
 
 const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
 const CAPTION_MS = 320;
@@ -8,7 +9,6 @@ const FLIP_ID = "fan-reflow";
 const GHOST_PREFIX = "ghost:";
 /** An estimate card falls this far onto its slot under constant gravity. */
 export const ESTIMATE_DROP_PX = 34;
-export const ESTIMATE_GRAVITY = 2600;
 const ESTIMATE_TILT_DEG = -7;
 
 export type LayoutBox = { left: number; top: number; width: number; height: number };
@@ -261,11 +261,11 @@ export function useMotionHold(shouldHold: boolean, holdMs: number): () => boolea
 
 /** The keyframes of an estimate card falling onto its slot: constant gravity, so it accelerates, frame by frame at 60 fps. */
 export function estimateFallFrames(): Keyframe[] {
-  const fallSeconds = Math.sqrt((2 * ESTIMATE_DROP_PX) / ESTIMATE_GRAVITY);
+  const fallSeconds = Math.sqrt((2 * ESTIMATE_DROP_PX) / GRAVITY);
   const frames = Math.ceil((fallSeconds * 1000) / SPRING_FRAME_MS);
   return Array.from({ length: frames + 1 }, (_, frameIndex) => {
     const seconds = Math.min((frameIndex * SPRING_FRAME_MS) / 1000, fallSeconds);
-    const drop = -ESTIMATE_DROP_PX + 0.5 * ESTIMATE_GRAVITY * seconds * seconds;
+    const drop = -ESTIMATE_DROP_PX + 0.5 * GRAVITY * seconds * seconds;
     const tilt = ESTIMATE_TILT_DEG * (1 - seconds / fallSeconds);
     return {
       transform: `translateY(${Number(drop.toFixed(2))}px) rotate(${Number(tilt.toFixed(2))}deg)`,
