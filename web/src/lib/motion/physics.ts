@@ -21,7 +21,6 @@ export type Frame = { offset: number; transform: string; opacity: number };
  */
 export type Bounds = { box: Size; viewport: Size; offset: Vec };
 
-
 /** The fixed timestep the arcs are sampled at, matching a 60Hz frame. */
 const SAMPLE_S = 0.016;
 /** How long the emoji spends dissolving as it travels off, at the very end. */
