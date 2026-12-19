@@ -85,4 +85,15 @@ if printf '%s\n' "$active_overlay" | grep -Eq 'cap_drop:'; then
   exit 1
 fi
 
+# Pull the selected digest before Compose starts, and make Compose use that
+# local image for this job. The overlay's default is still the tracked pin.
+printf '%s\n' "$docker_block" | grep -Fq 'scripts/ci-postgres.sh pull' \
+  || { echo "docker job does not use the pinned PostgreSQL pull helper" >&2; exit 1; }
+printf '%s\n' "$docker_block" | grep -Fq 'CI_COMPOSE_POSTGRES_PULL_POLICY=never' \
+  || { echo "docker job allows a second Compose PostgreSQL pull" >&2; exit 1; }
+printf '%s\n' "$active_overlay" | grep -Eq '^[[:space:]]+image: "\$\{CI_COMPOSE_POSTGRES_IMAGE:-public[.]ecr[.]aws/docker/library/postgres:[^@]+@sha256:[0-9a-f]{64}\}"$' \
+  || { echo "docker-compose.ci.yml must keep the tracked PostgreSQL pin and allow the selected source" >&2; exit 1; }
+printf '%s\n' "$active_overlay" | grep -Eq '^[[:space:]]+pull_policy: "\$\{CI_COMPOSE_POSTGRES_PULL_POLICY:-missing\}"$' \
+  || { echo "docker-compose.ci.yml does not honor the selected pull policy" >&2; exit 1; }
+
 echo "ci workflow checks passed"
