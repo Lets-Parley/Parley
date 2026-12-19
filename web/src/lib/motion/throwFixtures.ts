@@ -106,6 +106,8 @@ export function pinned(): Scenario[] {
     burst("pinned", 7043, "derek", ["yolanda", "yolanda", "meghan", "meghan"], [0, 3, 3, 3], ["fly", "fly", "place", "fly"]),
     burst("pinned", 11255, "carrie", ["kyle", "yolanda", "yolanda", "yolanda"], [34, 62, 65, 86]),
     ...[128, 6643, 9556].map((s) => fromArrivals("pinned", s, "derek", false)),
+    // A flight tagged free under R's seat line that then landed in the cup, and was never flicked off (#1507).
+    { ...bursts1440(21).find((s) => s.id === "1440-burst:21@R")!, id: "pinned:1440-21@R", group: "pinned" },
     { id: "pinned:16@topC", group: "pinned", seed: 16, to: "topC", heads: seat1440, seats: Object.keys(SEATS1440), frames: 1200, throws: [{ tick: 2, from: "L", how: "place" }, { tick: 3, from: "you", how: "fly" }, { tick: 3, from: "you", how: "fly" }, { tick: 6, from: "you", how: "place" }] },
   ];
 }

@@ -149,6 +149,8 @@ function subFor(world: World, h: Head, to: string): Sub {
     if (ka.k === "cup" || kb.k === "cup") {
       const d = ka.k === "disc" ? ka.d : kb.k === "disc" ? kb.d : null, p = d && s.recs.get(d)?.body.getPosition();
       if (p && p.y * S > surface(s.head, p.x * S) - R * 0.9) c.setEnabled(false);
+      // A flight tagged free on its way in (it passed under the seat line) that meets the cup is on its head after all.
+      else if (d && d.mode === "free" && c.isTouching()) d.mode = "air";
     }
     // The accepted stand-in (#1505): spin is damped only in a step the disc touches something; flight keeps its spin.
     // Pre-solve runs before Box2D integrates this step's velocities, so the damping takes in the same step; it is a
