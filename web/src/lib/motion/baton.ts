@@ -3,6 +3,7 @@
  * curve is simulated to rest here and played back with `easing: "linear"`, so
  * a frame list is the whole motion and can be checked arithmetically.
  */
+import { sampleSpring } from "./spring";
 import { projectileAt, solveThrow, type Vec } from "./physics";
 
 const DT = 1 / 60;
@@ -26,17 +27,7 @@ export function batonFlight(from: Vec, to: Vec, rise: number): { frames: Keyfram
  * thing it moves never teleports. Returns the unit displacement per frame.
  */
 export function springKick(stiffness = 420, damping = 16): number[] {
-  let x = 0;
-  let v = 1;
-  const out = [0];
-  for (let i = 0; i < 180; i++) {
-    v += (-stiffness * x - damping * v) * DT;
-    x += v * DT;
-    out.push(x);
-    if (i > 10 && Math.abs(x) < 0.0003 && Math.abs(v) < 0.006) break;
-  }
-  out.push(0);
-  return out;
+  return sampleSpring({ stiffness, damping, from: 0, velocity: 1, dt: DT, substeps: 1, eps: { x: 0.0003, v: 0.006 }, cap: 180, minFrames: 11, keepSettled: true });
 }
 
 /**
@@ -113,17 +104,7 @@ export const FRAME_MS = DT * 1000;
  * overshooting past 0 and settling there. Multiply by the distance to travel.
  */
 export function springSettle(stiffness = 260, damping = 18): number[] {
-  let x = 1;
-  let v = 0;
-  const out = [1];
-  for (let i = 0; i < 240; i++) {
-    v += (-stiffness * x - damping * v) * DT;
-    x += v * DT;
-    out.push(x);
-    if (Math.abs(x) < 0.0005 && Math.abs(v) < 0.01) break;
-  }
-  out.push(0);
-  return out;
+  return sampleSpring({ stiffness, damping, from: 1, velocity: 0, dt: DT, substeps: 1, eps: { x: 0.0005, v: 0.01 }, cap: 240, keepSettled: true });
 }
 
 /**
