@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "../lib/api";
 import type { ReceivedReaction } from "../lib/useSession";
 import { ThrowsProvider } from "./Throws";
+import { loadThrowEngine } from "../lib/motion/engine";
 import { useThrows } from "../lib/throws";
 
 const sendEmote = vi.hoisted(() => vi.fn(async () => undefined));
@@ -20,6 +21,9 @@ function Room({ reactions }: { reactions: ReceivedReaction[] }) {
     </ThrowsProvider>
   );
 }
+
+// The engine is its own chunk: start every case with it loaded, as a room that has settled has it.
+beforeAll(() => loadThrowEngine());
 
 describe("throws on the stage", () => {
   let frames: FrameRequestCallback[] = [];

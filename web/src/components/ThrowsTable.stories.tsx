@@ -5,6 +5,7 @@ import type { ReceivedReaction } from "../lib/useSession";
 import { Felt } from "./Felt";
 import { Table } from "./Table";
 import { ThrowsProvider } from "./Throws";
+import { loadThrowEngine } from "../lib/motion/engine";
 
 const NAMES = ["Carrie", "Kyle", "Yolanda", "Derek", "Meghan", "Rafael"];
 const CAST: Person[] = NAMES.map((name, i) => ({ userId: `p${i}`, name, avatarHue: (i * 57) % 360, spectator: false, acceptsThrows: true }));
@@ -41,6 +42,8 @@ function Room({ from = "p0", every = 1400 }: { from?: string; every?: number }) 
 }
 
 const meta = {
+  // The engine is its own chunk: a story starts with it loaded, as a settled room has it.
+  loaders: [loadThrowEngine],
   component: Room,
   parameters: {
     layout: "fullscreen",

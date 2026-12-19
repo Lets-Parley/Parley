@@ -23,3 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 storybook-static
+
+# Contact-solver sweep reports (SWEEP_REPORT=1)
+throw-sweep.*.json
