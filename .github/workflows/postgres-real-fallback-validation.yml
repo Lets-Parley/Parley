@@ -1,0 +1,117 @@
+name: postgres real fallback validation
+
+on:
+  pull_request:
+    branches: [ci/postgres-registry-fallback-01a1a8b9]
+    paths: [.github/workflows/postgres-real-fallback-validation.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  real-fallback:
+    name: real Docker fallback receipt
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ci/postgres-real-fallback-validation-01a1a8b9' &&
+      github.event.pull_request.base.sha == 'cb2986b2aef22694453d1991a6487e09dcc2a6ed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CI_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify real mirror pull, digest, startup, and SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'Validation checkout %s\nReviewed source %s\n' "$GITHUB_SHA" cb2986b2aef22694453d1991a6487e09dcc2a6ed
+          git log -1 --format='Checkout parents %P'
+          helper_blob=$(git hash-object scripts/ci-postgres.sh)
+          test "$helper_blob" = e76c5ed7f80acdf23bfec541cb375b469da5e78d
+          printf 'Reviewed helper blob %s\n' "$helper_blob"
+          uname -sm
+          printf 'Runner image %s %s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+          REAL_DOCKER=$(command -v docker)
+          export REAL_DOCKER
+          "$REAL_DOCKER" version --format 'Docker Client {{.Client.Version}} {{.Client.Os}}/{{.Client.Arch}}; Engine {{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}'
+          export EXPECTED_MIRROR="mirror.gcr.io/library/postgres@${CI_POSTGRES_IMAGE#*@}"
+          export FALLBACK_CALLS="$RUNNER_TEMP/fallback-calls"
+          if "$REAL_DOCKER" image inspect "$EXPECTED_MIRROR" >/dev/null 2>&1; then
+            echo 'Expected a fresh Docker daemon without the mirror image' >&2
+            exit 1
+          fi
+
+          shim="$RUNNER_TEMP/fallback-test-bin"
+          mkdir "$shim"
+          cat > "$shim/docker" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          case ${1:-} in
+            pull)
+              printf 'pull %s\n' "$2" >> "$FALLBACK_CALLS"
+              if [[ $2 == "$CI_POSTGRES_IMAGE" ]]; then
+                echo 'Test-only primary unavailable: forwarded no request to Public ECR' >&2
+                exit 69
+              fi
+              test "$2" = "$EXPECTED_MIRROR"
+              ;;
+            run)
+              test "$2" = --pull=never
+              test "${*: -1}" = "$EXPECTED_MIRROR"
+              printf 'run --pull=never %s\n' "$EXPECTED_MIRROR" >> "$FALLBACK_CALLS"
+              ;;
+          esac
+          exec "$REAL_DOCKER" "$@"
+          SH
+          chmod +x "$shim/docker"
+          PATH="$shim:$PATH" scripts/ci-postgres.sh start
+          printf 'pull %s\npull %s\nrun --pull=never %s\n' "$CI_POSTGRES_IMAGE" "$EXPECTED_MIRROR" "$EXPECTED_MIRROR" |
+            diff -u - "$FALLBACK_CALLS"
+          cat "$FALLBACK_CALLS"
+
+          container=$(cat "$RUNNER_TEMP/parley-ci-postgres.cid")
+          "$REAL_DOCKER" image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$EXPECTED_MIRROR" |
+            grep -Fx -- "$EXPECTED_MIRROR"
+          test "$("$REAL_DOCKER" container inspect --format '{{.Config.Image}}' "$container")" = "$EXPECTED_MIRROR"
+          test "$("$REAL_DOCKER" container inspect --format '{{.State.Health.Status}}' "$container")" = healthy
+          "$REAL_DOCKER" port "$container" 5432/tcp
+          "$REAL_DOCKER" container inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' "$container" |
+            sed '/^$/d' > "$RUNNER_TEMP/fallback-test-volumes"
+          pg_bin=/usr/lib/postgresql/16/bin
+          "$pg_bin/psql" --version
+          for _ in {1..15}; do
+            if "$pg_bin/pg_isready" -h 127.0.0.1 -p 5432 -U test -d test -t 2; then break; fi
+            sleep 1
+          done
+
+          if PGPASSWORD=incorrect PGCONNECT_TIMEOUT=3 "$pg_bin/psql" -h 127.0.0.1 -p 5432 -U test -d test -Atqc 'SELECT 1' >"$RUNNER_TEMP/fallback-wrong-password.log" 2>&1; then
+            echo 'Expected PostgreSQL to reject incorrect credentials' >&2
+            exit 1
+          fi
+          grep -F 'password authentication failed for user "test"' "$RUNNER_TEMP/fallback-wrong-password.log"
+          result=$(PGPASSWORD=test PGCONNECT_TIMEOUT=3 "$pg_bin/psql" -h 127.0.0.1 -p 5432 -U test -d test -Atqc "SELECT current_database(), current_user, current_setting('server_version'), inet_client_addr()")
+          [[ $result == 'test|test|16.'* ]]
+          printf 'Authenticated PostgreSQL result %s\n' "$result"
+      - name: Remove container and verify cleanup
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cidfile="$RUNNER_TEMP/parley-ci-postgres.cid"
+          container=
+          if [[ -s "$cidfile" ]]; then container=$(cat "$cidfile"); fi
+          scripts/ci-postgres.sh stop
+          test ! -e "$cidfile"
+          if [[ -n "$container" ]]; then
+            test -z "$(docker container ls -aq --filter "id=$container")"
+            printf 'Removed container %s\n' "$container"
+          fi
+          if [[ -f "$RUNNER_TEMP/fallback-test-volumes" ]]; then
+            while IFS= read -r volume; do
+              test -z "$(docker volume ls -q --filter "name=$volume")"
+              printf 'Removed anonymous volume %s\n' "$volume"
+            done < "$RUNNER_TEMP/fallback-test-volumes"
+          fi
