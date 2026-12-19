@@ -420,6 +420,8 @@ jobs:
         run: scripts/tests/ci-workflow-test.sh
       - name: Test Dockerfile FIPS target
         run: scripts/tests/dockerfile-fips-test.sh
+      - name: Test CI bootstrap image selection
+        run: scripts/tests/ci-bootstrap-image-test.sh
       - name: Test image pin checker
         run: scripts/tests/check-image-pins-test.sh
       - name: Test screenshot freshness checker
@@ -654,15 +656,24 @@ jobs:
       # cheaply: single-platform, loaded straight into the local daemon, and
       # checked with the binary's own `-version` flag so it needs no
       # database or running server.
-      # Builder images from a public ECR mirror, pinned to Docker Hub's digests: the
-      # runners' Docker Hub pulls are refused at times (v0.33.1). QEMU is set up
-      # here only so the release's mirror `image:` input is exercised before a tag.
+      # Keep the release's digests and exercise the same action inputs here.
+      # Prefer a second anonymous registry to avoid Public ECR pull limits.
+      # The actions can pull again; fallback only covers this preflight.
+      - name: Select pinned QEMU and BuildKit images
+        id: bootstrap-images
+        env:
+          QEMU_IMAGE: public.ecr.aws/vend/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          BUILDKIT_IMAGE: public.ecr.aws/vend/moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+        run: |
+          qemu=$(scripts/ci-bootstrap-image.sh "$QEMU_IMAGE")
+          buildkit=$(scripts/ci-bootstrap-image.sh "$BUILDKIT_IMAGE")
+          printf 'qemu=%s\nbuildkit=%s\n' "$qemu" "$buildkit" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
-          image: public.ecr.aws/vend/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          image: ${{ steps.bootstrap-images.outputs.qemu }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=public.ecr.aws/vend/moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          driver-opts: image=${{ steps.bootstrap-images.outputs.buildkit }}
       - name: Build via build-push-action with the release build-arg
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
