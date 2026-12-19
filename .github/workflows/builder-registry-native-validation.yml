@@ -43,7 +43,7 @@ jobs:
             target=()
             if [[ $mode == fips ]]; then target=(--target fips); fi
             scripts/ci-builder-contexts.sh build --pull --progress plain --platform "linux/$ARCH" \
-              --build-arg VERSION=registry-proof --tag "parley:registry-proof-$mode" "${target[@]}" . |
+              --build-arg VERSION=registry-proof --tag "parley:registry-proof-$mode" "${target[@]}" . 2>&1 |
               tee "$RUNNER_TEMP/build-$mode.log"
             grep -F 'mirror.gcr.io/library/node@sha256:' "$RUNNER_TEMP/build-$mode.log"
             grep -F 'mirror.gcr.io/library/golang@sha256:' "$RUNNER_TEMP/build-$mode.log"
