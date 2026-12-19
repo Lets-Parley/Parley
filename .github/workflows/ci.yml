@@ -495,6 +495,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build image
         run: docker build --pull --build-arg VERSION=ci-test --tag parley:ci .
+      - name: Select CI Compose PostgreSQL image
+        shell: bash
+        run: |
+          set -euo pipefail
+          pinned=$(env -u CI_COMPOSE_POSTGRES_IMAGE -u CI_COMPOSE_POSTGRES_PULL_POLICY \
+            docker compose --env-file /dev/null -f docker-compose.ci.yml config --format json |
+            jq -er '.services.db.image')
+          if [[ ! "$pinned" =~ ^(public[.]ecr[.]aws/docker/library/postgres)(:[a-zA-Z0-9._-]+)?@(sha256:[0-9a-f]{64})$ ]]; then
+            echo 'Expected a digest-pinned Public ECR PostgreSQL image in docker-compose.ci.yml' >&2
+            exit 1
+          fi
+          image=$(CI_POSTGRES_IMAGE="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}" scripts/ci-postgres.sh pull)
+          {
+            printf 'CI_COMPOSE_POSTGRES_IMAGE=%s\n' "$image"
+            echo CI_COMPOSE_POSTGRES_PULL_POLICY=never
+          } >> "$GITHUB_ENV"
       - name: Smoke test first run
         run: |
           set -eu

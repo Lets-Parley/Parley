@@ -31,7 +31,13 @@ function env(settings) {
 async function docker(args, failure) {
   try {
     const { stdout } = await run('docker', args, {
-      timeout: 150_000, env: { PATH: process.env.PATH, HOME: process.env.HOME },
+      timeout: 150_000,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        CI_COMPOSE_POSTGRES_IMAGE: process.env.CI_COMPOSE_POSTGRES_IMAGE,
+        CI_COMPOSE_POSTGRES_PULL_POLICY: process.env.CI_COMPOSE_POSTGRES_PULL_POLICY,
+      },
     })
     assert.ok(!failure, 'expected startup refusal for ' + failure)
     return stdout.trim()
@@ -137,6 +143,12 @@ async function smoke(manifest) {
   let idp
   try {
     env({})
+    const selected = process.env.CI_COMPOSE_POSTGRES_IMAGE
+    if (selected) {
+      const { db } = JSON.parse(await stack(['config', '--format', 'json'])).services
+      assert.equal(db.image, selected, 'Compose did not use the pre-pulled PostgreSQL image')
+      assert.equal(db.pull_policy, 'never', 'Compose must not pull the selected PostgreSQL image again')
+    }
     await stack(up)
     const oldSession = await checkMode('open')
     const previous = () => request('/api/me', { headers: { Cookie: oldSession } })
