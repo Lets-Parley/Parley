@@ -106,6 +106,8 @@ export function pinned(): Scenario[] {
     burst("pinned", 7043, "derek", ["yolanda", "yolanda", "meghan", "meghan"], [0, 3, 3, 3], ["fly", "fly", "place", "fly"]),
     burst("pinned", 11255, "carrie", ["kyle", "yolanda", "yolanda", "yolanda"], [34, 62, 65, 86]),
     ...[128, 6643, 9556].map((s) => fromArrivals("pinned", s, "derek", false)),
+    // A flight tagged free under R's seat line that then landed in the cup, and was never flicked off (#1507).
+    { ...bursts1440(21).find((s) => s.id === "1440-burst:21@R")!, id: "pinned:1440-21@R", group: "pinned" },
     { id: "pinned:16@topC", group: "pinned", seed: 16, to: "topC", heads: seat1440, seats: Object.keys(SEATS1440), frames: 1200, throws: [{ tick: 2, from: "L", how: "place" }, { tick: 3, from: "you", how: "fly" }, { tick: 3, from: "you", how: "fly" }, { tick: 6, from: "you", how: "place" }] },
   ];
 }
@@ -173,4 +175,12 @@ export function cost(): Scenario[] {
 /** Everything the sweep and its test run, `seeds` sizing the seeded sweeps. */
 export function scenarios(seeds = 12): Scenario[] {
   return [...bursts390(), ...named390(), ...pinned(), ...arrivals390(seeds), ...bursts1440(seeds), ...up1440(), ...up390(), ...up390Far()];
+}
+
+/** One flown disc at each 390 seat from each seat (itself included), seeds 1 to 6: the lone arrivals #1505's pass bar is read on. Not in `scenarios()`. */
+export function lone390(): Scenario[] {
+  const ids = Object.keys(SEATS), out: Scenario[] = [];
+  for (const to of ids) for (const from of ids) for (let seed = 1; seed <= 6; seed++)
+    out.push({ id: `lone:${seed}@${from}>${to}`, group: "lone", seed, to, heads: seat, seats: ids, frames: 400, throws: [{ tick: 0, from, how: "fly" }] });
+  return out;
 }

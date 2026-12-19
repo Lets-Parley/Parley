@@ -1,22 +1,14 @@
 /**
  * The part of the throw stage that needs no physics: the world, the fixed-step clock, painting, and the
  * reduced-motion "still" disc. It stays out of the Planck chunk so reduced motion, and a failed engine load,
- * still show every reaction. The seat geometry repeats throw.ts's; still.test.ts holds the two to the same slot.
+ * still show every reaction. The seat geometry is seat.ts's, shared with throw.ts.
  */
+import { capOf, ceiling, restY } from "./seat";
 import type { Disc, Head, ThrowEvent, World } from "./throw";
 
+export { DISC } from "./seat";
 export const THROW_DT = 1000 / 60;
-export const DISC = 38;
-const R = DISC / 2, ABOVE = 2, CUP_R = 79, CUP_W = 38, COLUMN_GAP = 22, MAX_COLUMN = 3;
 const THROW_HOLD_MS = 1100, STILL_HOLD_MS = 1800;
-
-const headTop = (h: Head) => h.cy - (h.r + R + ABOVE);
-const ceiling = (h: Head) => (h.top ?? -Infinity) + R;
-const seatY = (h: Head) => Math.max(headTop(h), ceiling(h) + 3);
-const cupped = (h: Head) => headTop(h) >= ceiling(h) + 3 + CUP_W ** 2 / (2 * CUP_R);
-const capOf = (h: Head) => Math.min(h.cap ?? MAX_COLUMN, 1 + Math.max(0, Math.floor((headTop(h) - ceiling(h)) / COLUMN_GAP)));
-const sag = (dx: number, h: Head) => !cupped(h) ? 0 : CUP_R - Math.sqrt(CUP_R * CUP_R - Math.min(Math.abs(dx), CUP_W) ** 2);
-const restY = (h: Head, n: number, x: number) => seatY(h) - sag(x - h.cx, h) - COLUMN_GAP * n;
 
 export const createWorld = (): World => ({ discs: [], seq: 0 });
 

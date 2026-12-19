@@ -1,3 +1,4 @@
+import { World as PWorld } from "planck";
 import { describe, expect, it, vi } from "vitest";
 import * as engine from "./throw";
 import { SEATS1440, at1440, ev, mulberry, pinned, seat, seat1440 } from "./throwFixtures";
@@ -28,13 +29,14 @@ describe("throw engine", () => {
   });
 
   it("flies on exactly the parabola it was aimed on: pure gravity, no drag", () => {
-    // After n steps y = y0 + n vy + g n (n + 1) / 2, as the solver integrates (v += g, then x += v).
+    // The mass, not the painted middle (which swings about it as the disc spins), flies the parabola: after n steps
+    // y = y0 + n vy + g n (n + 1) / 2, as the solver integrates (v += g, then x += v).
     const w = createWorld(), d = addDisc(w, ev("d", "derek", "carrie"), seat("carrie"), seat("derek"), "fly", mulberry(1));
-    const { x, y, vx, vy } = d;
+    const { x, y } = engine.centerOf(d), { vx, vy } = d;
     for (let n = 1; n <= 12; n++) {
       stepWorld(w);
-      expect(d.y).toBeCloseTo(y + n * vy + (0.45 * n * (n + 1)) / 2, 4);
-      expect(d.x).toBeCloseTo(x + n * vx, 4);
+      expect(engine.centerOf(d).y).toBeCloseTo(y + n * vy + (0.45 * n * (n + 1)) / 2, 4);
+      expect(engine.centerOf(d).x).toBeCloseTo(x + n * vx, 4);
     }
   });
 
@@ -104,9 +106,11 @@ describe("throw engine", () => {
     const edge: Head = { cx: 360, cy: 200, r: 24, w: 400, fall: 330, xmin: 10, xmax: 390 };
     const from: Head = { ...kyle, cx: 60, w: 400, xmin: 10, xmax: 390 };
     const rnd = mulberry(1142);
-    const discs = [0, 1, 2].map((i) => addDisc(world, ev(`e${i}`, "kyle", "meghan"), edge, from, "fly", rnd));
-    const falls = new Map<Disc, number[]>(discs.map((d) => [d, []]));
+    // Thrown 20 steps apart, so all three share the seat inside one 66-step hold; thrown together they knock each other short of it.
+    const discs: Disc[] = [];
+    const falls = new Map<Disc, number[]>();
     for (let f = 0; f < 400; f++) {
+      if (f % 20 === 0 && f < 60) { const d = addDisc(world, ev(`e${f}`, "kyle", "meghan"), edge, from, "fly", rnd); discs.push(d); falls.set(d, []); }
       stepWorld(world);
       for (const d of discs) {
         if (d.dead) continue;
@@ -153,6 +157,23 @@ describe("throw engine", () => {
     expect(d.dead).toBe(true);
   });
 
+  it("scrolling carries the seat along without rebuilding it, and the disc stays seated", () => {
+    const world = createWorld(), head = { ...meghan }, d = addDisc(world, ev("a", "kyle", "meghan"), head, kyle, "place", () => 0.5);
+    for (let f = 0; f < 10; f++) stepWorld(world);
+    const create = vi.spyOn(PWorld.prototype, "createBody");
+    try {
+      // As Throws does on scroll: the head and the felt's bottom (viewport ys) move 1px a frame, and the disc with them.
+      for (let f = 0; f < 50; f++) { head.cy += 1; head.fall += 1; d.y += 1; d.py += 1; stepWorld(world); }
+      expect(create).not.toHaveBeenCalled();
+    } finally { create.mockRestore(); }
+    // Placed at 155 (see above), carried 50px down: 205, give or take the cup's skin.
+    expect(d.y).toBeCloseTo(205, 0);
+    // A resize is a new shape: that rebuilds.
+    head.r += 4;
+    const again = vi.spyOn(PWorld.prototype, "createBody");
+    try { stepWorld(world); expect(again).toHaveBeenCalledTimes(1); } finally { again.mockRestore(); }
+  });
+
   it("the hold is 1100ms give or take 15%", () => {
     const world = createWorld();
     expect(addDisc(world, ev("a", "kyle", "meghan"), meghan, kyle, "place", () => 0).hold).toBeCloseTo(935, 6);
@@ -187,8 +208,8 @@ describe("throw engine", () => {
   it("a throw up to yolanda rises over the rail and drops onto her", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const { d, apex, n } = upTo("yolanda", seed);
-      // The launch aims 2px under the chrome: 301 - 215 - 2 = 84px over the rest; at least 80 of it.
-      expect(301 - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(80);
+      // The launch aims the mass 2px, plus the 9.5px the middle swings about it, under the chrome: 301 - 215 - 2 - 9.5 = 74.5px over the rest; at least 70 of it.
+      expect(301 - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(70);
       // A fall of 80px lands at about sqrt(2 * 0.45 * 80) = 8.5px a frame; no faster than a level throw's 14.
       expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(8);
       expect(d.hit!.speed, `seed ${seed} touchdown`).toBeLessThanOrEqual(14);
@@ -212,21 +233,23 @@ describe("throw engine", () => {
       expect(Math.abs(d.y - 258)).toBeLessThan(1);
       let top = d.y;
       for (let i = 0; i < 30; i++) { stepWorld(world); top = Math.min(top, d.y); }
-      // Back at restitution 0.25 of at least 5.5: 1.375px a frame, then 0.925 + 0.475 + 0.025 = 1.4px up.
-      expect(258 - top, `seed ${seed} rebound`).toBeGreaterThanOrEqual(1);
+      // Back at restitution 0.1 of at least 5.5: 0.55px a frame, so 0.55 - 0.45 = 0.1px up in the first step.
+      expect(258 - top, `seed ${seed} rebound`).toBeGreaterThanOrEqual(0.1 - 1e-6);
     }
   });
 
   it("a disc resting on meghan under the top rail leaves without rising past the rail", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const { world, d } = upTo("meghan", seed);
-      // Past the rebound (30 steps), its center stays a radius under the clip (236 + 19) and only ever goes down.
+      // Past the rebound (30 steps), its center stays a radius under the clip (236 + 19) and, while it is on the shelf,
+      // never hops off it: no higher than the shelf's rest (258) less half a pixel. The flick presses it into the shelf
+      // a little (contact softness), and it comes back up to its rest, not over it.
       for (let i = 0; i < 30; i++) stepWorld(world);
       let n = 0;
       for (; !d.dead && n < 1200; n++) {
         stepWorld(world);
         expect(d.y, `seed ${seed}@${n} y`).toBeGreaterThanOrEqual(255 - 1e-9);
-        expect(d.py - d.y, `seed ${seed}@${n} rise`).toBeLessThanOrEqual(0.05);
+        if (d.mode === "air") expect(d.y, `seed ${seed}@${n} on the shelf`).toBeGreaterThanOrEqual(258 - 0.5);
       }
       expect(d.dead, `seed ${seed} left`).toBe(true);
     }
@@ -253,17 +276,25 @@ describe("throw engine", () => {
         const how = from.map(() => (pick() < 0.25 ? "place" : "fly") as "fly" | "place");
         const world = createWorld(), rnd = mulberry(seed);
         let worst = 0, over = 0;
+        const was = new Map<Disc, { x: number; y: number }>();
+        let freeWorst = 0;
         for (let f = 0; f < 1200; f++) {
           from.forEach((fr, i) => { if (ticks[i] === f) addDisc(world, ev(`d${i}`, fr, to), seat1440(to), seat1440(fr), how[i], rnd); });
           stepWorld(world);
           for (const d of world.discs) {
-            if (d.n > 1) worst = Math.max(worst, Math.abs(d.y - d.py));
+            // The mass's step: the painted middle swings about it by up to 2 * 9.5px while the disc spins.
+            // A free disc, off its head, is not held to it: a fast flight can knock one off downward (#1507).
+            const c = engine.centerOf(d), cy = c.y, p = was.get(d);
+            if (d.n > 1 && p !== undefined && d.mode !== "free") worst = Math.max(worst, Math.abs(cy - p.y));
+            // Once landed (no longer a bullet) it is still bounded: its mass moves less than a disc's width, 38px, a step.
+            if (d.n > 1 && p !== undefined && d.mode === "free" && d.landed) freeWorst = Math.max(freeWorst, Math.hypot(c.x - p.x, cy - p.y));
+            was.set(d, { x: c.x, y: cy });
             // Over the felt's clip (ceiling 255) only in a flight over the rail, never at rest there.
             if (d.y < 255 - 1e-9 && d.asleep) over++;
           }
         }
-        // The fastest vertical step is a launch, under 22px a frame.
-        if (worst >= 22 || over) bad.push(`${seed} ${to} ${from} ${ticks} ${how} jump ${worst.toFixed(1)} over ${over}`);
+        // The fastest vertical step of a disc not yet off its head is a launch, under 22px a frame.
+        if (worst >= 22 || over || freeWorst >= 38) bad.push(`${seed} ${to} ${from} ${ticks} ${how} jump ${worst.toFixed(1)} free ${freeWorst.toFixed(1)} over ${over}`);
       }
     }
     expect(bad).toEqual([]);
