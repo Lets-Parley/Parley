@@ -89,7 +89,7 @@ describe("seat menu", () => {
     const kyle = screen.getByRole("button", { name: "Kyle Brennan, Voted" });
     fireEvent.click(kyle);
     await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Heart at Kyle" })));
-    expect(api.sendEmote).toHaveBeenCalledWith("s1", "heart", "kyle");
+    expect(api.sendEmote).toHaveBeenCalledWith("s1", "heart", "kyle", undefined);
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(kyle);
     await waitFor(() => expect(screen.getByTestId("throw-announcer").textContent).toBe("You threw a heart at Kyle Brennan."));
@@ -127,7 +127,7 @@ describe("seat menu", () => {
     render(<Room />);
     fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
     await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Party" })));
-    expect(api.sendEmote).toHaveBeenCalledWith("s1", "party", undefined);
+    expect(api.sendEmote).toHaveBeenCalledWith("s1", "party", undefined, undefined);
     fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
     const box = screen.getByRole("menuitemcheckbox", { name: /Don't allow throws at me/ });
     expect(box.getAttribute("aria-checked")).toBe("false");

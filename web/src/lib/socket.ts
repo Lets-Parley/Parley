@@ -19,9 +19,19 @@ const CLOSE_REMOVED_FROM_SESSION = 4001;
 export const SEAT_EMOTES = ["thumbs-up", "party", "laugh", "thinking", "heart"] as const;
 export type SeatEmote = (typeof SEAT_EMOTES)[number];
 
+/** How a throw was released: `ang` -15..15, `spd` 75..130. Absent means the default {0, 100}. */
+export type Flick = { ang: number; spd: number };
+
+/** Pulls a frame's flick into range; anything not two integers is dropped. */
+function clampFlick(f: unknown): Flick | undefined {
+  const { ang, spd } = (f ?? {}) as { ang?: unknown; spd?: unknown };
+  if (!Number.isInteger(ang) || !Number.isInteger(spd)) return undefined;
+  return { ang: Math.min(Math.max(ang as number, -15), 15), spd: Math.min(Math.max(spd as number, 75), 130) };
+}
+
 /** One reaction: `to` equals `from` for a self emote. `id` is the server's, minted once. */
 /** `throwsOn`: the room's throws switch as the server read it when it accepted this; absent means on. */
-export type Reaction = { id: string; from: string; to: string; emote: SeatEmote; throwsOn?: boolean };
+export type Reaction = { id: string; from: string; to: string; emote: SeatEmote; throwsOn?: boolean; flick?: Flick };
 
 type Options = {
   sessionId: string;
@@ -83,12 +93,13 @@ export function connectSession({ sessionId, onState, onKick, onEmote, onStatus }
         if (typeof kick.userId === "string" && kick.userId) onKick?.(kick.userId);
         return;
       }
-      const emote = (frame as { emote?: { id?: unknown; userId?: unknown; emote?: unknown; to?: unknown; throwsOn?: unknown } } | null)?.emote;
+      const emote = (frame as { emote?: { id?: unknown; userId?: unknown; emote?: unknown; to?: unknown; throwsOn?: unknown; flick?: unknown } } | null)?.emote;
       if (emote) {
         const name = emote.emote as SeatEmote;
         const { id, userId, to } = emote;
         if (typeof id === "string" && id && typeof userId === "string" && userId && SEAT_EMOTES.includes(name) && (to === undefined || typeof to === "string")) {
-          onEmote?.({ id, from: userId, to: to || userId, emote: name, throwsOn: emote.throwsOn !== false });
+          const flick = to && to !== userId ? clampFlick(emote.flick) : undefined;
+          onEmote?.({ id, from: userId, to: to || userId, emote: name, throwsOn: emote.throwsOn !== false, ...(flick && { flick }) });
         }
         return;
       }

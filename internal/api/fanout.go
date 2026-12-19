@@ -322,12 +322,23 @@ func (a *app) listenOnce(ctx context.Context) error {
 			}
 			a.hub.DisconnectSpaceMember(spaceID, userID)
 		case emoteChannel:
-			// session user emote to id on|off, with "-" for no target. A
-			// replica on the previous version sends no on|off: that is
-			// delivered as on, its behavior before the switch rode the frame.
+			// session user emote to id on|off [ang spd], with "-" for no
+			// target. A replica on the previous version sends no on|off: that
+			// is delivered as on, its behavior before the switch rode the
+			// frame. A flicked throw adds ang and spd, re-clamped here.
 			parts := strings.Fields(rest)
 			if len(parts) == 5 {
 				parts = append(parts, "on")
+			}
+			var fl *flick
+			if len(parts) == 8 {
+				ang, errA := strconv.Atoi(parts[6])
+				spd, errS := strconv.Atoi(parts[7])
+				if errA != nil || errS != nil {
+					slog.Warn("ignoring malformed emote notification")
+					continue
+				}
+				fl, parts = (&flick{ang, spd}).clamped(), parts[:6]
 			}
 			if len(parts) != 6 || !seatEmotes[parts[2]] || (parts[5] != "on" && parts[5] != "off") {
 				slog.Warn("ignoring malformed emote notification")
@@ -335,9 +346,9 @@ func (a *app) listenOnce(ctx context.Context) error {
 			}
 			to := parts[3]
 			if to == "-" {
-				to = ""
+				to, fl = "", nil
 			}
-			a.broadcastEmote(parts[0], parts[1], parts[2], to, parts[4], parts[5] == "on")
+			a.broadcastEmote(parts[0], parts[1], parts[2], to, parts[4], parts[5] == "on", fl)
 		case participantRemoveChannel:
 			sessionID, rest, ok := strings.Cut(rest, " ")
 			if !ok {

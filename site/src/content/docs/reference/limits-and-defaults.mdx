@@ -89,7 +89,7 @@ integers and are validated at boot.
 
 <SpecTable rows={[
   { name: "Room-code attempts", value: "8 per 60s", note: "Per client address (an IPv6 client is its /64), per space; a fixed window from the first guess" },
-  { name: "Seat emotes", value: "1 per second", note: "Per person, per room, counted per replica (not shared); not configurable" },
+  { name: "Seat emotes", value: "3, then 1 per 1.5s", note: "Per person, per room, counted per replica (not shared); not configurable" },
   { name: "Open identity creation", value: "10/address/hour", note: "IDENTITY_IP_HOURLY_LIMIT" },
   { name: "Open identity creation, instance", value: "500/hour", note: "IDENTITY_GLOBAL_HOURLY_LIMIT" },
   { name: "Link redemptions per address", value: "50/address/hour", note: "LINK_REDEMPTION_IP_HOURLY_LIMIT; its own bucket, still under the instance ceiling" },

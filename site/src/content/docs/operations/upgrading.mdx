@@ -5,7 +5,7 @@ description: "Moving a Parley deployment forward: back up first, how migrations 
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["docker-compose.yml", "internal/db/migrate.go", "internal/db/migrations/0052_poker_splits.sql", "internal/db/migrations/0053_poker_dependencies.sql", "internal/db/migrations/0054_poker_estimate_scope.sql", "internal/db/migrations/0058_poker_parked_drafts.sql", "internal/db/migrations/0059_poker_parent_estimate.sql", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/dependencies.go"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "internal/db/migrate.go", "internal/db/migrations/0052_poker_splits.sql", "internal/db/migrations/0053_poker_dependencies.sql", "internal/db/migrations/0054_poker_estimate_scope.sql", "internal/db/migrations/0058_poker_parked_drafts.sql", "internal/db/migrations/0059_poker_parent_estimate.sql", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/dependencies.go", "internal/api/fanout.go"]} />
 
 ## Parley
 
@@ -77,6 +77,14 @@ reactions relayed from upgraded replicas; people connected to an old replica
 see only what was sent through an old replica. Upgraded replicas still show
 what old replicas relay. Every throw reaches every room again once every
 replica runs this version.
+
+## Upgrading to the release that carries flicked throws
+
+A flicked throw now carries its release, `{ang, spd}`, between replicas in two
+extra fields. During a rolling deploy, a replica on the previous version drops
+those relays, so a flicked throw may not reach people connected to an old
+replica. Throws without a flick relay as before. Every flicked throw reaches
+every room again once every replica runs this version.
 
 ## Upgrading to the release that adds Poker splits
 

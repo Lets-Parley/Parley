@@ -1,4 +1,4 @@
-import type { SeatEmote } from "./socket";
+import type { Flick, SeatEmote } from "./socket";
 
 export class ApiError extends Error {
   status: number;
@@ -606,9 +606,9 @@ export function action<T = unknown>(
 }
 
 /** Shows an emote over the caller's seat. Not stored; 429 when sent too fast. */
-/** A self emote, or a throw at `to`. */
-export function sendEmote(sessionId: string, emote: SeatEmote, to?: string): Promise<void> {
-  return apiNoContent("POST", `/api/sessions/${encodeURIComponent(sessionId)}/emote`, to ? { emote, to } : { emote });
+/** A self emote, or a throw at `to`, optionally flicked (the server clamps it and ignores it on a self emote). */
+export function sendEmote(sessionId: string, emote: SeatEmote, to?: string, flick?: Flick): Promise<void> {
+  return apiNoContent("POST", `/api/sessions/${encodeURIComponent(sessionId)}/emote`, to ? { emote, to, ...(flick && { flick }) } : { emote });
 }
 
 /** Whether others may throw at you in this room. Writes only your own row. */

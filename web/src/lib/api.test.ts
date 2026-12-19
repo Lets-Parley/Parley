@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, NetworkError, action, api, apiNoContent, errorText } from "./api";
+import { ApiError, NetworkError, action, api, apiNoContent, errorText, sendEmote } from "./api";
 
 function reply(status: number, body?: string, ok?: boolean) {
   return {
@@ -255,5 +255,17 @@ describe("action", () => {
     const f = fetchMock().mockResolvedValue(reply(204, "", true));
     await action("a/b", "reveal", {});
     expect(f.mock.calls[0][0]).toBe("/api/sessions/a%2Fb/actions/reveal");
+  });
+
+  it("sends a flick only with a throw", async () => {
+    const f = fetchMock().mockResolvedValue(reply(204, "", true));
+    await sendEmote("s1", "heart", "u9", { ang: -4, spd: 110 });
+    await sendEmote("s1", "heart", "u9");
+    await sendEmote("s1", "party", undefined, { ang: 3, spd: 90 });
+    expect(f.mock.calls.map((c) => c[1]!.body)).toEqual([
+      '{"emote":"heart","to":"u9","flick":{"ang":-4,"spd":110}}',
+      '{"emote":"heart","to":"u9"}',
+      '{"emote":"party"}',
+    ]);
   });
 });

@@ -20,9 +20,10 @@ import (
 )
 
 // emoteChannel carries seat emotes and throws between replicas. The payload is
-// "<instance> <session> <user> <emote> <to> <id>", with "-" for no target;
-// every field is space-free (ids and a name from seatEmotes), and the receiver
-// re-checks the name before sending.
+// "<instance> <session> <user> <emote> <to> <id> <on|off>", with "-" for no
+// target, and " <ang> <spd>" appended only for a flicked throw; every field is
+// space-free (ids, integers and a name from seatEmotes), and the receiver
+// re-checks the name and re-clamps the flick before sending.
 const emoteChannel = "parley_emote"
 
 // seatEmotes is the fixed set a seat may show or throw. Anything else is
@@ -33,6 +34,26 @@ var seatEmotes = map[string]bool{
 	"laugh":     true,
 	"thinking":  true,
 	"heart":     true,
+}
+
+// flick is how a throw was released: ang from -15 to 15, spd from 75 to 130.
+// The default {0, 100} is the plain menu throw and never rides a frame or a
+// notice.
+type flick struct {
+	Ang int `json:"ang"`
+	Spd int `json:"spd"`
+}
+
+// clamped pulls f into range; nil for no flick or the default.
+func (f *flick) clamped() *flick {
+	if f == nil {
+		return nil
+	}
+	c := flick{min(max(f.Ang, -15), 15), min(max(f.Spd, 75), 130)}
+	if c == (flick{0, 100}) {
+		return nil
+	}
+	return &c
 }
 
 // bucketRule is a token bucket: up to burst at once, refilled one per every.
@@ -146,6 +167,7 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Emote string `json:"emote"`
 		To    string `json:"to"`
+		Flick *flick `json:"flick"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
@@ -158,6 +180,10 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	to := body.To
 	if to == p.UserID {
 		to = ""
+	}
+	var fl *flick
+	if to != "" {
+		fl = body.Flick.clamped()
 	}
 	if to != "" && !sess.ThrowsEnabled {
 		http.Error(w, throwsOff, http.StatusForbidden)
@@ -202,7 +228,7 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	// commit. The toggle's UPDATE waits for the lock: a throw accepted before
 	// the toggle commits may still be delivered, and none is accepted after
 	// it. A self emote is accepted either way and carries the switch it read.
-	on, ended, err := a.acceptEmote(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
+	on, ended, err := a.acceptEmote(r.Context(), sess.ID, p.UserID, body.Emote, to, id, fl)
 	switch {
 	case err != nil:
 		slog.Error("could not accept an emote", "session", sess.ID, "error", err)
@@ -215,7 +241,7 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, throwsOff, http.StatusForbidden)
 		return
 	}
-	a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id, on)
+	a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id, on, fl)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -223,18 +249,20 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 // Guests get the same frame: user ids, an event id and a name from the fixed
 // set. `to` is omitted for a self emote. throwsOn is the room's switch as the
 // server read it when it accepted the emote (under the share lock for a
-// throw), so a shared screen can decide from the frame alone.
-func (a *app) broadcastEmote(sessionID, userID, emote, to, id string, throwsOn bool) {
+// throw), so a shared screen can decide from the frame alone. fl is nil for
+// no flick or the default, and the frame then carries none.
+func (a *app) broadcastEmote(sessionID, userID, emote, to, id string, throwsOn bool, fl *flick) {
 	type frame struct {
 		ID       string `json:"id"`
 		UserID   string `json:"userId"`
 		Emote    string `json:"emote"`
 		To       string `json:"to,omitempty"`
 		ThrowsOn bool   `json:"throwsOn"`
+		Flick    *flick `json:"flick,omitempty"`
 	}
 	msg, err := json.Marshal(struct {
 		Emote frame `json:"emote"`
-	}{frame{id, userID, emote, to, throwsOn}})
+	}{frame{id, userID, emote, to, throwsOn, fl}})
 	if err != nil {
 		slog.Error("could not encode an emote frame", "session", sessionID, "error", err)
 		return
@@ -248,7 +276,7 @@ const throwsOff = `{"error":"throws are off in this room"}`
 // share lock and, if the emote may go ahead, sends the replica notice in the
 // same transaction. ended, or a throw (to set) while off, is a refusal and
 // sends nothing; a self emote goes ahead and reports the switch it read.
-func (a *app) acceptEmote(ctx context.Context, sessionID, userID, emote, to, id string) (on, ended bool, err error) {
+func (a *app) acceptEmote(ctx context.Context, sessionID, userID, emote, to, id string, fl *flick) (on, ended bool, err error) {
 	tx, err := a.pool.Begin(ctx)
 	if err != nil {
 		return false, false, err
@@ -270,6 +298,9 @@ func (a *app) acceptEmote(ctx context.Context, sessionID, userID, emote, to, id 
 		state = "on"
 	}
 	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + target + " " + id + " " + state
+	if fl != nil {
+		payload += fmt.Sprintf(" %d %d", fl.Ang, fl.Spd)
+	}
 	if _, err := tx.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
 		return false, false, err
 	}

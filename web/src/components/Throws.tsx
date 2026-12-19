@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError, errorText, sendEmote, setThrowPref, setThrowsEnabled, type Person } from "../lib/api";
-import type { SeatEmote } from "../lib/socket";
+import type { Flick, SeatEmote } from "../lib/socket";
 import { REACTION_TTL_MS, type ReactionFeed, type ReceivedReaction } from "../lib/useSession";
 import { useMotionPreference } from "../lib/motionPreference";
 import { useMediaQuery } from "../lib/ui";
@@ -116,9 +116,9 @@ export function ThrowsProvider({ sessionId, meId, people, reactions, live, prese
     });
   }, []);
 
-  const send = useCallback(async (to: string, emote: SeatEmote) => {
+  const send = useCallback(async (to: string, emote: SeatEmote, flick?: Flick) => {
     try {
-      await sendEmote(sessionId, emote, to === meId ? undefined : to);
+      await sendEmote(sessionId, emote, to === meId ? undefined : to, flick);
       setLastEmote(emote);
       const who = byId.get(to)?.name ?? "them";
       confirm(to === meId ? `You reacted with ${PHRASE[emote]}.` : `You threw ${PHRASE[emote]} at ${who}.`);
