@@ -43,7 +43,7 @@ Computed only from where the discs are painted and from the heads' clips.
 | Metric | Definition | Pass |
 | --- | --- | --- |
 | `railX` | steps a disc's center is outside `xmin + DISC/2 .. xmax - DISC/2` | 0 |
-| `ceilFlight` | steps a landed disc's center, once under the top clip (`top + DISC/2`), is back over it. A flight arcs over the page (#1526) and is not held to it | 0 |
+| `ceilFlight` | steps a landed disc's center, once under the top clip (`top + DISC/2`), is back over it. Applies only to landed discs: in-flight discs are deliberately exempt, since the owner-approved clip lift (#1526) lets a flight arc over the page | 0 |
 | `ceilRest` | steps a disc at rest (3 steps under 0.05px) is above `top + DISC/2` | 0 |
 | `energyGain` | steps where a disc with no contact this step or the last has `E = step^2/2 - g*y` rise by more than 1e-6, `step` being its displacement that step (y is down, so `-g*y` is potential). Free flight loses `g^2/2` a step, so a gain is energy from nowhere. Contact steps are exempt: a bounce, push, or dish slide is the engine's to account for. | 0 |
 | `cleared`, `clearFrames` | every disc is removed before the run ends; the frame it empties, after the last throw | cleared |

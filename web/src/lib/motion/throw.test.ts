@@ -212,11 +212,17 @@ describe("throw engine", () => {
 
   it("a throw up to yolanda arcs over the page and drops into her cup (#1526)", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
-      const { d, apex } = upTo("yolanda", seed);
+      const { d, apex, n } = upTo("yolanda", seed);
       // Yolanda rests at 301, over the release at 527 - 23 * 0.55 = 514.35; the span, 683 - 135 = 548, puts the apex
       // 0.25 to 0.35 of it, 137 to 192px, over 301: at y 109 to 164, give or take a frame's rise. Above the chrome (215).
-      expect(apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(105);
-      expect(apex, `seed ${seed} apex`).toBeLessThanOrEqual(168);
+      // The scan takes the whole-frame flight nearest that apex, a frame's rise (about 2px near the top) off it at most.
+      expect(301 - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(137 - 3);
+      expect(301 - apex, `seed ${seed} apex`).toBeLessThanOrEqual(192 + 3);
+      // Pinned per seed (seeds 1 and 3, and 2 and 4, draw the same jitter).
+      expect(apex, `seed ${seed} apex`).toBeCloseTo([165.0, 143.9, 165.0, 143.9, 121.7][seed - 1], 1);
+      // #1409: over the rail by at least 70, and never the 22-frame fallback (an 80px climb and drop take 38 frames).
+      expect(301 - apex, `seed ${seed} rise`).toBeGreaterThanOrEqual(70);
+      expect(n, `seed ${seed} frames`).toBeGreaterThan(36);
       // It lands in her cup, from a fall of 137 to 192px: sqrt(0.9 * 137) = 11.1 to sqrt(0.9 * 192) = 13.1px a frame.
       expect(d.landed).toBe(true);
       expect(Math.abs(d.x - 135), `seed ${seed} in the cup`).toBeLessThan(55);
@@ -230,8 +236,10 @@ describe("throw engine", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const { world, d, apex } = upTo("meghan", seed);
       // Straight up, the span is a few px: the 60px floor, over the shelf at 258 (apex at 198, over the chrome at 215).
-      expect(258 - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(57);
-      expect(258 - apex, `seed ${seed} apex`).toBeLessThanOrEqual(63);
+      // The nearest whole-frame flight to a 60px rise overshoots it by 0.84: 60.84 for every seed (no jitter at the floor).
+      expect(258 - apex, `seed ${seed} apex`).toBeCloseTo(60.84, 1);
+      // #1409: a real climb, never the flat fallback.
+      expect(258 - apex, `seed ${seed} rise`).toBeGreaterThanOrEqual(57);
       // The mass sits 9.5px under the middle, so it falls 60 + 9.5 = 69.5px: sqrt(0.9 * 69.5) = 7.9px a frame, plus up to
       // half a step of g (0.22).
       expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(7.5);

@@ -183,9 +183,15 @@ describe("throws on the stage", () => {
     const front = document.querySelector<HTMLElement>('[data-reaction-stage="front"]')!;
     // In flight: the window's top.
     expect(front.style.clipPath.startsWith("inset(0px "), front.style.clipPath).toBe(true);
-    // Landed and resting: the felt's top, 142, plus its rail, 8.
+    // Landed over the felt (its seat is at the window's top): the clip closes only to the disc's top, above the felt's
+    // top plus rail (142 + 8), so the disc does not pop out.
     for (let i = 0; i < 200 && front.style.clipPath.startsWith("inset(0px "); i++) tick();
-    expect(front.style.clipPath.startsWith("inset(150px "), front.style.clipPath).toBe(true);
+    const top = parseFloat(front.style.clipPath.slice(6));
+    const disc = document.querySelector<HTMLElement>("[data-reaction]")!;
+    const discTop = parseFloat(disc.style.transform.split(",")[1]);
+    expect(top).toBeGreaterThan(0);
+    expect(top).toBeLessThan(150);
+    expect(discTop).toBeGreaterThanOrEqual(top);
   });
 
   it("waits for a seat that commits after its emote, then flies (a catch-up roster)", () => {
