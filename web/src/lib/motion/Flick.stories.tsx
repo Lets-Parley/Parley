@@ -55,7 +55,7 @@ function Harness({ room, from, to, ang, spd }: Args) {
 const meta = {
   title: "Motion/Flick harness",
   component: Harness,
-  parameters: { layout: "fullscreen" },
+  parameters: { layout: "fullscreen", focusCheck: "no-controls" },
   args: { room: "390", from: "meghan", to: "carrie", ang: 0, spd: 100 },
   argTypes: {
     room: { control: "inline-radio", options: ["390", "1440"] },
