@@ -33,8 +33,8 @@ func flickRoom(t *testing.T, name string) (srv func(body string) (int, string), 
 func TestAFlickRidesTheThrowFrameClamped(t *testing.T) {
 	post, facID, frame := flickRoom(t, "Flick Clamp Space")
 	cases := []struct{ flick, want string }{
-		{`{"ang":-7,"spd":120}`, "map[ang:-7 spd:120]"},
-		{`{"ang":40,"spd":10}`, "map[ang:15 spd:75]"},
+		{`{"spd":120}`, "map[spd:120]"},
+		{`{"spd":10}`, "map[spd:75]"},
 	}
 	for _, c := range cases {
 		if code, b := post(`{"emote":"heart","to":"` + facID + `","flick":` + c.flick + `}`); code != http.StatusNoContent {
@@ -46,11 +46,12 @@ func TestAFlickRidesTheThrowFrameClamped(t *testing.T) {
 	}
 }
 
-func TestADefaultOrSelfFlickIsOmitted(t *testing.T) {
+func TestADefaultOrEmptyFlickIsOmitted(t *testing.T) {
 	post, facID, frame := flickRoom(t, "Flick Omit Space")
 	for _, body := range []string{
-		`{"emote":"heart","to":"` + facID + `","flick":{"ang":0,"spd":100}}`,
-		`{"emote":"party","flick":{"ang":5,"spd":90}}`,
+		`{"emote":"heart","to":"` + facID + `","flick":{"spd":100}}`,
+		`{"emote":"heart","to":"` + facID + `","flick":{}}`,
+		`{"emote":"party","flick":{"spd":90}}`,
 	} {
 		if code, b := post(body); code != http.StatusNoContent {
 			t.Fatalf("%s = %d %s", body, code, b)
@@ -63,10 +64,14 @@ func TestADefaultOrSelfFlickIsOmitted(t *testing.T) {
 
 func TestAFlickOfTheWrongTypeIsA400(t *testing.T) {
 	post, facID, _ := flickRoom(t, "Flick Type Space")
-	for _, f := range []string{`{"ang":"x","spd":100}`, `{"ang":1.5,"spd":100}`, `[1,2]`, `"fast"`} {
+	for _, f := range []string{`{"spd":"x"}`, `{"spd":1.5}`, `[1,2]`, `"fast"`} {
 		if code, b := post(`{"emote":"heart","to":"` + facID + `","flick":` + f + `}`); code != http.StatusBadRequest {
 			t.Errorf("flick %s = %d %s, want 400", f, code, b)
 		}
+	}
+	// The body decodes before the self check, so a self emote is refused too.
+	if code, b := post(`{"emote":"party","flick":{"spd":"x"}}`); code != http.StatusBadRequest {
+		t.Errorf("self emote with a bad flick = %d %s, want 400", code, b)
 	}
 }
 
@@ -75,7 +80,7 @@ func TestFlickedThrowsSpendTheSameTokens(t *testing.T) {
 	// The pair bucket holds two: two flicked throws empty it, so a plain one
 	// is refused by it, exactly as after two plain throws.
 	for i := 0; i < 2; i++ {
-		if code, b := post(`{"emote":"heart","to":"` + facID + `","flick":{"ang":3,"spd":80}}`); code != http.StatusNoContent {
+		if code, b := post(`{"emote":"heart","to":"` + facID + `","flick":{"spd":80}}`); code != http.StatusNoContent {
 			t.Fatalf("flicked throw %d = %d %s", i, code, b)
 		}
 	}
@@ -101,7 +106,7 @@ func TestTheRelayCarriesAFlickOnlyWhenThrown(t *testing.T) {
 		tail   string
 	}{
 		{`{"emote":"heart","to":"` + facID + `"}`, 7, " on"},
-		{`{"emote":"heart","to":"` + facID + `","flick":{"ang":-20,"spd":131}}`, 9, " on -15 130"},
+		{`{"emote":"heart","to":"` + facID + `","flick":{"spd":131}}`, 8, " on 130"},
 	} {
 		if code, b := post(c.body); code != http.StatusNoContent {
 			t.Fatalf("%s = %d %s", c.body, code, b)
@@ -119,7 +124,7 @@ func TestTheRelayCarriesAFlickOnlyWhenThrown(t *testing.T) {
 	}
 }
 
-func TestTheReceiverAcceptsSixOrEightFieldsAndReclamps(t *testing.T) {
+func TestTheReceiverAcceptsSixOrSevenFieldsAndReclamps(t *testing.T) {
 	srvA := testServer(t)
 	srvB := secondInstance(t)
 	fac, member, id := setupSession(t, srvA, "Flick Receiver Space")
@@ -139,15 +144,14 @@ func TestTheReceiverAcceptsSixOrEightFieldsAndReclamps(t *testing.T) {
 		}
 	}
 	// Malformed first: each would arrive before the valid ones and fail them.
-	notify(mel + " laugh " + fred + " bad1 on 5")
-	notify(mel + " laugh " + fred + " bad2 on x 100")
-	notify(mel + " laugh " + fred + " bad3 on 5 100 7")
-	notify(mel + " laugh " + fred + " bad4 on 1.5 100")
+	notify(mel + " laugh " + fred + " bad1 on x")
+	notify(mel + " laugh " + fred + " bad2 on 90 100")
+	notify(mel + " laugh " + fred + " bad3 on 1.5")
 	for _, c := range []struct{ payload, id, flick string }{
 		{mel + " heart " + fred + " six on", "six", "<nil>"},
-		{mel + " heart " + fred + " eight on 40 10", "eight", "map[ang:15 spd:75]"},
-		{mel + " heart " + fred + " dflt on 0 100", "dflt", "<nil>"},
-		{mel + " party - self on 9 90", "self", "<nil>"},
+		{mel + " heart " + fred + " seven on 10", "seven", "map[spd:75]"},
+		{mel + " heart " + fred + " dflt on 100", "dflt", "<nil>"},
+		{mel + " party - self on 90", "self", "<nil>"},
 	} {
 		notify(c.payload)
 		got := emoteFrame(t, witness)

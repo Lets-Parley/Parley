@@ -19,14 +19,13 @@ const CLOSE_REMOVED_FROM_SESSION = 4001;
 export const SEAT_EMOTES = ["thumbs-up", "party", "laugh", "thinking", "heart"] as const;
 export type SeatEmote = (typeof SEAT_EMOTES)[number];
 
-/** How a throw was released: `ang` -15..15, `spd` 75..130. Absent means the default {0, 100}. */
-export type Flick = { ang: number; spd: number };
+/** How fast a throw was released: `spd` 75..130 (percent). Absent means the default 100. */
+export type Flick = { spd: number };
 
-/** Pulls a frame's flick into range; anything not two integers is dropped. */
+/** Pulls a frame's flick into range; anything but an integer is dropped. */
 function clampFlick(f: unknown): Flick | undefined {
-  const { ang, spd } = (f ?? {}) as { ang?: unknown; spd?: unknown };
-  if (!Number.isInteger(ang) || !Number.isInteger(spd)) return undefined;
-  return { ang: Math.min(Math.max(ang as number, -15), 15), spd: Math.min(Math.max(spd as number, 75), 130) };
+  const { spd } = (f ?? {}) as { spd?: unknown };
+  return Number.isInteger(spd) ? { spd: Math.min(Math.max(spd as number, 75), 130) } : undefined;
 }
 
 /** One reaction: `to` equals `from` for a self emote. `id` is the server's, minted once. */

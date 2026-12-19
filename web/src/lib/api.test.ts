@@ -259,11 +259,11 @@ describe("action", () => {
 
   it("sends a flick only with a throw", async () => {
     const f = fetchMock().mockResolvedValue(reply(204, "", true));
-    await sendEmote("s1", "heart", "u9", { ang: -4, spd: 110 });
+    await sendEmote("s1", "heart", "u9", { spd: 110 });
     await sendEmote("s1", "heart", "u9");
-    await sendEmote("s1", "party", undefined, { ang: 3, spd: 90 });
+    await sendEmote("s1", "party", undefined, { spd: 90 });
     expect(f.mock.calls.map((c) => c[1]!.body)).toEqual([
-      '{"emote":"heart","to":"u9","flick":{"ang":-4,"spd":110}}',
+      '{"emote":"heart","to":"u9","flick":{"spd":110}}',
       '{"emote":"heart","to":"u9"}',
       '{"emote":"party"}',
     ]);

@@ -80,8 +80,8 @@ replica runs this version.
 
 ## Upgrading to the release that carries flicked throws
 
-A flicked throw now carries its release, `{ang, spd}`, between replicas in two
-extra fields. During a rolling deploy, a replica on the previous version drops
+A flicked throw now carries its release speed between replicas in one extra
+field. During a rolling deploy, a replica on the previous version drops
 those relays, so a flicked throw may not reach people connected to an old
 replica. Throws without a flick relay as before. Every flicked throw reaches
 every room again once every replica runs this version.

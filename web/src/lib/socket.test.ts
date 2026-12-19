@@ -341,17 +341,17 @@ describe("a room removal", () => {
     const { onEmote } = connect();
     sockets[0].open();
     const emote = (id: string, extra: object) => sockets[0].send(JSON.stringify({ emote: { id, userId: "u7", emote: "heart", ...extra } }));
-    emote("f1", { to: "u9", flick: { ang: -4, spd: 110 } });
-    expect(onEmote).toHaveBeenLastCalledWith({ id: "f1", from: "u7", to: "u9", emote: "heart", throwsOn: true, flick: { ang: -4, spd: 110 } });
-    emote("f2", { to: "u9", flick: { ang: 40, spd: 10 } });
-    expect(onEmote).toHaveBeenLastCalledWith({ id: "f2", from: "u7", to: "u9", emote: "heart", throwsOn: true, flick: { ang: 15, spd: 75 } });
-    emote("f3", { to: "u9", flick: { ang: -99, spd: 999 } });
-    expect(onEmote).toHaveBeenLastCalledWith({ id: "f3", from: "u7", to: "u9", emote: "heart", throwsOn: true, flick: { ang: -15, spd: 130 } });
-    emote("f4", { to: "u9", flick: { ang: 1.5, spd: 100 } });
+    emote("f1", { to: "u9", flick: { spd: 110 } });
+    expect(onEmote).toHaveBeenLastCalledWith({ id: "f1", from: "u7", to: "u9", emote: "heart", throwsOn: true, flick: { spd: 110 } });
+    emote("f2", { to: "u9", flick: { spd: 10 } });
+    expect(onEmote).toHaveBeenLastCalledWith({ id: "f2", from: "u7", to: "u9", emote: "heart", throwsOn: true, flick: { spd: 75 } });
+    emote("f3", { to: "u9", flick: { spd: 999 } });
+    expect(onEmote).toHaveBeenLastCalledWith({ id: "f3", from: "u7", to: "u9", emote: "heart", throwsOn: true, flick: { spd: 130 } });
+    emote("f4", { to: "u9", flick: { spd: 1.5 } });
     expect(onEmote).toHaveBeenLastCalledWith({ id: "f4", from: "u7", to: "u9", emote: "heart", throwsOn: true });
-    emote("f5", { to: "u9", flick: { ang: "3", spd: 100 } });
+    emote("f5", { to: "u9", flick: { spd: "90" } });
     expect(onEmote).toHaveBeenLastCalledWith({ id: "f5", from: "u7", to: "u9", emote: "heart", throwsOn: true });
-    emote("f6", { flick: { ang: 3, spd: 100 } });
+    emote("f6", { flick: { spd: 90 } });
     expect(onEmote).toHaveBeenLastCalledWith({ id: "f6", from: "u7", to: "u7", emote: "heart", throwsOn: true });
   });
 

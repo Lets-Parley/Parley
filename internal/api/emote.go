@@ -21,7 +21,7 @@ import (
 
 // emoteChannel carries seat emotes and throws between replicas. The payload is
 // "<instance> <session> <user> <emote> <to> <id> <on|off>", with "-" for no
-// target, and " <ang> <spd>" appended only for a flicked throw; every field is
+// target, and " <spd>" appended only for a flicked throw; every field is
 // space-free (ids, integers and a name from seatEmotes), and the receiver
 // re-checks the name and re-clamps the flick before sending.
 const emoteChannel = "parley_emote"
@@ -36,24 +36,18 @@ var seatEmotes = map[string]bool{
 	"heart":     true,
 }
 
-// flick is how a throw was released: ang from -15 to 15, spd from 75 to 130.
-// The default {0, 100} is the plain menu throw and never rides a frame or a
-// notice.
+// flick is how fast a throw was released, spd from 75 to 130 (percent). The
+// default 100 is the plain menu throw and never rides a frame or a notice.
 type flick struct {
-	Ang int `json:"ang"`
 	Spd int `json:"spd"`
 }
 
-// clamped pulls f into range; nil for no flick or the default.
-func (f *flick) clamped() *flick {
-	if f == nil {
-		return nil
+// flickOf clamps spd into range; nil for the default.
+func flickOf(spd int) *flick {
+	if c := min(max(spd, 75), 130); c != 100 {
+		return &flick{c}
 	}
-	c := flick{min(max(f.Ang, -15), 15), min(max(f.Spd, 75), 130)}
-	if c == (flick{0, 100}) {
-		return nil
-	}
-	return &c
+	return nil
 }
 
 // bucketRule is a token bucket: up to burst at once, refilled one per every.
@@ -167,7 +161,9 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Emote string `json:"emote"`
 		To    string `json:"to"`
-		Flick *flick `json:"flick"`
+		Flick *struct {
+			Spd *int `json:"spd"`
+		} `json:"flick"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
@@ -182,8 +178,8 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 		to = ""
 	}
 	var fl *flick
-	if to != "" {
-		fl = body.Flick.clamped()
+	if to != "" && body.Flick != nil && body.Flick.Spd != nil {
+		fl = flickOf(*body.Flick.Spd)
 	}
 	if to != "" && !sess.ThrowsEnabled {
 		http.Error(w, throwsOff, http.StatusForbidden)
@@ -299,7 +295,7 @@ func (a *app) acceptEmote(ctx context.Context, sessionID, userID, emote, to, id 
 	}
 	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + target + " " + id + " " + state
 	if fl != nil {
-		payload += fmt.Sprintf(" %d %d", fl.Ang, fl.Spd)
+		payload += " " + strconv.Itoa(fl.Spd)
 	}
 	if _, err := tx.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
 		return false, false, err
