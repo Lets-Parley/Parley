@@ -34,7 +34,7 @@ tests and the sweep share one fixture source. Runs are fixed-seed (`mulberry`).
 - `1440-up`: a throw up from the bottom center to Yolanda and Meghan, seeds 1 to 5.
 - `390-up-far`: the same upward throw to Yolanda and Derek (171 and 257px sideways under the same 32px of headroom), seeds 1 to 5. Not `up`, so the #1409 set stays ten.
 - `390-up`: #1409. At 390x844 the thrower sits in the bottom row (Meghan) and throws to Carrie or Kyle above, seeds 1 to 5. Heads are built as `seat()` does: felt clips x 22..368, top 22, cap 2, no `sky`.
-- `flick-390`, `flick-1440` (#1521): one flown disc per flick, `ang` {-15, -8, 0, 8, 15} x `spd` {75, 100, 130} x seat pair x seeds 1 to 3. At 390: the #1409 upward pairs (Meghan to Carrie and Kyle), Meghan to Derek, Derek to Carrie, Kyle to Yolanda. At 1440: you to topC and L (upward), L to R, TR to BL. The engine caps `spd` at 125 (`FLICK` in `throw.ts`), so the 130 bin flies at 125. `flick-held-*` throws a 125% flick at +-15 degrees onto a head already holding a placed disc; `flick-rail-*` flicks toward a side rail.
+- `flick-390`, `flick-1440` (#1521): one flown disc per flick, `spd` {75, 90, 100, 115, 130} x seat pair x seeds 1 to 3. At 390: the #1409 upward pairs (Meghan to Carrie and Kyle), Meghan to Derek, Derek to Carrie, Kyle to Yolanda. At 1440: you to topC and L (upward), L to R, TR to BL. `spd` sets the flight's length before the solve (`FLICK` in `throw.ts`), so a flick never changes where the disc is aimed. `flick-held-*` throws `spd` 75 and 130 onto a head already holding a placed disc; `flick-rail-*` throws toward a side rail.
 - `cost-390`, `cost-1440`: twelve discs, one a tick.
 
 ## Engine-independent metrics (asserted)
@@ -63,11 +63,10 @@ Transient overlap and the seat checks below are reported, not asserted: the
 owner relaxed choreography for physics in #1502, so a disc may rest off center
 or tilted, and two may overlap while they meet.
 
-## Flick bins (reported)
+## Flick bins (asserted)
 
-Per `flick-*` group, `ang` and `spd`: the share of throws whose disc came to rest in its target's cup (`rested`: 3 steps
-under 0.05px, landed, in its seat) against the rest, which missed, glanced off or rolled away. Misses are the physics'
-(owner decision, #1501): nothing is asserted on the share.
+Per `flick-*` group and `spd`: the share of throws whose disc is still in its target's cup 30 steps after touchdown.
+`throwSweep.test.ts` asserts a flicked throw lands wherever the same pair and seed lands at `spd` 100.
 
 ## Seat checks (reported)
 

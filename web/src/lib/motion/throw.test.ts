@@ -28,14 +28,14 @@ describe("throw engine", () => {
     } finally { rand.mockRestore(); }
   });
 
-  it("a flick of { ang: 0, spd: 100 } flies exactly the throw with no flick (#1521)", () => {
+  it("a flick of spd 100 flies exactly the throw with no flick (#1521)", () => {
     const run = (flick?: engine.Flick) => {
       const w = createWorld(), d = addDisc(w, ev("d", "meghan", "kyle"), seat("kyle"), seat("meghan"), "fly", mulberry(5719), flick);
       const out = [{ ...d, head: null }];
       for (let f = 0; f < 300 && !d.dead; f++) { stepWorld(w); out.push({ ...d, head: null }); }
       return out;
     };
-    expect(run({ ang: 0, spd: 100 })).toEqual(run());
+    expect(run({ spd: 100 })).toEqual(run());
   });
 
   it("an unflicked throw releases where and as fast as main's nominal solve does (#1521)", () => {
@@ -46,19 +46,18 @@ describe("throw engine", () => {
     expect(d.vy).toBeCloseTo(-7.104, 9);
   });
 
-  it("a flick turns the release velocity by ang and scales it by spd, clamped to 15 degrees and 75..125% (#1521)", () => {
-    const launch = (flick?: engine.Flick) => {
-      const d = addDisc(createWorld(), ev("d", "derek", "carrie"), seat("carrie"), seat("derek"), "fly", mulberry(7), flick);
-      return { speed: Math.hypot(d.vx, d.vy), dir: (Math.atan2(d.vy, d.vx) * 180) / Math.PI };
+  it("a flick sets the flight's length, harder is quicker, and every speed lands in the cup (#1521)", () => {
+    const land = (spd: number) => {
+      const w = createWorld(), hd = seat1440("BR"), d = addDisc(w, ev("d", "BL", "BR"), hd, seat1440("BL"), "fly", mulberry(7), { spd });
+      let at = -1;
+      for (let f = 0; f < 200 && !d.dead && (at < 0 || f < at + 30); f++) { stepWorld(w); if (d.landed && at < 0) at = f; }
+      // 30 steps after touchdown, inside the hold (66 steps at the least): still in the cup.
+      return { at, off: Math.abs(d.x - hd.cx), mode: d.mode };
     };
-    const base = launch();
-    const turned = launch({ ang: 15, spd: 100 });
-    expect(turned.speed / base.speed).toBeCloseTo(1, 9);
-    expect(turned.dir - base.dir).toBeCloseTo(15, 9);
-    const wild = launch({ ang: -40, spd: 200 });
-    expect(wild.speed / base.speed).toBeCloseTo(1.25, 9);
-    expect(wild.dir - base.dir).toBeCloseTo(-15, 9);
-    expect(launch({ ang: 0, spd: 10 }).speed / base.speed).toBeCloseTo(0.75, 9);
+    const soft = land(75), hard = land(130), wild = land(400);
+    for (const r of [soft, land(100), hard]) { expect(r.mode).toBe("air"); expect(r.off).toBeLessThan(55); }
+    expect(hard.at).toBeLessThan(soft.at);
+    expect(wild).toEqual(hard);
   });
 
   it("flies on exactly the parabola it was aimed on: pure gravity, no drag", () => {

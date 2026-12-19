@@ -173,7 +173,7 @@ export function cost(): Scenario[] {
 }
 
 /**
- * #1521: one flown disc per flick, `ang` {-15, -8, 0, 8, 15} x `spd` {75, 100, 130} x seat pair x seeds 1 to 3. At 390 the
+ * #1521: one flown disc per flick, `spd` {75, 90, 100, 115, 130} x seat pair x seeds 1 to 3. At 390 the
  * #1409 upward pairs (Meghan to Carrie, Kyle) and the far one (to Derek), plus two level throws; at 1440 the upward throws
  * from the bottom center, one across the table, and one diagonal down.
  */
@@ -183,19 +183,19 @@ export function flicks(): Scenario[] {
     { group: "flick-1440", heads: seat1440, seats: Object.keys(SEATS1440), frames: 1200, pairs: [["you", "topC"], ["you", "L"], ["L", "R"], ["TR", "BL"]] },
   ];
   const out: Scenario[] = [];
-  for (const { group, heads, seats, frames, pairs } of sets) for (const [from, to] of pairs) for (const ang of [-15, -8, 0, 8, 15]) for (const spd of [75, 100, 130]) for (const seed of [1, 2, 3]) {
-    out.push({ id: `${group}:${seed}@${from}>${to}:${ang}/${spd}`, group, seed, to, heads, seats, frames, throws: [{ tick: 0, from, how: "fly", flick: { ang, spd } }] });
+  for (const { group, heads, seats, frames, pairs } of sets) for (const [from, to] of pairs) for (const spd of [75, 90, 100, 115, 130]) for (const seed of [1, 2, 3]) {
+    out.push({ id: `${group}:${seed}@${from}>${to}:${spd}`, group, seed, to, heads, seats, frames, throws: [{ tick: 0, from, how: "fly", flick: { spd } }] });
   }
-  // Obstacles: a 125% flick at +-15 degrees onto a head already holding a resting disc, and toward a side rail.
+  // Obstacles: a soft and a hard flick onto a head already holding a resting disc, and toward a side rail.
   const hard = [
     { room: "390", heads: seat, seats: Object.keys(SEATS), frames: 600, held: [["derek", "carrie"], ["meghan", "kyle"]], rail: [["kyle", "carrie"], ["yolanda", "derek"]] },
     { room: "1440", heads: seat1440, seats: Object.keys(SEATS1440), frames: 1200, held: [["L", "R"], ["you", "L"]], rail: [["topC", "L"], ["topC", "R"]] },
   ];
-  for (const { room, heads, seats, frames, held, rail } of hard) for (const ang of [-15, 15]) for (const seed of [1, 2, 3]) {
-    const flick = { ang, spd: 125 };
-    for (const [from, to] of held) out.push({ id: `flick-held-${room}:${seed}@${from}>${to}:${ang}`, group: `flick-held-${room}`, seed, to, heads, seats, frames,
+  for (const { room, heads, seats, frames, held, rail } of hard) for (const spd of [75, 130]) for (const seed of [1, 2, 3]) {
+    const flick = { spd };
+    for (const [from, to] of held) out.push({ id: `flick-held-${room}:${seed}@${from}>${to}:${spd}`, group: `flick-held-${room}`, seed, to, heads, seats, frames,
       throws: [{ tick: 0, from: to, how: "place" }, { tick: 60, from, how: "fly", flick }] });
-    for (const [from, to] of rail) out.push({ id: `flick-rail-${room}:${seed}@${from}>${to}:${ang}`, group: `flick-rail-${room}`, seed, to, heads, seats, frames, throws: [{ tick: 0, from, how: "fly", flick }] });
+    for (const [from, to] of rail) out.push({ id: `flick-rail-${room}:${seed}@${from}>${to}:${spd}`, group: `flick-rail-${room}`, seed, to, heads, seats, frames, throws: [{ tick: 0, from, how: "fly", flick }] });
   }
   return out;
 }

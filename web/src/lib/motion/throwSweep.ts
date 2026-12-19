@@ -181,7 +181,8 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
           if (Math.abs(dx) < ROLL_SHARE * (D / 2) * turn * (Math.PI / 180)) m.spinNoTravel++; else m.rockTravel++;
         }
         t.still = step < REST_SPEED ? t.still + 1 : 0;
-        if (d === flown && t.still >= REST_STEPS && d.landed && d.mode === "air") m.rested = true;
+        // Landed: still in its cup 30 steps after touchdown, inside the shortest hold (66 steps).
+        if (d === flown && t.land >= 0 && t.age === t.land + 30 && d.mode === "air") m.rested = true;
         const lo = (h.xmin ?? -Infinity) + D / 2, hi = (h.xmax ?? Infinity) - D / 2;
         if (d.x < lo - 1e-9 || d.x > hi + 1e-9) m.railX++;
         if (d.y < flightCeil(h, D) - 1e-9) m.ceilFlight++;
@@ -349,9 +350,9 @@ export function table(r: SweepReport): string {
   const seats = r.scenarios.filter((m) => m.seat && (m.lone || m.group === "390-named")).map((m) => `${m.id.padEnd(22)} arrival=${m.seat!.arrival === null ? "-" : f(m.seat!.arrival)} vn=${f(m.seat!.vn)} vt=${f(m.seat!.vt)} cross=${m.seat!.cross} peak=${f(m.seat!.peak)} final=${f(m.seat!.finalX)}px/${f(m.seat!.finalAng)}deg settle=${m.seat!.settleFrames}f spin=${m.spinStill}`);
   const flicked = new Map<string, { n: number; rested: number }>();
   for (const m of r.scenarios) if (m.flick) {
-    const b = flicked.get(`${m.group} ang=${m.flick.ang} spd=${m.flick.spd}`) ?? { n: 0, rested: 0 };
+    const b = flicked.get(`${m.group} spd=${m.flick.spd}`) ?? { n: 0, rested: 0 };
     b.n++; if (m.rested) b.rested++;
-    flicked.set(`${m.group} ang=${m.flick.ang} spd=${m.flick.spd}`, b);
+    flicked.set(`${m.group} spd=${m.flick.spd}`, b);
   }
   const bins = [...flicked].map(([k, b]) => `${k.padEnd(30)} landed=${b.rested}/${b.n} missed=${b.n - b.rested}/${b.n}`);
   const cost = r.cost.map((c) => `${c.scenario.padEnd(22)} steps=${c.steps} mean=${c.meanMs.toFixed(4)}ms p99=${c.p99Ms.toFixed(4)}ms max=${c.maxMs.toFixed(3)}ms`);

@@ -18,6 +18,10 @@ describe("throw sweep", () => {
     const r = sweep("throw", engine, scenarios(SEEDS), cost());
     report("throw", r);
     expect(r.breaches).toEqual([]);
+    // #1521: a flick never costs a landing. A flicked throw lands wherever the same throw at spd 100 does.
+    const at100 = new Map(r.scenarios.filter((m) => m.flick?.spd === 100).map((m) => [m.id.replace(/:100$/, ""), m.rested]));
+    const lost = r.scenarios.filter((m) => m.flick && at100.get(m.id.replace(/:\d+$/, "")) && !m.rested).map((m) => m.id);
+    expect(lost).toEqual([]);
   }, 600_000);
 
   it("measures the #1409 upward throw at 390x844 and a scenario list that includes the named seeds", () => {

@@ -304,8 +304,8 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
   const others = [...(sub?.recs.keys() ?? [])].filter((d) => !d.dead);
   const taken = (x: number, y: number) => others.some((d) => Math.hypot(d.x - x, d.y - y) < DISC + weight.d * R);
   if (how === "fly") {
-    const f = flightFor(from, head, ev.from === ev.to, top, jx, rnd, taken);
-    Object.assign(b, f.state, release(f.state, flick));
+    const f = flightFor(from, head, ev.from === ev.to, top, jx, rnd, taken, flick?.spd ?? 100);
+    Object.assign(b, f.state);
     w = (f.state.va / RAD) * 60;
   } else if (how === "place") {
     // On top of what is there, or beside it (outer side first) where the felt's clip leaves no room above, inside the rails.
@@ -327,21 +327,12 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
 }
 
 /**
- * A flick (#1521): `ang` degrees off the thrower-to-target line (positive turns clockwise on screen) and `spd` percent
- * of the solved launch speed. No flick is `{ ang: 0, spd: 100 }`. Values outside `FLICK` are clamped. The wire allows `spd`
- * up to 130; the engine caps it at 125, where a steep 1440 flight's vertical step stays under the sweep's 22px jump bound
- * (at 130 a 15-degree flick reaches 22.4px).
+ * A flick (#1521) is a speed, `spd` percent (75..130, clamped; no flick is 100). It sets the flight's length before the
+ * solve: harder is fewer frames (a flatter, quicker arc), softer more (a higher lob, still under the clip). The solve then
+ * aims at the cup as without one, so a flicked disc lands where an unflicked one does.
  */
-export type Flick = { ang: number; spd: number };
-export const FLICK = { ang: 15, spdMin: 75, spdMax: 125 };
-
-/** The release velocity: the nominal launch turned by `ang` and scaled by `spd`. Planck flies it unchanged; nothing re-aims it. */
-function release(v: { vx: number; vy: number }, flick?: Flick) {
-  if (!flick) return {};
-  const a = (Math.max(-FLICK.ang, Math.min(FLICK.ang, flick.ang)) * Math.PI) / 180;
-  const k = Math.max(FLICK.spdMin, Math.min(FLICK.spdMax, flick.spd)) / 100;
-  return { vx: k * (v.vx * Math.cos(a) - v.vy * Math.sin(a)), vy: k * (v.vx * Math.sin(a) + v.vy * Math.cos(a)) };
-}
+export type Flick = { spd: number };
+export const FLICK = { spdMin: 75, spdMax: 130, nMin: 22, nMax: 72, vt: 9 };
 
 /** `phoneArc`: an upward throw to a head with no `sky` (under 760px) arcs as tall as the room under the felt's clip allows (#1409). */
 export const tuning = { phoneArc: true };
@@ -366,7 +357,7 @@ function apexOf(y0: number, vy: number, n: number) {
 }
 
 /** The launch for a throw at `head`'s cup: the arc, and the backspin that leaves it a speed the cup can hold. */
-function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rnd: () => number, taken: (x: number, y: number) => boolean) {
+function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rnd: () => number, taken: (x: number, y: number) => boolean, spd = 100) {
   const tx = (self ? a.cx + (rnd() - 0.5) * 20 : hd.cx) + jx, ty = seatY(hd);
   // A self emote leaves from above the head, not from inside it: the cup is open on top, but the stack is not.
   // The release point is the mass's: the middle may sit up to `wob` over it, so that much more room is kept under the clip.
@@ -378,7 +369,11 @@ function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rn
   const spot = [[0, 0], [toward, 0], [-toward, 0], [0, -gap]].map(([ox, oy]) => [x0 + ox, y0 + oy]).find(([x, y]) => x >= lo && x <= hi && y >= up && !taken(x, y));
   if (spot) [x0, y0] = spot;
   const dx = tx - x0, dy = ty - y0, dist = Math.hypot(dx, dy);
-  const N0 = Math.round(Math.max(34, Math.min(54, 28 + dist * 0.055)) * (0.92 + rnd() * 0.16));
+  const nominal = Math.round(Math.max(34, Math.min(54, 28 + dist * 0.055)) * (0.92 + rnd() * 0.16));
+  const pct = Math.max(FLICK.spdMin, Math.min(FLICK.spdMax, spd));
+  // A hard flick is no quicker sideways than `FLICK.vt` px a frame (or the nominal's pace, if that is quicker): past it the
+  // back spin caps (`weight.maxSpin`) and the disc skids out of the cup.
+  const N0 = pct === 100 ? nominal : Math.max(FLICK.nMin, Math.min(FLICK.nMax, Math.round((nominal * 100) / pct)), Math.min(nominal, Math.ceil(Math.abs(tx - a.cx) / FLICK.vt)));
   let N = N0, v = shoot(dx, dy, N), ok = false;
   // Keep the apex under the clip (the felt's top): fewer frames means a flatter arc.
   // A disc's middle wobbles about its mass's arc by its offset, so the arc keeps that much more room.
