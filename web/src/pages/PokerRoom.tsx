@@ -30,7 +30,7 @@ import { TtIcon } from "../components/TtIcon";
 import { PokerSummary } from "../components/PokerSummary";
 import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
 import { useJustEnded } from "../components/EndedBanner";
-import { FRAME_MS } from "../lib/motion";
+import { FRAME_MS, leaveDelays } from "../lib/motion";
 
 const LEAVE_MS = 420;
 const LEAVE_STAGGER_MS = 50;
@@ -50,13 +50,13 @@ export function leaveTimes(pieces: number, reduced: boolean): { overlap: number;
   const done = LEAVE_MS + Math.max(0, pieces - 1) * LEAVE_STAGGER_MS + LEAVE_SETTLE_MS;
   return { overlap: Math.max(0, done - ENTER_LEAD_MS), done };
 }
-/** Free fall from rest (g = 2600px/s², a slight tip as it goes); it fades only over its last third. */
-function dropFrames(i: number): Keyframe[] {
+/** Free fall from rest under GRAVITY, no tip: nothing applies a torque. It fades only over its last third. */
+function dropFrames(): Keyframe[] {
   const n = Math.round(LEAVE_MS / FRAME_MS);
   return Array.from({ length: n + 1 }, (_, k) => {
     const t = (k / n) * (LEAVE_MS / 1000);
     const y = 0.5 * GRAVITY * t * t;
-    return { transform: `translateY(${y.toFixed(1)}px) rotate(${((i % 2 ? 1 : -1) * y * 0.012).toFixed(2)}deg)`, opacity: Math.min(1, 3 * (1 - k / n)) };
+    return { transform: `translateY(${y.toFixed(1)}px)`, opacity: Math.min(1, 3 * (1 - k / n)) };
   });
 }
 
@@ -551,11 +551,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     // The summary arrives with the exit and leads from its first frame: it is not one of the falling pieces.
     const parts = ([...(stage.current?.children ?? [])] as HTMLElement[]).filter((el) => !el.hasAttribute("data-summary-slot"));
     const drops: Animation[] = [];
+    const delays = leaveDelays(parts.length, LEAVE_STAGGER_MS);
     for (const [i, el] of parts.entries()) {
       if (typeof el.animate !== "function") continue;
-      // Each piece drops off the table under gravity, a beat after the one above it.
-      drops.push(el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : dropFrames(i), {
-        duration: motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS, delay: motionReduced() ? 0 : i * LEAVE_STAGGER_MS, easing: "linear", fill: "forwards",
+      // Each piece drops off the table under gravity, about a beat after the one above it.
+      drops.push(el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : dropFrames(), {
+        duration: motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS, delay: motionReduced() ? 0 : delays[i], easing: "linear", fill: "forwards",
       }));
     }
     const at = leaveTimes(parts.length, motionReduced());

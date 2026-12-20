@@ -46,7 +46,7 @@ describe("sinkOffsets", () => {
 
 describe("stepSink", () => {
   it("falls one semi-implicit Euler step under its weight", () => {
-    // m = 1, depth 14: g = 145·14 = 2030. v = 2030·0.01 = 20.3; y = 0.203.
+    // m = 1, depth 14: the net pull at rest is (m·g − f)/m = k·depth/m = 145·14 = 2030. v = 2030·0.01 = 20.3; y = 0.203.
     const s = stepSink(makeSink(14, 0), 0.01);
     expect(s.v).toBeCloseTo(20.3);
     expect(s.y).toBeCloseTo(0.203);
@@ -92,5 +92,51 @@ describe("sinkDepth with a half card", () => {
   it("ranks ½ below 1", () => {
     expect(sinkDepth("½", deck, 860)).toBeCloseTo(14 / 3, 10);
     expect(sinkDepth("1", deck, 860)).toBeCloseTo(28 / 3, 10);
+  });
+});
+
+describe("gravity cards under the one world gravity", () => {
+  it("falls under WORLD_G at the felt's scale, the felt carrying the rest", () => {
+    // 8 · 0.197 · 860 = 1355.36 px/s². Top card: f = 1.5 · 1355.36 − 145 · 14 = 3.04.
+    const s = makeSink(14, 1, 860);
+    expect(s.g).toBeCloseTo(1355.36, 9);
+    expect(s.f).toBeCloseTo(3.04, 9);
+    expect(makeSink(14, 1, 1280).g).toBeCloseTo(2017.28, 9);
+  });
+
+  // The motion as shipped: g = k·depth/m per card, no felt support.
+  function shipped(depth: number, weight: number) {
+    const m = 1 + 0.5 * weight;
+    const g = (145 * depth) / m;
+    let y = 0;
+    let v = 0;
+    let peak = 0;
+    let steps = 0;
+    for (; steps < 2000; steps++) {
+      v += (g - (145 * y + 17.7 * v) / m) * SINK_DT;
+      y += v * SINK_DT;
+      peak = Math.max(peak, y);
+      if (Math.abs(y - depth) < 0.1 && Math.abs(v) < 1) break;
+    }
+    return { peak, steps: steps + 1 };
+  }
+
+  it.each([
+    [14, 1, 860],
+    [7, 0.5, 860],
+    [14 / 12, 1 / 12, 860],
+    [20.837, 1, 1280],
+  ])("holds the shipped depth, peak and settle time within 1%% (depth %d)", (depth, weight, felt) => {
+    const s = makeSink(depth, weight, felt);
+    let peak = 0;
+    let steps = 0;
+    while (!sinkAtRest(s) && steps < 2000) {
+      peak = Math.max(peak, stepSink(s, SINK_DT).y);
+      steps++;
+    }
+    const ref = shipped(depth, weight);
+    expect(Math.abs(s.y - depth) / depth).toBeLessThan(0.01);
+    expect(Math.abs(peak - ref.peak) / ref.peak).toBeLessThan(0.01);
+    expect(Math.abs(steps - ref.steps) / ref.steps).toBeLessThan(0.01);
   });
 });

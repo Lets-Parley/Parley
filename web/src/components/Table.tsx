@@ -513,7 +513,7 @@ export function Table({
     const top = maxSink(felt);
     const bodies = [...depthsRef.current].flatMap(([id, d]) => {
       const el = slotRefs.current.get(id);
-      return el && d > 0 ? [{ el, s: makeSink(d, d / top), top }] : [];
+      return el && d > 0 ? [{ el, s: makeSink(d, d / top, felt), top }] : [];
     });
     const clock = { acc: 0, last: null as number | null, raf: 0, done: false };
     const frame = (now: number) => {

@@ -4,7 +4,7 @@
  * a frame list is the whole motion and can be checked arithmetically.
  */
 import { sampleSpring } from "./spring";
-import { VOTE_BARS_GRAVITY } from "./world";
+import { TABLE_RESTITUTION, VOTE_BARS_GRAVITY } from "./world";
 import { projectileAt, solveThrow, type Vec } from "./physics";
 
 const DT = 1 / 60;
@@ -61,7 +61,7 @@ export function slideOff(d: number, mu = 1500, exit = 520): { xs: number[]; ms: 
  * Dropped from `h` px above its rest, bouncing with restitution `e` until a
  * bounce is too small to see. Returns y offsets (negative is up) per frame.
  */
-export function fallFrames(h: number, g = VOTE_BARS_GRAVITY, e = 0.34): number[] {
+export function fallFrames(h: number, g = VOTE_BARS_GRAVITY, e = TABLE_RESTITUTION): number[] {
   const ys: number[] = [];
   let y = -h;
   let v = 0;

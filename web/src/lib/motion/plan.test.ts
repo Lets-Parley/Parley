@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dropBounce } from "./physics";
 import {
+  leaveDelays,
   DROP_DISTANCE_PX,
   FLIP_MS,
   fadeInRamp,
@@ -409,5 +410,22 @@ describe("fadeInRamp", () => {
     expect(f.slice(0, 3).map((x) => +x.toFixed(2))).toEqual([0, 0.01, 0.04]);
     expect(f[9]).toBeCloseTo(0.81);
     expect(f.slice(10)).toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe("leaveDelays", () => {
+  it("jitters each piece inside its 50ms slot and keeps the last on its beat", () => {
+    const d = leaveDelays(7, 50);
+    expect(d[6]).toBe(300);
+    d.slice(0, 6).forEach((ms, i) => {
+      expect(ms).toBeGreaterThanOrEqual(i * 50);
+      expect(ms).toBeLessThanOrEqual(i * 50 + 42.5);
+    });
+    // Not a metronome: some piece is off the 50ms grid.
+    expect(d.some((ms) => ms % 50 !== 0)).toBe(true);
+  });
+
+  it("starts a lone piece at once", () => {
+    expect(leaveDelays(1, 50)).toEqual([0]);
   });
 });

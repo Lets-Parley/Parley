@@ -17,6 +17,20 @@ export const VOTE_BARS_PX_PER_M = 525;
 /** The tumbleweed's px per m, per px of its radius: gravity is 33 r px/s². */
 export const TUMBLEWEED_PX_PER_M_PER_R = 4.125;
 
+/**
+ * Gravity cards, per px of felt width: 1.576 px/s² per px, 1355 px/s² at an
+ * 860 px felt. Picked so the top card's weight sits on the felt at exactly its
+ * shipped depth (the felt carries none of it); lighter cards get support.
+ */
+export const SINK_PX_PER_M_PER_FELT_PX = 0.197;
+
+/**
+ * How much of its speed anything falling onto the table keeps when it lands:
+ * seats dropping in (`DROP_RESTITUTION`, the `seat-drop` keyframe stops),
+ * `fallFrames` and the vote-bar discs.
+ */
+export const TABLE_RESTITUTION = 0.35;
+
 /** The scale at which a card thrown `arcPx` above the chord in `ms` falls under WORLD_G. */
 export const cardThrowScale = (arcPx: number, ms: number) => (8 * arcPx * 1e6) / (ms * ms) / WORLD_G;
 
