@@ -36,6 +36,8 @@ export const SETTLE = 6;
 export const OVERLAP_SETTLED = 2;
 /** The cup's half width, px: a disc at rest on a head is within it (there is no surface past it to rest on). */
 export const CUP_HALF = 55;
+/** The cup's flat, px either side of its middle (CUP.flat in seat.ts): a disc at rest on its target sits on it. */
+export const CUP_FLAT = 30;
 /**
  * How far past the rim's last point a disc's middle can balance on it: rolling resistance (`weight.roll`, 0.03) holds a
  * contact up to c r = 0.57px off the line under the mass (#1526: a placed disc pushed to 55.4px in a deep 1440 burst).
@@ -56,7 +58,7 @@ export const UPRIGHT_DEG = 5, UPRIGHT_STEPS = 60, UPSIDE_DEG = 150;
  */
 export const ROLL_SHARE = 0.25, LAND_GRACE = 12;
 /** Steps at (almost) no speed before a disc counts as at rest. */
-const REST_STEPS = 3, REST_SPEED = 0.05;
+const REST_STEPS = 3, REST_SPEED = 0.05, REST_TURN = 0.1;
 
 export type ScenarioMetrics = {
   id: string;
@@ -73,7 +75,7 @@ export type ScenarioMetrics = {
   maxSpeed: number; // largest one-step displacement of any disc, for context
   maxFreeStep: number; // largest one-step move of a landed free disc's mass
   maxFlightStep: number; tunnel: number; // largest one-step move of a flight's mass, and flight steps through a resting disc (#1526)
-  flown: number; rested: number; // flown discs, and those still in their target's cup when their hold ran out (#1526)
+  flown: number; rested: number; // flown discs, and those at rest upright in their target's cup before their hold ran out (#1526)
   cleared: boolean;
   clearFrames: number | null;
   /** Model-specific (throw.ts's state). */
@@ -119,7 +121,7 @@ export type WeightedSummary = { n: number; upright1s: number; uprightPct: number
 
 export type GroupSummary = { n: number; railX: number; ceilFlight: number; ceilRest: number; overlapHead: number; overlapSettled: number; overlapAny: number; energyGain: number; maxJump: number; maxSpeed: number; maxFreeStep: number; maxFlightStep: number; tunnel: number; flown: number; rested: number; uncleared: number; maxClearFrames: number; spinStill: number; maxCross: number; maxPeak: number; maxFinalX: number; maxFinalAng: number; maxSettle: number; minArrival: number | null };
 
-type Track = { cx: number; cy: number; x: number; y: number; a: number; age: number; e: number; contact: boolean; still: number; land: number; fly: boolean; rested: boolean; hold: number; under: boolean; vy: number };
+type Track = { cx: number; cy: number; x: number; y: number; a: number; age: number; e: number; contact: boolean; still: number; land: number; fly: boolean; rested: boolean; under: boolean };
 /** An angle difference taken the short way round, in degrees. */
 const wrap = (a: number) => a - 360 * Math.round(a / 360);
 
@@ -145,7 +147,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
   for (let f = 0; f < s.frames; f++) {
     for (const i of at.get(f) ?? []) {
       const d = e.addDisc(world, ev(`d${i}`, from[i], s.to), s.heads(s.to), s.heads(from[i]), s.throws[i].how, rnd);
-      track.set(d, { cx: e.centerOf(d).x, cy: e.centerOf(d).y, x: d.x, y: d.y, a: d.ang, age: 0, e: 0, contact: false, still: 0, land: -1, fly: s.throws[i].how === "fly", rested: false, hold: d.hold, under: false, vy: 0 });
+      track.set(d, { cx: e.centerOf(d).x, cy: e.centerOf(d).y, x: d.x, y: d.y, a: d.ang, age: 0, e: 0, contact: false, still: 0, land: -1, fly: s.throws[i].how === "fly", rested: false, under: false });
       if (s.throws[i].how === "fly") m.flown++;
       probe ??= s.up ? d : null;
       if (!flown && s.throws[i].how === "fly") { flown = d; hold0 = d.hold; }
@@ -172,7 +174,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
         }
         // A flight falls as fast as its arc makes it (#1526: up to ~30px a step on a long 1440 throw); maxFlightStep bounds it.
         // A landed disc glancing off a column keeps its fall; the jump bar holds a disc that has slowed to a seat's pace (#1526).
-        if (t.age > 2 && d.landed && Math.abs(t.vy) < JUMP && d.mode !== "roll" && d.mode !== "free") m.maxJump = Math.max(m.maxJump, Math.abs(e.centerOf(d).y - t.cy));
+        if (t.age > 2 && d.mode !== "roll" && d.mode !== "free") m.maxJump = Math.max(m.maxJump, Math.abs(e.centerOf(d).y - t.cy));
         // A disc with no contact this step or last, whose speed and height together rose, was given energy.
         if (t.age > 2 && !d.contact && !t.contact && energy - t.e > ENERGY_TOL) m.energyGain++;
         if (d.landed && t.land < 0) t.land = t.age;
@@ -181,11 +183,12 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
         if (d.landed && d.mode === "air" && d.contact && turn > TURN && t.age - t.land > LAND_GRACE) {
           if (Math.abs(dx) < ROLL_SHARE * (D / 2) * turn * (Math.PI / 180)) m.spinNoTravel++; else m.rockTravel++;
         }
-        t.still = step < REST_SPEED ? t.still + 1 : 0;
-        // At rest on its target: still in the cup (in its seat, within the cup's half width) when its hold runs out, the
-        // step before the engine nudges it off; or at a standstill there before that.
-        const inCup = d.landed && d.mode === "air" && Math.abs(d.x - h.cx) <= CUP_HALF;
-        if (t.fly && !t.rested && inCup && (t.still >= REST_STEPS || (t.land >= 0 && (t.age - t.land + 2) * (1000 / 60) >= t.hold))) { t.rested = true; m.rested++; }
+        t.still = step < REST_SPEED && turn < REST_TURN ? t.still + 1 : 0;
+        // At rest on its target (#1526), before its release flick: in its seat (its place in the column, within 1px of that
+        // rest), on the cup's flat (CUP.flat, 30px), at a standstill and upright.
+        const n = e.columnOf(world, d.to).indexOf(d);
+        const seated = d.landed && d.mode === "air" && !d.wantLeave && n >= 0 && Math.abs(d.x - h.cx) <= CUP_FLAT && Math.abs(d.y - e.restY(h, n, d.x)) <= 1;
+        if (t.fly && !t.rested && seated && t.still >= REST_STEPS && Math.abs(wrap(d.ang)) < UPRIGHT_DEG) { t.rested = true; m.rested++; }
         const lo = (h.xmin ?? -Infinity) + D / 2, hi = (h.xmax ?? Infinity) - D / 2;
         if (d.x < lo - 1e-9 || d.x > hi + 1e-9) m.railX++;
         // The clip holds what it has caught: a landed disc, once under the top clip, never goes back over it (#1526).
@@ -193,7 +196,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
         if (d.landed && d.y >= flightCeil(h, D)) t.under = true;
         if (t.still >= REST_STEPS && d.mode !== "free" && d.y < restCeil(h, D) - 1e-9) m.ceilRest++;
       }
-      t.vy = c.y - t.cy; t.cx = c.x; t.cy = c.y; t.x = d.x; t.y = d.y; t.a = d.ang; t.e = energy; t.contact = d.contact;
+      t.cx = c.x; t.cy = c.y; t.x = d.x; t.y = d.y; t.a = d.ang; t.e = energy; t.contact = d.contact;
     }
 
     // Pairs: shortfall under MIN_PAIR, among those that meet on one head, and among any two in play.

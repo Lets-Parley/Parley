@@ -25,6 +25,20 @@ describe("throw sweep", () => {
     report("lone1440", r);
     expect(r.scenarios).toHaveLength(SEEDS === 60 ? 672 : 168);
     expect(r.breaches).toEqual([]);
+    // The flat-shelf heads (TL, TR, topC: their rest is over the clip, no cup) are held too: 7 throwers x 3 seeds each.
+    for (const to of ["TL", "TR", "topC"]) {
+      const at = r.scenarios.filter((m) => m.id.endsWith(`>${to}`));
+      expect(at, to).toHaveLength(SEEDS === 60 ? 84 : 21);
+      expect(at.every((m) => m.rested === 1), to).toBe(true);
+    }
+  }, 600_000);
+
+  it("bursts rest on their target no less often than main's engine did (#1526)", () => {
+    if (SEEDS !== 12) return;
+    const r = sweep("throw", engine, scenarios(SEEDS), []);
+    // main (eb504123) under the same restedOnTarget, seeds 1-12.
+    const main: Record<string, number> = { "390-sweep": 6, "390-named": 0, pinned: 0, "390-arrivals": 7, "390-arrivals-staggered": 43, "1440-burst": 8 };
+    for (const [g, n] of Object.entries(main)) expect(r.groups[g].rested, g).toBeGreaterThanOrEqual(n);
   }, 600_000);
 
   it("measures the #1409 upward throw at 390x844 and a scenario list that includes the named seeds", () => {

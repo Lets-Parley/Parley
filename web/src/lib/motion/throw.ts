@@ -88,8 +88,6 @@ const MU_WALL = 0.3;
 const CUP_SEG = 20;
 /** Speed, px per frame, the first flick gives a disc after its hold; each retry adds half as much again, up to three times as much. */
 const NUDGE = 3;
-/** The sideways speed, px per frame, a thrower's back spin aims to leave a landed disc rolling at; TAU is the extra frames of turning the landing adds before the disc grips. */
-const KEEP = 0.4, TAU = 0.9;
 const EXTENT = 4000;
 /** The collision category of the felt's top clip, which only landed discs meet. */
 const CEIL = 2;
@@ -339,36 +337,26 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
  * about the middle, in m r^2 (a uniform disc is 0.5); `mu` the disc-cup friction; `roll` the Coulomb rolling-resistance
  * coefficient (a torque c r N against the spin; c r / d is under sin 5 degrees, so it cannot hold a disc tilted past 5);
  * `damp` the viscous spin damping applied while in contact (the accepted stand-in); `e` the disc and cup restitution
- * (a drop from 100px rebounds 1px); `maxSpin` the launch back spin's cap, deg per frame (it binds only for flights
- * landing over ~9px a frame sideways; 15 or 25 leaves too many lone landings rolling to right themselves in time); `spin` the
- * share of that back spin a thrower gives (#1526): a steep arrival grips at once, and the full solve rolls it back out of
- * the cup (L>R at 1440, 0.8 measured on the lone sweeps). The cup's shape is `CUP` in seat.ts.
+ * (a drop from 100px rebounds 1px). `iGeo` 0.95 is a rim-weighted disc (#1526): its launch back spin, set from the angular
+ * momentum about the contact, is gentle enough to read in flight. The cup's shape is `CUP` in seat.ts.
  */
-export const weight = { e: 0.1, d: 0.5, iGeo: 0.5, mu: 1.5, roll: 0.03, damp: 8, maxSpin: 50, spin: 0.8 };
+export const weight = { e: 0.1, d: 0.5, iGeo: 0.95, mu: 1.5, roll: 0.03, damp: 8 };
 
 /** Launch velocity for a flight of `n` frames that lands `dx`, `dy` away, as the solver integrates pure gravity (v += g, then x += v): exact. */
 const shoot = (dx: number, dy: number, n: number) => ({ vx: dx / n, vy: (dy - (THROW_G * n * (n + 1)) / 2) / n });
-/** The highest y a flight of `n` frames reaches from `y0` at `vy`. */
-function apexOf(y0: number, vy: number, n: number) {
-  let top = y0;
-  for (let i = 1; i <= n; i++) top = Math.min(top, y0 + i * vy + (THROW_G * i * (i + 1)) / 2);
-  return top;
-}
-
 /**
- * The arc (#1526): its apex rises `APEX` (a share, drawn per throw) of the sideways span over the higher of the two ends,
- * at least `APEX.min` px, and the flight is lengthened until it arrives no faster sideways than `APEX.vt` px a frame, the
- * speed the cup's back spin can still hold. A flight paints over the page (the stage lifts its top clip while one flies),
- * so a long throw may peak off screen. Gravity is the one in `world.ts`; nothing steers the disc after release.
+ * The arc (#1526): its apex rises `h` = max(`APEX.min`, `APEX.share` of the sideways span) over the higher end, and the
+ * flight takes the frames a body under g needs to rise to it and fall from it. A flight paints over the page (the stage
+ * lifts its top clip while one flies). Gravity is the one in `world.ts`; nothing steers the disc after release.
  */
-export const APEX = { lo: 0.25, hi: 0.35, min: 60, vt: 9 };
+export const APEX = { min: 54, share: 0.235 };
 
-/** The launch for a throw at `head`'s cup: the arc, and the backspin that leaves it a speed the cup can hold. */
+/** The launch for a throw at `head`'s cup: the arc to the mass's upright touchdown, and the back spin that seats it. */
 function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rnd: () => number, taken: (x: number, y: number) => boolean) {
-  const tx = (self ? a.cx + (rnd() - 0.5) * 20 : hd.cx) + jx, ty = seatY(hd);
-  // A self emote leaves from above the head, not from inside it: the cup is open on top, but the stack is not.
-  // The release point is the mass's: the middle may sit up to `wob` over it, so that much more room is kept under the clip.
+  // The mass's target: the cup's seat plus the mass's offset under the middle, where an upright disc touches down.
   const wob = weight.d * R;
+  const tx = (self ? a.cx + (rnd() - 0.5) * 20 : hd.cx) + jx, ty = seatY(hd) + wob;
+  // A self emote leaves from above the head, not from inside it: the cup is open on top, but the stack is not.
   let x0 = a.cx, y0 = self ? Math.max(ceiling(hd) + 1 + wob, top - DISC * 0.6) : a.cy - a.r * 0.55;
   // A taken release point moves a disc's width toward the target, else away, else up, inside the rails.
   const lo = (hd.xmin ?? -Infinity) + R + 1, hi = (hd.xmax ?? Infinity) - R - 1;
@@ -376,25 +364,14 @@ function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rn
   const spot = [[0, 0], [toward, 0], [-toward, 0], [0, -gap]].map(([ox, oy]) => [x0 + ox, y0 + oy]).find(([x, y]) => x >= lo && x <= hi && !taken(x, y));
   if (spot) [x0, y0] = spot;
   const dx = tx - x0, dy = ty - y0;
-  const apex = Math.min(y0, ty) - Math.max(APEX.min, Math.abs(dx) * (APEX.lo + rnd() * (APEX.hi - APEX.lo)));
-  // The frame count whose apex is nearest, then longer until the sideways speed is one the cup holds.
-  let N = 10, err = Infinity;
-  for (let k = 10; k <= 300; k++) {
-    const e = Math.abs(apexOf(y0, shoot(dx, dy, k).vy, k) - apex);
-    if (e < err) { N = k; err = e; }
-  }
-  N = Math.max(N, Math.ceil(Math.abs(dx) / APEX.vt));
+  const h = Math.max(APEX.min, APEX.share * Math.abs(dx));
+  const N = Math.max(1, Math.round(Math.sqrt((2 * (h + Math.max(0, -dy))) / THROW_G) + Math.sqrt((2 * (h + Math.max(0, dy))) / THROW_G)));
   const v = shoot(dx, dy, N);
-  const tilt = (rnd() - 0.5) * 12, jitter = 0.85 + rnd() * 0.3;
-  // Angular momentum about the contact point is kept through a gripping landing. With the mass d under the middle
-  // (inertia K about it, Q from the contact to it), back spin w = ((R-d) vt - (K+Q) keep / R) / K leaves the disc
-  // rolling at `keep`, or a third of vt for a short throw; a capped spin leaves it rolling faster.
-  const vt = Math.abs(v.vx), keep = Math.min(KEEP * jitter, vt / 3);
-  const K = (weight.iGeo - weight.d ** 2) * R * R, Q = ((1 - weight.d) * R) ** 2;
-  const w = Math.max(0, Math.min(weight.maxSpin, (((1 - weight.d) * R * vt - ((K + Q) * keep) / R) / K) * RAD));
-  const va = -Math.sign(dx || 1) * w * weight.spin;
-  // It is released at the angle that has it turn a whole number of times by touchdown, so it arrives upright, give or take the toss.
-  return { state: { x: x0, y: y0, ...v, ang: (((tilt - va * (N + TAU)) % 360) + 540) % 360 - 180, va } };
+  // Back spin from angular momentum about the contact: with the mass d under the middle (inertia K about it, b from the
+  // contact to it), va = -b vx / K leaves the disc with no slip at touchdown. Released at the phase that has it upright then.
+  const K = (weight.iGeo - weight.d ** 2) * R * R, b = (1 - weight.d) * R;
+  const va = -((b * v.vx) / K) * RAD;
+  return { state: { x: x0, y: y0, ...v, ang: ((((-va * N) % 360) + 540) % 360) - 180, va } };
 }
 
 /** Where a disc's mass is centered, px, below its middle. A free disc's mass follows the parabola; its painted middle wobbles about it while it spins. */
