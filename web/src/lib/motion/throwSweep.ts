@@ -41,25 +41,22 @@ export const CUP_HALF = 55;
  * tip, then tipping off, is not resting there. One still asleep when the scenario ends counts however short its sleep. */
 export const REST_SLEEP = 30;
 
-/** One disc's sleep, frame by frame: its offset from its head and whether it leans on a pile neighbor, or null awake. */
-export type SleepSample = { off: number; leans: boolean } | null;
+/** One disc's sleep, frame by frame: its offset from its head, or null awake. */
+export type SleepSample = number | null;
 
-/** The largest offset a disc rests at, alone and against a pile: only over sleeps of REST_SLEEP frames or more, or the
+/** The largest offset a disc rests at: only over sleeps of REST_SLEEP frames or more, or the
  * sleep still running when the trace ends (`ended`, the scenario's end). */
 export function restOffsetOf(trace: SleepSample[], ended: boolean) {
-  const out = { lone: 0, pile: 0 };
-  let run: Exclude<SleepSample, null>[] = [];
+  let out = 0, run: number[] = [];
   const close = (last: boolean) => {
     if (run.length >= REST_SLEEP || (last && ended && run.length > 0))
-      for (const x of run) if (x.leans) out.pile = Math.max(out.pile, x.off); else out.lone = Math.max(out.lone, x.off);
+      out = Math.max(out, ...run);
     run = [];
   };
-  for (const x of trace) if (x) run.push(x); else close(false);
+  for (const x of trace) if (x !== null) run.push(x); else close(false);
   close(true);
   return out;
 }
-/** How far past the cup a disc leaning on a pile neighbor can rest (#1530): half a disc, the neighbor holding it. */
-export const PILE_REACH = 19;
 /** The cup's flat, px either side of its middle (CUP.flat in seat.ts): a disc at rest on its target sits on it. */
 export const CUP_FLAT = 30;
 /** A rise in a disc's mechanical energy per step, in px^2 per frame^2, that is not integrator noise. */
@@ -99,8 +96,7 @@ export type ScenarioMetrics = {
   cleared: boolean;
   clearFrames: number | null;
   /** Model-specific (throw.ts's state). */
-  restOffset: number; // largest |x - head.cx| of a disc asleep on a head with no other disc touching it
-  restOffsetPile: number; // the same for a disc asleep against a pile neighbor (#1530): the pile spans CUP_HALF + DISC/2
+  restOffset: number; // largest |x - head.cx| of a disc asleep on a head (REST_SLEEP frames, or at the end)
   spacingMin: number | null; // closest and farthest center distance between neighbors of one column, both asleep
   spacingMax: number | null;
   maxResting: number; // most discs asleep on one head at once
@@ -156,7 +152,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
   s.throws.forEach((t, i) => at.set(t.tick, [...(at.get(t.tick) ?? []), i]));
   const lastTick = Math.max(...s.throws.map((t) => t.tick));
   const track = new Map<Disc, Track>(), short = new Map<string, number>();
-  const m: ScenarioMetrics = { id: s.id, group: s.group, railX: 0, overlapHead: 0, overlapSettled: 0, overlapAny: 0, energyGain: 0, maxJump: 0, maxSpeed: 0, maxFreeStep: 0, maxFlightStep: 0, tunnel: 0, flown: 0, rested: 0, landedN: 0, pile: 0, exits: {}, cleared: false, clearFrames: null, restOffset: 0, restOffsetPile: 0, spacingMin: null, spacingMax: null, maxResting: 0, cap: s.heads(s.to).cap ?? NaN, spinStill: 0, tilt: null, rockTravel: 0, spinNoTravel: 0, seat: null, lone: s.throws.length === 1 && s.throws[0].how === "fly" };
+  const m: ScenarioMetrics = { id: s.id, group: s.group, railX: 0, overlapHead: 0, overlapSettled: 0, overlapAny: 0, energyGain: 0, maxJump: 0, maxSpeed: 0, maxFreeStep: 0, maxFlightStep: 0, tunnel: 0, flown: 0, rested: 0, landedN: 0, pile: 0, exits: {}, cleared: false, clearFrames: null, restOffset: 0, spacingMin: null, spacingMax: null, maxResting: 0, cap: s.heads(s.to).cap ?? NaN, spinStill: 0, tilt: null, rockTravel: 0, spinNoTravel: 0, seat: null, lone: s.throws.length === 1 && s.throws[0].how === "fly" };
   let flown: Disc | null = null, seatT = -1, side = 0, lastAir: { x: number; ang: number } | null = null, settledAt = -1;
   const tilts: number[] = [];
   let flicked = false, hold0 = NaN;
@@ -250,8 +246,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
     const by = new Map<string, Disc[]>();
     for (const d of live) {
       const asleep = rest0.includes(d);
-      const off = Math.abs(d.x - d.head.cx), leans = asleep && live.some((o) => o !== d && o.to === d.to && o.landed && o.mode !== "free" && Math.hypot(o.x - d.x, o.y - d.y) < D + 1);
-      sleeps.set(d, [...(sleeps.get(d) ?? []), asleep ? { off, leans } : null]);
+      sleeps.set(d, [...(sleeps.get(d) ?? []), asleep ? Math.abs(d.x - d.head.cx) : null]);
       if (asleep) by.set(d.to, [...(by.get(d.to) ?? []), d]);
     }
     for (const [to, col] of by) {
@@ -293,8 +288,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
   }
   for (const [d, trace] of sleeps) {
     // A disc still in play at the end ends its trace with the scenario; one gone (or awake since) ended it itself.
-    const r = restOffsetOf(trace, !d.dead && world.discs.includes(d));
-    m.restOffset = Math.max(m.restOffset, r.lone); m.restOffsetPile = Math.max(m.restOffsetPile, r.pile);
+    m.restOffset = Math.max(m.restOffset, restOffsetOf(trace, !d.dead && world.discs.includes(d)));
   }
   if (tilts.length) {
     const tiltAt = (i: number) => tilts[Math.min(i, tilts.length - 1)];
@@ -344,7 +338,6 @@ export function breaches(m: ScenarioMetrics): string[] {
   if (!m.cleared) out.push(`${m.id}: discs still in play at the end of the run`);
   if (m.overlapSettled > OVERLAP_SETTLED) out.push(`${m.id}: a pair still ${m.overlapSettled.toFixed(1)}px short after ${SETTLE} steps`);
   if (m.restOffset > CUP_HALF) out.push(`${m.id}: a disc at rest ${m.restOffset.toFixed(1)}px from its head, past the cup`);
-  if (m.restOffsetPile > CUP_HALF + PILE_REACH) out.push(`${m.id}: a disc at rest on the pile ${m.restOffsetPile.toFixed(1)}px from its head, past the pile`);
   return out;
 }
 

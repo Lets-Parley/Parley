@@ -17,19 +17,19 @@ const report = (name: string, r: ReturnType<typeof sweep>) => {
 };
 
 describe("restOffsetOf (#1530)", () => {
-  const at = (off: number, n: number) => Array.from({ length: n }, () => ({ off, leans: false }));
+  const at = (off: number, n: number) => Array.from({ length: n }, () => off);
   // A clean lone throw's metrics, renamed "t", as the base each check changes one field of.
   const lone = { ...runScenario(engine, lone390()[0]), id: "t" };
   it("does not count a 4-frame balance on the rim's tip, 58px out, then gone", () => {
-    expect(restOffsetOf([null, ...at(58, 4), null], false).lone).toBe(0);
-    expect(breaches({ ...lone, restOffset: restOffsetOf([null, ...at(58, 4), null], false).lone })).toEqual([]);
+    expect(restOffsetOf([null, ...at(58, 4), null], false)).toBe(0);
+    expect(breaches({ ...lone, restOffset: restOffsetOf([null, ...at(58, 4), null], false) })).toEqual([]);
   });
   it("counts a 30-frame sleep 58px out, which breaches the cup's half width (55)", () => {
-    expect(restOffsetOf([null, ...at(58, 30), null], false).lone).toBe(58);
+    expect(restOffsetOf([null, ...at(58, 30), null], false)).toBe(58);
     expect(breaches({ ...lone, restOffset: 58 })).toEqual(["t: a disc at rest 58.0px from its head, past the cup"]);
   });
   it("counts a short sleep still running when the scenario ends", () => {
-    expect(restOffsetOf([null, ...at(58, 4)], true).lone).toBe(58);
+    expect(restOffsetOf([null, ...at(58, 4)], true)).toBe(58);
   });
 });
 
