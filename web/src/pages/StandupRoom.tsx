@@ -2101,7 +2101,7 @@ const HeartIcon = icon("M10 16s-6-3.6-6-8a3.3 3.3 0 0 1 6-1.9A3.3 3.3 0 0 1 16 8
  * The room's mark: the circle of seats, with the marigold piece turned to the
  * current turn. The turn is a spring transition (overshoot, then settle).
  */
-function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
+export function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
   const rot = useRef<SVGGElement>(null);
   const shown = useRef<number | null>(null);
   const angle = turn === null ? null : (turn * 360) / seats;

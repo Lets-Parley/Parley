@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Burst } from "../../components/Table";
+import { RingMark } from "../../pages/StandupRoom";
 import { playArrival, playEstimateStamp, playSquaring } from "../fanMotion";
 import { FRAME_MS, batonFlight, fallFrames, riseFrames, slideIn, slideOff, springKick, springSettle } from "./baton";
 import { SINK_DT, makeSink, sinkAtRest, stepSink } from "./gravity";
@@ -77,6 +79,17 @@ function simulate(dt: number, step: () => boolean): () => void {
 
 type Run = (stage: HTMLElement) => (() => void) | void;
 type Primitive = { title: string; text: string; reducedText?: string; scene: ReactNode; run: Run; rest?: Run };
+
+/** The standup ring mark, stepped one turn every 900 ms. */
+function Ring({ reduced }: { reduced?: boolean }) {
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (reduced) return;
+    const id = setInterval(() => setTurn((t) => (t + 1) % 5), 900);
+    return () => clearInterval(id);
+  }, [reduced]);
+  return <div style={{ width: 120, color: "var(--tt-ink)" }}><RingMark turn={turn} seats={5} /></div>;
+}
 
 function Demo({ p, reduced }: { p: Primitive; reduced: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -275,6 +288,33 @@ const P = {
     text: "A matched pair leans in and meets at the burst; an odd seat out celebrates alone.",
     run: (s) => all(s, "[data-five]").forEach((c) => css(c, `highfive-${c.dataset.five} 820ms linear both`)),
   },
+  cardTurn: {
+    title: "card-turn keyframes (the reveal flip)",
+    scene: [0, 1, 2].map((i) => (
+      <div key={i} style={{ position: "relative", perspective: 600 }}>
+        <Card data-turn-back={String(i)} style={{ position: "absolute", inset: 0, backfaceVisibility: "hidden" }} />
+        <Card face={String(i + 2)} data-turn-face={String(i)} style={{ backfaceVisibility: "hidden" }} />
+      </div>
+    )),
+    text: "Each card's back turns edge-on and its face turns down onto the felt.",
+    run: (s) => {
+      all(s, "[data-turn-back]").forEach((c, i) => css(c, `card-turn-out 100ms linear ${i * 70}ms both`));
+      all(s, "[data-turn-face]").forEach((c, i) => css(c, `card-turn-in 200ms linear ${100 + i * 70}ms both`));
+    },
+    rest: (s) => { for (const c of all(s, "[data-turn-back]")) c.style.opacity = "0"; },
+  },
+  confetti: {
+    title: "high-five burst and confetti",
+    scene: <div style={{ position: "relative", width: 1, height: 200 }}><Burst pair={0} beat={0} at={{ x: 0, y: 60 }} /></div>,
+    text: "The flash at the contact and the confetti thrown from it.",
+    run: () => undefined,
+  },
+  ringMark: {
+    title: "standup RingMark",
+    scene: <Ring />,
+    text: "The marigold piece turns to the current speaker.",
+    run: () => undefined,
+  },
   dealIn: {
     title: "deal-in keyframes", scene: [-2, 3, -1].map((r) => <Card key={r} data-deal={String(r)} />),
     text: "Dealt from up-left, under-rotated, arriving a degree past its angle and settling back.",
@@ -360,6 +400,10 @@ export const WobbleReduced = reduced(P.wobble);
 export const HighFive = full(P.highFive);
 export const HighFiveDark = { ...HighFive, ...dark };
 export const HighFiveReduced = reduced(P.highFive);
+export const CardTurn = full(P.cardTurn);
+export const CardTurnReduced = reduced(P.cardTurn);
+export const Confetti = full(P.confetti);
+export const RingMarkTurn = full(P.ringMark);
 export const DealIn = full(P.dealIn);
 export const DealInDark = { ...DealIn, ...dark };
 export const DealInReduced = reduced(P.dealIn);

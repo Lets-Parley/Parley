@@ -296,7 +296,7 @@ export function planCelebration(rows: number[], celebrate: boolean): Celebration
 }
 
 /** The impact flash and its confetti, anchored between a pair's two seats. */
-function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at?: { x: number; y: number } }) {
+export function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at?: { x: number; y: number } }) {
   const at = beat + CELEBRATION_MS * IMPACT;
   return (
     <span
