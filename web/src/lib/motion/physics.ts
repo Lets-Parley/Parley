@@ -120,13 +120,21 @@ export function bounceOff({
 }
 
 /**
- * Spin, deg/s, a kick gives a disc of `radius` hit at `hit` and sent off at `v`:
- * the impulse's moment about the middle over a solid disc's inertia, (r x v) / (R²/2).
- * A hit on the line through the middle gives none.
+ * Spin, deg/s, a kick gives a disc of `radius` struck at `hit` on its rim and sent off at `v`. The contact
+ * impulse is what turns it: its normal part points through the middle and adds none, so the spin is the
+ * friction part, the impulse that would end the slip (slip/3 on a solid disc) capped at FRICTION times the
+ * normal one, its moment about the middle over I = m R²/2. A hit on the line through the middle gives none.
  */
 export function kickSpin(hit: Vec, center: Vec, v: Vec, radius: number): number {
   const rx = hit.x - center.x, ry = hit.y - center.y;
-  return ((rx * v.y - ry * v.x) / ((radius * radius) / 2)) * DEG;
+  const span = Math.hypot(rx, ry) || 1;
+  const n = { x: -rx / span, y: -ry / span };
+  const vn = Math.max(0, v.x * n.x + v.y * n.y);
+  const tx = v.x - (v.x * n.x + v.y * n.y) * n.x, ty = v.y - (v.x * n.x + v.y * n.y) * n.y;
+  const slip = Math.hypot(tx, ty);
+  if (slip === 0) return 0;
+  const jt = Math.min(slip / 3, FRICTION * vn);
+  return (((rx * ty - ry * tx) / slip) * jt / ((radius * radius) / 2)) * DEG;
 }
 
 /**
@@ -199,6 +207,8 @@ export function simulateThrow({
 
   // Fully opaque until the first frame it is wholly off screen: it leaves, it never dissolves in view.
   for (let t = SAMPLE_S; t < tFall; t += SAMPLE_S) push(tHit + t, projectileAt(hit, vBounce, t), spin * tHit + spinAfter * t, 1);
+  // Opaque at the off-screen frame too, then cut at the same offset: no fade interpolated across the edge.
+  push(tHit + tFall, projectileAt(hit, vBounce, tFall), spin * tHit + spinAfter * tFall, 1);
   push(tHit + tFall, projectileAt(hit, vBounce, tFall), spin * tHit + spinAfter * tFall, 0);
   return { frames, durationMs, impactMs, impactSpeed };
 }

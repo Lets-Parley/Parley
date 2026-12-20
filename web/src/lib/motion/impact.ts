@@ -15,7 +15,6 @@
  *   missing. Reduced plays a 1ms animation so the promise and `finish` fire.
  */
 import { WORLD_G, cardThrowScale } from "./world";
-import { prefersReducedMotion } from "../fanMotion";
 import { springDurationMs, springSamples, type SpringTuning } from "./spring";
 
 export const SQUASH_SPRING: SpringTuning = { stiffness: 700, damping: 18 };
@@ -34,6 +33,15 @@ const THROW_Z = "10";
 
 export type MotionOptions = { reduced?: boolean };
 export type MotionStatus = "finished" | "cancelled";
+
+/** The OS reduced-motion setting alone. */
+export function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 export function motionReduced(): boolean {
   const html = typeof document === "undefined" ? null : document.documentElement;

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 
 import { SPRING_FRAME_MS, springSamples, type SpringTuning } from "./motion/spring";
 import { GRAVITY } from "./motion/world";
-import { squashFor } from "./motion/impact";
+import { prefersReducedMotion, squashFor } from "./motion/impact";
+export { prefersReducedMotion };
 
 // The sampler moved to lib/motion/spring; re-exported for existing callers.
 export { springDurationMs, springEasing, springSamples, type SpringTuning } from "./motion/spring";
@@ -33,14 +34,6 @@ function animateSpring(
     delay: delayMs,
     easing: "linear",
   });
-}
-
-export function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 }
 
 function canAnimate(element: Element): boolean {

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   coveredHeight,
   estimateFallFrames,
+  playEstimateStamp,
   bringRoundIntoView,
   inheritedBox,
   previousBox,
@@ -55,6 +56,20 @@ it("slaps a landed estimate flat about its low corner, faster than it started tu
   expect(Number(/rotate\((-?[\d.]+)deg/.exec(String(slap[0].transform))![1])).toBeCloseTo(-1.76, 1);
   // The bottom edge's middle at the slap: w * 60, w = 5.217 + 32.3 * 0.0221 = 5.93 rad/s.
   expect(slapSpeed).toBeCloseTo(356, -1);
+});
+
+it("squashes a landed estimate as hard as it slapped flat", () => {
+  // 120px card: slap speed about 356 px/s = 5.93 px a frame, so squashFor gives 0.0712:
+  // the first rebound frame is scale(1 + 0.0712 * 0.6, 1 - 0.0712) = scale(1.043, 0.929).
+  const card = document.createElement("div");
+  Object.defineProperty(card, "offsetWidth", { value: 120 });
+  let frames: Keyframe[] = [];
+  card.animate = ((f: Keyframe[]) => ((frames = f), { finished: new Promise(() => {}) })) as unknown as typeof card.animate;
+  playEstimateStamp(card);
+  const first = frames.find((f) => String(f.transform).startsWith("scale"))!;
+  const [x, y] = /scale\(([\d.]+), ([\d.]+)\)/.exec(String(first.transform))!.slice(1).map(Number);
+  expect(x).toBeCloseTo(1.043, 2);
+  expect(y).toBeCloseTo(0.929, 2);
 });
 
 it("hands the card being written to the story it becomes, once, and deals a fresh blank after it", () => {

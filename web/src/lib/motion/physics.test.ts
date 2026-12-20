@@ -146,7 +146,8 @@ describe("simulateThrow", () => {
 
   it("never holds the emoji still — it bounces off and keeps moving", () => {
     const { frames, durationMs, impactMs } = throwIt();
-    const after = frames.filter((f) => f.offset > impactMs / durationMs);
+    // The last frame is the cut at the off-screen sample (same place, opacity 0), not a move.
+    const after = frames.slice(0, -1).filter((f) => f.offset > impactMs / durationMs);
     expect(after.length).toBeGreaterThan(4);
     // Every post-contact frame is somewhere new: nothing is parked on the disc.
     const points = after.map((f) => at(f, p0));
@@ -174,8 +175,12 @@ describe("simulateThrow", () => {
     expect(gone({ x: last.x - 12, y: last.y - 12 })).toBe(true);
     // Every frame but the last (already off screen) is fully opaque: no dissolve in view.
     expect(frames.slice(0, -1).every((f) => f.opacity === 1)).toBe(true);
-    expect(frames.slice(0, -1).some((f) => { const p = at(f, p0); return gone({ x: p.x - 12, y: p.y - 12 }); })).toBe(false);
+    expect(frames.slice(0, -2).some((f) => { const p = at(f, p0); return gone({ x: p.x - 12, y: p.y - 12 }); })).toBe(false);
     expect(impactSpeed).toBeGreaterThan(0);
+    // The cut: the last two frames share one offset, opaque then gone, so nothing fades between samples.
+    const [a, b] = frames.slice(-2);
+    expect(a.offset).toBe(b.offset);
+    expect([a.opacity, b.opacity]).toEqual([1, 0]);
   });
 });
 
@@ -183,9 +188,13 @@ describe("kickSpin", () => {
   it("gives no spin to a hit on the line through the middle", () => {
     expect(kickSpin({ x: 20, y: 0 }, { x: 0, y: 0 }, { x: -300, y: 0 }, 20)).toBeCloseTo(0, 9);
   });
-  it("spins a hit on the top of the disc counterclockwise", () => {
-    // r = (0, -20), v = (-300, 0): r x v = -6000; over R²/2 = 200, -30 rad/s.
-    expect(kickSpin({ x: 0, y: -20 }, { x: 0, y: 0 }, { x: -300, y: 0 }, 20)).toBeCloseTo((-30 * 180) / Math.PI, 6);
+  it("spins a hit on the top of the disc from the friction impulse only", () => {
+    // r = (0, -20), n = (0, 1), v = (-300, 400): vn = 400, slip 300; jt = min(100, 0.2 * 400 = 80) = 80.
+    // r x (-80, 0) = -1600; over R²/2 = 200, -8 rad/s.
+    expect(kickSpin({ x: 0, y: -20 }, { x: 0, y: 0 }, { x: -300, y: 400 }, 20)).toBeCloseTo((-8 * 180) / Math.PI, 6);
+  });
+  it("gives no spin to a pure graze with no normal push", () => {
+    expect(kickSpin({ x: 0, y: -20 }, { x: 0, y: 0 }, { x: -300, y: 0 }, 20)).toBeCloseTo(0, 9);
   });
 });
 
