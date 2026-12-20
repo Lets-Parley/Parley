@@ -43,13 +43,15 @@ Computed only from where the discs are painted and from the heads' clips.
 | Metric | Definition | Pass |
 | --- | --- | --- |
 | `railX` | steps a disc's center is outside `xmin + DISC/2 .. xmax - DISC/2` | 0 |
-| `ceilFlight` | steps a center is above the flight ceiling: `sky + DISC/2` if the head has a sky, else `top + DISC/2` | 0 |
-| `ceilRest` | steps a disc at rest (3 steps under 0.05px) is above `top + DISC/2` | 0 |
+| `ceilRest` | retired (#1530): a pile may rise over the felt and the sticky header (owner, 2026-12-19), with the clip following its highest disc. What replaces it: `uncleared`, every disc gone by the end of the run, so none rests above the felt for good. `ceilFlight` is retired with it (a flight always passed over the page, #1526) | - |
 | `energyGain` | steps where a disc with no contact this step or the last has `E = step^2/2 - g*y` rise by more than 1e-6, `step` being its displacement that step (y is down, so `-g*y` is potential). Free flight loses `g^2/2` a step, so a gain is energy from nowhere. Contact steps are exempt: a bounce, push, or dish slide is the engine's to account for. | 0 |
 | `cleared`, `clearFrames` | every disc is removed before the run ends; the frame it empties, after the last throw | cleared |
 | `maxJump` | largest one-step vertical move of a disc's mass after its second step, while it flies to or sits on its head (throw.test.ts's 1440 check, 22px). A `free` disc, off its head and falling behind the seats, is not held to it: a 1440 flight at up to 42px a step can knock one off downward, and it falls past 22px a step (#1507); `energyGain` holds its contact-free steps | under 22 |
 | `overlapSettled` | deepest shortfall under `MIN_PAIR` (21px, COLUMN_GAP less 1) of a pair that meets on one head (both landed, or one under the other) and stays short for more than 6 steps | at most 2 |
-| `restOffset` | largest `|x - head.cx|` of a disc asleep on a head | at most 55, the cup's half width |
+| `restedOnTarget` | a lone throw's disc is in its target's cup (in its seat, within `CUP_HALF` of the head) when its hold runs out, or at a standstill there before. Asserted on `lone` (390) and `lone1440` (every 1440 pair, seeds 1 to 3, 1 to 12 deep); `rested` per group counts every flown disc, bursts included, reported | every lone throw |
+| `maxFlightStep` | largest one-step move of a flight's mass before it lands | under 76 (`MAX_FLIGHT_STEP`) |
+| `tunnel` | flight steps whose segment passes within `DISC/2` of a disc resting on the same head | 0 |
+| `restOffset` | largest `|x - head.cx|` of a disc asleep on a head, over a sleep of at least 30 frames (`REST_SLEEP`) or one still running at the end (#1530: a disc balancing a few frames on the rim tip, then tipping off, is not resting there) | at most 55, the cup's half width |
 
 Reported, not asserted: `overlapHead` (the same shortfall, transient
 arrivals included), `overlapAny` (any two discs in play, flights passing
@@ -66,7 +68,7 @@ Computed from painted positions and angles only (`spinStill`) or from the first 
 
 | Metric | Definition |
 | --- | --- |
-| `spinStill` | steps after first contact where a disc in a seat (mode `air`) turns more than 0.5 degrees while moving under 0.1px sideways |
+| `spinStill` | steps after first contact where a disc in a seat (mode `air`) turns more than 0.5 degrees while its middle moves under 0.1px in all, x and y together. #1530 corrected travel from sideways-only to the whole step: a disc rolling down a neighbor's side travels, and is not spinning in place; rocking and turning in place in a pile still count |
 | `seat.cross` | sign changes of `x - head.cx` after touchdown (a lone disc) |
 | `seat.peak` | farthest `|x - head.cx|` from touchdown to 66 steps after (THROW_HOLD_MS) |
 | `seat.finalX`, `seat.finalAng` | `|x - head.cx|` and `|ang|` 66 steps after touchdown, or at the last step still in a seat |

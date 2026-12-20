@@ -23,7 +23,7 @@ export function addStill(world: World, ev: ThrowEvent, head: Head, rnd: () => nu
   const b: Disc = {
     ...ev, seq: ++world.seq, head, mode: "still", x, y, vx: 0, vy: 0, ang: 0, va: 0, sc: 1, op: 1, n: 0,
     landed: false, asleep: false, slide: false, sleepN: 0, wantLeave: false, contact: false, dead: false, hit: null,
-    th: 0, w: 0, stillAge: 0, hold: THROW_HOLD_MS * (0.85 + rnd() * 0.3), px: x, py: y, pa: 0,
+    th: 0, w: 0, stillAge: 0, hold: THROW_HOLD_MS * (0.85 + rnd() * 0.3), side: 1, px: x, py: y, pa: 0,
   };
   world.discs.push(b);
   return b;

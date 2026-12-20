@@ -177,6 +177,14 @@ export function scenarios(seeds = 12): Scenario[] {
   return [...bursts390(), ...named390(), ...pinned(), ...arrivals390(seeds), ...bursts1440(seeds), ...up1440(), ...up390(), ...up390Far()];
 }
 
+/** One flown disc at each 1440 seat from each other seat, seeds 1 to `seeds` (#1526). Not in `scenarios()`. */
+export function lone1440(seeds = 3): Scenario[] {
+  const ids = Object.keys(SEATS1440), out: Scenario[] = [];
+  for (const to of ids) for (const from of ids) if (from !== to) for (let seed = 1; seed <= seeds; seed++)
+    out.push({ id: `lone1440:${seed}@${from}>${to}`, group: "lone1440", seed, to, heads: seat1440, seats: ids, frames: 600, throws: [{ tick: 0, from, how: "fly" }] });
+  return out;
+}
+
 /** One flown disc at each 390 seat from each seat (itself included), seeds 1 to 6: the lone arrivals #1505's pass bar is read on. Not in `scenarios()`. */
 export function lone390(): Scenario[] {
   const ids = Object.keys(SEATS), out: Scenario[] = [];

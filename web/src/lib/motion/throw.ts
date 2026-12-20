@@ -1,6 +1,6 @@
 /**
  * Thrown and self emotes, simulated physics-first on Planck.js (a Box2D port). A disc is a
- * dynamic circle; a head is a static shallow cup on top of it; the felt's rails and ceiling are static edges.
+ * dynamic circle; a head is a static shallow cup on top of it; the felt's rails are static edges.
  * After release nothing is scripted: no springs, no spin steering, no damping on flight, no position set.
  * What a disc does on landing (bounce, roll, stop, roll off, stack) is the contact solver's.
  *
@@ -9,7 +9,7 @@
  * What is chosen, not solved: the launch (a closed-form parabola to the cup, with the back spin a thrower
  * would give it to check its roll), where a disc is released when another covers its spot, the cup's shape, the
  * materials, and the flick after the hold (harder on each retry, to a cap). What is not physical, and why: the cup
- * lets a disc up through it from below (the head is not solid); a full column flicks its oldest disc off; and spin is damped while a disc touches something (`weight.damp`, a stand-in for
+ * lets a disc up through it from below (the head is not solid); a full reduced-motion column lets its oldest go; and spin is damped while a disc touches something (`weight.damp`, a stand-in for
  * air and contact hysteresis the owner accepted in #1505). Discs bound for one head share its Planck world and
  * collide, in flight too; heads share nothing, so each target has its own. Units: the stage is px, Planck meters
  * at S px per meter, time in seconds at a fixed 60Hz step; the Disc fields stay px and px per frame.
@@ -28,10 +28,10 @@ export const STILL_HOLD_MS = 1800;
 
 /**
  * A head in stage space: center, radius, `w` (twice the x of the table's
- * middle), the y the fall is clipped at, the y flight is clipped at, how many
- * discs its column holds, the side clips a resting disc's center keeps inside,
- * and `sky`, the lowest room chrome above the felt, which a flight may rise to
- * when the felt leaves too little room over the seat for an arc.
+ * middle), the y the fall is clipped at, the top clip a landed disc stays under
+ * (a flight arcs over the page, #1526), how many discs its column holds, the
+ * side clips a disc's center keeps inside, and `sky`, the lowest room chrome
+ * above the felt (measured; no longer bounds a flight).
  */
 export type Head = { cx: number; cy: number; r: number; w: number; fall: number; top?: number; cap?: number; xmin?: number; xmax?: number; sky?: number };
 
@@ -58,6 +58,8 @@ export type Disc = ThrowEvent & {
   stillAge: number;
   /** This disc's rest before it tips, in ms. */
   hold: number;
+  /** The side, -1 or 1, its release tips it toward when it sits dead center (#1530). */
+  side: number;
   /** Position and angle before the last step, to paint between steps. */
   px: number; py: number; pa: number;
   /** The highest this disc's center may fly before it lands, when its arc rises over the felt's top rail. */
@@ -81,16 +83,15 @@ const PXF = S / 60;
 const SK = 0.01 * S;
 /** Disc and cup materials are `weight.mu` and `weight.e`. Box2D mixes friction as sqrt(mu1 mu2) and restitution as the larger. */
 const DENSITY = 1;
-/** Rails and the ceiling are felt and chrome: slick, and a little bouncier than the discs (restitution 0.25). */
+/** Rails are felt and chrome: slick, and a little bouncier than the discs (restitution 0.25). */
 const E = 0.25;
 const MU_WALL = 0.3;
 /** Segments of the cup's chain on each side of its middle. */
 const CUP_SEG = 20;
 /** Speed, px per frame, the first flick gives a disc after its hold; each retry adds half as much again, up to three times as much. */
 const NUDGE = 3;
-/** The sideways speed, px per frame, a thrower's back spin aims to leave a landed disc rolling at; TAU is the extra frames of turning the landing adds before the disc grips. */
-const KEEP = 0.4, TAU = 0.9;
 const EXTENT = 4000;
+/** The collision category of the felt's top clip, which only landed discs meet. */
 
 type Kind = { k: "disc"; d: Disc } | { k: "cup" } | { k: "wall" };
 type Rec = { body: Body; nudges: number };
@@ -108,7 +109,7 @@ const shapeOf = (h: Head) => `${h.r},${h.top! - h.cy},${h.xmin! - h.cx},${h.xmax
 export const createWorld = (): World => ({ discs: [], seq: 0 });
 
 
-/** The statics of a seat (cup, rails, ceiling), in a body at the head's center, so a moved head moves them. */
+/** The statics of a seat (cup, rails), in a body at the head's center, so a moved head moves them. */
 function build(sub: Sub, h: Head) {
   if (sub.statics) sub.pw.destroyBody(sub.statics);
   const b = sub.pw.createBody({ type: "static", position: new Vec2(h.cx / S, h.cy / S) });
@@ -117,12 +118,13 @@ function build(sub: Sub, h: Head) {
   const verts: Vec2[] = [], low = seatY(h) + R + SK / 2;
   for (let i = -CUP_SEG; i <= CUP_SEG; i++) { const dx = (i / CUP_SEG) * CUP.w; verts.push(at(h.cx + dx, low - sag(dx, h))); }
   b.createFixture(new Chain(verts, false), { friction: weight.mu, restitution: weight.e, userData: { k: "cup" } satisfies Kind });
-  // The walls sit a skin inside the clip: Box2D parks a disc up to 0.75 of a skin short of its total radius.
-  const lo = (h.xmin ?? h.cx - EXTENT) + SK, hi = (h.xmax ?? h.cx + EXTENT) - SK;
-  const top = (h.sky ?? h.top ?? -Infinity) + SK, bottom = h.fall + DISC * 2, up = Number.isFinite(top) ? top : h.cy - EXTENT;
+  // The walls sit one and a half skins inside the clip: Box2D parks a disc up to 0.75 of a skin short of its total radius, and a
+  // column pressed by a steep arrival (#1526) pushes one up to half a skin further.
+  const lo = (h.xmin ?? h.cx - EXTENT) + 1.5 * SK, hi = (h.xmax ?? h.cx + EXTENT) - 1.5 * SK;
+  // The rails reach up past the felt: a flight paints over the page above it, inside the felt's sides (#1526).
+  const bottom = h.fall + DISC * 2, up = h.cy - EXTENT;
   if (h.xmin !== undefined) b.createFixture(new Edge(at(lo, up), at(lo, bottom)), wall);
   if (h.xmax !== undefined) b.createFixture(new Edge(at(hi, up), at(hi, bottom)), wall);
-  if (Number.isFinite(top)) b.createFixture(new Edge(at(lo, top), at(hi, top)), wall);
   sub.statics = b;
   sub.shape = shapeOf(h);
   for (const { body } of sub.recs.values()) body.setAwake(true);
@@ -172,9 +174,12 @@ function subFor(world: World, h: Head, to: string): Sub {
   pw.on("post-solve", (c: Contact, imp: { normalImpulses: number[] }) => {
     const ks = kind(c);
     for (const k of ks) if (k.k === "disc") s.touched.add(k.d);
-    // The cup's normal impulse this step, per disc: what Coulomb rolling resistance scales with (read here, applied after the step).
-    const d = ks[0].k === "disc" ? ks[0].d : ks[1].k === "disc" ? ks[1].d : null;
-    if (d && (ks[0].k === "cup" || ks[1].k === "cup")) s.normal.set(d, (s.normal.get(d) ?? 0) + imp.normalImpulses.reduce((a, b) => a + b, 0));
+    // The normal impulse this step, per disc, from the cup and from other landed discs (#1530: a disc wedged in a pile
+    // is held by rolling resistance at its disc contacts too): what Coulomb rolling resistance scales with (read here,
+    // applied after the step).
+    const n = imp.normalImpulses.reduce((a, b) => a + b, 0);
+    const pile = ks[0].k === "disc" && ks[1].k === "disc" && ks[0].d.landed && ks[1].d.landed;
+    for (const k of ks) if (k.k === "disc" && (pile || ks[0].k === "cup" || ks[1].k === "cup")) s.normal.set(k.d, (s.normal.get(k.d) ?? 0) + n);
   });
   all.set(to, sub);
   return sub;
@@ -215,11 +220,16 @@ export function stepWorld(world: World) {
       // The stage moves a disc with its head (layout, scroll): follow it, as it follows the cup.
       const p = body.getPosition();
       if (Math.abs(p.x * S - d.x) > 1e-6 || Math.abs(p.y * S - d.y) > 1e-6) { body.setPosition(new Vec2(d.x / S, d.y / S)); body.setAwake(true); }
-      // After its hold (or when a newer arrival wants the place) a disc is nudged toward the middle of the table, and again after a while if it is still there.
+      // After its hold (or when a newer arrival wants the place) a disc is tipped off the side it sits or leans toward, and again after a while if it is still there.
       if (d.landed && d.mode !== "free") {
         d.sleepN++;
         if (d.wantLeave || d.sleepN * THROW_DT >= d.hold) {
-          const dir = d.head.cx < d.head.w / 2 ? 1 : -1, c = body.getPosition();
+          // Off the side it sits or leans toward (its mass's offset from the head), or its seeded side when centered (#1530).
+          // A side whose rail stands within a disc of the rim has no edge to fall off, so it tips the other way.
+          const c = body.getPosition(), hd = d.head, off = c.x * S - hd.cx;
+          const lean = Math.abs(off) > 0.5 ? Math.sign(off) : d.side;
+          const room = (k: number) => (k > 0 ? (hd.xmax ?? Infinity) - (hd.cx + CUP.w) : hd.cx - CUP.w - (hd.xmin ?? -Infinity));
+          const dir = room(lean) < DISC ? -lean : lean;
           // A flick on the top of the disc, harder each time it fails to go: the speed it is to leave at, whatever it was doing.
           const dv = (dir * NUDGE * Math.min(3, 1 + 0.5 * rec.nudges++) - d.vx) / PXF;
           body.applyLinearImpulse(new Vec2(dv * body.getMass(), 0), new Vec2(c.x, c.y - R / S), true);
@@ -283,17 +293,18 @@ export const columnOf = (world: World, to: string) => world.discs.filter((b) => 
  * Starts a disc's life. `from` is the thrower's head (the target's for a self emote). `how`: "fly" arcs
  * from the thrower and is the engine's from there; "place" puts it, landed, on the top of the column
  * (Calm for a throw not involving you, or past the flight cap); "still" is reduced motion, shown whole in its
- * slot and then gone. A full column nudges its oldest disc off.
+ * slot and then gone. A full reduced-motion column lets its oldest go.
  */
 export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, how: "fly" | "place" | "still", rnd: () => number = Math.random): Disc {
   const col = columnOf(world, ev.to);
-  // Kept (#1507): a full column flicks its oldest off, so a seat never stacks past the room under the clip.
-  if (col.length >= capOf(head)) col[0].wantLeave = true;
+  // Reduced motion only (#1530): a full still column lets its oldest go. A flown or placed disc piles up, and the pile
+  // spills by contact.
+  if (how === "still" && col.length >= capOf(head)) col[0].wantLeave = true;
   const jx = (rnd() - 0.5) * 3;
   const b: Disc = {
     ...ev, seq: ++world.seq, head, mode: "air", x: 0, y: 0, vx: 0, vy: 0, ang: 0, va: 0, sc: 0.5, op: 1, n: 0,
     landed: false, asleep: false, slide: false, sleepN: 0, wantLeave: false, contact: false, dead: false, hit: null,
-    th: 0, w: 0, stillAge: 0, hold: THROW_HOLD_MS, px: 0, py: 0, pa: 0,
+    th: 0, w: 0, stillAge: 0, hold: THROW_HOLD_MS, side: 1, px: 0, py: 0, pa: 0,
   };
   const sub = how === "still" ? null : subFor(world, head, ev.to);
   if (sub) seat(sub, head);
@@ -308,10 +319,10 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
     Object.assign(b, f.state);
     w = (f.state.va / RAD) * 60;
   } else if (how === "place") {
-    // On top of what is there, or beside it (outer side first) where the felt's clip leaves no room above, inside the rails.
-    const room = top >= ceiling(head) + 1, side = head.cx < head.w / 2 ? -1 : 1;
+    // On top of what is there (a pile may rise over the felt, #1530), else beside it (outer side first), inside the rails.
+    const side = head.cx < head.w / 2 ? -1 : 1;
     const lo = (head.xmin ?? -Infinity) + R + 1, hi = (head.xmax ?? Infinity) - R - 1;
-    const spots = [...(room ? [[head.cx + jx, top]] : []), ...[side, -side].map((k) => head.cx + k * DISC).map((x) => [x, restY(head, 0, x)])];
+    const spots = [[head.cx + jx, top], ...[side, -side].map((k) => head.cx + k * DISC).map((x) => [x, restY(head, 0, x)])];
     // No free spot: the one farthest from the others, which the solver then opens at 2px a pass.
     const clear = (x: number, y: number) => Math.min(Infinity, ...others.map((d) => Math.hypot(d.x - x, d.y - y)));
     const [x, y] = spots.find(([sx, sy]) => sx >= lo && sx <= hi && !taken(sx, sy))
@@ -320,89 +331,53 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
   }
   else Object.assign(b, { x: head.cx + jx, y: Math.max(ceiling(head), restY(head, col.length, head.cx + jx)), sc: 1, mode: "still" });
   b.hold = THROW_HOLD_MS * (0.85 + rnd() * 0.3);
+  b.side = how === "still" ? 1 : rnd() < 0.5 ? -1 : 1;
   b.px = b.x; b.py = b.y; b.pa = b.ang;
   world.discs.push(b);
   if (sub) addBody(sub, b, w, how === "fly");
   return b;
 }
 
-/** `phoneArc`: an upward throw to a head with no `sky` (under 760px) arcs as tall as the room under the felt's clip allows (#1409). */
-export const tuning = { phoneArc: true };
-
 /**
  * The weighted disc (#1505): `d` is how far under its middle the center of mass sits, in radii; `iGeo` its inertia
  * about the middle, in m r^2 (a uniform disc is 0.5); `mu` the disc-cup friction; `roll` the Coulomb rolling-resistance
  * coefficient (a torque c r N against the spin; c r / d is under sin 5 degrees, so it cannot hold a disc tilted past 5);
  * `damp` the viscous spin damping applied while in contact (the accepted stand-in); `e` the disc and cup restitution
- * (a drop from 100px rebounds 1px); `maxSpin` the launch back spin's cap, deg per frame (it binds only for flights
- * landing over ~9px a frame sideways; 15 or 25 leaves too many lone landings rolling to right themselves in time). The cup's shape is `CUP` in seat.ts.
+ * (a drop from 100px rebounds 1px). `iGeo` 0.95 is a rim-weighted disc (#1526): its launch back spin, set from the angular
+ * momentum about the contact, is gentle enough to read in flight. The cup's shape is `CUP` in seat.ts.
  */
-export const weight = { e: 0.1, d: 0.5, iGeo: 0.5, mu: 1.5, roll: 0.03, damp: 8, maxSpin: 50 };
+export const weight = { e: 0.1, d: 0.5, iGeo: 0.95, mu: 1.5, roll: 0.03, damp: 8 };
 
 /** Launch velocity for a flight of `n` frames that lands `dx`, `dy` away, as the solver integrates pure gravity (v += g, then x += v): exact. */
 const shoot = (dx: number, dy: number, n: number) => ({ vx: dx / n, vy: (dy - (THROW_G * n * (n + 1)) / 2) / n });
-/** The highest y a flight of `n` frames reaches from `y0` at `vy`. */
-function apexOf(y0: number, vy: number, n: number) {
-  let top = y0;
-  for (let i = 1; i <= n; i++) top = Math.min(top, y0 + i * vy + (THROW_G * i * (i + 1)) / 2);
-  return top;
-}
+/**
+ * The arc (#1526): its apex rises `h` = max(`APEX.min`, `APEX.share` of the sideways span) over the higher end, and the
+ * flight takes the frames a body under g needs to rise to it and fall from it. A flight paints over the page (the stage
+ * lifts its top clip while one flies). Gravity is the one in `world.ts`; nothing steers the disc after release.
+ */
+export const APEX = { min: 54, share: 0.235 };
 
-/** The launch for a throw at `head`'s cup: the arc, and the backspin that leaves it a speed the cup can hold. */
+/** The launch for a throw at `head`'s cup: the arc to the mass's upright touchdown, and the back spin that seats it. */
 function flightFor(a: Head, hd: Head, self: boolean, top: number, jx: number, rnd: () => number, taken: (x: number, y: number) => boolean) {
-  const tx = (self ? a.cx + (rnd() - 0.5) * 20 : hd.cx) + jx, ty = seatY(hd);
-  // A self emote leaves from above the head, not from inside it: the cup is open on top, but the stack is not.
-  // The release point is the mass's: the middle may sit up to `wob` over it, so that much more room is kept under the clip.
+  // The mass's target: the cup's seat plus the mass's offset under the middle, where an upright disc touches down.
   const wob = weight.d * R;
+  const tx = (self ? a.cx + (rnd() - 0.5) * 20 : hd.cx) + jx, ty = seatY(hd) + wob;
+  // A self emote leaves from above the head, not from inside it: the cup is open on top, but the stack is not.
   let x0 = a.cx, y0 = self ? Math.max(ceiling(hd) + 1 + wob, top - DISC * 0.6) : a.cy - a.r * 0.55;
-  // A taken release point moves a disc's width toward the target, else away, else up, inside the rails and under the clip.
-  const lo = (hd.xmin ?? -Infinity) + R + 1, hi = (hd.xmax ?? Infinity) - R - 1, up = (hd.sky ?? hd.top ?? -Infinity) + R + 1 + wob;
+  // A taken release point moves a disc's width toward the target, else away, else up, inside the rails.
+  const lo = (hd.xmin ?? -Infinity) + R + 1, hi = (hd.xmax ?? Infinity) - R - 1;
   const gap = DISC + weight.d * R, toward = tx >= x0 ? gap : -gap;
-  const spot = [[0, 0], [toward, 0], [-toward, 0], [0, -gap]].map(([ox, oy]) => [x0 + ox, y0 + oy]).find(([x, y]) => x >= lo && x <= hi && y >= up && !taken(x, y));
+  const spot = [[0, 0], [toward, 0], [-toward, 0], [0, -gap]].map(([ox, oy]) => [x0 + ox, y0 + oy]).find(([x, y]) => x >= lo && x <= hi && !taken(x, y));
   if (spot) [x0, y0] = spot;
-  const dx = tx - x0, dy = ty - y0, dist = Math.hypot(dx, dy);
-  const N0 = Math.round(Math.max(34, Math.min(54, 28 + dist * 0.055)) * (0.92 + rnd() * 0.16));
-  let N = N0, v = shoot(dx, dy, N), ok = false;
-  // Keep the apex under the clip (the felt's top): fewer frames means a flatter arc.
-  // A disc's middle wobbles about its mass's arc by its offset, so the arc keeps that much more room.
-  const ceil = Math.max(a.top ?? 0, hd.top ?? 0) + R + 6 + wob;
-  for (; N >= 22; N--) {
-    v = shoot(dx, dy, N);
-    if (apexOf(y0, v.vy, N) >= ceil) { ok = true; break; }
-  }
-  if (!ok) { N = 22; v = shoot(dx, dy, N); }
-  const tilt = (rnd() - 0.5) * 12, jitter = 0.85 + rnd() * 0.3;
-  const spin = (n: number, vx: number) => {
-    // Angular momentum about the contact point is kept through a gripping landing. With the mass d under the middle
-    // (inertia K about it, Q from the contact to it), back spin w = ((R-d) vt - (K+Q) keep / R) / K leaves the disc
-    // rolling at `keep`, or a third of vt for a short throw; a capped spin leaves it rolling faster.
-    const vt = Math.abs(vx), keep = Math.min(KEEP * jitter, vt / 3);
-    const K = (weight.iGeo - weight.d ** 2) * R * R, Q = ((1 - weight.d) * R) ** 2;
-    const w = Math.max(0, Math.min(weight.maxSpin, (((1 - weight.d) * R * vt - ((K + Q) * keep) / R) / K) * RAD));
-    const va = -Math.sign(dx || 1) * w;
-    // It is released at the angle that has it turn a whole number of times by touchdown, so it arrives upright, give or take the toss.
-    return { ang: (((tilt - va * (n + TAU)) % 360) + 540) % 360 - 180, va };
-  };
-  const hNat = y0 - apexOf(y0, shoot(dx, 0, N0).vy, N0), above = ty - Math.max(ceil - 6, apexOf(y0, v.vy, N));
-  const plain = () => ({ state: { x: x0, y: y0, ...v, ...spin(N, v.vx) } });
-  if (self || (hd.sky === undefined && !tuning.phoneArc) || hd.cy > a.cy - a.r || above >= hNat / 2) return plain();
-  const ty1 = Math.max(ty, ceiling(hd));
-  let h = Math.min(hNat, ty1 - ceil), over: number | undefined, floor = ceil;
-  // Over the rail it may rise to 2px under the chrome above the felt.
-  if (h < hNat / 2 && hd.sky !== undefined) { h = Math.min(hNat, ty1 - hd.sky - R - 2 - wob); over = hd.sky + R; floor = hd.sky + R + 2 + wob; }
-  if (h <= above) return plain();
-  // The frame count whose arc peaks nearest `h` over the target without rising past the room there is.
-  let best: { n: number; err: number } | null = null;
-  for (let k = 22; k <= 140; k++) {
-    const t = apexOf(y0, shoot(dx, ty1 - y0, k).vy, k);
-    if (t < floor - 1e-9) break;
-    const err = Math.abs(t - (ty1 - h));
-    if (!best || err < best.err) best = { n: k, err };
-  }
-  if (!best) return plain();
-  N = best.n;
-  const s = shoot(dx, ty1 - y0, N);
-  return { state: { x: x0, y: y0, ...s, ...spin(N, s.vx), sky: over } };
+  const dx = tx - x0, dy = ty - y0;
+  const h = Math.max(APEX.min, APEX.share * Math.abs(dx));
+  const N = Math.max(1, Math.round(Math.sqrt((2 * (h + Math.max(0, -dy))) / THROW_G) + Math.sqrt((2 * (h + Math.max(0, dy))) / THROW_G)));
+  const v = shoot(dx, dy, N);
+  // Back spin from angular momentum about the contact: with the mass d under the middle (inertia K about it, b from the
+  // contact to it), va = -b vx / K leaves the disc with no slip at touchdown. Released at the phase that has it upright then.
+  const K = (weight.iGeo - weight.d ** 2) * R * R, b = (1 - weight.d) * R;
+  const va = -((b * v.vx) / K) * RAD;
+  return { state: { x: x0, y: y0, ...v, ang: ((((-va * N) % 360) + 540) % 360) - 180, va } };
 }
 
 /** Where a disc's mass is centered, px, below its middle. A free disc's mass follows the parabola; its painted middle wobbles about it while it spins. */

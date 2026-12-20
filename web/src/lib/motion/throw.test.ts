@@ -180,17 +180,24 @@ describe("throw engine", () => {
     expect(addDisc(world, ev("b", "kyle", "meghan"), meghan, kyle, "place", () => 1).hold).toBeCloseTo(1265, 6);
   });
 
-  it("keeps the arc's apex under the flight clip", () => {
+  it("rises 0.235 of the span over the higher end, at least 54px, whatever the felt's clip (#1526)", () => {
     const apex = (top?: number) => {
       const world = createWorld();
       const d = addDisc(world, ev("a", "kyle", "meghan"), { ...meghan, top }, { ...kyle, top }, "fly", mulberry(1142));
-      let min = d.y;
-      for (let n = 0; !d.landed && n < 400; n++) { stepWorld(world); min = Math.min(min, d.y); }
-      return min;
+      // The mass's arc (the painted middle swings about it while the disc spins).
+      let min = engine.centerOf(d).y;
+      for (let n = 0; !d.landed && n < 400; n++) { stepWorld(world); min = Math.min(min, engine.centerOf(d).y); }
+      return { min, landed: d.landed };
     };
-    // A clip at y 100: the center stays 19 + 6 below it, at 125 or lower.
-    expect(apex()).toBeLessThan(125);
-    expect(apex(100)).toBeGreaterThanOrEqual(125);
+    // Meghan's seat is 200 - (24 + 19 + 2) = 155; an upright mass touches down 0.5 * 19 = 9.5 under it, at 164.5, over
+    // kyle's release at 210 - 24 * 0.55 = 196.8. The span is about 180px: 0.235 of it is 42, so the 54px floor: the mass
+    // peaks at 164.5 - 54 = 110.5, 44.5 over the seat, give or take the whole-frame flight's rounding.
+    const free = apex();
+    expect(155 - free.min).toBeGreaterThanOrEqual(44.5 - 1);
+    expect(155 - free.min).toBeLessThanOrEqual(44.5 + 1);
+    expect(free.landed).toBe(true);
+    // A clip at y 100 no longer flattens it: a flight paints over the page.
+    expect(apex(100).min).toBeCloseTo(free.min, 9);
   });
 
   const upTo = (to: string, seed: number) => {
@@ -199,37 +206,45 @@ describe("throw engine", () => {
     let apex = d.y, n = 0;
     for (; !d.landed && n < 400; n++) {
       stepWorld(world);
-      apex = Math.min(apex, d.y);
-      expect(d.y, `seed ${seed}@${n} under the chrome`).toBeGreaterThanOrEqual(215 - 1e-9);
+      apex = Math.min(apex, engine.centerOf(d).y);
     }
     return { world, d, apex, n };
   };
 
-  it("a throw up to yolanda rises over the rail and drops onto her", () => {
+  it("a throw up to yolanda arcs over the page and drops into her cup (#1526)", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const { d, apex, n } = upTo("yolanda", seed);
-      // The launch aims the mass 2px, plus the 9.5px the middle swings about it, under the chrome: 301 - 215 - 2 - 9.5 = 74.5px over the rest; at least 70 of it.
-      expect(301 - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(70);
-      // A fall of 80px lands at about sqrt(2 * 0.45 * 80) = 8.5px a frame; no faster than a level throw's 14.
-      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(8);
-      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeLessThanOrEqual(14);
-      // Not the 22-frame fallback: an 80px climb and drop take 2 * sqrt(2 * 80 / 0.45) = 38 frames.
-      expect(n, `seed ${seed} frames`).toBeGreaterThan(36);
-      // Contact is found in the step that closes it: at most that step's fall short of the seat, never through it.
-      expect(d.y, `seed ${seed} landing`).toBeGreaterThan(301 - d.hit!.speed - 1);
-      expect(d.y, `seed ${seed} landing`).toBeLessThan(301 + 1);
+      // Yolanda's seat is 301 (the mass touches down at 310.5), over the release at 527 - 23 * 0.55 = 514.35, dy -203.85;
+      // the span 683 - 135 = 548 sets h = 0.235 * 548 = 128.8. Rise 128.8 + 203.85 = 332.6, fall 128.8:
+      // N = round(sqrt(2 * 332.6 / 0.45) + sqrt(2 * 128.8 / 0.45)) = round(38.45 + 23.92) = 62 frames. Then
+      // vy = (-203.85 - 0.45 * 62^2 / 2) / 62 = -17.24, which climbs 17.24^2 / 0.9 = 330.2 to y 514.35 - 330.2 = 184.2.
+      expect(apex, `seed ${seed} apex`).toBeCloseTo(184.2, 0);
+      // #1409: over the rail by at least 70, and never the 22-frame fallback (an 80px climb and drop take 38 frames).
+      expect(301 - apex, `seed ${seed} rise`).toBeGreaterThanOrEqual(70);
+      // Contact closes in the step after the 62nd, the one that reaches the seat.
+      expect(n, `seed ${seed} frames`).toBe(62 + 1);
+      // It lands in her cup from a fall of 310.5 - 184.2 = 126.3px: sqrt(0.9 * 126.3) = 10.66 down. The touchdown speed is
+      // along the contact's normal, so the cup's slope where it meets it takes a little off that.
+      expect(d.landed).toBe(true);
+      expect(Math.abs(d.x - 135), `seed ${seed} in the cup`).toBeLessThan(55);
+      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(10.66 - 0.5);
+      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeLessThanOrEqual(10.66 + 0.5);
     }
   });
 
   // Meghan's head top (240) is over the felt's clip (236 + 19 = 255): her seat is a flat shelf 3px under it, at 258.
-  it("a throw up to meghan uses the room under the chrome, lands and rebounds", () => {
+  it("a throw straight up to meghan rises 54px over her touchdown, lands and rebounds (#1526)", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const { world, d, apex } = upTo("meghan", seed);
-      // The most there is: 258 - 215 = 43px. The launch aims 41; at least 34 of it.
-      expect(258 - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(34);
-      // A fall of 34 to 43px lands at sqrt(0.9 * 34) = 5.5 to sqrt(0.9 * 43) = 6.2px a frame, plus half a step of g.
-      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(5.5);
-      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeLessThanOrEqual(6.5);
+      // Straight up, the span is a few px: the 54px floor over the mass's touchdown, 258 + 9.5 = 267.5, so the mass peaks
+      // at 213.5, 44.5 over the shelf (and over the chrome at 215), give or take the whole-frame rounding.
+      expect(258 - apex, `seed ${seed} apex`).toBeGreaterThanOrEqual(44.5 - 1);
+      expect(258 - apex, `seed ${seed} apex`).toBeLessThanOrEqual(44.5 + 1);
+      // #1409: a real climb over the shelf, never the flat fallback.
+      expect(258 - apex, `seed ${seed} rise`).toBeGreaterThan(40);
+      // It falls 54px onto the shelf: sqrt(0.9 * 54) = 6.97px a frame, plus up to half a step of g (0.22).
+      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeGreaterThanOrEqual(6.97 - 0.3);
+      expect(d.hit!.speed, `seed ${seed} touchdown`).toBeLessThanOrEqual(6.97 + 0.3);
       expect(Math.abs(d.y - 258)).toBeLessThan(1);
       let top = d.y;
       for (let i = 0; i < 30; i++) { stepWorld(world); top = Math.min(top, d.y); }
@@ -255,14 +270,14 @@ describe("throw engine", () => {
     }
   });
 
-  it("a seat whose rest is over the clip holds one disc: a second arrival tips the first off", () => {
+  it("a second arrival on a shelf seat does not script the first off: the pile decides (#1530)", () => {
     const world = createWorld(), rnd = mulberry(1);
     const first = addDisc(world, ev("a", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", rnd);
     for (let n = 0; n < 200 && !first.landed; n++) stepWorld(world);
     expect(first.landed).toBe(true);
     addDisc(world, ev("b", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", rnd);
-    // Room under the clip: 1 + floor((240 - 255) / 22), never under 1: one disc. So the first is told to leave at once.
-    expect(first.wantLeave).toBe(true);
+    // #1530 retired the column cap's flick for flown discs: nothing tells the first to leave; contact alone moves it.
+    expect(first.wantLeave).toBe(false);
   });
 
   it("800 seeded bursts at 1440 with the chrome's sky: no one-frame jump, nothing resting over the rail", () => {
@@ -289,11 +304,11 @@ describe("throw engine", () => {
             // Once landed (no longer a bullet) it is still bounded: its mass moves less than a disc's width, 38px, a step.
             if (d.n > 1 && p !== undefined && d.mode === "free" && d.landed) freeWorst = Math.max(freeWorst, Math.hypot(c.x - p.x, cy - p.y));
             was.set(d, { x: c.x, y: cy });
-            // Over the felt's clip (ceiling 255) only in a flight over the rail, never at rest there.
+            // Over the felt's clip (ceiling 255) only in flight, never at rest there.
             if (d.y < 255 - 1e-9 && d.asleep) over++;
           }
         }
-        // The fastest vertical step of a disc not yet off its head is a launch, under 22px a frame.
+        // A landed disc on its head moves under 22px a frame vertically.
         if (worst >= 22 || over || freeWorst >= 38) bad.push(`${seed} ${to} ${from} ${ticks} ${how} jump ${worst.toFixed(1)} free ${freeWorst.toFixed(1)} over ${over}`);
       }
     }

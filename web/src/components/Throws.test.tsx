@@ -112,12 +112,13 @@ describe("throws on the stage", () => {
     }
   });
 
-  // The top bar ends at 56, a strip over the table at 196, and the felt starts at 226 (rail 8).
+  // The top bar ends at 56, a strip over the table at 196, and the felt starts at 226 (rail 8). A flight arcs over the
+  // page (#1526): while one is in the air the top of the clip is the window's, chrome or not, phone or not.
   it.each([
-    ["under the strip over the table", true, 1024, "inset(196px "],
-    ["at the window's top with no chrome", false, 1024, "inset(0px "],
-    ["at the felt's rail on a phone", true, 390, "inset(234px "],
-  ] as const)("the front stage clips flights %s", (_, chrome, width, start) => {
+    ["with chrome over the table", true, 1024, "inset(0px "],
+    ["with no chrome", false, 1024, "inset(0px "],
+    ["on a phone", true, 390, "inset(0px "],
+  ] as const)("the front stage lets flights arc over the page %s", (_, chrome, width, start) => {
     const was = Object.getOwnPropertyDescriptor(window, "innerWidth");
     Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
     const base = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
@@ -153,7 +154,7 @@ describe("throws on the stage", () => {
     }
   });
 
-  it("the front stage clips flights under a room header that is not the felt's nearest sibling (the standup)", () => {
+  it("the front stage clips at the felt's rail once nothing is in flight, and lifts for a flight (the standup)", () => {
     // Measured in the standup at 1024: the heading ends at 106, its line at 126, the button at 119; an empty live region (75..76) sits right before the felt at 142.
     const base = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
     vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
@@ -180,7 +181,17 @@ describe("throws on the stage", () => {
     rerender(<Page reactions={[ev("a", "kyle")]} />);
     tick();
     const front = document.querySelector<HTMLElement>('[data-reaction-stage="front"]')!;
-    expect(front.style.clipPath.startsWith("inset(126px "), front.style.clipPath).toBe(true);
+    // In flight: the window's top.
+    expect(front.style.clipPath.startsWith("inset(0px "), front.style.clipPath).toBe(true);
+    // Landed over the felt (its seat is at the window's top): the clip closes only to the disc's top, above the felt's
+    // top plus rail (142 + 8), so the disc does not pop out.
+    for (let i = 0; i < 200 && front.style.clipPath.startsWith("inset(0px "); i++) tick();
+    const top = parseFloat(front.style.clipPath.slice(6));
+    const disc = document.querySelector<HTMLElement>("[data-reaction]")!;
+    const discTop = parseFloat(disc.style.transform.split(",")[1]);
+    expect(top).toBeGreaterThan(0);
+    expect(top).toBeLessThan(150);
+    expect(discTop).toBeGreaterThanOrEqual(top);
   });
 
   it("waits for a seat that commits after its emote, then flies (a catch-up roster)", () => {
