@@ -30,7 +30,7 @@ import { Felt } from "../components/Felt";
 import { Seat } from "../components/Seat";
 import { BatonArt, StandupCircle, type CircleSeat } from "../components/StandupCircle";
 import { ParticipationChart, type TrendWeek } from "../components/ParticipationChart";
-import { FRAME_MS, fallFrames, motionReduced, slideIn } from "../lib/motion";
+import { FRAME_MS, fallFrames, motionReduced, shortestTurn, slideIn } from "../lib/motion";
 
 // Marigold is "me, now": the speaker ending their own turn.
 const buttonSignal = buttonLead.replace("tt-btn-piece", "tt-btn-signal");
@@ -2115,8 +2115,10 @@ export function RingMark({ turn, seats }: { turn: number | null; seats: number }
     if (!el || angle === null || from === null || from === angle || motionReduced() || typeof el.animate !== "function") return;
     // Pushed round and slowing under constant friction: no overshoot, so the
     // piece never swings back past the seat it points at.
-    const k = slideIn(Math.abs(angle - from), RING_SKID_DEG_PER_S2);
-    const sign = Math.sign(from - angle);
+    // The short way round: seat 4 to seat 0 of five is +72deg, not -288deg.
+    const delta = shortestTurn(from, angle);
+    const k = slideIn(Math.abs(delta), RING_SKID_DEG_PER_S2);
+    const sign = -Math.sign(delta);
     const a = el.animate(k.map((x) => ({ transform: `rotate(${(angle + sign * x).toFixed(2)}deg)` })), { duration: (k.length - 1) * FRAME_MS, easing: "linear" });
     return () => a.cancel();
   }, [angle]);

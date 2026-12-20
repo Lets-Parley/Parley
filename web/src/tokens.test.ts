@@ -580,19 +580,47 @@ it("font-mono resolves to Geist Mono", () => {
 });
 
 describe("spring samplers", () => {
+  const SAMPLER = /\b(springSamples|springSettle|springKick|animateSpring)\(/g;
+  /** From the "(" at `open`, the text up to its matching ")". */
+  const call = (src: string, open: number) => {
+    for (let i = open, depth = 0; i < src.length; i++) {
+      if (src[i] === "(") depth++;
+      else if (src[i] === ")" && --depth === 0) return src.slice(open, i + 1);
+    }
+    return src.slice(open);
+  };
+  /** Every rotation a sampler's output reaches: its own call, a `.map` on it, or a `.map` on a name it was stored in. */
+  const springRotations = (src: string) => {
+    const hits: string[] = [];
+    for (const m of src.matchAll(SAMPLER)) {
+      const open = m.index! + m[0].length - 1;
+      const own = call(src, open);
+      const after = src.slice(open + own.length);
+      const chained = after.startsWith(".map(") ? call(after, 4) : "";
+      if (/rotate/.test(own + chained)) hits.push(m[1]);
+      const name = src.slice(0, m.index).match(/(\w+)\s*=\s*$/)?.[1];
+      if (!name) continue;
+      for (const use of src.matchAll(new RegExp(`\\b${name}\\.map\\(`, "g"))) {
+        if (/rotate/.test(call(src, use.index! + use[0].length - 1))) hits.push(`${m[1]} via ${name}`);
+      }
+    }
+    return hits;
+  };
+
+  it("flags a rotation built from a stored spring, as the ring mark once was", () => {
+    const ring = "const k = springSettle();\nconst a = el.animate(k.map((x) => ({ transform: `rotate(${x}deg)` })), { duration: 1 });";
+    expect(springRotations(ring)).toEqual(["springSettle via k"]);
+    expect(springRotations("animateSpring(card, T, (p) => ({ rotate: `${p}deg` }), 40);")).toEqual(["animateSpring"]);
+    expect(springRotations("const k = springKick();\nel.animate(k.map((v) => ({ transform: `translateY(${v}px)` })));")).toEqual([]);
+  });
+
   // A spring drives translation or scale; it never turns anything (#1533).
   it("feed no rotation anywhere in the app", () => {
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) && !/\.(test|stories)\./.test(e.name) ? [path.join(dir, e.name)] : []);
-    const offenders = walk(path.join(__dirname)).flatMap((file) => {
-      const src = readFileSync(file, "utf-8");
-      return [...src.matchAll(/\b(springSamples|springSettle|springKick|animateSpring)\(/g)].flatMap((m) => {
-        // The call's statement, up to the end of the line that closes it.
-        const tail = src.slice(m.index!, src.indexOf(";\n", m.index!));
-        return /rotate/.test(tail) ? [`${path.relative(__dirname, file)}: ${m[1]}`] : [];
-      });
-    });
+    const offenders = walk(path.join(__dirname)).flatMap((file) =>
+      springRotations(readFileSync(file, "utf-8")).map((hit) => `${path.relative(__dirname, file)}: ${hit}`));
     expect(offenders).toEqual([]);
   });
 });

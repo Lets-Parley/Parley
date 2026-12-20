@@ -174,7 +174,6 @@ export type StoryTreeProps = {
 };
 
 const ROW_CAPACITY = 4;
-const DRAFT_TILTS = [-1.2, 0.8, -0.6, 1.1, -0.9];
 
 export function StoryTree(props: StoryTreeProps) {
   const fan = splitFanOf(props.env.state, props.parentId);
@@ -777,7 +776,7 @@ function SplitFanStage({
       announce(now.isAdopted ? `Split into ${fan.planning.length} stories.` : undoneSentence(parent, storyCount));
       if (!isHeld) {
         const cards = fan.children.flatMap((story) => cardElements.current.get(story.id) ?? []);
-        playSquaring(cards, cards.map((_, index) => DRAFT_TILTS[index % DRAFT_TILTS.length]), now.isAdopted);
+        playSquaring(cards, now.isAdopted);
       }
     }
     for (const [edgeId, sentence] of now.links) {
@@ -865,7 +864,6 @@ function SplitFanStage({
               phase={phase}
               ordinal={fan.isAdopted && ordinal >= 0 ? ordinal + 1 : null}
               count={fan.planning.length}
-              tilt={fan.isAdopted ? 0 : DRAFT_TILTS[storyIndex % DRAFT_TILTS.length]}
               isOnTable={story.id === round.currentStoryId}
               isRoundHidden={!env.revealed}
               canWrite={canWrite}

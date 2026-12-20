@@ -100,6 +100,12 @@ export function riseFrames(h: number): number[] {
 
 export const FRAME_MS = DT * 1000;
 
+/** The signed turn, deg, from `from` to `to` the short way round: in (-180, 180]. */
+export function shortestTurn(from: number, to: number): number {
+  const d = (((to - from) % 360) + 360) % 360;
+  return d > 180 ? d - 360 : d;
+}
+
 /**
  * Released from a unit displacement against a damped spring: 1 at rest-start,
  * overshooting past 0 and settling there. Multiply by the distance to travel.

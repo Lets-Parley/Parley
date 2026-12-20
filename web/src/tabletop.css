@@ -2416,7 +2416,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-split-slip] {
   position: relative; isolation: isolate; display: flex; flex-direction: column; gap: var(--tt-s2); min-width: 0;
   padding: var(--tt-s3) var(--tt-s4); border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card);
-  rotate: var(--tilt, 0deg); transform-origin: 50% 0; overflow-wrap: anywhere; outline: 0;
+  overflow-wrap: anywhere; outline: 0;
 }
 [data-world="tabletop"] [data-split-slip][data-on-table] { background: transparent; box-shadow: none; }
 [data-world="tabletop"] [data-split-slip][data-raised] { z-index: 5; }

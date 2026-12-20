@@ -276,9 +276,9 @@ const P = {
   },
   fanSquaring: {
     title: "fanMotion squaring (playSquaring)",
-    scene: [-6, 4, -3].map((t, i) => <Card key={t} face={String(i + 1)} data-tilt={String(t)} />),
-    text: "The split is made: loose slips square up, one after another.",
-    run: (s) => { const cards = all(s, "[data-tilt]"); playSquaring(cards, cards.map((c) => Number(c.dataset.tilt)), true); },
+    scene: [1, 2, 3].map((i) => <Card key={i} face={String(i)} data-slip="" />),
+    text: "The split is made: the slips sit square and their ordinals stamp in. Nothing turns them.",
+    run: (s) => playSquaring(all(s, "[data-slip]"), true),
   },
   hop: {
     title: "card-hop keyframes", scene: [0, 1, 2].map((i) => <Card key={i} face="3" data-hop={String(i)} />),

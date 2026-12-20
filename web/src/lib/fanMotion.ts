@@ -282,13 +282,11 @@ export function playEstimateStamp(card: HTMLElement | null) {
   }
 }
 
-/** The split is made: loose slips square up and their ordinals stamp in. Undone, they skid back loose. Each turn slows to rest under friction; none springs. */
-export function playSquaring(cards: HTMLElement[], tilts: number[], isAdopted: boolean) {
+/** The split is made: the slips' ordinals stamp in. Slips sit square throughout; nothing turns them. */
+export function playSquaring(cards: HTMLElement[], isAdopted: boolean) {
   if (prefersReducedMotion()) return;
   cards.forEach((card, index) => {
     if (!canAnimate(card)) return;
-    const tilt = tilts[index] ?? 0;
-    if (tilt) animateSkid(card, isAdopted ? tilt : 0, isAdopted ? 0 : tilt, index * 40);
     const ordinal = card.querySelector("[data-ord]");
     if (isAdopted && ordinal && canAnimate(ordinal)) {
       animateSpring(ordinal, STAMP_SPRING, (progress) => ({ transform: `scale(${0.4 + 0.6 * progress})` }), 120 + index * 70);

@@ -98,6 +98,11 @@ const CARD_IN = "perspective(500px) rotateY(0) translateZ(0)";
 const CARD_EDGE = "perspective(500px) rotateY(90deg) translateZ(14px)";
 const CARD_EDGE_BACK = "perspective(500px) rotateY(-90deg) translateZ(14px)";
 
+// Exact parabolas in time, not tuned eases: the card is flicked up and slows to
+// its balance point (1-(1-t)^2), then falls flat from it gaining speed (t^2).
+const RISE_TO_EDGE = "cubic-bezier(0.3333, 0.6667, 0.6667, 1)";
+const FALL_FROM_EDGE = "cubic-bezier(0.3333, 0, 0.6667, 0.3333)";
+
 /**
  * Card flip (face-down to face-up) in perspective, lifting off the felt: 170ms
  * in, `swap` the face edge-on, 300ms out (`ms` rescales both), then a small landing squash
@@ -107,11 +112,6 @@ const CARD_EDGE_BACK = "perspective(500px) rotateY(-90deg) translateZ(14px)";
  * `reduced`, swaps behind a 1ms animation. `settle: false` skips the landing
  * squash, for a card that turns in the air and lands somewhere else.
  */
-// Exact parabolas in time, not tuned eases: the card is flicked up and slows to
-// its balance point (1-(1-t)^2), then falls flat from it gaining speed (t^2).
-const RISE_TO_EDGE = "cubic-bezier(0.3333, 0.6667, 0.6667, 1)";
-const FALL_FROM_EDGE = "cubic-bezier(0.3333, 0, 0.6667, 0.3333)";
-
 export async function flip(
   el: Element,
   { swap, delay = 0, reduced = motionReduced(), settle = true, ms = 470 }: MotionOptions & { swap: () => void; delay?: number; settle?: boolean; ms?: number },

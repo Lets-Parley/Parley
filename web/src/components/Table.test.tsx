@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { HAND_LEAVE_MS, Table, faceOf, celebrationBeats, planCelebration } from "./Table";
 import { PILE_ON_EMOJI, hopStartsAt, CARD_HOP_MS, revealSettledAt } from "../lib/motion";
 import { makePerson } from "../test/render";
@@ -392,12 +392,18 @@ describe("Table", () => {
     for (const name of ["Dana", "Marcus", "Priya"]) expect(seat(name).getByRole("img", { name: /^voted / }).getAttribute("style") ?? "").not.toContain("wobble");
   });
 
-  it("leaves the wobble out when the whole table agrees and is already hopping", () => {
-    const votes = new Map([["dana", "coffee"], ["marcus", "coffee"], ["priya", "coffee"]]);
-    revealLive({ consensus: true, votes, votedUserIds: ["dana", "marcus", "priya"] });
-    const style = seat("Dana").getByRole("img", { name: /^voted / }).getAttribute("style");
-    expect(style).toContain("card-hop");
-    expect(style).not.toContain("card-wobble");
+  // Only the turn and the hop play on a landed card: anything else could turn it once it is down.
+  it("plays only the turn and the hop on a landed card, with or without a consensus", () => {
+    for (const consensus of [false, true]) {
+      cleanup();
+      const votes = new Map([["dana", "?"], ["marcus", "coffee"], ["priya", "5"]]);
+      revealLive({ consensus, votes, votedUserIds: ["dana", "marcus", "priya"] });
+      for (const name of ["Dana", "Marcus", "Priya"]) {
+        const animation = seat(name).getByRole("img", { name: /^voted / }).style.animation;
+        const names = animation.split(", ").map((a) => a.split(" ")[0]);
+        expect(names).toEqual(consensus ? ["card-turn-in", "card-hop"] : ["card-turn-in"]);
+      }
+    }
   });
 
   it("shows card faces only once revealed", () => {

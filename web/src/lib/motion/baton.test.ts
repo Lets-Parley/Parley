@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batonFlight, fallFrames, riseFrames, slideIn, slideMs, slideOff, springKick, springSettle } from "./baton";
+import { batonFlight, fallFrames, riseFrames, shortestTurn, slideIn, slideMs, slideOff, springKick, springSettle } from "./baton";
 
 const xy = (k: Keyframe) => {
   const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) rotate\((-?[\d.]+)deg\)/.exec(String(k.transform))!;
@@ -71,5 +71,16 @@ describe("slideIn", () => {
     expect(xs[60]).toBeCloseTo(0, 6);
     // Halfway in time, a friction slide has covered three quarters: 450px left.
     expect(xs[30]).toBeCloseTo(450, 6);
+  });
+});
+
+describe("shortestTurn", () => {
+  // Five seats, 72deg apart: the ring mark never goes the long way round.
+  it("turns the short way round", () => {
+    expect(shortestTurn(288, 0)).toBe(72);
+    expect(shortestTurn(0, 288)).toBe(-72);
+    expect(shortestTurn(72, 144)).toBe(72);
+    expect(shortestTurn(144, 72)).toBe(-72);
+    expect(shortestTurn(0, 180)).toBe(180);
   });
 });
