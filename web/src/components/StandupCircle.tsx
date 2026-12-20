@@ -1,6 +1,6 @@
 import { TouchHint } from "./Throws";
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { FRAME_MS, batonFlight, motionReduced, springKick, squash } from "../lib/motion";
+import { FRAME_MS, GRAVITY, batonFlight, motionReduced, springKick, squash } from "../lib/motion";
 import { Felt } from "./Felt";
 import { Seat } from "./Seat";
 
@@ -80,6 +80,8 @@ export function StandupCircle({
 }) {
   const ring = useRef<HTMLDivElement>(null);
   const baton = useRef<HTMLSpanElement>(null);
+  /** The flight in the air, so a retarget starts at its vertical velocity. */
+  const inAir = useRef<{ t0: number; vy: number; T: number } | null>(null);
   const spots = ringSpots(seats.length);
 
   const anchorOf = (id: string) => {
@@ -114,22 +116,28 @@ export function StandupCircle({
     el.style.top = `${to.y}px`;
     const dist = from ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
     if (!from || dist < 2 || motionReduced() || typeof el.animate !== "function") {
+      inAir.current = null;
       onThrow?.(0);
       return;
     }
     // Arc height grows with the distance, capped by the room above both seats.
     const rise = Math.max(40, Math.min(Math.min(from.y, to.y) + 20, Math.max(70, dist * 0.24)));
-    const { frames, ms } = batonFlight(from, to, rise);
-    const flight = el.animate(frames, { duration: ms, easing: "linear" });
-    onThrow?.(ms);
+    const prev = inAir.current;
+    const t = prev ? (performance.now() - prev.t0) / 1000 : Infinity;
+    const vy0 = prev && t < prev.T ? prev.vy + GRAVITY * t : undefined;
+    const thrown = batonFlight(from, to, rise, { vy0, half: el.offsetWidth / 2 || undefined });
+    const flight = el.animate(thrown.frames, { duration: thrown.ms, easing: "linear" });
+    const mine = { t0: performance.now(), vy: thrown.vy, T: thrown.T };
+    inAir.current = mine;
+    onThrow?.(thrown.landMs);
     const receiver = holder;
-    flight.finished.then(
-      () => {
-        void squash(el, { amount: 0.18 });
-        kick(r.querySelector(`[data-spot="${CSS.escape(receiver!)}"] [data-seat-av]`), 9);
-      },
-      () => {},
-    );
+    // Contact at touchdown, while the piece still spins down on the seat.
+    const land = window.setTimeout(() => {
+      if (inAir.current !== mine) return;
+      void squash(el, { speed: thrown.landSpeed });
+      kick(r.querySelector(`[data-spot="${CSS.escape(receiver!)}"] [data-seat-av]`), 9);
+    }, thrown.landMs);
+    flight.finished.catch(() => window.clearTimeout(land));
     // The flight is cancelled only by the next throw, which starts from it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holder]);

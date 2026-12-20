@@ -250,6 +250,18 @@ describe("planPileOn", () => {
   });
 });
 
+describe("pile-on reactions", () => {
+  it("gives the avatar one reaction per impact, at that impact, with its closing speed", () => {
+    const plan = planPileOn(geom(5));
+    expect(plan.reactions).toHaveLength(5);
+    plan.throws.forEach((t, i) => {
+      expect(plan.reactions[i].atMs).toBe(t.delayMs + t.impactMs);
+      expect(plan.reactions[i].speed).toBe(t.impactSpeed);
+      expect(t.impactSpeed).toBeGreaterThan(0);
+    });
+  });
+});
+
 describe("joinBeats", () => {
   it("leads with the FLIP so the row is open before the fall starts", () => {
     expect(joinBeats(5, 1, false).start).toBe(FLIP_MS);

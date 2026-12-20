@@ -5,6 +5,7 @@ import {
   DROP_RESTITUTION,
   GRAVITY,
   bounceOff,
+  kickSpin,
   dropBounce,
   offScreenTest,
   projectileAt,
@@ -76,33 +77,39 @@ describe("bounceOff", () => {
       v: { x: 400, y: 0 },
       center,
       spin: 0,
+      radius: 10,
     });
     expect(velocity.x).toBeCloseTo(-400 * 0.45, 6);
     expect(velocity.y).toBeCloseTo(0, 6);
   });
 
-  it("sends a glancing blow somewhere else entirely", () => {
-    // Same incoming velocity, struck near the top of the disc instead: the
-    // normal is now +y, so the throw scrapes over it rather than rebounding.
-    const { velocity } = bounceOff({
-      hit: { x: 0, y: -10 },
-      v: { x: 400, y: 0 },
-      center,
-      spin: 0,
-    });
-    expect(velocity.x).toBeCloseTo(400 * 0.8, 6);
-    expect(velocity.y).toBeCloseTo(0, 6);
-    // And the two recoils are not the same vector, which is the whole point.
-    expect(velocity.x).toBeGreaterThan(0);
+  it("grips a glancing blow with friction and rolls the emoji off it", () => {
+    // Top of the disc: n = (0, -1), t = (1, 0). v = (300, 400) at 500 px/s: vn = -400, slip 300.
+    // Rolling would need jt = -100; Coulomb allows 0.2 * 1.45 * 400 = 116, so -100 it is.
+    // Normal: 400 - 400 * 1.45 = -180. Tangential: 300 - 100 = 200. Spin: 2 * 100 / 10 rad/s.
+    const g = bounceOff({ hit: { x: 0, y: -10 }, v: { x: 300, y: 400 }, center, spin: 0, radius: 10 });
+    expect(g.velocity.x).toBeCloseTo(200, 6);
+    expect(g.velocity.y).toBeCloseTo(-180, 6);
+    expect(g.spin).toBeCloseTo((20 * 180) / Math.PI, 6);
   });
 
-  it("drives the new tumble off the tangential scrape", () => {
-    const scraped = bounceOff({ hit: { x: 0, y: -10 }, v: { x: 400, y: 0 }, center, spin: 100 });
-    const headOn = bounceOff({ hit: { x: -10, y: 0 }, v: { x: 400, y: 0 }, center, spin: 100 });
-    // Nothing tangential, nothing added: the head-on hit only bleeds spin.
-    expect(headOn.spin).toBeCloseTo(60, 6);
-    expect(scraped.spin).toBeCloseTo(60 + 400 * 0.35, 6);
-    expect(scraped.spin).not.toBeCloseTo(100, 3);
+  it("changes spin less head-on than glancing at the same speed", () => {
+    // Both at 500 px/s. Head-on: no slip, so no friction impulse and the spin is untouched.
+    const headOn = bounceOff({ hit: { x: 0, y: -10 }, v: { x: 0, y: 500 }, center, spin: 100, radius: 10 });
+    const glancing = bounceOff({ hit: { x: 0, y: -10 }, v: { x: 300, y: 400 }, center, spin: 100, radius: 10 });
+    // Head-on: the only slip is the spin's own rim speed, 1.74533 * 10 = 17.4533 px/s; jt = 5.8178,
+    // so w = 1.74533 - 2 * 5.8178 / 10 = 0.58178 rad/s = 33.333 deg/s.
+    expect(headOn.spin).toBeCloseTo(100 / 3, 3);
+    // Glancing: slip 300 - 17.4533 = 282.547; jt = -94.182 (under the 116 cap); w = 1.74533 + 18.8365 = 20.5818 rad/s.
+    expect(glancing.spin).toBeCloseTo(1179.25, 1);
+    expect(Math.abs(headOn.spin - 100)).toBeLessThan(Math.abs(glancing.spin - 100));
+  });
+
+  it("only touches spin through contact: a frictionless graze keeps it", () => {
+    // vn = 0: no normal impulse, so no friction either.
+    const graze = bounceOff({ hit: { x: 0, y: -10 }, v: { x: 400, y: 0 }, center, spin: 100, radius: 10 });
+    expect(graze.spin).toBeCloseTo(100, 6);
+    expect(graze.velocity.x).toBeCloseTo(400, 6);
   });
 });
 
@@ -123,7 +130,7 @@ describe("simulateThrow", () => {
   const p0 = { x: 0, y: 320 };
   const center = { x: 220, y: 300 };
   const throwIt = (spin = 200) =>
-    simulateThrow({ p0, center, hitRadius: 37, rise: 84, spin, bounds });
+    simulateThrow({ p0, center, hitRadius: 37, radius: 12, rise: 84, spin, bounds });
 
   it("keeps a monotonic, complete keyframe list", () => {
     const { frames, durationMs, impactMs } = throwIt();
@@ -160,22 +167,25 @@ describe("simulateThrow", () => {
     expect(outX).toBeLessThan(0);
   });
 
-  it("falls until offScreenTest says it is gone, and only fades on the way out", () => {
-    const { frames } = throwIt();
+  it("stays opaque in view and is gone only once wholly off screen", () => {
+    const { frames, impactSpeed } = throwIt();
     const gone = offScreenTest(bounds);
     const last = at(frames[frames.length - 1], p0);
     expect(gone({ x: last.x - 12, y: last.y - 12 })).toBe(true);
-    // The dissolve belongs to the exit: it starts while the emoji is already
-    // traveling off, never while it is sitting in the middle of the felt.
-    const fading = frames.filter((f) => f.opacity < 1);
-    expect(fading.length).toBeGreaterThan(0);
-    expect(new Set(fading.map((f) => f.transform)).size).toBe(fading.length);
-    // It is well past the disc and falling away by the time it starts to go,
-    // and the whole dissolve is the last 180ms of a much longer flight.
-    const { durationMs } = throwIt();
-    const firstFade = at(fading[0], p0);
-    expect(firstFade.y).toBeGreaterThan(center.y + 100);
-    expect(fading[0].offset * durationMs).toBeGreaterThan(durationMs - 200);
+    // Every frame but the last (already off screen) is fully opaque: no dissolve in view.
+    expect(frames.slice(0, -1).every((f) => f.opacity === 1)).toBe(true);
+    expect(frames.slice(0, -1).some((f) => { const p = at(f, p0); return gone({ x: p.x - 12, y: p.y - 12 }); })).toBe(false);
+    expect(impactSpeed).toBeGreaterThan(0);
+  });
+});
+
+describe("kickSpin", () => {
+  it("gives no spin to a hit on the line through the middle", () => {
+    expect(kickSpin({ x: 20, y: 0 }, { x: 0, y: 0 }, { x: -300, y: 0 }, 20)).toBeCloseTo(0, 9);
+  });
+  it("spins a hit on the top of the disc counterclockwise", () => {
+    // r = (0, -20), v = (-300, 0): r x v = -6000; over R²/2 = 200, -30 rad/s.
+    expect(kickSpin({ x: 0, y: -20 }, { x: 0, y: 0 }, { x: -300, y: 0 }, 20)).toBeCloseTo((-30 * 180) / Math.PI, 6);
   });
 });
 

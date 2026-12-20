@@ -5,22 +5,42 @@
  */
 import { sampleSpring } from "./spring";
 import { TABLE_RESTITUTION, VOTE_BARS_GRAVITY } from "./world";
-import { projectileAt, solveThrow, type Vec } from "./physics";
+import { GRAVITY, projectileAt, solveThrow, type Vec } from "./physics";
 
 const DT = 1 / 60;
 
-/** One baton flight: frames relative to the landing point, one turn of spin. */
-export function batonFlight(from: Vec, to: Vec, rise: number): { frames: Keyframe[]; ms: number } {
-  const { vx, vy, T } = solveThrow(from, to, rise);
-  const frames: Keyframe[] = [];
-  const steps = Math.max(2, Math.ceil(T / DT));
-  for (let i = 0; i <= steps; i++) {
-    const t = (i / steps) * T;
-    const p = projectileAt(from, { x: vx, y: vy }, t);
-    // One full turn over the flight, so it lands the way up it left.
-    frames.push({ transform: `translate(${(p.x - to.x).toFixed(1)}px, ${(p.y - to.y).toFixed(1)}px) rotate(${((360 * t) / T).toFixed(1)}deg)` });
+/** The piece on the seat it lands on, Coulomb coefficient: friction is what stops its spin. */
+const SEAT_MU = 0.4;
+
+export type BatonFlight = { frames: Keyframe[]; ms: number; landMs: number; vx: number; vy: number; T: number; landSpeed: number };
+
+/**
+ * One baton flight: frames relative to the landing point. It turns once in all, the way up it left: free in the
+ * air at one angular velocity w, then spun down on the seat by friction alone. A flat piece of half-size `half`
+ * under uniform pressure has alpha = 4*mu*g/(3*half), so w*T + w²/(2 alpha) = 360 deg fixes w.
+ * `vy0` (px/s) starts a retarget at the old flight's vertical velocity, so it never hops.
+ */
+export function batonFlight(from: Vec, to: Vec, rise: number, { vy0, half = 12 }: { vy0?: number; half?: number } = {}): BatonFlight {
+  let { vx, vy, T } = solveThrow(from, to, rise);
+  const dy = to.y - from.y;
+  const disc = vy0 === undefined ? -1 : vy0 * vy0 + 2 * GRAVITY * dy;
+  if (vy0 !== undefined && disc >= 0) {
+    const t = (-vy0 + Math.sqrt(disc)) / GRAVITY;
+    if (t > 0.1) ({ vx, vy, T } = { vx: (to.x - from.x) / t, vy: vy0, T: t });
   }
-  return { frames, ms: T * 1000 };
+  const alpha = (4 * SEAT_MU * GRAVITY) / (3 * half) * (180 / Math.PI); // deg/s²
+  const w = alpha * (-T + Math.sqrt(T * T + (2 * 360) / alpha)); // deg/s
+  const settle = w / alpha;
+  const frames: Keyframe[] = [];
+  const steps = Math.max(2, Math.ceil((T + settle) / DT));
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * (T + settle);
+    const p = projectileAt(from, { x: vx, y: vy }, Math.min(t, T));
+    const s = Math.max(0, t - T);
+    const ang = w * Math.min(t, T) + w * s - (alpha * s * s) / 2;
+    frames.push({ transform: `translate(${(p.x - to.x).toFixed(1)}px, ${(p.y - to.y).toFixed(1)}px) rotate(${ang.toFixed(1)}deg)`, offset: t / (T + settle) });
+  }
+  return { frames, ms: (T + settle) * 1000, landMs: T * 1000, vx, vy, T, landSpeed: Math.hypot(vx, vy + GRAVITY * T) };
 }
 
 /**

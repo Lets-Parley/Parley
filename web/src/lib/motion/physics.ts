@@ -23,14 +23,15 @@ export type Bounds = { box: Size; viewport: Size; offset: Vec };
 
 /** The fixed timestep the arcs are sampled at, matching a 60Hz frame. */
 const SAMPLE_S = 0.016;
-/** How long the emoji spends dissolving as it travels off, at the very end. */
-const FADE_MS = 180;
 /** How much of the normal component survives the bounce off the avatar. */
 const RESTITUTION = 0.45;
-/** How much of the scrape along the disc is lost to it. */
+/** Coulomb friction between the emoji and the disc: the scrape grips up to this share of the normal impulse. */
 const FRICTION = 0.2;
-/** A tumbling emoji is cut loose after this long even if it is somehow still on screen. */
-const FALL_CAP_MS = 900;
+/** How long a launched seat that never leaves spends dissolving, at its cap. */
+const FADE_MS = 180;
+/** Safety bound only: a bounce under gravity always leaves the viewport long before this. */
+const FALL_CAP_MS = 5000;
+const DEG = 180 / Math.PI;
 
 export function projectileAt(p0: Vec, v: Vec, t: number): Vec {
   return { x: p0.x + v.x * t, y: p0.y + v.y * t + 0.5 * GRAVITY * t * t };
@@ -85,39 +86,61 @@ export function bounceOff({
   v,
   center,
   spin,
+  radius,
 }: {
   hit: Vec;
   v: Vec;
   center: Vec;
+  /** deg/s, clockwise on screen. */
   spin: number;
+  /** The emoji's own radius, px: a solid disc, I = m r²/2. */
+  radius: number;
 }): { velocity: Vec; spin: number } {
   // The contact normal points out of the disc, so a glancing blow and a
   // head-on one part ways here rather than sharing one scripted recoil.
   const span = Math.hypot(hit.x - center.x, hit.y - center.y) || 1;
   const n = { x: (hit.x - center.x) / span, y: (hit.y - center.y) / span };
   const vn = v.x * n.x + v.y * n.y;
-  const tang = { x: v.x - vn * n.x, y: v.y - vn * n.y };
+  // Slip of the emoji's contact point (at -r n) along t = n rotated a quarter turn.
+  const t = { x: -n.y, y: n.x };
+  const w = spin / DEG;
+  const slip = v.x * t.x + v.y * t.y - w * radius;
+  // The friction impulse (per mass) that would end the slip on a solid disc is slip/3
+  // (1/m + r²/I = 3/m); Coulomb caps it at FRICTION times the normal impulse, (1 + e)|vn|.
+  const cap = FRICTION * (1 + RESTITUTION) * Math.max(0, -vn);
+  const jt = -Math.max(-cap, Math.min(cap, slip / 3));
   return {
     velocity: {
-      x: tang.x * (1 - FRICTION) - vn * n.x * RESTITUTION,
-      y: tang.y * (1 - FRICTION) - vn * n.y * RESTITUTION,
+      x: v.x - vn * n.x * (1 + RESTITUTION) + jt * t.x,
+      y: v.y - vn * n.y * (1 + RESTITUTION) + jt * t.y,
     },
-    // Tangential scrape is what actually changes the tumble.
-    spin: spin * 0.6 + Math.hypot(tang.x, tang.y) * 0.35 * Math.sign(tang.x || 1),
+    // Torque of that impulse about the emoji's middle: (-r n) x (jt t) / (r²/2).
+    spin: (w - (2 * jt) / radius) * DEG,
   };
+}
+
+/**
+ * Spin, deg/s, a kick gives a disc of `radius` hit at `hit` and sent off at `v`:
+ * the impulse's moment about the middle over a solid disc's inertia, (r x v) / (R²/2).
+ * A hit on the line through the middle gives none.
+ */
+export function kickSpin(hit: Vec, center: Vec, v: Vec, radius: number): number {
+  const rx = hit.x - center.x, ry = hit.y - center.y;
+  return ((rx * v.y - ry * v.x) / ((radius * radius) / 2)) * DEG;
 }
 
 /**
  * A whole throw: the flight, the bounce off the disc, and the fall away.
  *
  * Nothing is ever held still and dissolved — every frame from release to the
- * last one comes out of the same closed form, and the fade only runs while the
- * emoji is already traveling off the edge.
+ * last one comes out of the same closed form, and it is opaque until the
+ * first frame it is wholly off screen.
  */
 export function simulateThrow({
   p0,
   center,
   hitRadius,
+  radius,
   rise,
   spin,
   bounds,
@@ -125,16 +148,20 @@ export function simulateThrow({
   p0: Vec;
   center: Vec;
   hitRadius: number;
+  /** The emoji's own radius, px. */
+  radius: number;
   rise: number;
   spin: number;
   bounds: Bounds;
-}): { frames: Frame[]; durationMs: number; impactMs: number } {
+}): { frames: Frame[]; durationMs: number; impactMs: number; impactSpeed: number } {
   const { vx, vy, T } = solveThrow(p0, center, rise);
   const v0 = { x: vx, y: vy };
   const tHit = solveContact(p0, v0, center, hitRadius, T);
   const hit = projectileAt(p0, v0, tHit);
   const vHit = { x: v0.x, y: v0.y + GRAVITY * tHit };
-  const { velocity: vBounce, spin: spinAfter } = bounceOff({ hit, v: vHit, center, spin });
+  const { velocity: vBounce, spin: spinAfter } = bounceOff({ hit, v: vHit, center, spin, radius });
+  // Closing speed along the contact normal, px/s: what the struck avatar feels.
+  const impactSpeed = Math.abs(((hit.x - center.x) * vHit.x + (hit.y - center.y) * vHit.y) / (Math.hypot(hit.x - center.x, hit.y - center.y) || 1));
 
   // The fall ends when the emoji is actually gone, not on a guessed duration.
   const gone = offScreenTest(bounds);
@@ -170,13 +197,10 @@ export function simulateThrow({
   for (let t = 0; t < tHit; t += SAMPLE_S) push(t, projectileAt(p0, v0, t), spin * t, 1);
   push(tHit, hit, spin * tHit, 1);
 
-  const fadeFrom = Math.max(0, tFall - FADE_MS / 1000);
-  for (let t = SAMPLE_S; t < tFall; t += SAMPLE_S) {
-    const opacity = t <= fadeFrom ? 1 : Math.max(0, 1 - (t - fadeFrom) / (tFall - fadeFrom));
-    push(tHit + t, projectileAt(hit, vBounce, t), spin * tHit + spinAfter * t, opacity);
-  }
+  // Fully opaque until the first frame it is wholly off screen: it leaves, it never dissolves in view.
+  for (let t = SAMPLE_S; t < tFall; t += SAMPLE_S) push(tHit + t, projectileAt(hit, vBounce, t), spin * tHit + spinAfter * t, 1);
   push(tHit + tFall, projectileAt(hit, vBounce, tFall), spin * tHit + spinAfter * tFall, 0);
-  return { frames, durationMs, impactMs };
+  return { frames, durationMs, impactMs, impactSpeed };
 }
 
 /**

@@ -3,6 +3,7 @@ import {
   dropBounce,
   simulateLaunch,
   simulateThrow,
+  kickSpin,
   swingBoot,
   type BootSwing,
   type Bounds,
@@ -190,9 +191,13 @@ export type PlannedThrow = {
   delayMs: number;
   durationMs: number;
   impactMs: number;
+  /** Closing speed at the avatar, px/s. */
+  impactSpeed: number;
 };
 
-export type PileOnPlan = { throws: PlannedThrow[]; impactMs: number; endMs: number };
+/** The struck avatar's squash at one emoji's impact, scaled by that emoji's closing speed. */
+export type PileOnReaction = { atMs: number; speed: number };
+export type PileOnPlan = { throws: PlannedThrow[]; reactions: PileOnReaction[]; impactMs: number; endMs: number };
 
 /**
  * Deterministic stand-in for Math.random, keyed by (thrower, axis).
@@ -262,6 +267,7 @@ export function planPileOn(
       p0,
       center: target.center,
       hitRadius: target.radius + emojiRadius,
+      radius: emojiRadius,
       rise,
       spin,
       bounds,
@@ -298,6 +304,7 @@ export function planPileOn(
     impactMs: throws.reduce((m, t) => Math.min(m, t.delayMs + t.impactMs), Infinity),
     endMs: throws.reduce((m, t) => Math.max(m, t.delayMs + t.durationMs), 0),
     throws,
+    reactions: throws.map((t) => ({ atMs: t.delayMs + t.impactMs, speed: t.impactSpeed })),
   };
 }
 
@@ -454,7 +461,13 @@ export function planKick({ avatar, seat, bootRadius, bounds }: KickGeometry): Ki
   // The seat inherits the boot's tangential speed at contact, which is why it
   // always leaves up-and-left. Nothing here is a chosen vector.
   const velocity = { x: boot.velocity.x * KICK_TRANSFER, y: boot.velocity.y * KICK_TRANSFER };
-  const spin = (velocity.x / 40) * -1;
+  // Spin from where the boot met the disc: the contact point on the avatar's rim, toward the boot.
+  const toBoot = Math.hypot(boot.hit.x - avatar.center.x, boot.hit.y - avatar.center.y) || 1;
+  const contact = {
+    x: avatar.center.x + ((boot.hit.x - avatar.center.x) / toBoot) * avatar.radius,
+    y: avatar.center.y + ((boot.hit.y - avatar.center.y) / toBoot) * avatar.radius,
+  };
+  const spin = kickSpin(contact, avatar.center, velocity, avatar.radius);
   const launch = simulateLaunch({ p0: { x: seat.x, y: seat.y }, v: velocity, bounds, spin });
   const impactMs = boot.impactMs;
   const exitMs = impactMs + launch.exitMs;

@@ -26,6 +26,8 @@ export const THROW_MS = 620;
 const THROW_G = (WORLD_G * cardThrowScale(THROW_ARC_PX, THROW_MS)) / 1e6;
 const RETARGET_MIN_MS = 200;
 const THROW_SPIN_DEG = 36;
+/** Card on felt, Coulomb coefficient: what stops a landed card's spin. */
+const FELT_MU = 0.4;
 const THROW_SAMPLES = 30;
 /** Above the seats and cards it lands on; restored after landing. */
 const THROW_Z = "10";
@@ -84,12 +86,22 @@ function raise(el: HTMLElement): () => void {
   };
 }
 
+/** Each thrown element's last landing speed, px/s, for a caller that squashes the target itself (land: false). */
+export const landingSpeed = new WeakMap<Element, number>();
+
 /** The live flight per element, so a retarget can continue its vertical motion. */
 const flights = new WeakMap<HTMLElement, { t0: number; dy: number; arc: number; ms: number }>();
 
-/** Compress along the hit axis, then rebound on a damped spring to rest. */
-export async function squash(el: Element, { amount = 0.14, reduced = motionReduced() }: MotionOptions & { amount?: number } = {}): Promise<MotionStatus> {
+/** Squash on first contact: amount from the impact speed, px per 60Hz frame. The emote throws' model, shared. */
+export const squashFor = (speed: number) => Math.max(0.06, Math.min(0.17, speed * 0.012));
+
+/**
+ * Compress along the hit axis, then rebound on a damped spring to rest.
+ * `speed` (px/s, the closing speed) sets the amount through `squashFor`; `amount` is for UI feedback with no impact.
+ */
+export async function squash(el: Element, { amount = 0.14, speed, reduced = motionReduced() }: MotionOptions & { amount?: number; speed?: number } = {}): Promise<MotionStatus> {
   cancelMotion(el, "squash");
+  if (speed !== undefined) amount = squashFor(speed / 60);
   // springSamples runs 0 -> 1, so 1 - x is the displacement from rest.
   const frames = reduced
     ? [{ transform: "none" }]
@@ -140,7 +152,7 @@ export async function throwTo(
   const dy = to.y - from.y;
   const dir = dx < 0 ? -1 : 1;
   const rot0 = Number.isFinite(angle) ? angle : (Math.random() * 6 - 3) * dir;
-  const spin = endRotate === undefined ? THROW_SPIN_DEG * dir : endRotate - rot0;
+  const turn = endRotate === undefined ? THROW_SPIN_DEG * dir : endRotate - rot0;
   let ms = THROW_MS;
   if (prev && !reduced) {
     // Start at the old flight's vertical velocity, vy = (dy - 4*arc*(1 - 2u)) / T, so a retarget never hops,
@@ -151,11 +163,20 @@ export async function throwTo(
     if (disc >= 0) ms = Math.max(RETARGET_MIN_MS, (-vy + Math.sqrt(disc)) / THROW_G);
     arc = Math.max(0, (dy - vy * ms) / 4);
   }
+  // Landed flat, the card's spin is stopped by felt friction alone: uniform pressure under a plate of
+  // half-size a gives a torque of mu*m*g*(2a/3) on I = m*a²/2, so alpha = 4*mu*g/(3a). The flight's
+  // angular velocity w is chosen so flight plus slide-out turns exactly `turn`: w*T + w²/(2 alpha).
+  // An element with no layout (no width) has nothing to slide on: it lands at its angle.
+  const half = (el.offsetWidth || 0) / 2;
+  const alpha = half > 0 ? ((4 * FELT_MU * THROW_G) / (3 * half)) * (180 / Math.PI) : Infinity; // deg/ms²
+  const w = half > 0 ? Math.sign(turn) * alpha * (-ms + Math.sqrt(ms * ms + (2 * Math.abs(turn)) / alpha)) : turn / ms; // deg/ms
+  const settleMs = Math.abs(w) / alpha;
+  const spin = w * ms;
   const at = (u: number) => ({
     translate: `${+(sx + dx * u).toFixed(2)}px ${+(sy + dy * u - 4 * arc * u * (1 - u)).toFixed(2)}px`,
     rotate: `${+(rot0 + spin * u).toFixed(2)}deg`,
   });
-  const end = at(1);
+  const end = { ...at(1), rotate: `${+(rot0 + turn).toFixed(2)}deg` };
   const restore = raise(el);
 
   const frames = reduced ? [end] : Array.from({ length: THROW_SAMPLES + 1 }, (_, i) => ({ ...at(i / THROW_SAMPLES), offset: i / THROW_SAMPLES }));
@@ -168,9 +189,24 @@ export async function throwTo(
     restore();
     return status;
   }
-  Object.assign(el.style, end);
   run?.anim.cancel();
-  const landed = land && !reduced ? await squash(target, { reduced }) : "finished";
+  // Spin-out on the felt: constant angular deceleration from w to rest, in contact only.
+  const n = Math.max(2, Math.ceil(settleMs / 16));
+  const slide = reduced || settleMs < 1 ? null : track(el, "throw", Array.from({ length: n + 1 }, (_, i) => {
+    const t = (i / n) * settleMs;
+    return { rotate: `${+(rot0 + spin + w * t - (Math.sign(w) * alpha * t * t) / 2).toFixed(2)}deg`, offset: i / n };
+  }), { duration: settleMs, easing: "linear", fill: "forwards" });
+  Object.assign(el.style, { translate: end.translate, rotate: slide ? at(1).rotate : end.rotate });
+  // The landing speed, (dy + 4*arc)/T px/ms, is what the target feels.
+  const hitSpeed = Math.abs((dy + 4 * arc) / ms) * 1000;
+  landingSpeed.set(el, hitSpeed);
+  const [landed, slid] = await Promise.all([land && !reduced ? squash(target, { reduced, speed: hitSpeed }) : Promise.resolve("finished" as const), slide ? slide.status : Promise.resolve("finished" as const)]);
+  if (slid === "cancelled") {
+    restore();
+    return slid;
+  }
+  el.style.rotate = end.rotate;
+  slide?.anim.cancel();
   restore();
   return landed;
 }
