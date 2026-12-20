@@ -1690,7 +1690,11 @@ const exitDrop = (w: "phone" | "w1440"): Story => ({
   render: (args) => <EndsSoon {...args} />,
   // Wait out the drop: the focus check then reads the ended room, not the inert falling one.
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(within(canvasElement).getByRole("heading", { name: "This room has ended" })).toBeTruthy(), { timeout: 5000 });
+    // The poker summary replaces the room; the hand leaves once the last piece has landed.
+    await waitFor(() => {
+      within(canvasElement).getByRole("heading", { name: "Who was here" });
+      if (canvasElement.querySelector("[data-poker-hand]")) throw new Error("the hand is still on screen");
+    }, { timeout: 5000 });
   },
 });
 
