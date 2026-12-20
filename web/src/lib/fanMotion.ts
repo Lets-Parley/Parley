@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
-import { sampleSpring } from "./motion/spring";
+import { SPRING_FRAME_MS, springSamples, type SpringTuning } from "./motion/spring";
 import { GRAVITY } from "./motion/world";
+
+// The sampler moved to lib/motion/spring; re-exported for existing callers.
+export { springDurationMs, springEasing, springSamples, type SpringTuning } from "./motion/spring";
 
 const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
 const CAPTION_MS = 320;
@@ -12,46 +15,11 @@ export const ESTIMATE_DROP_PX = 34;
 const ESTIMATE_TILT_DEG = -7;
 
 export type LayoutBox = { left: number; top: number; width: number; height: number };
-export type SpringTuning = { stiffness: number; damping: number };
 
 const DEAL_SPRING: SpringTuning = { stiffness: 230, damping: 19 };
 const REFLOW_SPRING: SpringTuning = { stiffness: 320, damping: 32 };
 const MARKER_SPRING: SpringTuning = { stiffness: 250, damping: 21 };
 const STAMP_SPRING: SpringTuning = { stiffness: 520, damping: 20 };
-const SPRING_FRAME_MS = 1000 / 60;
-const SPRING_MAX_FRAMES = 84;
-const SPRING_SUBSTEPS = 4;
-
-const sampledSprings = new Map<string, number[]>();
-
-export function springSamples(tuning: SpringTuning): number[] {
-  const cacheKey = `${tuning.stiffness}/${tuning.damping}`;
-  const cached = sampledSprings.get(cacheKey);
-  if (cached) return cached;
-  const samples = sampleSpring({
-    ...tuning,
-    from: 1,
-    velocity: 0,
-    dt: SPRING_FRAME_MS / 1000,
-    substeps: SPRING_SUBSTEPS,
-    eps: { x: 0.002, v: 0.03 },
-    cap: SPRING_MAX_FRAMES,
-    keepSettled: false,
-  }).map((d) => 1 - d);
-  sampledSprings.set(cacheKey, samples);
-  return samples;
-}
-
-/** The spring as a CSS `linear()` easing over `springDurationMs(tuning)`; it overshoots 1 and settles. */
-export function springEasing(tuning: SpringTuning): string {
-  return `linear(${springSamples(tuning).map((x) => +x.toFixed(4)).join(", ")})`;
-}
-
-/** How long the sampled spring takes to settle, one frame per sample. */
-export function springDurationMs(tuning: SpringTuning): number {
-  return (springSamples(tuning).length - 1) * SPRING_FRAME_MS;
-}
-
 function animateSpring(
   element: Element,
   tuning: SpringTuning,

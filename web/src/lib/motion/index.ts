@@ -69,5 +69,7 @@ export {
   weedAtRest,
   weedRadius,
 } from "./tumbleweed";
+export { SPRING_FRAME_MS, sampleSpring, springDurationMs, springEasing, springSamples } from "./spring";
+export type { SpringSpec, SpringTuning } from "./spring";
 export { SINK_DT, makeSink, maxSink, sinkAtRest, sinkDepth, sinkOffsets, sinkRest, stepSink } from "./gravity";
 export { FRAME_MS, FRICTION_EASE, batonFlight, fallFrames, riseFrames, slideMs, slideOff, slideIn, springKick, springSettle } from "./baton";

@@ -15,7 +15,8 @@
  *   missing. Reduced plays a 1ms animation so the promise and `finish` fire.
  */
 import { WORLD_G, cardThrowScale } from "./world";
-import { prefersReducedMotion, springDurationMs, springSamples, type SpringTuning } from "../fanMotion";
+import { prefersReducedMotion } from "../fanMotion";
+import { springDurationMs, springSamples, type SpringTuning } from "./spring";
 
 export const SQUASH_SPRING: SpringTuning = { stiffness: 700, damping: 18 };
 /** Prototype throw: 120px arc above the chord, 620ms, 36deg of spin over the flight. */

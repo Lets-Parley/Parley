@@ -115,3 +115,27 @@ the first flown disc of each scenario (read until it is flicked off):
 the mass's parabola while it spins. The pass bar is asserted on the 150 lone arrivals (`lone390()`): at least 95% upright by 1.0s, at least 95%
 settled before 66 steps (THROW_HOLD_MS), none upside down, no `spinNoTravel`. On the whole list, whose bursts,
 stacks and long flights may rest tilted (owner decision, #1505), they are reported only.
+
+## Capturing a motion story
+
+Every shared primitive has a story under `Motion/Primitives`
+(`Primitives.stories.tsx`) that plays on load. `scripts/capture-story.mjs`
+records one story as video at 390x844 and 1440x900, with the theme on the URL.
+For a before/after pair, run it against Storybook on `origin/main` and on the
+branch, same story, same theme:
+
+```sh
+cd web
+# One terminal per tree: main on 6006, the branch on 6007.
+systemd-run --user --scope -q -p MemoryMax=5G -p MemorySwapMax=0 \
+  env NODE_OPTIONS=--max-old-space-size=3072 npx storybook dev -p 6006 --ci --no-open
+# Then, for each tree:
+systemd-run --user --scope -q -p MemoryMax=5G -p MemorySwapMax=0 \
+  node scripts/capture-story.mjs http://localhost:6006 motion-primitives--kick ../captures/before dark
+systemd-run --user --scope -q -p MemoryMax=5G -p MemorySwapMax=0 \
+  node scripts/capture-story.mjs http://localhost:6007 motion-primitives--kick ../captures/after dark
+```
+
+It writes `<story-id>--<theme>--<width>.webm`. The fifth argument is the
+recording length in ms (default 4000). Story ids are the kebab-case title and
+export, as in `motion-primitives--gravity-sink`. Stop Storybook when done.

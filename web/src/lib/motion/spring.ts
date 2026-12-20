@@ -39,3 +39,40 @@ export function sampleSpring(s: SpringSpec): number[] {
   out.push(0);
   return out;
 }
+
+/** Stiffness and damping of a spring sampled at 60 fps from 0 to 1. */
+export type SpringTuning = { stiffness: number; damping: number };
+
+export const SPRING_FRAME_MS = 1000 / 60;
+const SPRING_MAX_FRAMES = 84;
+const SPRING_SUBSTEPS = 4;
+
+const sampledSprings = new Map<string, number[]>();
+
+export function springSamples(tuning: SpringTuning): number[] {
+  const cacheKey = `${tuning.stiffness}/${tuning.damping}`;
+  const cached = sampledSprings.get(cacheKey);
+  if (cached) return cached;
+  const samples = sampleSpring({
+    ...tuning,
+    from: 1,
+    velocity: 0,
+    dt: SPRING_FRAME_MS / 1000,
+    substeps: SPRING_SUBSTEPS,
+    eps: { x: 0.002, v: 0.03 },
+    cap: SPRING_MAX_FRAMES,
+    keepSettled: false,
+  }).map((d) => 1 - d);
+  sampledSprings.set(cacheKey, samples);
+  return samples;
+}
+
+/** The spring as a CSS `linear()` easing over `springDurationMs(tuning)`; it overshoots 1 and settles. */
+export function springEasing(tuning: SpringTuning): string {
+  return `linear(${springSamples(tuning).map((x) => +x.toFixed(4)).join(", ")})`;
+}
+
+/** How long the sampled spring takes to settle, one frame per sample. */
+export function springDurationMs(tuning: SpringTuning): number {
+  return (springSamples(tuning).length - 1) * SPRING_FRAME_MS;
+}
