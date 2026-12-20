@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRAVITY, SINK_PX_PER_M_PER_FELT_PX, TABLE_RESTITUTION, VOTE_BARS_GRAVITY, WORLD_G, CLOSED_FORM_PX_PER_M, THROWS_PX_PER_M, VOTE_BARS_PX_PER_M, TUMBLEWEED_PX_PER_M_PER_R, cardThrowScale } from "./world";
+import { GRAVITY, TABLE_RESTITUTION, VOTE_BARS_GRAVITY, WORLD_G, CLOSED_FORM_PX_PER_M, THROWS_PX_PER_M, VOTE_BARS_PX_PER_M, TUMBLEWEED_PX_PER_M_PER_R, cardThrowScale } from "./world";
 import { THROW_G } from "./throw";
 import { THROW_ARC_PX, THROW_MS } from "./impact";
 import { makeWeed } from "./tumbleweed";
@@ -33,7 +33,4 @@ describe("one restitution for everything that lands on the table", () => {
     expect(fallFrames(100)).toEqual(fallFrames(100, 4200, 0.35));
   });
 
-  it("gives the gravity cards 1355.36 px/s² on an 860 px felt", () => {
-    expect(WORLD_G * SINK_PX_PER_M_PER_FELT_PX * 860).toBeCloseTo(1355.36, 9);
-  });
 });

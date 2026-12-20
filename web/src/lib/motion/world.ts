@@ -18,13 +18,6 @@ export const VOTE_BARS_PX_PER_M = 525;
 export const TUMBLEWEED_PX_PER_M_PER_R = 4.125;
 
 /**
- * Gravity cards, per px of felt width: 1.576 px/s² per px, 1355 px/s² at an
- * 860 px felt. Picked so the top card's weight sits on the felt at exactly its
- * shipped depth (the felt carries none of it); lighter cards get support.
- */
-export const SINK_PX_PER_M_PER_FELT_PX = 0.197;
-
-/**
  * How much of its speed anything falling onto the table keeps when it lands:
  * seats dropping in (`DROP_RESTITUTION`, the `seat-drop` keyframe stops),
  * `fallFrames` and the vote-bar discs.
