@@ -364,31 +364,65 @@ describe("programmatic focus targets", () => {
 const block = (name: string) => css.match(new RegExp(`@keyframes ${name} \\{[\\s\\S]*?\\n\\}`))?.[0] ?? "";
 const squash = (s: string) => s.replace(/\s+/g, " ");
 
-describe("card wobble keyframes", () => {
-  it("swings the question mark through an impulse start and three decaying half-swings", () => {
-    const k = squash(block("card-wobble-question"));
-    for (const stop of [
-      "0% { transform: rotate(var(--rot,0deg)); animation-timing-function: cubic-bezier(.61,1,.88,1) }",
-      "13.21% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,7deg))); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "46.54% { transform: rotate(calc(var(--rot,0deg) - var(--wobble,7deg)*0.346)); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "79.88% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,7deg)*0.12)); animation-timing-function: cubic-bezier(.12,0,.39,0) }",
-      "100% { transform: rotate(var(--rot,0deg)) }",
-    ]) expect(k).toContain(stop);
+// The reveal's rotations (#1533): no angle springs. A card's angle moves one
+// way and stops; it reverses at most once, and only where it strikes something.
+const stops = (name: string) =>
+  [...block(name).matchAll(/([\d.]+)%\s*\{([^}]*)\}/g)].map(([, at, body]) => ({ at: Number(at), body }));
+/** Rotation offset at each stop that sets one, in degrees: rotate() past --rot, or rotateY(). */
+const angles = (name: string, fn: "rotate" | "rotateY") =>
+  stops(name).flatMap(({ at, body }) => {
+    const m = body.match(fn === "rotate" ? /rotate\((?:calc\(var\(--rot,\s*0deg\)\s*([+-])\s*([\d.]+)deg\)|(-?[\d.]+)deg|var\(--rot,\s*0deg\))\)/ : /rotateY\((-?[\d.]+)deg\)/);
+    if (!m) return [];
+    const v = fn === "rotateY" ? Number(m[1]) : m[3] !== undefined ? Number(m[3]) : m[1] ? Number(m[1] + m[2]) : 0;
+    return [{ at, v }];
+  });
+const reversals = (a: { v: number }[]) => {
+  const d = a.slice(1).map((p, i) => Math.sign(p.v - a[i].v)).filter(Boolean);
+  return d.slice(1).filter((x, i) => x !== d[i]).length;
+};
+
+describe("reveal rotations", () => {
+  it("has no wobble about a landed card's angle", () => {
+    expect(css).not.toMatch(/@keyframes card-wobble/);
   });
 
-  it("gives the coffee a slower, heavier two-swing settle", () => {
-    const k = squash(block("card-wobble-coffee"));
-    for (const stop of [
-      "0% { transform: rotate(var(--rot,0deg)); animation-timing-function: cubic-bezier(.61,1,.88,1) }",
-      "14.29% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,3.5deg))); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "57.14% { transform: rotate(calc(var(--rot,0deg) - var(--wobble,3.5deg)*0.163)); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "100% { transform: rotate(var(--rot,0deg)) }",
-    ]) expect(k).toContain(stop);
+  it("never reverses a rotation in the deal, the flip or the high-five", () => {
+    for (const name of ["deal-in", "flip-in", "card-turn-out", "card-turn-in", "highfive-right", "highfive-left", "highfive-solo"]) {
+      for (const fn of ["rotate", "rotateY"] as const) expect(reversals(angles(name, fn)), `${name} ${fn}`).toBe(0);
+    }
   });
 
-  it("has dropped the old uniform set", () => {
-    expect(css).not.toMatch(/@keyframes card-wobble \{/);
-    expect(css).not.toContain("20%  { transform: rotate(calc(var(--rot, 0deg) + var(--wobble");
+  it("does not tilt a high-five seat with nothing to turn it", () => {
+    for (const name of ["highfive-right", "highfive-left", "highfive-solo"]) expect(block(name)).not.toMatch(/rotate/);
+  });
+
+  // Skids to rest under constant friction from 14deg under its angle:
+  // offset = -14 (1-u)^2 at u = 0, .2, .4, .6, .8, 1.
+  it("deals a card that skids to its angle, its spin slowing every step", () => {
+    const a = angles("deal-in", "rotate");
+    expect(a).toEqual([
+      { at: 0, v: -14 }, { at: 20, v: -8.96 }, { at: 40, v: -5.04 }, { at: 60, v: -2.24 }, { at: 80, v: -0.56 }, { at: 100, v: 0 },
+    ]);
+    // Angle covered per 20% step: 5.04, 3.92, 2.8, 1.68, 0.56. |omega| only falls.
+    const w = a.slice(1).map((p, i) => Math.abs(p.v - a[i].v));
+    for (let i = 1; i < w.length; i++) expect(w[i]).toBeLessThan(w[i - 1]);
+    expect(block("deal-in")).not.toMatch(/cubic-bezier/);
+  });
+
+  // Back rises to the balance point slowing (90 (1-(1-u)^2)); the face falls
+  // from it speeding up (-90 (1-u^2)) and lands flat, never past it.
+  it("turns a card over through its balance point without overshooting flat", () => {
+    expect(angles("card-turn-out", "rotateY").map((p) => p.v)).toEqual([0, 39.375, 67.5, 84.375, 90]);
+    expect(angles("card-turn-in", "rotateY").map((p) => p.v)).toEqual([-90, -84.375, -67.5, -39.375, 0]);
+    expect(angles("flip-in", "rotateY").map((p) => p.v)).toEqual([90, 84.375, 67.5, 39.375, 0]);
+    for (const name of ["card-turn-out", "card-turn-in", "flip-in"]) expect(block(name)).not.toMatch(/cubic-bezier/);
+  });
+
+  // y = up*u + fall*u^2: a parabola in time, fall = g T^2 / 2 set per bit.
+  it("throws confetti on a parabola", () => {
+    const k = squash(block("highfive-confetti"));
+    expect(k).toContain("50% { transform: translate(calc(var(--dx) * 0.5), calc(var(--up) * 0.5 + var(--fall) * 0.25)) rotate(calc(var(--spin) * 0.5)) }");
+    expect(k).toContain("100% { transform: translate(var(--dx), calc(var(--up) + var(--fall))) rotate(var(--spin)); opacity: 0 }");
   });
 
   it("still cancels every animation under reduced motion", () => {
@@ -543,4 +577,22 @@ describe("tabletop scope", () => {
 it("font-mono resolves to Geist Mono", () => {
   expect(css).toMatch(/--font-mono: "Geist Mono Variable", ui-monospace, monospace;/);
   expect(css).not.toMatch(/JetBrains/);
+});
+
+describe("spring samplers", () => {
+  // A spring drives translation or scale; it never turns anything (#1533).
+  it("feed no rotation anywhere in the app", () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) && !/\.(test|stories)\./.test(e.name) ? [path.join(dir, e.name)] : []);
+    const offenders = walk(path.join(__dirname)).flatMap((file) => {
+      const src = readFileSync(file, "utf-8");
+      return [...src.matchAll(/\b(springSamples|springSettle|springKick|animateSpring)\(/g)].flatMap((m) => {
+        // The call's statement, up to the end of the line that closes it.
+        const tail = src.slice(m.index!, src.indexOf(";\n", m.index!));
+        return /rotate/.test(tail) ? [`${path.relative(__dirname, file)}: ${m[1]}`] : [];
+      });
+    });
+    expect(offenders).toEqual([]);
+  });
 });

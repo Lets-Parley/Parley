@@ -22,7 +22,6 @@ import {
   cardFlipMs,
   CARD_FLIP_MS,
   CARD_HOP_MS,
-  CARD_WOBBLE_MS,
   FLIP_STAGGER_MS,
   CARD_DEAL_MS,
   DEAL_STAGGER_MS,
@@ -110,13 +109,6 @@ describe("beats", () => {
     expect(revealSettledAt(1)).toBe(780);
     expect(revealSettledAt(6)).toBe(1184);
     expect(revealSettledAt(0)).toBe(revealSettledAt(1));
-  });
-
-  it("keeps the wobble exactly as long as the hop, so nothing downstream slips", () => {
-    expect(CARD_WOBBLE_MS).toBe(420);
-    expect(CARD_WOBBLE_MS).toBe(CARD_HOP_MS);
-    expect(revealSettledAt(3)).toBe(885);
-    expect(resultStampsAt(3)).toBe(495);
   });
 
   it("lands every card face-up before the result stamps in", () => {

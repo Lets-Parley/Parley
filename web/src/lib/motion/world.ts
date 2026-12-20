@@ -27,5 +27,9 @@ export const TABLE_RESTITUTION = 0.35;
 /** The scale at which a card thrown `arcPx` above the chord in `ms` falls under WORLD_G. */
 export const cardThrowScale = (arcPx: number, ms: number) => (8 * arcPx * 1e6) / (ms * ms) / WORLD_G;
 
+/** High-five confetti thrown from the burst: 850 px/s². */
+export const CONFETTI_PX_PER_M = 106.25;
+
 export const GRAVITY = WORLD_G * CLOSED_FORM_PX_PER_M;
 export const VOTE_BARS_GRAVITY = WORLD_G * VOTE_BARS_PX_PER_M;
+export const CONFETTI_GRAVITY = WORLD_G * CONFETTI_PX_PER_M;

@@ -234,49 +234,49 @@ a {
    below. A bezier imitating gravity reads as an ease; gravity in the stops
    reads as weight. */
 
-/* Dealt from the dealer's side: in from up-left, under-rotated, arriving a
-   degree past its angle and settling back the way a card skids to a stop. */
+/* Dealt from the dealer's side: in from up-left, under-rotated, skidding on
+   the felt to its angle under constant friction. Offset = (1-u)^2 of the
+   start, so its spin and slide slow every step and stop together, no overshoot. */
 @keyframes deal-in {
-  0%   { transform: translate(-26px, -14px) rotate(calc(var(--rot, 0deg) - 14deg)) scale(0.94); opacity: 0;
-         animation-timing-function: cubic-bezier(.16, 1, .3, 1) }
+  0%   { transform: translate(-26px, -14px) rotate(calc(var(--rot, 0deg) - 14deg)) scale(0.94); opacity: 0 }
+  20%  { transform: translate(-16.64px, -8.96px) rotate(calc(var(--rot, 0deg) - 8.96deg)) scale(0.9616) }
+  40%  { transform: translate(-9.36px, -5.04px) rotate(calc(var(--rot, 0deg) - 5.04deg)) scale(0.9784) }
   55%  { opacity: 1 }
-  84%  { transform: translate(0, 0) rotate(calc(var(--rot, 0deg) + 1.5deg)) scale(1); opacity: 1;
-         animation-timing-function: cubic-bezier(.33, 0, .68, 1) }
+  60%  { transform: translate(-4.16px, -2.24px) rotate(calc(var(--rot, 0deg) - 2.24deg)) scale(0.9904) }
+  80%  { transform: translate(-1.04px, -0.56px) rotate(calc(var(--rot, 0deg) - 0.56deg)) scale(0.9976) }
   100% { transform: translate(0, 0) rotate(var(--rot, 0deg)) scale(1); opacity: 1 }
 }
 
-/* The turn itself. Ease-IN to the balance point — a card tipped past vertical
-   accelerates rather than decelerating into the table — then a shallow
-   overshoot as the far edge slaps down. */
+/* The turn itself: from the balance point the card falls flat, gaining speed
+   (90 (1-u^2)), and stops on the felt. It never swings past flat. */
 @keyframes flip-in {
-  0%   { transform: rotateY(92deg) rotate(var(--rot, 0deg)) translateY(-3px);
-         animation-timing-function: cubic-bezier(.45, 0, .75, .35) }
-  62%  { transform: rotateY(34deg) rotate(var(--rot, 0deg)) translateY(-4px);
-         animation-timing-function: cubic-bezier(.2, .9, .35, 1) }
-  88%  { transform: rotateY(-4deg) rotate(var(--rot, 0deg)) translateY(0) }
+  0%   { transform: rotateY(90deg) rotate(var(--rot, 0deg)) translateY(-3px) }
+  25%  { transform: rotateY(84.375deg) rotate(var(--rot, 0deg)) translateY(-2.8125px) }
+  50%  { transform: rotateY(67.5deg) rotate(var(--rot, 0deg)) translateY(-2.25px) }
+  75%  { transform: rotateY(39.375deg) rotate(var(--rot, 0deg)) translateY(-1.3125px) }
   100% { transform: rotateY(0deg) rotate(var(--rot, 0deg)) translateY(0) }
 }
 
-/* A seat's card turned over at the reveal, as one motion in two halves:
-   the back starts from rest and leaves the table edge-on at 0.9deg/ms
-   (90deg in 100ms, end slope 1); the face takes the edge at the same speed
-   (94deg in 150ms, entry slope .359/.25 = 1.436, so 94 * 1.436 / 150 = 0.9),
-   swings 4deg past flat as it lands, and settles. 300ms in all, so the beat
-   sheet's CARD_FLIP_MS still holds. */
+/* A seat's card turned over at the reveal, as one motion in two halves: the
+   back is flicked up and slows to the balance point (90 (1-(1-u)^2)); the
+   face falls from it, gaining speed (-90 (1-u^2)), and stops flat on the felt.
+   Both halves are at rest on the edge, so the hand-off is seamless. */
 @keyframes fade-out { to { opacity: 0 } }
 @keyframes hand-leave { to { opacity: 0; transform: translateY(24px) } }
 /* A phone's hand carries the verdict, the lead, as it goes: it drops out of view without a fade, the edge at full strength (#1325). */
 @keyframes hand-drop { to { transform: translateY(100%) } }
 @keyframes card-turn-out {
-  0%   { transform: rotateY(0deg) rotate(var(--rot, 0deg)) translateY(0);
-         animation-timing-function: cubic-bezier(.4, 0, .6, .6) }
+  0%   { transform: rotateY(0deg) rotate(var(--rot, 0deg)) translateY(0) }
+  25%  { transform: rotateY(39.375deg) rotate(var(--rot, 0deg)) translateY(-1.3125px) }
+  50%  { transform: rotateY(67.5deg) rotate(var(--rot, 0deg)) translateY(-2.25px) }
+  75%  { transform: rotateY(84.375deg) rotate(var(--rot, 0deg)) translateY(-2.8125px) }
   100% { transform: rotateY(90deg) rotate(var(--rot, 0deg)) translateY(-3px) }
 }
 @keyframes card-turn-in {
-  0%   { transform: rotateY(-90deg) rotate(var(--rot, 0deg)) translateY(-3px);
-         animation-timing-function: cubic-bezier(.25, .359, .6, 1) }
-  75%  { transform: rotateY(4deg) rotate(var(--rot, 0deg)) translateY(0);
-         animation-timing-function: cubic-bezier(.45, 0, .55, 1) }
+  0%   { transform: rotateY(-90deg) rotate(var(--rot, 0deg)) translateY(-3px) }
+  25%  { transform: rotateY(-84.375deg) rotate(var(--rot, 0deg)) translateY(-2.8125px) }
+  50%  { transform: rotateY(-67.5deg) rotate(var(--rot, 0deg)) translateY(-2.25px) }
+  75%  { transform: rotateY(-39.375deg) rotate(var(--rot, 0deg)) translateY(-1.3125px) }
   100% { transform: rotateY(0deg) rotate(var(--rot, 0deg)) translateY(0) }
 }
 
@@ -292,68 +292,58 @@ a {
   87%    { transform: rotate(var(--rot, 0deg)) translateY(-1.1px) }
   100%   { transform: rotate(var(--rot, 0deg)) translateY(0) }
 }
-/* Two impulse-driven damped springs about the resting angle, sampled at the
-   extrema of x(t) = e^(-zeta*wn*t) * sin(wd*t): zeta .32 with a 280ms period for
-   the "?", zeta .5 with a 360ms period for the coffee. The first stop eases out
-   (the card is struck, then swings), the rest ease like a sine. No fill mode:
-   outside its own window it must not hold a transform over the flip before it. */
-@keyframes card-wobble-question {
-  0%     { transform: rotate(var(--rot,0deg)); animation-timing-function: cubic-bezier(.61,1,.88,1) }
-  13.21% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,7deg))); animation-timing-function: cubic-bezier(.37,0,.63,1) }
-  46.54% { transform: rotate(calc(var(--rot,0deg) - var(--wobble,7deg)*0.346)); animation-timing-function: cubic-bezier(.37,0,.63,1) }
-  79.88% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,7deg)*0.12)); animation-timing-function: cubic-bezier(.12,0,.39,0) }
-  100%   { transform: rotate(var(--rot,0deg)) }
-}
-@keyframes card-wobble-coffee {
-  0%     { transform: rotate(var(--rot,0deg)); animation-timing-function: cubic-bezier(.61,1,.88,1) }
-  14.29% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,3.5deg))); animation-timing-function: cubic-bezier(.37,0,.63,1) }
-  57.14% { transform: rotate(calc(var(--rot,0deg) - var(--wobble,3.5deg)*0.163)); animation-timing-function: cubic-bezier(.37,0,.63,1) }
-  100%   { transform: rotate(var(--rot,0deg)) }
-}
 /* The lean reaches var(--hf-x, ±17px) / var(--hf-y, 0px): in the wrapped
    ranks a partner sits beside you and the 17px default is the reach. On the
    ring the table measures each pair and sets the vector toward the partner's
    real position, so the two meet at the burst rather than hopping in place. */
 @keyframes highfive-right {
-  0%   { transform: translate(0,0) rotate(0deg) scale(1,1); animation-timing-function: cubic-bezier(.2,.7,.3,1) }
-  14%  { transform: translate(calc(var(--hf-x,17px) * -0.235),calc(var(--hf-y,0px) * -0.235 + 6px)) rotate(-5deg) scale(1.06,0.9); animation-timing-function: cubic-bezier(.15,.6,.45,1) }
-  32%  { transform: translate(calc(var(--hf-x,17px) * 0.235),calc(var(--hf-y,0px) * 0.235 - 16px)) rotate(4deg) scale(0.96,1.1); animation-timing-function: cubic-bezier(.2,.6,.4,1) }
-  48%  { transform: translate(calc(var(--hf-x,17px) * 1),calc(var(--hf-y,0px) * 1.0 - 26px)) rotate(16deg) scale(1.06,1.16); animation-timing-function: linear }
-  58%  { transform: translate(calc(var(--hf-x,17px) * 0.647),calc(var(--hf-y,0px) * 0.647 - 26px)) rotate(9deg) scale(1.06,1.16); animation-timing-function: cubic-bezier(.5,0,.85,.5) }
-  78%  { transform: translate(calc(var(--hf-x,17px) * 0.059),calc(var(--hf-y,0px) * 0.059 - 2px)) rotate(-2deg) scale(0.94,1.10); animation-timing-function: cubic-bezier(.6,0,.9,.4) }
-  86%  { transform: translate(0,5px) rotate(0deg) scale(1.12,0.88); animation-timing-function: cubic-bezier(.3,1.3,.6,1) }
-  100% { transform: translate(0,0) rotate(0deg) scale(1,1) }
+  0%   { transform: translate(0,0) scale(1,1); animation-timing-function: cubic-bezier(.2,.7,.3,1) }
+  14%  { transform: translate(calc(var(--hf-x,17px) * -0.235),calc(var(--hf-y,0px) * -0.235 + 6px)) scale(1.06,0.9); animation-timing-function: cubic-bezier(.15,.6,.45,1) }
+  32%  { transform: translate(calc(var(--hf-x,17px) * 0.235),calc(var(--hf-y,0px) * 0.235 - 16px)) scale(0.96,1.1); animation-timing-function: cubic-bezier(.2,.6,.4,1) }
+  48%  { transform: translate(calc(var(--hf-x,17px) * 1),calc(var(--hf-y,0px) * 1.0 - 26px)) scale(1.06,1.16); animation-timing-function: linear }
+  58%  { transform: translate(calc(var(--hf-x,17px) * 0.647),calc(var(--hf-y,0px) * 0.647 - 26px)) scale(1.06,1.16); animation-timing-function: cubic-bezier(.5,0,.85,.5) }
+  78%  { transform: translate(calc(var(--hf-x,17px) * 0.059),calc(var(--hf-y,0px) * 0.059 - 2px)) scale(0.94,1.10); animation-timing-function: cubic-bezier(.6,0,.9,.4) }
+  86%  { transform: translate(0,5px) scale(1.12,0.88); animation-timing-function: cubic-bezier(.3,1.3,.6,1) }
+  100% { transform: translate(0,0) scale(1,1) }
 }
 @keyframes highfive-left {
-  0%   { transform: translate(0,0) rotate(0deg) scale(1,1); animation-timing-function: cubic-bezier(.2,.7,.3,1) }
-  14%  { transform: translate(calc(var(--hf-x,-17px) * -0.235),calc(var(--hf-y,0px) * -0.235 + 6px)) rotate(5deg) scale(1.06,0.9); animation-timing-function: cubic-bezier(.15,.6,.45,1) }
-  32%  { transform: translate(calc(var(--hf-x,-17px) * 0.235),calc(var(--hf-y,0px) * 0.235 - 16px)) rotate(-4deg) scale(0.96,1.1); animation-timing-function: cubic-bezier(.2,.6,.4,1) }
-  48%  { transform: translate(calc(var(--hf-x,-17px) * 1),calc(var(--hf-y,0px) * 1.0 - 26px)) rotate(-16deg) scale(1.06,1.16); animation-timing-function: linear }
-  58%  { transform: translate(calc(var(--hf-x,-17px) * 0.647),calc(var(--hf-y,0px) * 0.647 - 26px)) rotate(-9deg) scale(1.06,1.16); animation-timing-function: cubic-bezier(.5,0,.85,.5) }
-  78%  { transform: translate(calc(var(--hf-x,-17px) * 0.059),calc(var(--hf-y,0px) * 0.059 - 2px)) rotate(2deg) scale(0.94,1.10); animation-timing-function: cubic-bezier(.6,0,.9,.4) }
-  86%  { transform: translate(0,5px) rotate(0deg) scale(1.12,0.88); animation-timing-function: cubic-bezier(.3,1.3,.6,1) }
-  100% { transform: translate(0,0) rotate(0deg) scale(1,1) }
+  0%   { transform: translate(0,0) scale(1,1); animation-timing-function: cubic-bezier(.2,.7,.3,1) }
+  14%  { transform: translate(calc(var(--hf-x,-17px) * -0.235),calc(var(--hf-y,0px) * -0.235 + 6px)) scale(1.06,0.9); animation-timing-function: cubic-bezier(.15,.6,.45,1) }
+  32%  { transform: translate(calc(var(--hf-x,-17px) * 0.235),calc(var(--hf-y,0px) * 0.235 - 16px)) scale(0.96,1.1); animation-timing-function: cubic-bezier(.2,.6,.4,1) }
+  48%  { transform: translate(calc(var(--hf-x,-17px) * 1),calc(var(--hf-y,0px) * 1.0 - 26px)) scale(1.06,1.16); animation-timing-function: linear }
+  58%  { transform: translate(calc(var(--hf-x,-17px) * 0.647),calc(var(--hf-y,0px) * 0.647 - 26px)) scale(1.06,1.16); animation-timing-function: cubic-bezier(.5,0,.85,.5) }
+  78%  { transform: translate(calc(var(--hf-x,-17px) * 0.059),calc(var(--hf-y,0px) * 0.059 - 2px)) scale(0.94,1.10); animation-timing-function: cubic-bezier(.6,0,.9,.4) }
+  86%  { transform: translate(0,5px) scale(1.12,0.88); animation-timing-function: cubic-bezier(.3,1.3,.6,1) }
+  100% { transform: translate(0,0) scale(1,1) }
 }
 /* Same curve family and hang time as a pair, minus the lean — an odd seat out
    still celebrates on the beat instead of reading as a different event. */
 @keyframes highfive-solo {
   0%   { transform: translateY(0) scale(1,1); animation-timing-function: cubic-bezier(.2,.7,.3,1) }
   14%  { transform: translateY(6px) scale(1.06,0.9); animation-timing-function: cubic-bezier(.15,.6,.45,1) }
-  40%  { transform: translateY(-26px) scale(1.06,1.16) rotate(-9deg); animation-timing-function: linear }
-  56%  { transform: translateY(-26px) scale(1.06,1.16) rotate(9deg); animation-timing-function: cubic-bezier(.5,0,.85,.5) }
+  40%  { transform: translateY(-26px) scale(1.06,1.16); animation-timing-function: linear }
+  56%  { transform: translateY(-26px) scale(1.06,1.16); animation-timing-function: cubic-bezier(.5,0,.85,.5) }
   78%  { transform: translateY(-2px) scale(0.94,1.10); animation-timing-function: cubic-bezier(.3,1.3,.6,1) }
   86%  { transform: translateY(5px) scale(1.12,0.88) }
   100% { transform: translateY(0) scale(1,1) }
 }
 @keyframes highfive-flash { 0% { transform: scale(0.2); opacity: 0 } 8% { transform: scale(1.5); opacity: 0.95 } 40% { transform: scale(2.1); opacity: 0 } 100% { opacity: 0 } }
-/* Ballistic, and deliberately linear: a decelerating ease on the descent
-   reads as the confetti floating upward against its own fall. */
+/* Ballistic: y = up*u + fall*u^2 sampled at tenths, linear between, so the
+   path is a parabola in time. Table sets --fall = CONFETTI_GRAVITY * T^2 / 2
+   for each bit's own T. Spin is constant: nothing touches a bit in the air. */
 @keyframes highfive-confetti {
-  0%   { transform: translate(0,0) rotate(0deg); opacity: 0 }
+  0%   { transform: translate(0, 0) rotate(0deg); opacity: 0 }
   2%   { opacity: 1 }
-  34%  { transform: translate(calc(var(--dx) * 0.6), var(--dy0)) rotate(calc(var(--spin) * 0.35)) }
-  70%  { opacity: 1 }
-  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)); opacity: 0 }
+  10%  { transform: translate(calc(var(--dx) * 0.1), calc(var(--up) * 0.1 + var(--fall) * 0.01)) rotate(calc(var(--spin) * 0.1)) }
+  20%  { transform: translate(calc(var(--dx) * 0.2), calc(var(--up) * 0.2 + var(--fall) * 0.04)) rotate(calc(var(--spin) * 0.2)) }
+  30%  { transform: translate(calc(var(--dx) * 0.3), calc(var(--up) * 0.3 + var(--fall) * 0.09)) rotate(calc(var(--spin) * 0.3)) }
+  40%  { transform: translate(calc(var(--dx) * 0.4), calc(var(--up) * 0.4 + var(--fall) * 0.16)) rotate(calc(var(--spin) * 0.4)) }
+  50%  { transform: translate(calc(var(--dx) * 0.5), calc(var(--up) * 0.5 + var(--fall) * 0.25)) rotate(calc(var(--spin) * 0.5)) }
+  60%  { transform: translate(calc(var(--dx) * 0.6), calc(var(--up) * 0.6 + var(--fall) * 0.36)) rotate(calc(var(--spin) * 0.6)) }
+  70%  { transform: translate(calc(var(--dx) * 0.7), calc(var(--up) * 0.7 + var(--fall) * 0.49)) rotate(calc(var(--spin) * 0.7)); opacity: 1 }
+  80%  { transform: translate(calc(var(--dx) * 0.8), calc(var(--up) * 0.8 + var(--fall) * 0.64)) rotate(calc(var(--spin) * 0.8)) }
+  90%  { transform: translate(calc(var(--dx) * 0.9), calc(var(--up) * 0.9 + var(--fall) * 0.81)) rotate(calc(var(--spin) * 0.9)) }
+  100% { transform: translate(var(--dx), calc(var(--up) + var(--fall))) rotate(var(--spin)); opacity: 0 }
 }
 /* A joining seat falls into its slot and takes one light bounce. Static, and
    it can be: fallT = √(2d/G) and bounceT = 2r·fallT, so the shape in

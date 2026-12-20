@@ -107,6 +107,11 @@ const CARD_EDGE_BACK = "perspective(500px) rotateY(-90deg) translateZ(14px)";
  * `reduced`, swaps behind a 1ms animation. `settle: false` skips the landing
  * squash, for a card that turns in the air and lands somewhere else.
  */
+// Exact parabolas in time, not tuned eases: the card is flicked up and slows to
+// its balance point (1-(1-t)^2), then falls flat from it gaining speed (t^2).
+const RISE_TO_EDGE = "cubic-bezier(0.3333, 0.6667, 0.6667, 1)";
+const FALL_FROM_EDGE = "cubic-bezier(0.3333, 0, 0.6667, 0.3333)";
+
 export async function flip(
   el: Element,
   { swap, delay = 0, reduced = motionReduced(), settle = true, ms = 470 }: MotionOptions & { swap: () => void; delay?: number; settle?: boolean; ms?: number },
@@ -120,7 +125,7 @@ export async function flip(
   }
   // composite "add": the turn rides on top of the card's own transform.
   const turnIn = track(el, "flip", [{ transform: CARD_IN }, { transform: CARD_EDGE }], {
-    duration: Math.round((ms * 170) / 470), delay, easing: "cubic-bezier(.55,0,1,.45)", fill: "forwards", composite: "add",
+    duration: Math.round((ms * 170) / 470), delay, easing: RISE_TO_EDGE, fill: "forwards", composite: "add",
   });
   if (!turnIn) {
     swap();
@@ -129,7 +134,7 @@ export async function flip(
   if ((await turnIn.status) === "cancelled") return "cancelled";
   swap();
   const turnOut = track(el, "flip", [{ transform: CARD_EDGE_BACK }, { transform: CARD_IN }], {
-    duration: ms - Math.round((ms * 170) / 470), easing: "cubic-bezier(.16,1,.3,1)", composite: "add",
+    duration: ms - Math.round((ms * 170) / 470), easing: FALL_FROM_EDGE, composite: "add",
   });
   turnIn.anim.cancel(); // the turn-out now holds the card; nothing stays filled
   if ((await turnOut!.status) === "cancelled") return "cancelled";

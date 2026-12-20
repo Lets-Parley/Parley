@@ -6,7 +6,7 @@ import { playArrival, playEstimateStamp, playSquaring } from "../fanMotion";
 import { FRAME_MS, batonFlight, fallFrames, riseFrames, slideIn, slideOff, springKick, springSettle } from "./baton";
 import { SINK_DT, makeSink, sinkAtRest, stepSink } from "./gravity";
 import { measureKick, measurePileOn } from "./measure";
-import { CARD_DEAL_MS, CARD_HOP_MS, CARD_WOBBLE_MS, planDropIn, planKick, planPileOn } from "./plan";
+import { CARD_DEAL_MS, CARD_HOP_MS, planDropIn, planKick, planPileOn } from "./plan";
 import { BOOT_PX, EMOJI_RADIUS, playKick, playPileOn } from "./play";
 import { sampleSpring } from "./spring";
 import { WEED_DT, bumpyGround, gusts, makeWeed, stepWeed, weedRadius } from "./tumbleweed";
@@ -88,7 +88,14 @@ function Ring({ reduced }: { reduced?: boolean }) {
     const id = setInterval(() => setTurn((t) => (t + 1) % 5), 900);
     return () => clearInterval(id);
   }, [reduced]);
-  return <div style={{ width: 120, color: "var(--tt-ink)" }}><RingMark turn={turn} seats={5} /></div>;
+  return <div data-ring="" style={{ width: 120, color: "var(--tt-card-face)" }}><style>{"[data-ring] svg{display:block;width:120px;height:120px}"}</style><RingMark turn={turn} seats={5} /></div>;
+}
+
+/** One high-five burst, remounted after Demo clears inline animations on load. */
+function BurstOnce() {
+  const [round, setRound] = useState(0);
+  useEffect(() => setRound(1), []);
+  return <Burst key={round} pair={0} beat={0} at={{ x: 0, y: 60 }} />;
 }
 
 function Demo({ p, reduced }: { p: Primitive; reduced: boolean }) {
@@ -279,9 +286,9 @@ const P = {
     run: (s) => all(s, "[data-hop]").forEach((c, i) => css(c, `card-hop ${CARD_HOP_MS}ms linear ${i * 40}ms`)),
   },
   wobble: {
-    title: "card-wobble keyframes", scene: <><Card face="?" data-wobble="question" /><Card face="☕" data-wobble="coffee" /></>,
-    text: "Impulse-driven damped swings about the resting angle: livelier for ?, heavier for coffee.",
-    run: (s) => all(s, "[data-wobble]").forEach((c) => css(c, `card-wobble-${c.dataset.wobble} ${CARD_WOBBLE_MS}ms linear`)),
+    title: "? and coffee cards landing", scene: <><Card face="?" data-wobble="question" /><Card face="☕" data-wobble="coffee" /></>,
+    text: "They land flat like any other card: nothing turns them once they are down.",
+    run: (s) => all(s, "[data-wobble]").forEach((c, i) => css(c, `card-turn-in 200ms linear ${i * 70}ms both`)),
   },
   highFive: {
     title: "high-five keyframes", scene: <><Seat name="Levi" data-five="right" /><Seat name="Yolanda" data-five="left" /><Seat name="Carrie" data-five="solo" /></>,
@@ -305,7 +312,11 @@ const P = {
   },
   confetti: {
     title: "high-five burst and confetti",
-    scene: <div style={{ position: "relative", width: 1, height: 200 }}><Burst pair={0} beat={0} at={{ x: 0, y: 60 }} /></div>,
+    scene: <div data-confetti="" style={{ position: "relative", width: 1, height: 200 }}>
+      {/* Storybook loads tokens.css, not Tailwind: size the burst's pieces as its classes do. */}
+      <style>{"[data-confetti] span{position:absolute} [data-confetti] span span{width:6px;height:9px} [data-confetti] span span:first-child{width:34px;height:34px;left:-17px;top:-17px;border-radius:50%}"}</style>
+      <BurstOnce />
+    </div>,
     text: "The flash at the contact and the confetti thrown from it.",
     run: () => undefined,
   },
@@ -317,7 +328,7 @@ const P = {
   },
   dealIn: {
     title: "deal-in keyframes", scene: [-2, 3, -1].map((r) => <Card key={r} data-deal={String(r)} />),
-    text: "Dealt from up-left, under-rotated, arriving a degree past its angle and settling back.",
+    text: "Dealt from up-left, under-rotated, skidding to its angle under friction.",
     run: (s) => all(s, "[data-deal]").forEach((c, i) => css(c, `deal-in ${CARD_DEAL_MS}ms linear ${i * 60}ms both`, { "--rot": `${c.dataset.deal}deg` })),
     rest: (s) => { for (const c of all(s, "[data-deal]")) c.style.rotate = `${c.dataset.deal}deg`; },
   },

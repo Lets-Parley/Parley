@@ -386,20 +386,10 @@ describe("Table", () => {
     expect(document.querySelector('[data-seat-user="priya"] [data-dim]')).toBeNull();
   });
 
-  it("gives the coffee and question-mark cards one wobble as they land, and no other card", () => {
+  it("turns no card in place once it has landed", () => {
     const votes = new Map([["dana", "?"], ["marcus", "coffee"], ["priya", "5"]]);
     revealLive({ votes, votedUserIds: ["dana", "marcus", "priya"] });
-    const anim = (name: string) => seat(name).getByRole("img", { name: /^voted / }).getAttribute("style") ?? "";
-    // Starts as the flip ends: 300ms for seat 0, plus 70ms per seat after it.
-    // Dana (seat 0) plays "?", Marcus (seat 1) plays coffee. Hand-computed:
-    // hop start = seat*70 + 300, duration 420, no fill keyword.
-    expect(anim("Dana")).toContain("card-wobble-question 420ms linear 300ms");
-    expect(anim("Dana")).toContain("--wobble: 7deg");
-    expect(anim("Marcus")).toContain("card-wobble-coffee 420ms linear 405ms");
-    expect(anim("Marcus")).toContain("--wobble: 3.5deg");
-    expect(anim("Dana")).not.toMatch(/card-wobble-question 420ms linear 300ms (both|forwards|backwards)/);
-    expect(anim("Marcus")).not.toMatch(/card-wobble-coffee 420ms linear 405ms (both|forwards|backwards)/);
-    expect(anim("Priya")).not.toContain("card-wobble");
+    for (const name of ["Dana", "Marcus", "Priya"]) expect(seat(name).getByRole("img", { name: /^voted / }).getAttribute("style") ?? "").not.toContain("wobble");
   });
 
   it("leaves the wobble out when the whole table agrees and is already hopping", () => {
@@ -718,6 +708,18 @@ describe("the consensus high-five", () => {
     const after = particleStyles();
     expect(before.length).toBeGreaterThan(0);
     expect(after).toEqual(before);
+  });
+
+  // Each bit falls under one g: fall = 850 px/s^2 * T^2 / 2 for its own T.
+  // A 700ms bit falls 425 * 0.49 = 208.25 px below its straight line.
+  it("throws every confetti bit on a parabola under the confetti gravity", () => {
+    renderTable(agreed);
+    const bits = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='highfive-burst'] [style*='--fall']"));
+    expect(bits.length).toBeGreaterThan(0);
+    for (const bit of bits) {
+      const ms = Number(bit.style.animation.match(/highfive-confetti (\d+)ms/)![1]);
+      expect(Number.parseFloat(bit.style.getPropertyValue("--fall"))).toBeCloseTo(425 * (ms / 1000) ** 2, 0);
+    }
   });
 
   it("stays still when the table did not agree", () => {

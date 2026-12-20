@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { SPRING_FRAME_MS, springSamples, type SpringTuning } from "./motion/spring";
+import { FRAME_MS, slideIn } from "./motion/baton";
 import { GRAVITY } from "./motion/world";
 
 // The sampler moved to lib/motion/spring; re-exported for existing callers.
@@ -20,6 +21,19 @@ const DEAL_SPRING: SpringTuning = { stiffness: 230, damping: 19 };
 const REFLOW_SPRING: SpringTuning = { stiffness: 320, damping: 32 };
 const MARKER_SPRING: SpringTuning = { stiffness: 250, damping: 21 };
 const STAMP_SPRING: SpringTuning = { stiffness: 520, damping: 20 };
+/** Paper skidding on the felt: its spin slows under this constant friction, deg/s². */
+const SKID_DEG_PER_S2 = 200;
+/** Turns `element` from `from`deg to `to`deg as a skid: no overshoot, spin slowing to rest. */
+function animateSkid(element: Element, from: number, to: number, delayMs = 0): Animation {
+  const offsets = slideIn(Math.abs(to - from), SKID_DEG_PER_S2);
+  const sign = Math.sign(from - to);
+  return element.animate(offsets.map((o) => ({ rotate: `${(to + sign * o).toFixed(3)}deg` })), {
+    duration: (offsets.length - 1) * FRAME_MS,
+    delay: delayMs,
+    easing: "linear",
+  });
+}
+
 function animateSpring(
   element: Element,
   tuning: SpringTuning,
@@ -84,10 +98,11 @@ function playEntrance(element: HTMLElement, box: LayoutBox, origin: LayoutBox | 
     animateSpring(element, DEAL_SPRING, (progress, frameIndex) => {
       const remaining = 1 - progress;
       return {
-        transform: `translate(${offsetX * remaining}px, ${offsetY * remaining}px) rotate(${tilt * remaining}deg) scale(${0.3 + 0.7 * progress})`,
+        transform: `translate(${offsetX * remaining}px, ${offsetY * remaining}px) scale(${0.3 + 0.7 * progress})`,
         opacity: Math.min(1, frameIndex / 3),
       };
     });
+    animateSkid(element, tilt, 0);
   } else if (entrance === "rise") {
     // No fade: a rising panel can carry the view's lead, and its edge snaps on (#1315).
     animateSpring(element, REFLOW_SPRING, (progress) => ({ transform: `translateY(${-14 * (1 - progress)}px)` }));
@@ -267,18 +282,13 @@ export function playEstimateStamp(card: HTMLElement | null) {
   }
 }
 
-/** The split is made: loose slips square up and their ordinals stamp in. Undone, they tilt back loose like paper settling. */
+/** The split is made: loose slips square up and their ordinals stamp in. Undone, they skid back loose. Each turn slows to rest under friction; none springs. */
 export function playSquaring(cards: HTMLElement[], tilts: number[], isAdopted: boolean) {
   if (prefersReducedMotion()) return;
   cards.forEach((card, index) => {
     if (!canAnimate(card)) return;
     const tilt = tilts[index] ?? 0;
-    animateSpring(
-      card,
-      isAdopted ? REFLOW_SPRING : DEAL_SPRING,
-      (progress) => ({ rotate: `${(isAdopted ? tilt * (1 - progress) : tilt * progress).toFixed(3)}deg` }),
-      index * 40,
-    );
+    if (tilt) animateSkid(card, isAdopted ? tilt : 0, isAdopted ? 0 : tilt, index * 40);
     const ordinal = card.querySelector("[data-ord]");
     if (isAdopted && ordinal && canAnimate(ordinal)) {
       animateSpring(ordinal, STAMP_SPRING, (progress) => ({ transform: `scale(${0.4 + 0.6 * progress})` }), 120 + index * 70);

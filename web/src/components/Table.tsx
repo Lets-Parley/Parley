@@ -23,7 +23,6 @@ import {
   hopStartsAt,
   cardFlipMs,
   CARD_HOP_MS,
-  CARD_WOBBLE_MS,
   staggerFor,
   SINK_DT,
   makeSink,
@@ -34,6 +33,7 @@ import {
   stepSink,
   type Box,
 } from "../lib/motion";
+import { CONFETTI_GRAVITY } from "../lib/motion/world";
 import { useRosterDelta } from "../lib/rosterDelta";
 import type { ConnectionStatus } from "../lib/socket";
 import { Seat } from "./Seat";
@@ -154,11 +154,6 @@ function SeatCard({
     const hop = consensus
       ? `, card-hop ${CARD_HOP_MS}ms linear ${hopStartsAt(index)}ms`
       : "";
-    // The two personality cards get one damped wobble as they land: a shrug for
-    // "?", a lazy settle for the coffee. Not under a consensus, where the whole
-    // table is already hopping on the same transform.
-    const wobble = !consensus && (value === "?" || value === "coffee");
-    const wobbleAnim = wobble ? `, card-wobble-${value === "?" ? "question" : "coffee"} ${CARD_WOBBLE_MS}ms linear ${hopStartsAt(index)}ms` : "";
     const card = (
       <span
         role="img"
@@ -168,8 +163,7 @@ function SeatCard({
         style={
           {
             "--rot": `${rot}deg`,
-            "--wobble": value === "?" ? "7deg" : "3.5deg",
-            animation: still ? undefined : flip + hop + wobbleAnim,
+            animation: still ? undefined : flip + hop,
           } as CSSProperties
         }
       >
@@ -319,6 +313,10 @@ export function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at
         const angle = scatter(pair, k, 1) * 2 * Math.PI;
         const speed = 30 + scatter(pair, k, 2) * 40;
         const spin = (scatter(pair, k, 5) < 0.5 ? -1 : 1) * (200 + scatter(pair, k, 6) * 430);
+        const ms = Math.round(560 + scatter(pair, k, 7) * 300);
+        const dy = Math.round(42 + scatter(pair, k, 4) * 44);
+        // Fall below the straight line over its flight: g T^2 / 2.
+        const fall = 0.5 * CONFETTI_GRAVITY * (ms / 1000) ** 2;
         return (
           <span
             key={k}
@@ -327,10 +325,10 @@ export function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at
               {
                 background: CONFETTI_COLORS[k % CONFETTI_COLORS.length],
                 "--dx": `${Math.round(Math.cos(angle) * speed)}px`,
-                "--dy0": `${Math.round(-12 - scatter(pair, k, 3) * 26)}px`,
-                "--dy": `${Math.round(42 + scatter(pair, k, 4) * 44)}px`,
+                "--up": `${(dy - fall).toFixed(1)}px`,
+                "--fall": `${fall.toFixed(1)}px`,
                 "--spin": `${Math.round(spin)}deg`,
-                animation: `highfive-confetti ${Math.round(560 + scatter(pair, k, 7) * 300)}ms linear ${Math.round(at - 24 + scatter(pair, k, 8) * 40)}ms both`,
+                animation: `highfive-confetti ${ms}ms linear ${Math.round(at - 24 + scatter(pair, k, 8) * 40)}ms both`,
               } as CSSProperties
             }
           />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRAVITY, TABLE_RESTITUTION, VOTE_BARS_GRAVITY, WORLD_G, CLOSED_FORM_PX_PER_M, THROWS_PX_PER_M, VOTE_BARS_PX_PER_M, TUMBLEWEED_PX_PER_M_PER_R, cardThrowScale } from "./world";
+import { GRAVITY, TABLE_RESTITUTION, VOTE_BARS_GRAVITY, WORLD_G, CLOSED_FORM_PX_PER_M, THROWS_PX_PER_M, VOTE_BARS_PX_PER_M, TUMBLEWEED_PX_PER_M_PER_R, CONFETTI_GRAVITY, cardThrowScale } from "./world";
 import { THROW_G } from "./throw";
 import { THROW_ARC_PX, THROW_MS } from "./impact";
 import { makeWeed } from "./tumbleweed";
@@ -14,6 +14,8 @@ describe("one gravity, a scale per world", () => {
     expect(THROW_G).toBe(0.45);
     expect(WORLD_G * VOTE_BARS_PX_PER_M).toBe(4200);
     expect(VOTE_BARS_GRAVITY).toBe(4200);
+    // 8 * 106.25: the high-five confetti.
+    expect(CONFETTI_GRAVITY).toBe(850);
     expect(WORLD_G * TUMBLEWEED_PX_PER_M_PER_R).toBe(33);
     // 8 * 120 px / (0.62 s)^2 = 960 / 0.3844 px/s^2
     expect(WORLD_G * cardThrowScale(THROW_ARC_PX, THROW_MS)).toBe(2497.398543184183);
