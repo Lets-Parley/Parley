@@ -1,4 +1,4 @@
-import { springDurationMs, springEasing, type SpringTuning } from "../fanMotion";
+import { springDurationMs, springEasing, type SpringTuning } from "./spring";
 import { cancelMotion, motionReduced, squash, track, type MotionOptions, type MotionStatus } from "./impact";
 
 const FLIP_SPRING: SpringTuning = { stiffness: 320, damping: 32 };
