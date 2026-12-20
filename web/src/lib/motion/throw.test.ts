@@ -325,3 +325,27 @@ describe("throw engine", () => {
     expect(m.cleared).toBe(true);
   });
 });
+
+describe("avatar reaction on a pile (#1535)", () => {
+  // Throws.tsx reacts (squash, ring) once per disc, when its `hit` is first set. Decision (#1535): a disc's later
+  // contacts with the pile give no second reaction, so `hit` is the first contact's and never changes after.
+  it("sets each disc's hit once, at its first contact, however often it touches the pile after", () => {
+    const w = createWorld(), rnd = mulberry(1), to = "carrie";
+    const from = ["carrie", "kyle", "yolanda", "derek"];
+    const first = new Map<Disc, { speed: number; vx: number }>();
+    let reactions = 0, laterContacts = 0;
+    for (let f = 0; f < 600; f++) {
+      if (f < 4) addDisc(w, ev(`d${f}`, from[f], to), seat(to), seat(from[f]), "fly", rnd);
+      stepWorld(w);
+      for (const d of w.discs) {
+        if (!d.hit) continue;
+        const h = first.get(d);
+        if (!h) { first.set(d, { ...d.hit }); reactions++; continue; }
+        if (d.contact) laterContacts++;
+        expect(d.hit).toEqual(h);
+      }
+    }
+    expect(reactions).toBe(4);
+    expect(laterContacts).toBeGreaterThan(100);
+  });
+});
