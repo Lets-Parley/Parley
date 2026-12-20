@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as engine from "./throw";
 import { cost, lone1440, lone390, scenarios } from "./throwFixtures";
-import { sweep, table } from "./throwSweep";
+import { breaches, restOffsetOf, runScenario, sweep, table } from "./throwSweep";
 
 /** `SWEEP_DEEP=1` runs 60 seeds a seated sweep instead of 12 (about 1,300 scenarios), as the old suite's fuzz did. */
 const SEEDS = process.env.SWEEP_DEEP === "1" ? 60 : 12;
@@ -15,6 +15,23 @@ const report = (name: string, r: ReturnType<typeof sweep>) => {
   writeFileSync(path.resolve(__dirname, `../../../throw-sweep.${name}.json`), JSON.stringify(r, null, 1));
   process.stdout.write(`${table(r)}\n${r.breaches.join("\n")}\n`);
 };
+
+describe("restOffsetOf (#1530)", () => {
+  const at = (off: number, n: number) => Array.from({ length: n }, () => ({ off, leans: false }));
+  // A clean lone throw's metrics, renamed "t", as the base each check changes one field of.
+  const lone = { ...runScenario(engine, lone390()[0]), id: "t" };
+  it("does not count a 4-frame balance on the rim's tip, 58px out, then gone", () => {
+    expect(restOffsetOf([null, ...at(58, 4), null], false).lone).toBe(0);
+    expect(breaches({ ...lone, restOffset: restOffsetOf([null, ...at(58, 4), null], false).lone })).toEqual([]);
+  });
+  it("counts a 30-frame sleep 58px out, which breaches the cup's half width (55)", () => {
+    expect(restOffsetOf([null, ...at(58, 30), null], false).lone).toBe(58);
+    expect(breaches({ ...lone, restOffset: 58 })).toEqual(["t: a disc at rest 58.0px from its head, past the cup"]);
+  });
+  it("counts a short sleep still running when the scenario ends", () => {
+    expect(restOffsetOf([null, ...at(58, 4)], true).lone).toBe(58);
+  });
+});
 
 describe("throw sweep", () => {
   it("holds the engine-independent invariants on every scenario", () => {
