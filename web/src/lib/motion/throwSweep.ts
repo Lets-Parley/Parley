@@ -8,7 +8,7 @@
  * DOM-free and Node-only: timing uses performance.now, so frame cost under a
  * throttled browser is measured separately in the demo.
  */
-import type { Disc, Head, World } from "./throw";
+import type { Disc, World } from "./throw";
 import { ev, mulberry, type Scenario } from "./throwFixtures";
 import { CUP } from "./seat";
 
@@ -85,7 +85,7 @@ export type ScenarioMetrics = {
   /** One flown disc and nothing else: it has a seat to itself. */
   lone: boolean;
   up?: { apex: number; rebound: number; touchdown: number; frames: number };
-  /** Rotation without motion (any disc): steps after first contact with the disc in a seat (mode air) turning more than TURN degrees while moving under 0.1px sideways. */
+  /** Rotation without motion (any disc): steps after first contact with the disc in a seat (mode air) turning more than TURN degrees while its middle moves under MOVED px in all (#1530: travel is the whole step, so a disc rolling down a neighbor's side is not spinning in place). */
   spinStill: number;
   /** The first flown disc's seat, from touchdown to rest. `arrival` is vn/vt at first contact (engine state `hit`; null if it never landed). */
   /** Weighted-disc metrics: the first flown disc's tilt, and turning steps split by whether the center travels (any disc). */
@@ -184,7 +184,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
           m.exits[k] = (m.exits[k] ?? 0) + 1;
         }
         const turn = Math.abs(wrap(d.ang - t.a));
-        if (d.landed && d.mode === "air" && turn > TURN && Math.abs(dx) < MOVED) m.spinStill++;
+        if (d.landed && d.mode === "air" && turn > TURN && step < MOVED) m.spinStill++;
         if (d.landed && d.mode === "air" && d.contact && turn > TURN && t.age - t.land > LAND_GRACE) {
           if (Math.abs(dx) < ROLL_SHARE * (D / 2) * turn * (Math.PI / 180)) m.spinNoTravel++; else m.rockTravel++;
         }
@@ -354,7 +354,7 @@ export function sweep(name: string, e: SweepEngine, list: Scenario[], costs: Sce
 /** A compact table of a report, for the console. */
 export function table(r: SweepReport): string {
   const f = (n: number) => n.toFixed(2);
-  const rows = Object.entries(r.groups).map(([k, g]) => `${k.padEnd(22)} n=${String(g.n).padStart(4)} rail=${g.railX} pair=${f(g.overlapHead)}/${f(g.overlapSettled)}settled any=${f(g.overlapAny)} gain=${g.energyGain} jump=${f(g.maxJump)} free=${f(g.maxFreeStep)} flight=${f(g.maxFlightStep)} tunnel=${g.tunnel} rested=${g.rested}/${g.flown} pile=${g.pile}/${g.landedN} exits=${Object.entries(g.exits).sort().map(([k, n]) => `${k}:${n}`).join(",")} uncleared=${g.uncleared} clear<=${g.maxClearFrames}f spin=${g.spinStill} cross<=${g.maxCross} peak=${f(g.maxPeak)} final=${f(g.maxFinalX)}px/${f(g.maxFinalAng)}deg settle<=${g.maxSettle}f arrival>=${g.minArrival === null ? "-" : f(g.minArrival)}`);
+  const rows = Object.entries(r.groups).map(([k, g]) => `${k.padEnd(22)} n=${String(g.n).padStart(4)} rail=${g.railX} pair=${f(g.overlapHead)}/${f(g.overlapSettled)}settled any=${f(g.overlapAny)} gain=${g.energyGain} jump=${f(g.maxJump)} free=${f(g.maxFreeStep)} flight=${f(g.maxFlightStep)} tunnel=${g.tunnel} rested=${g.rested}/${g.flown} pile=${g.pile}/${g.landedN} exits=${Object.entries(g.exits).sort().map(([e, n]) => `${e}:${n}`).join(",")} uncleared=${g.uncleared} clear<=${g.maxClearFrames}f spin=${g.spinStill} cross<=${g.maxCross} peak=${f(g.maxPeak)} final=${f(g.maxFinalX)}px/${f(g.maxFinalAng)}deg settle<=${g.maxSettle}f arrival>=${g.minArrival === null ? "-" : f(g.minArrival)}`);
   const ups = r.scenarios.filter((m) => m.up).map((m) => `${m.id.padEnd(22)} apex=${f(m.up!.apex)} rebound=${f(m.up!.rebound)} touchdown=${f(m.up!.touchdown)}`);
   const seats = r.scenarios.filter((m) => m.seat && (m.lone || m.group === "390-named")).map((m) => `${m.id.padEnd(22)} arrival=${m.seat!.arrival === null ? "-" : f(m.seat!.arrival)} vn=${f(m.seat!.vn)} vt=${f(m.seat!.vt)} cross=${m.seat!.cross} peak=${f(m.seat!.peak)} final=${f(m.seat!.finalX)}px/${f(m.seat!.finalAng)}deg settle=${m.seat!.settleFrames}f spin=${m.spinStill}`);
   const cost = r.cost.map((c) => `${c.scenario.padEnd(22)} steps=${c.steps} mean=${c.meanMs.toFixed(4)}ms p99=${c.p99Ms.toFixed(4)}ms max=${c.maxMs.toFixed(3)}ms`);

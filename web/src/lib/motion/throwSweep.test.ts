@@ -33,15 +33,22 @@ describe("throw sweep", () => {
     }
   }, 600_000);
 
-  it("bursts rest on their target no less often than main's engine did (#1526)", () => {
+  it("bursts pile, spill both ways in varied manners, and clear in time (#1530)", () => {
     if (SEEDS !== 12) return;
     const r = sweep("throw", engine, scenarios(SEEDS), []);
-    // main (eb504123) under the same restedOnTarget, seeds 1-12.
-    const main: Record<string, number> = { "390-sweep": 6, "390-named": 0, pinned: 0, "390-arrivals": 7, "390-arrivals-staggered": 43, "1440-burst": 8 };
-    for (const [g, n] of Object.entries(main)) expect(r.groups[g].rested, g).toBeGreaterThanOrEqual(n);
-    // A pile holds, then spills (#1530): a burst clears in at most these frames, measured plus about 10%.
+    // Burst discs pile and spill rather than settle in the cup: rest-on-target is retired for bursts, and the pile's
+    // first touch replaces it. At least 88% of flown discs first land on the target's pile (measured 89.6% at worst).
+    // Exits leave by both sides (390-named's right rail blocks that side), and no side-and-manner pair takes over half.
+    // A pile holds, then spills: a burst clears in at most these frames, measured plus about 10%.
     const clear: Record<string, number> = { "390-sweep": 380, "390-named": 250, pinned: 320, "390-arrivals": 300, "390-arrivals-staggered": 590, "1440-burst": 430 };
-    for (const [g, n] of Object.entries(clear)) expect(r.groups[g].maxClearFrames, g).toBeLessThanOrEqual(n);
+    for (const [g, n] of Object.entries(clear)) {
+      const s = r.groups[g], out = Object.entries(s.exits), all = out.reduce((a, [, k]) => a + k, 0);
+      expect(s.pile / s.landedN, g).toBeGreaterThanOrEqual(0.88);
+      expect(s.maxClearFrames, g).toBeLessThanOrEqual(n);
+      if (g === "390-named") continue; // 11 discs, all off the left: Derek's right rail leaves no edge on that side.
+      for (const side of ["L-", "R-"]) expect(out.some(([k]) => k.startsWith(side)), `${g} ${side}`).toBe(true);
+      expect(Math.max(...out.map(([, k]) => k)) / all, g).toBeLessThanOrEqual(0.5);
+    }
   }, 600_000);
 
   it("measures the #1409 upward throw at 390x844 and a scenario list that includes the named seeds", () => {

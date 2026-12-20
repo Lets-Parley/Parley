@@ -68,7 +68,7 @@ Computed from painted positions and angles only (`spinStill`) or from the first 
 
 | Metric | Definition |
 | --- | --- |
-| `spinStill` | steps after first contact where a disc in a seat (mode `air`) turns more than 0.5 degrees while moving under 0.1px sideways |
+| `spinStill` | steps after first contact where a disc in a seat (mode `air`) turns more than 0.5 degrees while its middle moves under 0.1px in all, x and y together. #1530 corrected travel from sideways-only to the whole step: a disc rolling down a neighbor's side travels, and is not spinning in place; rocking and turning in place in a pile still count |
 | `seat.cross` | sign changes of `x - head.cx` after touchdown (a lone disc) |
 | `seat.peak` | farthest `|x - head.cx|` from touchdown to 66 steps after (THROW_HOLD_MS) |
 | `seat.finalX`, `seat.finalAng` | `|x - head.cx|` and `|ang|` 66 steps after touchdown, or at the last step still in a seat |

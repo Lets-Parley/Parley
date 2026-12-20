@@ -319,10 +319,10 @@ export function addDisc(world: World, ev: ThrowEvent, head: Head, from: Head, ho
     Object.assign(b, f.state);
     w = (f.state.va / RAD) * 60;
   } else if (how === "place") {
-    // On top of what is there, or beside it (outer side first) where the felt's clip leaves no room above, inside the rails.
-    const room = top >= ceiling(head) + 1, side = head.cx < head.w / 2 ? -1 : 1;
+    // On top of what is there (a pile may rise over the felt, #1530), else beside it (outer side first), inside the rails.
+    const side = head.cx < head.w / 2 ? -1 : 1;
     const lo = (head.xmin ?? -Infinity) + R + 1, hi = (head.xmax ?? Infinity) - R - 1;
-    const spots = [...(room ? [[head.cx + jx, top]] : []), ...[side, -side].map((k) => head.cx + k * DISC).map((x) => [x, restY(head, 0, x)])];
+    const spots = [[head.cx + jx, top], ...[side, -side].map((k) => head.cx + k * DISC).map((x) => [x, restY(head, 0, x)])];
     // No free spot: the one farthest from the others, which the solver then opens at 2px a pass.
     const clear = (x: number, y: number) => Math.min(Infinity, ...others.map((d) => Math.hypot(d.x - x, d.y - y)));
     const [x, y] = spots.find(([sx, sy]) => sx >= lo && sx <= hi && !taken(sx, sy))
