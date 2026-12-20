@@ -10,6 +10,7 @@
  */
 import type { Disc, Head, World } from "./throw";
 import { ev, mulberry, type Scenario } from "./throwFixtures";
+import { CUP } from "./seat";
 
 /** What a candidate engine must export: the API throw.ts has, restricted to what the sweep drives. */
 export type SweepEngine = Pick<typeof import("./throw"), "createWorld" | "addDisc" | "stepWorld" | "columnOf" | "restY" | "centerOf" | "DISC" | "COLUMN_GAP" | "THROW_G">;
@@ -38,11 +39,6 @@ export const OVERLAP_SETTLED = 2;
 export const CUP_HALF = 55;
 /** The cup's flat, px either side of its middle (CUP.flat in seat.ts): a disc at rest on its target sits on it. */
 export const CUP_FLAT = 30;
-/**
- * How far past the rim's last point a disc's middle can balance on it: rolling resistance (`weight.roll`, 0.03) holds a
- * contact up to c r = 0.57px off the line under the mass (#1526: a placed disc pushed to 55.4px in a deep 1440 burst).
- */
-export const ROLL_REACH = 0.03 * 19;
 /** A rise in a disc's mechanical energy per step, in px^2 per frame^2, that is not integrator noise. */
 export const ENERGY_TOL = 1e-6;
 /** A turn this many degrees a step, in a disc that has moved under MOVED px sideways, is rotation without motion. */
@@ -65,8 +61,6 @@ export type ScenarioMetrics = {
   group: string;
   /** Engine-independent. */
   railX: number; // steps a disc's center was outside xmin+r..xmax-r
-  ceilFlight: number; // steps a center was above the flight ceiling (the sky, or the top clip)
-  ceilRest: number; // steps a disc at rest was above the top clip's ceiling
   overlapHead: number; // deepest transient shortfall under MIN_PAIR between discs that meet on one head (landed pair, or one under the other)
   overlapSettled: number; // the same, counting only pairs still short after SETTLE steps
   overlapAny: number; // the same shortfall between any two discs in play, flights passing each other included
@@ -76,6 +70,9 @@ export type ScenarioMetrics = {
   maxFreeStep: number; // largest one-step move of a landed free disc's mass
   maxFlightStep: number; tunnel: number; // largest one-step move of a flight's mass, and flight steps through a resting disc (#1526)
   flown: number; rested: number; // flown discs, and those at rest upright in their target's cup before their hold ran out (#1526)
+  /** #1530: flown discs landing and those whose first touch is on the
+   * target's pile (inside the cup's width plus a radius of its middle); each exit off the head by side and manner. */
+  landedN: number; pile: number; exits: Record<string, number>;
   cleared: boolean;
   clearFrames: number | null;
   /** Model-specific (throw.ts's state). */
@@ -119,15 +116,12 @@ export type SweepReport = {
 /** The pass bar of #1505 over the first flown disc of every scenario that has one. */
 export type WeightedSummary = { n: number; upright1s: number; uprightPct: number; upside: number; median1s: number; p901s: number; medianHold: number; p90Hold: number; medianSettle: number; p90Settle: number; neverSettled: number; spinNoTravel: number; rockTravel: number };
 
-export type GroupSummary = { n: number; railX: number; ceilFlight: number; ceilRest: number; overlapHead: number; overlapSettled: number; overlapAny: number; energyGain: number; maxJump: number; maxSpeed: number; maxFreeStep: number; maxFlightStep: number; tunnel: number; flown: number; rested: number; uncleared: number; maxClearFrames: number; spinStill: number; maxCross: number; maxPeak: number; maxFinalX: number; maxFinalAng: number; maxSettle: number; minArrival: number | null };
+export type GroupSummary = { n: number; railX: number; overlapHead: number; overlapSettled: number; overlapAny: number; energyGain: number; maxJump: number; maxSpeed: number; maxFreeStep: number; maxFlightStep: number; tunnel: number; flown: number; rested: number; landedN: number; pile: number; exits: Record<string, number>; uncleared: number; maxClearFrames: number; spinStill: number; maxCross: number; maxPeak: number; maxFinalX: number; maxFinalAng: number; maxSettle: number; minArrival: number | null };
 
-type Track = { cx: number; cy: number; x: number; y: number; a: number; age: number; e: number; contact: boolean; still: number; land: number; fly: boolean; rested: boolean; under: boolean };
+type Track = { cx: number; cy: number; x: number; y: number; a: number; age: number; e: number; contact: boolean; still: number; land: number; fly: boolean; rested: boolean; out: boolean };
 /** An angle difference taken the short way round, in degrees. */
 const wrap = (a: number) => a - 360 * Math.round(a / 360);
 
-/** Once under the top clip, a landed disc's center stays under it; a flight may arc over the page (#1526). */
-const flightCeil = (h: Head, disc: number) => (h.top ?? -Infinity) + disc / 2;
-const restCeil = (h: Head, disc: number) => (h.top ?? -Infinity) + disc / 2;
 
 export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
   const world: World = e.createWorld(), rnd = mulberry(s.seed), D = e.DISC;
@@ -138,7 +132,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
   s.throws.forEach((t, i) => at.set(t.tick, [...(at.get(t.tick) ?? []), i]));
   const lastTick = Math.max(...s.throws.map((t) => t.tick));
   const track = new Map<Disc, Track>(), short = new Map<string, number>();
-  const m: ScenarioMetrics = { id: s.id, group: s.group, railX: 0, ceilFlight: 0, ceilRest: 0, overlapHead: 0, overlapSettled: 0, overlapAny: 0, energyGain: 0, maxJump: 0, maxSpeed: 0, maxFreeStep: 0, maxFlightStep: 0, tunnel: 0, flown: 0, rested: 0, cleared: false, clearFrames: null, restOffset: 0, spacingMin: null, spacingMax: null, maxResting: 0, cap: s.heads(s.to).cap ?? NaN, spinStill: 0, tilt: null, rockTravel: 0, spinNoTravel: 0, seat: null, lone: s.throws.length === 1 && s.throws[0].how === "fly" };
+  const m: ScenarioMetrics = { id: s.id, group: s.group, railX: 0, overlapHead: 0, overlapSettled: 0, overlapAny: 0, energyGain: 0, maxJump: 0, maxSpeed: 0, maxFreeStep: 0, maxFlightStep: 0, tunnel: 0, flown: 0, rested: 0, landedN: 0, pile: 0, exits: {}, cleared: false, clearFrames: null, restOffset: 0, spacingMin: null, spacingMax: null, maxResting: 0, cap: s.heads(s.to).cap ?? NaN, spinStill: 0, tilt: null, rockTravel: 0, spinNoTravel: 0, seat: null, lone: s.throws.length === 1 && s.throws[0].how === "fly" };
   let flown: Disc | null = null, seatT = -1, side = 0, lastAir: { x: number; ang: number } | null = null, settledAt = -1;
   const tilts: number[] = [];
   let flicked = false, hold0 = NaN;
@@ -147,7 +141,7 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
   for (let f = 0; f < s.frames; f++) {
     for (const i of at.get(f) ?? []) {
       const d = e.addDisc(world, ev(`d${i}`, from[i], s.to), s.heads(s.to), s.heads(from[i]), s.throws[i].how, rnd);
-      track.set(d, { cx: e.centerOf(d).x, cy: e.centerOf(d).y, x: d.x, y: d.y, a: d.ang, age: 0, e: 0, contact: false, still: 0, land: -1, fly: s.throws[i].how === "fly", rested: false, under: false });
+      track.set(d, { cx: e.centerOf(d).x, cy: e.centerOf(d).y, x: d.x, y: d.y, a: d.ang, age: 0, e: 0, contact: false, still: 0, land: -1, fly: s.throws[i].how === "fly", rested: false, out: false });
       if (s.throws[i].how === "fly") m.flown++;
       probe ??= s.up ? d : null;
       if (!flown && s.throws[i].how === "fly") { flown = d; hold0 = d.hold; }
@@ -177,7 +171,18 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
         if (t.age > 2 && d.mode !== "roll" && d.mode !== "free") m.maxJump = Math.max(m.maxJump, Math.abs(e.centerOf(d).y - t.cy));
         // A disc with no contact this step or last, whose speed and height together rose, was given energy.
         if (t.age > 2 && !d.contact && !t.contact && energy - t.e > ENERGY_TOL) m.energyGain++;
-        if (d.landed && t.land < 0) t.land = t.age;
+        if (d.landed && t.land < 0) {
+          t.land = t.age;
+          if (t.fly) { m.landedN++; if (Math.abs(d.x - h.cx) <= CUP.w + D / 2) m.pile++; }
+        }
+        // It leaves the head: the side it goes, and how, by its spin against its sideways speed at that step.
+        if (t.fly && t.land >= 0 && !t.out && d.mode === "free") {
+          t.out = true;
+          const spin = (Math.abs(d.va) * Math.PI / 180) * (D / 2), v = Math.abs(d.vx);
+          const how = spin < 0.3 * Math.max(v, 0.5) ? "slide" : spin < 1.5 * v ? "roll" : "tumble";
+          const k = `${d.x < h.cx ? "L" : "R"}-${how}`;
+          m.exits[k] = (m.exits[k] ?? 0) + 1;
+        }
         const turn = Math.abs(wrap(d.ang - t.a));
         if (d.landed && d.mode === "air" && turn > TURN && Math.abs(dx) < MOVED) m.spinStill++;
         if (d.landed && d.mode === "air" && d.contact && turn > TURN && t.age - t.land > LAND_GRACE) {
@@ -191,10 +196,6 @@ export function runScenario(e: SweepEngine, s: Scenario): ScenarioMetrics {
         if (t.fly && !t.rested && seated && t.still >= REST_STEPS && Math.abs(wrap(d.ang)) < UPRIGHT_DEG) { t.rested = true; m.rested++; }
         const lo = (h.xmin ?? -Infinity) + D / 2, hi = (h.xmax ?? Infinity) - D / 2;
         if (d.x < lo - 1e-9 || d.x > hi + 1e-9) m.railX++;
-        // The clip holds what it has caught: a landed disc, once under the top clip, never goes back over it (#1526).
-        if (t.under && d.y < flightCeil(h, D) - 1e-9) m.ceilFlight++;
-        if (d.landed && d.y >= flightCeil(h, D)) t.under = true;
-        if (t.still >= REST_STEPS && d.mode !== "free" && d.y < restCeil(h, D) - 1e-9) m.ceilRest++;
       }
       t.cx = c.x; t.cy = c.y; t.x = d.x; t.y = d.y; t.a = d.ang; t.e = energy; t.contact = d.contact;
     }
@@ -299,8 +300,6 @@ export function measureCost(e: SweepEngine, s: Scenario, reps = 5): Cost {
 export function breaches(m: ScenarioMetrics): string[] {
   const out: string[] = [];
   if (m.railX) out.push(`${m.id}: ${m.railX} steps outside the side rails`);
-  if (m.ceilFlight) out.push(`${m.id}: ${m.ceilFlight} steps above the flight ceiling`);
-  if (m.ceilRest) out.push(`${m.id}: ${m.ceilRest} steps at rest above the top clip`);
   if (m.energyGain) out.push(`${m.id}: ${m.energyGain} energy gains with no contact`);
   if (m.maxFreeStep >= FREE_STEP) out.push(`${m.id}: a free disc moved ${m.maxFreeStep.toFixed(1)}px in one step`);
   if (m.maxJump >= JUMP) out.push(`${m.id}: one-step vertical jump ${m.maxJump.toFixed(1)}px`);
@@ -309,18 +308,19 @@ export function breaches(m: ScenarioMetrics): string[] {
   if (m.lone && m.rested < m.flown) out.push(`${m.id}: a lone throw never came to rest in its target's cup (restedOnTarget)`);
   if (!m.cleared) out.push(`${m.id}: discs still in play at the end of the run`);
   if (m.overlapSettled > OVERLAP_SETTLED) out.push(`${m.id}: a pair still ${m.overlapSettled.toFixed(1)}px short after ${SETTLE} steps`);
-  if (m.restOffset > CUP_HALF + ROLL_REACH) out.push(`${m.id}: a disc at rest ${m.restOffset.toFixed(1)}px from its head, past the cup`);
+  if (m.restOffset > CUP_HALF) out.push(`${m.id}: a disc at rest ${m.restOffset.toFixed(1)}px from its head, past the cup`);
   return out;
 }
 
 export function summarize(ms: ScenarioMetrics[]): Record<string, GroupSummary> {
   const g: Record<string, GroupSummary> = {};
   for (const m of ms) {
-    const s = (g[m.group] ??= { n: 0, railX: 0, ceilFlight: 0, ceilRest: 0, overlapHead: 0, overlapSettled: 0, overlapAny: 0, energyGain: 0, maxJump: 0, maxSpeed: 0, maxFreeStep: 0, maxFlightStep: 0, tunnel: 0, flown: 0, rested: 0, uncleared: 0, maxClearFrames: 0, spinStill: 0, maxCross: 0, maxPeak: 0, maxFinalX: 0, maxFinalAng: 0, maxSettle: 0, minArrival: null });
-    s.n++; s.railX += m.railX; s.ceilFlight += m.ceilFlight; s.ceilRest += m.ceilRest; s.energyGain += m.energyGain;
+    const s = (g[m.group] ??= { n: 0, railX: 0, overlapHead: 0, overlapSettled: 0, overlapAny: 0, energyGain: 0, maxJump: 0, maxSpeed: 0, maxFreeStep: 0, maxFlightStep: 0, tunnel: 0, flown: 0, rested: 0, landedN: 0, pile: 0, exits: {}, uncleared: 0, maxClearFrames: 0, spinStill: 0, maxCross: 0, maxPeak: 0, maxFinalX: 0, maxFinalAng: 0, maxSettle: 0, minArrival: null });
+    s.n++; s.railX += m.railX; s.energyGain += m.energyGain;
     s.overlapHead = Math.max(s.overlapHead, m.overlapHead); s.overlapAny = Math.max(s.overlapAny, m.overlapAny); s.overlapSettled = Math.max(s.overlapSettled, m.overlapSettled);
     s.maxJump = Math.max(s.maxJump, m.maxJump); s.maxFreeStep = Math.max(s.maxFreeStep, m.maxFreeStep); s.flown += m.flown; s.maxFlightStep = Math.max(s.maxFlightStep, m.maxFlightStep); s.tunnel += m.tunnel; s.rested += m.rested; s.maxSpeed = Math.max(s.maxSpeed, m.maxSpeed);
-    s.spinStill += m.spinStill;
+    s.spinStill += m.spinStill; s.landedN += m.landedN; s.pile += m.pile;
+    for (const [k, n] of Object.entries(m.exits)) s.exits[k] = (s.exits[k] ?? 0) + n;
     if (m.seat) {
       s.maxCross = Math.max(s.maxCross, m.seat.cross); s.maxPeak = Math.max(s.maxPeak, m.seat.peak);
       s.maxFinalX = Math.max(s.maxFinalX, m.seat.finalX || 0); s.maxFinalAng = Math.max(s.maxFinalAng, m.seat.finalAng || 0); s.maxSettle = Math.max(s.maxSettle, m.seat.settleFrames);
@@ -354,7 +354,7 @@ export function sweep(name: string, e: SweepEngine, list: Scenario[], costs: Sce
 /** A compact table of a report, for the console. */
 export function table(r: SweepReport): string {
   const f = (n: number) => n.toFixed(2);
-  const rows = Object.entries(r.groups).map(([k, g]) => `${k.padEnd(22)} n=${String(g.n).padStart(4)} rail=${g.railX} ceil=${g.ceilFlight}/${g.ceilRest} pair=${f(g.overlapHead)}/${f(g.overlapSettled)}settled any=${f(g.overlapAny)} gain=${g.energyGain} jump=${f(g.maxJump)} free=${f(g.maxFreeStep)} flight=${f(g.maxFlightStep)} tunnel=${g.tunnel} rested=${g.rested}/${g.flown} uncleared=${g.uncleared} clear<=${g.maxClearFrames}f spin=${g.spinStill} cross<=${g.maxCross} peak=${f(g.maxPeak)} final=${f(g.maxFinalX)}px/${f(g.maxFinalAng)}deg settle<=${g.maxSettle}f arrival>=${g.minArrival === null ? "-" : f(g.minArrival)}`);
+  const rows = Object.entries(r.groups).map(([k, g]) => `${k.padEnd(22)} n=${String(g.n).padStart(4)} rail=${g.railX} pair=${f(g.overlapHead)}/${f(g.overlapSettled)}settled any=${f(g.overlapAny)} gain=${g.energyGain} jump=${f(g.maxJump)} free=${f(g.maxFreeStep)} flight=${f(g.maxFlightStep)} tunnel=${g.tunnel} rested=${g.rested}/${g.flown} pile=${g.pile}/${g.landedN} exits=${Object.entries(g.exits).sort().map(([k, n]) => `${k}:${n}`).join(",")} uncleared=${g.uncleared} clear<=${g.maxClearFrames}f spin=${g.spinStill} cross<=${g.maxCross} peak=${f(g.maxPeak)} final=${f(g.maxFinalX)}px/${f(g.maxFinalAng)}deg settle<=${g.maxSettle}f arrival>=${g.minArrival === null ? "-" : f(g.minArrival)}`);
   const ups = r.scenarios.filter((m) => m.up).map((m) => `${m.id.padEnd(22)} apex=${f(m.up!.apex)} rebound=${f(m.up!.rebound)} touchdown=${f(m.up!.touchdown)}`);
   const seats = r.scenarios.filter((m) => m.seat && (m.lone || m.group === "390-named")).map((m) => `${m.id.padEnd(22)} arrival=${m.seat!.arrival === null ? "-" : f(m.seat!.arrival)} vn=${f(m.seat!.vn)} vt=${f(m.seat!.vt)} cross=${m.seat!.cross} peak=${f(m.seat!.peak)} final=${f(m.seat!.finalX)}px/${f(m.seat!.finalAng)}deg settle=${m.seat!.settleFrames}f spin=${m.spinStill}`);
   const cost = r.cost.map((c) => `${c.scenario.padEnd(22)} steps=${c.steps} mean=${c.meanMs.toFixed(4)}ms p99=${c.p99Ms.toFixed(4)}ms max=${c.maxMs.toFixed(3)}ms`);

@@ -26,6 +26,9 @@ const HINT_KEY = "parley:throws:hint";
 /** Room-wide flights at once; extras are placed at rest. */
 const MAX_FLIGHTS = 12;
 
+/** A disc still in its flight: not landed, whether in the air or knocked free before it landed (#1526). */
+export const inFlight = (d: { landed: boolean; dead: boolean }) => !d.landed && !d.dead;
+
 const read = (key: string) => {
   try {
     return localStorage.getItem(key);
@@ -418,7 +421,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       // A flight arcs over the page (#1526): while one is in the air the top of the clip lifts to the viewport's;
       // the sides stay at the rails, and what has landed rests and rolls under the rail.
       // In flight the clip opens to the page top; after, it closes no lower than the highest live disc, so none pops (#1526).
-      const flying = w.discs.some((d) => !d.landed && d.mode === "air");
+      const flying = w.discs.some(inFlight);
       const top = flying ? 0 : Math.max(0, Math.min(f.top + k, ...w.discs.filter((d) => !d.dead).map((d) => d.y - DISC)));
       if (front.current) front.current.style.clipPath = `inset(${top}px ${innerWidth - f.right + k}px ${innerHeight - f.bottom + k}px ${f.left + k}px)`;
       if (back.current) back.current.style.clipPath = `inset(${f.top + k}px ${innerWidth - f.right + k}px ${Math.max(0, innerHeight - fall)}px ${f.left + k}px)`;

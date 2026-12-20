@@ -270,14 +270,14 @@ describe("throw engine", () => {
     }
   });
 
-  it("a seat whose rest is over the clip holds one disc: a second arrival tips the first off", () => {
+  it("a second arrival on a shelf seat does not script the first off: the pile decides (#1530)", () => {
     const world = createWorld(), rnd = mulberry(1);
     const first = addDisc(world, ev("a", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", rnd);
     for (let n = 0; n < 200 && !first.landed; n++) stepWorld(world);
     expect(first.landed).toBe(true);
     addDisc(world, ev("b", "you", "meghan"), at1440("meghan"), at1440("you"), "fly", rnd);
-    // Room under the clip: 1 + floor((240 - 255) / 22), never under 1: one disc. So the first is told to leave at once.
-    expect(first.wantLeave).toBe(true);
+    // #1530 retired the column cap's flick for flown discs: nothing tells the first to leave; contact alone moves it.
+    expect(first.wantLeave).toBe(false);
   });
 
   it("800 seeded bursts at 1440 with the chrome's sky: no one-frame jump, nothing resting over the rail", () => {
@@ -291,7 +291,7 @@ describe("throw engine", () => {
         const how = from.map(() => (pick() < 0.25 ? "place" : "fly") as "fly" | "place");
         const world = createWorld(), rnd = mulberry(seed);
         let worst = 0, over = 0;
-        const was = new Map<Disc, { x: number; y: number }>(), fallOf = new Map<Disc, number>();
+        const was = new Map<Disc, { x: number; y: number }>();
         let freeWorst = 0;
         for (let f = 0; f < 1200; f++) {
           from.forEach((fr, i) => { if (ticks[i] === f) addDisc(world, ev(`d${i}`, fr, to), seat1440(to), seat1440(fr), how[i], rnd); });
@@ -300,10 +300,7 @@ describe("throw engine", () => {
             // The mass's step: the painted middle swings about it by up to 2 * 9.5px while the disc spins.
             // A free disc, off its head, is not held to it: a fast flight can knock one off downward (#1507).
             const c = engine.centerOf(d), cy = c.y, p = was.get(d);
-            // A flight falls as fast as its arc makes it; the bar holds a landed disc moving at a seat's pace (#1526).
-            const prev = fallOf.get(d) ?? 0;
-            fallOf.set(d, p === undefined ? 0 : cy - p.y);
-            if (d.n > 1 && p !== undefined && d.landed && Math.abs(prev) < 22 && d.mode !== "free") worst = Math.max(worst, Math.abs(cy - p.y));
+            if (d.n > 1 && p !== undefined && d.mode !== "free") worst = Math.max(worst, Math.abs(cy - p.y));
             // Once landed (no longer a bullet) it is still bounded: its mass moves less than a disc's width, 38px, a step.
             if (d.n > 1 && p !== undefined && d.mode === "free" && d.landed) freeWorst = Math.max(freeWorst, Math.hypot(c.x - p.x, cy - p.y));
             was.set(d, { x: c.x, y: cy });
