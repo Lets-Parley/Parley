@@ -27,7 +27,7 @@ const HINT_KEY = "parley:throws:hint";
 const MAX_FLIGHTS = 12;
 
 /** A disc still in its flight: not landed, whether in the air or knocked free before it landed (#1526). */
-export const inFlight = (d: { landed: boolean; dead: boolean }) => !d.landed && !d.dead;
+const inFlight = (d: { landed: boolean; dead: boolean }) => !d.landed && !d.dead;
 
 const read = (key: string) => {
   try {
