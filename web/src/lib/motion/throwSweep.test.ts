@@ -7,6 +7,9 @@ import { sweep, table } from "./throwSweep";
 
 /** `SWEEP_DEEP=1` runs 60 seeds a seated sweep instead of 12 (about 1,300 scenarios), as the old suite's fuzz did. */
 const SEEDS = process.env.SWEEP_DEEP === "1" ? 60 : 12;
+const CLEAR_DEEP: Record<string, number> = { "390-sweep": 380, "390-named": 245, pinned: 320, "390-arrivals": 295, "390-arrivals-staggered": 695, "1440-burst": 430 };
+/** Deep (seeds 1-60) bounds for the pile test: measured plus about 10% (#1530). */
+const SPIN_DEEP: Record<string, number> = { "390-sweep": 96, "390-named": 8, pinned: 22, "390-arrivals": 700, "390-arrivals-staggered": 400, "1440-burst": 128 };
 const report = (name: string, r: ReturnType<typeof sweep>) => {
   if (process.env.SWEEP_REPORT !== "1") return;
   writeFileSync(path.resolve(__dirname, `../../../throw-sweep.${name}.json`), JSON.stringify(r, null, 1));
@@ -34,14 +37,17 @@ describe("throw sweep", () => {
   }, 600_000);
 
   it("bursts pile, spill both ways in varied manners, and clear in time (#1530)", () => {
-    if (SEEDS !== 12) return;
     const r = sweep("throw", engine, scenarios(SEEDS), []);
     // Burst discs pile and spill rather than settle in the cup: rest-on-target is retired for bursts, and the pile's
     // first touch replaces it. At least 88% of flown discs first land on the target's pile (measured 89.6% at worst).
     // Exits leave by both sides (390-named's right rail blocks that side), and no side-and-manner pair takes over half.
-    // A pile holds, then spills: a burst clears in at most these frames, measured plus about 10%.
-    const clear: Record<string, number> = { "390-sweep": 380, "390-named": 250, pinned: 320, "390-arrivals": 300, "390-arrivals-staggered": 590, "1440-burst": 430 };
+    // A pile holds, then spills: a burst clears in at most these frames, and turns in place (spinStill) at most these
+    // steps; both measured plus about 10%, per seed set (seeds 1-12, or the deep 1-60), so neither can silently grow.
+    const deep = SEEDS === 60;
+    const clear: Record<string, number> = deep ? CLEAR_DEEP : { "390-sweep": 380, "390-named": 250, pinned: 320, "390-arrivals": 300, "390-arrivals-staggered": 590, "1440-burst": 430 };
+    const spin: Record<string, number> = deep ? SPIN_DEEP : { "390-sweep": 96, "390-named": 8, pinned: 22, "390-arrivals": 139, "390-arrivals-staggered": 72, "1440-burst": 21 };
     for (const [g, n] of Object.entries(clear)) {
+      expect(r.groups[g].spinStill, `${g} spinStill`).toBeLessThanOrEqual(spin[g]);
       const s = r.groups[g], out = Object.entries(s.exits), all = out.reduce((a, [, k]) => a + k, 0);
       expect(s.pile / s.landedN, g).toBeGreaterThanOrEqual(0.88);
       expect(s.maxClearFrames, g).toBeLessThanOrEqual(n);

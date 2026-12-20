@@ -51,7 +51,8 @@ Computed only from where the discs are painted and from the heads' clips.
 | `restedOnTarget` | a lone throw's disc is in its target's cup (in its seat, within `CUP_HALF` of the head) when its hold runs out, or at a standstill there before. Asserted on `lone` (390) and `lone1440` (every 1440 pair, seeds 1 to 3, 1 to 12 deep); `rested` per group counts every flown disc, bursts included, reported | every lone throw |
 | `maxFlightStep` | largest one-step move of a flight's mass before it lands | under 76 (`MAX_FLIGHT_STEP`) |
 | `tunnel` | flight steps whose segment passes within `DISC/2` of a disc resting on the same head | 0 |
-| `restOffset` | largest `|x - head.cx|` of a disc asleep on a head | at most 55, the cup's half width |
+| `restOffset` | largest `|x - head.cx|` of a disc asleep on a head, touching no other disc | at most 55, the cup's half width |
+| `restOffsetPile` | the same for a disc asleep against a pile neighbor (#1530): the neighbor holds it past the cup's edge | at most 55 + 19 (`PILE_REACH`, half a disc), the pile's span |
 
 Reported, not asserted: `overlapHead` (the same shortfall, transient
 arrivals included), `overlapAny` (any two discs in play, flights passing
