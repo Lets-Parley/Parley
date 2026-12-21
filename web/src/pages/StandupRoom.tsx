@@ -985,7 +985,7 @@ export function StandupRoom({
     seenKudos.current = new Set(givenKudos.map((k) => k.id));
     const fresh = seen ? givenKudos.filter((k) => !seen.has(k.id)) : [];
     if (fresh.length === 0) return;
-    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = motionReduced();
     const still = reduced || document.hidden;
     const lines: string[] = [];
     const next: Record<string, "note" | "row"> = {};

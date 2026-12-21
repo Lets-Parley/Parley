@@ -21,6 +21,7 @@ import { safeDisplayName } from "../lib/displayName";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { useToast } from "../lib/ui";
 import { RailError, railHeading } from "./RailPanel";
+import { motionReduced } from "../lib/motion";
 
 /** Who a Thank pressed outside the wall is for. */
 export type ThankRequest = { userId: string };
@@ -74,10 +75,6 @@ function slideFrames(at: number, frame: (f: number) => Keyframe): Keyframe[] {
 /** The note touches down 37.9% into note-set-down's 790ms; the pill comes in then. */
 const PILL_AT = 300;
 const PILL_MS = 140;
-
-function reducedMotion(): boolean {
-  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 /**
  * How long ago, in the coarsest unit that still says something. A kudos wall is
@@ -380,7 +377,7 @@ export function Kudos({
       if (!at || at === document.body || root?.contains(at)) (row ?? headingRef.current)?.focus({ preventScroll: true });
       if (root) root.inert = true;
     }
-    if (!root || typeof root.animate !== "function" || reducedMotion()) {
+    if (!root || typeof root.animate !== "function" || motionReduced()) {
       settle();
       return;
     }
@@ -985,7 +982,7 @@ function KudoLetter({
   onPut: () => void;
 }) {
   const moreId = useId();
-  const [still] = useState(reducedMotion);
+  const [still] = useState(motionReduced);
   // How long the landing waits for its room to open. Unknown (null) until the
   // room has been measured, and the letter is held invisible until then.
   const [delay, setDelay] = useState<number | null>(grow && !still ? null : 0);

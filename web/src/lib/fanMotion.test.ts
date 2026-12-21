@@ -3,6 +3,8 @@ import {
   coveredHeight,
   estimateFallFrames,
   playEstimateStamp,
+  playArrival,
+  playSquaring,
   bringRoundIntoView,
   inheritedBox,
   previousBox,
@@ -228,4 +230,23 @@ it("deals the blank card in fresh when it shows after being hidden, instead of f
   expect(previousBox(blank, hidden, new Set(["ghost:0"]), new Set())).toBeUndefined();
   const shown = new Map([["ghost:0", boxAt(300)]]);
   expect(previousBox(blank, shown, new Set(["ghost:0"]), new Set())).toEqual(boxAt(300));
+});
+
+describe("the in-app reduce toggle", () => {
+  it("stops the estimate stamp, the arrival and the squaring with the media query off", () => {
+    const animate = vi.fn();
+    const card = Object.assign(document.createElement("div"), { animate });
+    const ord = Object.assign(document.createElement("i"), { animate });
+    ord.setAttribute("data-ord", "");
+    card.append(ord);
+    document.documentElement.classList.add("reduce");
+    try {
+      playEstimateStamp(card);
+      playArrival(card);
+      playSquaring([card], true);
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.classList.remove("reduce");
+    }
+  });
 });

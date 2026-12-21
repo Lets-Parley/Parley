@@ -849,6 +849,32 @@ describe("Kudos letter", () => {
     expect(heights).toHaveLength(0);
   });
 
+  it("swaps at once under the in-app reduce toggle alone, with nothing animated", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("min-width"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    }));
+    const animate = vi.fn(() => ({ finished: new Promise(() => {}), cancel: () => {} }) as unknown as Animation);
+    const original = Element.prototype.animate;
+    Element.prototype.animate = animate;
+    document.documentElement.classList.add("reduce");
+    try {
+      kudos = [letter("k1"), letter("k2", { text: "Second thanks." })];
+      mount();
+      await userEvent.click(await screen.findByRole("button", { name: putName }));
+      const next = await screen.findByRole("group", { name: "A thank-you waiting for you" });
+      expect(within(next).getByTestId("kudo-text").textContent).toBe("Second thanks.");
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.classList.remove("reduce");
+      Element.prototype.animate = original;
+    }
+  });
+
   it("swaps at once under reduced motion, with nothing animated", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("prefers-reduced-motion") || query.includes("min-width"),
