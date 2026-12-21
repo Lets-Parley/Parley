@@ -104,6 +104,7 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"GET /api/spaces":                    embedAllowed,
 	"POST /api/spaces":                   embedRefused,
 	"GET /api/catalog":                   embedRefused,
+	"DELETE /api/catalog/bundles":        embedRefused,
 	"POST /api/catalog/bundles":          embedRefused,
 	"GET /api/catalog/loaded":            embedRefused,
 	"GET /api/orgs/{org}/spaces":         embedAllowed,

@@ -681,6 +681,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// non-safelisted Content-Type, which forces a preflight.
 			r.Get("/catalog", a.handleCatalog)
 			r.With(a.requireInstanceOperator).Post("/catalog/bundles", a.handleUploadBundle)
+			r.With(a.requireInstanceOperator).Delete("/catalog/bundles", a.handleRemoveBundle)
 			r.With(a.requireInstanceOperator).Get("/catalog/loaded", a.handleLoadedBundles)
 		})
 
