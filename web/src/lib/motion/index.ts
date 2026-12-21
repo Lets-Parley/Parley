@@ -20,6 +20,7 @@ export type { MotionKind, MotionOptions, MotionStatus } from "./impact";
 export type { Box } from "./flip";
 export {
   CARD_DEAL_MS,
+  CARD_WOBBLE_MS,
   CARD_FLIP_MS,
   cardFlipMs,
   CARD_HOP_MS,

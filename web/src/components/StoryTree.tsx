@@ -174,6 +174,8 @@ export type StoryTreeProps = {
 };
 
 const ROW_CAPACITY = 4;
+/** Loose paper: each slip rests at a slight static angle. Squaring never turns it: nothing pushes it round. */
+const DRAFT_TILTS = [-1.2, 0.8, -0.6, 1.1, -0.9];
 
 export function StoryTree(props: StoryTreeProps) {
   const fan = splitFanOf(props.env.state, props.parentId);
@@ -864,6 +866,7 @@ function SplitFanStage({
               phase={phase}
               ordinal={fan.isAdopted && ordinal >= 0 ? ordinal + 1 : null}
               count={fan.planning.length}
+              tilt={DRAFT_TILTS[storyIndex % DRAFT_TILTS.length]}
               isOnTable={story.id === round.currentStoryId}
               isRoundHidden={!env.revealed}
               canWrite={canWrite}

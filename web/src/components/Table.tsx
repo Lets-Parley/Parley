@@ -23,6 +23,7 @@ import {
   hopStartsAt,
   cardFlipMs,
   CARD_HOP_MS,
+  CARD_WOBBLE_MS,
   staggerFor,
   SINK_DT,
   makeSink,
@@ -154,6 +155,12 @@ function SeatCard({
     const hop = consensus
       ? `, card-hop ${CARD_HOP_MS}ms linear ${hopStartsAt(index)}ms`
       : "";
+    // The two personality cards land with a cartoon settle: the landing squashes
+    // them and they rock out to rest. Not under a consensus, where the whole
+    // table is already hopping on the same transform.
+    const wobble = !consensus && (value === "?" || value === "coffee")
+      ? `, card-wobble-${value === "?" ? "question" : "coffee"} ${CARD_WOBBLE_MS}ms linear ${hopStartsAt(index)}ms`
+      : "";
     const card = (
       <span
         role="img"
@@ -163,7 +170,7 @@ function SeatCard({
         style={
           {
             "--rot": `${rot}deg`,
-            animation: still ? undefined : flip + hop,
+            animation: still ? undefined : flip + hop + wobble,
           } as CSSProperties
         }
       >

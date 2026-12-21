@@ -6,7 +6,7 @@ import { playArrival, playEstimateStamp, playSquaring } from "../fanMotion";
 import { FRAME_MS, batonFlight, fallFrames, riseFrames, slideIn, slideOff, springKick, springSettle } from "./baton";
 import { SINK_DT, makeSink, sinkAtRest, stepSink } from "./gravity";
 import { measureKick, measurePileOn } from "./measure";
-import { CARD_DEAL_MS, CARD_HOP_MS, planDropIn, planKick, planPileOn } from "./plan";
+import { CARD_DEAL_MS, CARD_HOP_MS, CARD_WOBBLE_MS, planDropIn, planKick, planPileOn } from "./plan";
 import { BOOT_PX, EMOJI_RADIUS, playKick, playPileOn } from "./play";
 import { sampleSpring } from "./spring";
 import { WEED_DT, bumpyGround, gusts, makeWeed, stepWeed, weedRadius } from "./tumbleweed";
@@ -276,8 +276,8 @@ const P = {
   },
   fanSquaring: {
     title: "fanMotion squaring (playSquaring)",
-    scene: [1, 2, 3].map((i) => <Card key={i} face={String(i)} data-slip="" />),
-    text: "The split is made: the slips sit square and their ordinals stamp in. Nothing turns them.",
+    scene: [-1.2, 0.8, -0.6].map((t, i) => <Card key={t} face={String(i + 1)} data-slip="" style={{ rotate: `${t}deg` }} />),
+    text: "The split is made: the ordinals stamp in. The slips keep their loose resting angle; nothing turns them.",
     run: (s) => playSquaring(all(s, "[data-slip]"), true),
   },
   hop: {
@@ -286,9 +286,9 @@ const P = {
     run: (s) => all(s, "[data-hop]").forEach((c, i) => css(c, `card-hop ${CARD_HOP_MS}ms linear ${i * 40}ms`)),
   },
   wobble: {
-    title: "? and coffee cards landing", scene: <><Card face="?" data-wobble="question" /><Card face="☕" data-wobble="coffee" /></>,
-    text: "They land flat like any other card: nothing turns them once they are down.",
-    run: (s) => all(s, "[data-wobble]").forEach((c, i) => css(c, `card-turn-in 200ms linear ${i * 70}ms both`)),
+    title: "card-wobble keyframes", scene: <><Card face="?" data-wobble="question" /><Card face="☕" data-wobble="coffee" /></>,
+    text: "The landing squashes the card and it rocks out to rest, each swing smaller: livelier for ?, heavier for coffee.",
+    run: (s) => all(s, "[data-wobble]").forEach((c) => css(c, `card-wobble-${c.dataset.wobble} ${CARD_WOBBLE_MS}ms linear`)),
   },
   highFive: {
     title: "high-five keyframes", scene: <><Seat name="Levi" data-five="right" /><Seat name="Yolanda" data-five="left" /><Seat name="Carrie" data-five="solo" /></>,

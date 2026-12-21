@@ -382,18 +382,44 @@ const reversals = (a: { v: number }[]) => {
 };
 
 describe("reveal rotations", () => {
-  it("has no wobble about a landed card's angle", () => {
-    expect(css).not.toMatch(/@keyframes card-wobble/);
-  });
-
-  it("never reverses a rotation in the deal, the flip or the high-five", () => {
-    for (const name of ["deal-in", "flip-in", "card-turn-out", "card-turn-in", "highfive-right", "highfive-left", "highfive-solo"]) {
+  it("never reverses a rotation in the deal or the flip", () => {
+    for (const name of ["deal-in", "flip-in", "card-turn-out", "card-turn-in", "card-hop"]) {
       for (const fn of ["rotate", "rotateY"] as const) expect(reversals(angles(name, fn)), `${name} ${fn}`).toBe(0);
     }
   });
 
-  it("does not tilt a high-five seat with nothing to turn it", () => {
-    for (const name of ["highfive-right", "highfive-left", "highfive-solo"]) expect(block(name)).not.toMatch(/rotate/);
+  // A cartoon settle is allowed only as a reaction: it starts at the resting
+  // angle at the contact (0%), every swing is smaller than the one before, it
+  // reverses a bounded number of times and is back at rest by 100%.
+  const settle = (a: { at: number; v: number }[]) => ({
+    starts: a[0].at === 0 && a[0].v === 0,
+    ends: a[a.length - 1].at === 100 && a[a.length - 1].v === 0,
+    swings: a.slice(1, -1).map((p) => p.v),
+    reversals: reversals(a),
+  });
+
+  it("rocks a landed ? card out in four shrinking swings", () => {
+    expect(settle(angles("card-wobble-question", "rotate"))).toEqual({ starts: true, ends: true, swings: [9, -4.5, 2, -0.6], reversals: 4 });
+    expect(block("card-wobble-question")).toMatch(/0%\s*\{ transform: rotate\(var\(--rot, 0deg\)\) scale\(1\.12, 0\.86\) \}/);
+  });
+
+  it("rocks a landed coffee card out in three, heavier and shorter", () => {
+    expect(settle(angles("card-wobble-coffee", "rotate"))).toEqual({ starts: true, ends: true, swings: [5, -2, 0.6], reversals: 3 });
+  });
+
+  // The pair lean into the slap: upright through the jump (to 32%), leaning
+  // hardest at the contact (48%, IMPACT), rebounding smaller, upright by 86%.
+  it("leans each high-five seat into the slap and lets it spring back", () => {
+    const right = angles("highfive-right", "rotate");
+    expect(right).toEqual([
+      { at: 0, v: 0 }, { at: 14, v: 0 }, { at: 32, v: 0 }, { at: 48, v: 12 }, { at: 58, v: -4 }, { at: 78, v: 1.5 }, { at: 86, v: 0 }, { at: 100, v: 0 },
+    ]);
+    expect(reversals(right)).toBe(3);
+    expect(angles("highfive-left", "rotate").map((p) => p.v)).toEqual([0, 0, 0, -12, 4, -1.5, 0, 0]);
+  });
+
+  it("does not tilt a lone seat with no partner to slap", () => {
+    expect(block("highfive-solo")).not.toMatch(/rotate/);
   });
 
   // Skids to rest under constant friction from 14deg under its angle:

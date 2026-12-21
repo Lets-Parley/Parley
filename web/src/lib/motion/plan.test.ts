@@ -22,6 +22,7 @@ import {
   cardFlipMs,
   CARD_FLIP_MS,
   CARD_HOP_MS,
+  CARD_WOBBLE_MS,
   FLIP_STAGGER_MS,
   CARD_DEAL_MS,
   DEAL_STAGGER_MS,
@@ -31,6 +32,13 @@ import {
 } from "./plan";
 
 const ballots = (values: string[]) => values.map((value, i) => ({ userId: `u${i}`, value }));
+
+describe("CARD_WOBBLE_MS", () => {
+  it("keeps the cartoon settle quick and inside the hop's beat", () => {
+    expect(CARD_WOBBLE_MS).toBe(340);
+    expect(CARD_WOBBLE_MS).toBeLessThan(CARD_HOP_MS);
+  });
+});
 
 describe("pileOnOutlier", () => {
   it("names the single dissenter", () => {

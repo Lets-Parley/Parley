@@ -386,14 +386,18 @@ describe("Table", () => {
     expect(document.querySelector('[data-seat-user="priya"] [data-dim]')).toBeNull();
   });
 
-  it("turns no card in place once it has landed", () => {
+  // Seat 0 lands at 300ms, seat 1 at 300 + 70 + its 35ms spread = 405ms (hopStartsAt).
+  it("rocks the ? and coffee cards from the moment they land, and no other card", () => {
     const votes = new Map([["dana", "?"], ["marcus", "coffee"], ["priya", "5"]]);
     revealLive({ votes, votedUserIds: ["dana", "marcus", "priya"] });
-    for (const name of ["Dana", "Marcus", "Priya"]) expect(seat(name).getByRole("img", { name: /^voted / }).getAttribute("style") ?? "").not.toContain("wobble");
+    const anim = (name: string) => seat(name).getByRole("img", { name: /^voted / }).style.animation;
+    expect(anim("Dana")).toContain("card-wobble-question 340ms linear 300ms");
+    expect(anim("Marcus")).toContain("card-wobble-coffee 340ms linear 405ms");
+    expect(anim("Priya")).not.toContain("card-wobble");
   });
 
-  // Only the turn and the hop play on a landed card: anything else could turn it once it is down.
-  it("plays only the turn and the hop on a landed card, with or without a consensus", () => {
+  // Only the turn, the hop and the ?/coffee settle play on a landed card: anything else could turn it once it is down.
+  it("plays only the turn, the hop and the personality settle on a landed card", () => {
     for (const consensus of [false, true]) {
       cleanup();
       const votes = new Map([["dana", "?"], ["marcus", "coffee"], ["priya", "5"]]);
@@ -401,7 +405,8 @@ describe("Table", () => {
       for (const name of ["Dana", "Marcus", "Priya"]) {
         const animation = seat(name).getByRole("img", { name: /^voted / }).style.animation;
         const names = animation.split(", ").map((a) => a.split(" ")[0]);
-        expect(names).toEqual(consensus ? ["card-turn-in", "card-hop"] : ["card-turn-in"]);
+        const settle = !consensus && name !== "Priya" ? [name === "Dana" ? "card-wobble-question" : "card-wobble-coffee"] : [];
+        expect(names).toEqual(consensus ? ["card-turn-in", "card-hop"] : ["card-turn-in", ...settle]);
       }
     }
   });

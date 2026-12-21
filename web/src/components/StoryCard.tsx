@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
 import { useClearOfTray } from "../lib/fanMotion";
 import type { Story } from "../lib/api";
 import {
@@ -39,6 +39,7 @@ export function StoryCard({
   phase,
   ordinal,
   count,
+  tilt,
   isOnTable,
   isRoundHidden,
   canWrite,
@@ -69,6 +70,7 @@ export function StoryCard({
   phase: "drafting" | "planning";
   ordinal: number | null;
   count: number;
+  tilt: number;
   isOnTable: boolean;
   isRoundHidden: boolean;
   canWrite: boolean;
@@ -205,6 +207,7 @@ export function StoryCard({
       data-fan-enter="deal"
       data-fan-heir={heirOf}
       data-story-id={story.id}
+      style={tilt ? ({ "--tilt": `${tilt}deg` } as CSSProperties) : undefined}
       tabIndex={-1}
       aria-current={isOnTable ? "true" : undefined}
       onKeyDown={(event) => {
