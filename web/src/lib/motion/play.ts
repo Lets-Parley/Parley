@@ -1,6 +1,5 @@
 import type { KickPlan, PileOnPlan } from "./plan";
-import { cancelMotion, squash, squashFor } from "./impact";
-import { PILE_ON_FLINCH } from "./plan";
+import { cancelMotion, squash } from "./impact";
 
 /**
  * The WAAPI adapter and the overlay's lifetime.
@@ -23,7 +22,7 @@ export const EMOJI_RADIUS = EMOJI_PX / 2;
 export function playPileOn(layer: HTMLElement, plan: PileOnPlan, target?: Element | null): () => void {
   const running: Animation[] = [];
   // The struck avatar gives at every emoji's impact, as hard as that emoji closed on it.
-  const hits = target ? plan.reactions.map((r) => window.setTimeout(() => void squash(target, { amount: PILE_ON_FLINCH * squashFor(r.speed / 60) }), Math.round(r.atMs))) : [];
+  const hits = target ? plan.reactions.map((r) => window.setTimeout(() => void squash(target, { speed: r.speed }), Math.round(r.atMs))) : [];
   for (const t of plan.throws) {
     const el = document.createElement("span");
     el.className = "pointer-events-none absolute leading-none";

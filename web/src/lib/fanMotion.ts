@@ -2,8 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 
 import { SPRING_FRAME_MS, springSamples, type SpringTuning } from "./motion/spring";
 import { FRAME_MS, slideIn } from "./motion/baton";
-import { GRAVITY } from "./motion/world";
-import { prefersReducedMotion, squashFor } from "./motion/impact";
+import { GRAVITY, SNAPPY_G_SCALE } from "./motion/world";
+import { flinchFor, prefersReducedMotion, stretchAlong } from "./motion/impact";
+
+/** Snappy: the estimate falls and slaps flat under the shared gravity times SNAPPY_G_SCALE. */
+const STAMP_G = GRAVITY * SNAPPY_G_SCALE;
 export { prefersReducedMotion };
 
 // The sampler moved to lib/motion/spring; re-exported for existing callers.
@@ -244,27 +247,28 @@ export function useMotionHold(shouldHold: boolean, holdMs: number): () => boolea
  * middle of its bottom edge at that slap, px/s: the squash's impact.
  */
 export function estimateFallFrames(width = 0): { frames: Keyframe[]; slapSpeed: number } {
-  const fallSeconds = Math.sqrt((2 * ESTIMATE_DROP_PX) / GRAVITY);
+  const fallSeconds = Math.sqrt((2 * ESTIMATE_DROP_PX) / STAMP_G);
   const steps = Math.ceil((fallSeconds * 1000) / SPRING_FRAME_MS);
   const origin = ESTIMATE_TILT_DEG < 0 ? "0% 100%" : "100% 100%";
   const frames: Keyframe[] = Array.from({ length: steps + 1 }, (_, frameIndex) => {
     const seconds = Math.min((frameIndex * SPRING_FRAME_MS) / 1000, fallSeconds);
-    const drop = -ESTIMATE_DROP_PX + 0.5 * GRAVITY * seconds * seconds;
+    const drop = -ESTIMATE_DROP_PX + 0.5 * STAMP_G * seconds * seconds;
     return {
-      transform: `translateY(${Number(drop.toFixed(2))}px) rotate(${ESTIMATE_TILT_DEG}deg)`,
+      // Stretched along its fall (straight down), volume kept.
+      transform: `translateY(${Number(drop.toFixed(2))}px)${stretchAlong({ x: 0, y: STAMP_G * seconds })} rotate(${ESTIMATE_TILT_DEG}deg)`,
       transformOrigin: origin,
       opacity: Math.min(1, frameIndex / 2),
     };
   });
   if (!(width > 0)) {
     frames.push({ transform: "translateY(0px) rotate(0deg)", transformOrigin: origin, opacity: 1 });
-    return { frames, slapSpeed: GRAVITY * fallSeconds };
+    return { frames, slapSpeed: STAMP_G * fallSeconds };
   }
   let angle = Math.abs(ESTIMATE_TILT_DEG) * (Math.PI / 180);
-  let omega = (3 * GRAVITY * fallSeconds * Math.cos(angle)) / (2 * width);
+  let omega = (3 * STAMP_G * fallSeconds * Math.cos(angle)) / (2 * width);
   const dt = SPRING_FRAME_MS / 1000 / 10;
   for (let i = 1; angle > 0; i++) {
-    omega += ((3 * GRAVITY * Math.cos(angle)) / (2 * width)) * dt;
+    omega += ((3 * STAMP_G * Math.cos(angle)) / (2 * width)) * dt;
     angle -= omega * dt;
     if (i % 10 === 0 || angle <= 0) {
       const deg = Math.sign(ESTIMATE_TILT_DEG) * Math.max(0, angle) * (180 / Math.PI);
@@ -278,7 +282,8 @@ export function estimateFallFrames(width = 0): { frames: Keyframe[]; slapSpeed: 
 export function playEstimateStamp(card: HTMLElement | null) {
   if (!card || !canAnimate(card) || prefersReducedMotion()) return;
   const { frames: fall, slapSpeed } = estimateFallFrames(card.offsetWidth);
-  const amount = squashFor(slapSpeed / 60);
+  // Snappy: it gives as hard as it slapped, SNAPPY_FLINCH times the emote throws' squash.
+  const amount = flinchFor(slapSpeed);
   const rebound: Keyframe[] = springSamples(STAMP_SPRING).map((progress) => ({
     transform: `scale(${1 + amount * 0.6 * (1 - progress)}, ${1 - amount * (1 - progress)})`,
     transformOrigin: "50% 100%",

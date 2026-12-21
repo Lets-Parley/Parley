@@ -3116,9 +3116,9 @@ describe("estimating a committed split one story after another", () => {
       const landing = calls.filter((call) => call.el === card);
       expect(landing.length).toBe(1);
       expect(landing[0].frames[0].transform).toBe("translateY(-34px) rotate(-7deg)");
-      // Lands on its low corner still tilted, then lies flat.
-      expect(landing[0].frames[10].transform).toBe("translateY(0px) rotate(-7deg)");
-      expect(landing[0].frames[11].transform).toBe("translateY(0px) rotate(0deg)");
+      // Lands on its low corner still tilted, stretched along its 630.7 px/s fall (snappy, 7 frames), then lies flat.
+      expect(landing[0].frames[7].transform).toBe("translateY(0px) rotate(90.0deg) scale(1.158, 0.864) rotate(-90.0deg) rotate(-7deg)");
+      expect(landing[0].frames[8].transform).toBe("translateY(0px) rotate(0deg)");
       const words = calls.filter((call) => call.el === card?.nextElementSibling);
       expect(words.map((call) => call.frames[0].clipPath)).toEqual(["inset(0 100% 0 0)"]);
     });

@@ -21,9 +21,9 @@ const url = `${base.replace(/\/$/, "")}/iframe.html?id=${encodeURIComponent(id)}
 const browser = await chromium.launch();
 try {
   for (const [width, height] of [[390, 844], [1440, 900]]) {
-    const t0 = Date.now(); // the recording starts with the context; measured from just before it
     const ctx = await browser.newContext({ viewport: { width, height }, recordVideo: { dir: out, size: { width, height } } });
     const page = await ctx.newPage();
+    const t0 = Date.now(); // the recording starts with the page, not the context
     await page.goto(url, { waitUntil: "networkidle" });
     const replay = page.getByRole("button", { name: "Replay" }).first();
     await replay.waitFor();
@@ -38,8 +38,9 @@ try {
       }
     }
     await page.waitForTimeout(300);
+    // Clicked in the page, so no actionability wait sits between the timestamp and the click.
     const clickAt = (Date.now() - t0) / 1000;
-    await replay.click();
+    await replay.evaluate((b) => b.click());
     await page.waitForTimeout(Number(ms));
     const video = page.video();
     await ctx.close();

@@ -1,6 +1,6 @@
 import { TouchHint } from "./Throws";
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { FRAME_MS, GRAVITY, batonFlight, motionReduced, springKick, squash } from "../lib/motion";
+import { FRAME_MS, batonFlight, carriedVy, catchDip, motionReduced, springKick, squash } from "../lib/motion";
 import { Felt } from "./Felt";
 import { Seat } from "./Seat";
 
@@ -124,7 +124,7 @@ export function StandupCircle({
     const rise = Math.max(40, Math.min(Math.min(from.y, to.y) + 20, Math.max(70, dist * 0.24)));
     const prev = inAir.current;
     const t = prev ? (performance.now() - prev.t0) / 1000 : Infinity;
-    const vy0 = prev && t < prev.T ? prev.vy + GRAVITY * t : undefined;
+    const vy0 = prev && t < prev.T ? carriedVy(prev.vy, t) : undefined;
     const thrown = batonFlight(from, to, rise, { vy0, half: el.offsetWidth / 2 || undefined });
     const flight = el.animate(thrown.frames, { duration: thrown.ms, easing: "linear" });
     const mine = { t0: performance.now(), vy: thrown.vy, T: thrown.T };
@@ -135,7 +135,7 @@ export function StandupCircle({
     const land = window.setTimeout(() => {
       if (inAir.current !== mine) return;
       void squash(el, { speed: thrown.landSpeed });
-      kick(r.querySelector(`[data-spot="${CSS.escape(receiver!)}"] [data-seat-av]`), 9);
+      kick(r.querySelector(`[data-spot="${CSS.escape(receiver!)}"] [data-seat-av]`), catchDip(thrown.landSpeed));
     }, thrown.landMs);
     flight.finished.catch(() => window.clearTimeout(land));
     // The flight is cancelled only by the next throw, which starts from it.

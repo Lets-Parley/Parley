@@ -17,8 +17,8 @@ describe("one gravity, a scale per world", () => {
     // 8 * 106.25: the high-five confetti.
     expect(CONFETTI_GRAVITY).toBe(850);
     expect(WORLD_G * TUMBLEWEED_PX_PER_M_PER_R).toBe(33);
-    // 8 * 120 px / (0.62 s)^2 = 960 / 0.3844 px/s^2
-    expect(WORLD_G * cardThrowScale(THROW_ARC_PX, THROW_MS)).toBe(2497.398543184183);
+    // Snappy: 8 * 120 px / (0.62 / 1.5 s)^2 = 960 / 0.170844 px/s^2, 2.25 times the 2497.40 it shipped with.
+    expect(WORLD_G * cardThrowScale(THROW_ARC_PX, THROW_MS)).toBeCloseTo(5619.15, 2);
   });
 
   it("gives a tumbleweed of radius 20 a gravity of 660", () => {
