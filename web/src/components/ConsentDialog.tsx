@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiError, api, errorText } from "../lib/api";
 import type { BundleRef, InstalledPlugin, PluginPreview } from "../lib/plugins";
-import { direction, normalizePluginPreview, outcome } from "../lib/plugins";
+import { direction, normalizePluginPreview, outcome, trustWarning } from "../lib/plugins";
 import { pluginsApi } from "../lib/paths";
 import { GrantList } from "./GrantList";
 import { Modal, buttonPrimary, buttonQuiet } from "./Modal";
@@ -71,7 +71,8 @@ export function ConsentDialog({
       : move0;
   // The tick is for this org, this preview and this move: a refetch that turns
   // an install into an upgrade or a rollback unticks it too.
-  const seen = p ? `${org}\n${move}\n${JSON.stringify(p)}` : null;
+  const warning = trustWarning(current?.bundle, bundle);
+  const seen = p ? `${org}\n${move}\n${warning}\n${JSON.stringify(p)}` : null;
   const ack = seen !== null && ackFor === seen;
   const install = useMutation({
     // Going back is a rollback on the server too, never an install.
@@ -158,6 +159,7 @@ export function ConsentDialog({
                 Until you accept, {orgName} keeps running {current.version}.
               </p>
             )}
+            {warning && <p role="alert" className="tt-alert mt-3">{warning}</p>}
             {move === "same" ? (
               <p className="tt-sub mt-4">This version is already running.</p>
             ) : (

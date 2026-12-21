@@ -206,4 +206,17 @@ func TestRepinningToAnotherBundleOfTheSameVersion(t *testing.T) {
 	if code != http.StatusOK || pinned["key_id"] == "" || pinned["key_id"] == nil {
 		t.Fatalf("re-pin = %d %v", code, view)
 	}
+
+	target := fmt.Sprintf(`{"digest":%q,"key_id":""}`, unsigned.Digest)
+	f.bundle.AllowUnsigned = false
+	if code, _ := f.post(t, "/"+id+"/rollback", target); code != http.StatusNotFound {
+		t.Fatalf("unsigned re-pin with unsigned bundles disabled = %d, want 404", code)
+	}
+	f.bundle.AllowUnsigned = true
+	if code, _ := f.post(t, "/"+id+"/rollback", target); code != http.StatusOK {
+		t.Fatalf("unsigned re-pin = %d", code)
+	}
+	if detail := assertAudited(t, f.pool, "plugin.rollback", f.id); !strings.Contains(detail, "signed to unsigned") {
+		t.Fatalf("missing trust change in %q", detail)
+	}
 }

@@ -105,10 +105,11 @@ type installView struct {
 // Removed is what it would give up. The plugin keeps running on Current until
 // somebody approves.
 type pendingView struct {
-	Version string           `json:"version"`
-	Grants  []describedGrant `json:"grants"`
-	Added   []describedGrant `json:"added"`
-	Removed []describedGrant `json:"removed"`
+	Bundle  *plugin.BundleRef `json:"bundle,omitempty"`
+	Version string            `json:"version"`
+	Grants  []describedGrant  `json:"grants"`
+	Added   []describedGrant  `json:"added"`
+	Removed []describedGrant  `json:"removed"`
 }
 
 // previewResponse is what the consent screen renders before anything is
@@ -259,6 +260,7 @@ func (a *app) installView(ctx context.Context, adm *plugin.Admin, id string) (in
 	if ok {
 		added, removed := diffGrants(state.Grants, pending.Grants)
 		out.Pending = &pendingView{
+			Bundle:  pending.Bundle,
 			Version: pending.Version,
 			Grants:  plugin.DescribeAll(sortGrants(pending.Grants)),
 			Added:   plugin.DescribeAll(added),
@@ -380,7 +382,7 @@ func (a *app) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 		// The install keeps its old version and its old grants. This is the
 		// success path for a widening upgrade, not a failure.
 		a.auditPlugin(r, "plugin.upgrade_requested",
-			fmt.Sprintf("%s requested %s with wider capabilities; it is waiting for approval", pkg.Name, pkg.Version))
+			fmt.Sprintf("%s requested %s with wider capabilities; it is waiting for approval", pkg.Name, pkg.Version)+trustChange(current.Install.PinnedTo, pin))
 		view, viewErr := a.installView(r.Context(), adm, current.Install.ID)
 		if viewErr != nil {
 			http.Error(w, `{"error":"could not read the installed plugins"}`, http.StatusInternalServerError)
@@ -393,7 +395,7 @@ func (a *app) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auditPlugin(r, "plugin.upgrade",
-		fmt.Sprintf("upgraded %s to %s within the capabilities already granted", pkg.Name, pkg.Version))
+		fmt.Sprintf("upgraded %s to %s within the capabilities already granted", pkg.Name, pkg.Version)+trustChange(current.Install.PinnedTo, pin))
 	view, err := a.installView(r.Context(), adm, current.Install.ID)
 	if err != nil {
 		http.Error(w, `{"error":"could not read the installed plugins"}`, http.StatusInternalServerError)
@@ -424,7 +426,8 @@ func (a *app) handleApproveUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adm := a.pluginAdmin(r)
-	if _, err := adm.State(r.Context(), id); err != nil {
+	state, err := adm.State(r.Context(), id)
+	if err != nil {
 		http.Error(w, `{"error":"no such plugin"}`, http.StatusNotFound)
 		return
 	}
@@ -450,13 +453,20 @@ func (a *app) handleApproveUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auditPlugin(r, "plugin.upgrade_approved",
-		fmt.Sprintf("approved %s and the %d capabilities it asked for", pending.Version, len(pending.Grants)))
+		fmt.Sprintf("approved %s and the %d capabilities it asked for", pending.Version, len(pending.Grants))+trustChange(state.Install.PinnedTo, pending.Bundle))
 	view, err := a.installView(r.Context(), adm, id)
 	if err != nil {
 		http.Error(w, `{"error":"could not read the installed plugins"}`, http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, view)
+}
+
+func trustChange(from, to *plugin.BundleRef) string {
+	if from != nil && from.KeyID != "" && to != nil && to.KeyID == "" {
+		return " (signed to unsigned)"
+	}
+	return ""
 }
 
 // handleRollbackPlugin moves an install to any trusted catalog version of the
@@ -516,7 +526,7 @@ func (a *app) handleRollbackPlugin(w http.ResponseWriter, r *http.Request) {
 	default:
 		detail = "rolled back " + detail
 	}
-	a.auditPlugin(r, action, detail)
+	a.auditPlugin(r, action, detail+trustChange(state.Install.PinnedTo, pin))
 	view, err := a.installView(r.Context(), adm, id)
 	if err != nil {
 		http.Error(w, `{"error":"could not read the installed plugins"}`, http.StatusInternalServerError)
