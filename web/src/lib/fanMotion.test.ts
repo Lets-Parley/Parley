@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   coveredHeight,
   estimateFallFrames,
+  playEstimateStamp,
   bringRoundIntoView,
   inheritedBox,
   previousBox,
@@ -33,16 +34,42 @@ it("samples a spring that starts at rest, overshoots when lightly damped, and al
   expect(lively.length).toBeLessThanOrEqual(86);
 });
 
-it("drops an estimate card 34px onto its slot under gravity, accelerating, in 10 frames at 60 fps", () => {
-  // sqrt(2 * 34 / 2600) = 0.16172 s = 9.70 frames of 16.67 ms, so 10 frames and 11 keyframes.
-  const frames = estimateFallFrames();
-  expect(frames.length).toBe(11);
+it("drops an estimate card 34px onto its slot under gravity at a constant tilt, in 10 frames at 60 fps", () => {
+  // sqrt(2 * 34 / 2600) = 0.16172 s = 9.70 frames of 16.67 ms, so 10 frames and 11 keyframes in the air.
+  const { frames } = estimateFallFrames();
   expect(frames[0].transform).toBe("translateY(-34px) rotate(-7deg)");
-  // t = 1/60 s: 1300 * (1/60)^2 = 0.36 px down; tilt -7 * (1 - 0.016667 / 0.161722) = -6.28.
-  expect(frames[1].transform).toBe("translateY(-33.64px) rotate(-6.28deg)");
-  // t = 5/60 s: 1300 * 0.0069444 = 9.03 px; each frame falls farther than the last.
-  expect(frames[5].transform).toBe("translateY(-24.97px) rotate(-3.39deg)");
-  expect(frames[10].transform).toBe("translateY(0px) rotate(0deg)");
+  // t = 1/60 s: 1300 * (1/60)^2 = 0.36 px down. Nothing turns it in the air.
+  expect(frames[1].transform).toBe("translateY(-33.64px) rotate(-7deg)");
+  expect(frames[5].transform).toBe("translateY(-24.97px) rotate(-7deg)");
+  expect(frames[10].transform).toBe("translateY(0px) rotate(-7deg)");
+  expect(frames[10].transformOrigin).toBe("0% 100%");
+});
+
+it("slaps a landed estimate flat about its low corner, faster than it started turning", () => {
+  // 120px card: v = 2600 * 0.16172 = 420.5 px/s; w0 = 3 * 420.5 * cos 7deg / 240 = 5.217 rad/s;
+  // alpha about 32.3 rad/s², so 0.1222 rad closes in about 0.0221 s: two frames, ending flat.
+  const { frames, slapSpeed } = estimateFallFrames(120);
+  const slap = frames.slice(11);
+  expect(slap).toHaveLength(2);
+  expect(slap[1].transform).toBe("translateY(0px) rotate(0deg)");
+  // One frame in: 0.12217 - 5.217/60 - 32.3/2/3600 = 0.0307 rad = 1.76deg, still tilted left.
+  expect(Number(/rotate\((-?[\d.]+)deg/.exec(String(slap[0].transform))![1])).toBeCloseTo(-1.76, 1);
+  // The bottom edge's middle at the slap: w * 60, w = 5.217 + 32.3 * 0.0221 = 5.93 rad/s.
+  expect(slapSpeed).toBeCloseTo(356, -1);
+});
+
+it("squashes a landed estimate as hard as it slapped flat", () => {
+  // 120px card: slap speed about 356 px/s = 5.93 px a frame, so squashFor gives 0.0712:
+  // the first rebound frame is scale(1 + 0.0712 * 0.6, 1 - 0.0712) = scale(1.043, 0.929).
+  const card = document.createElement("div");
+  Object.defineProperty(card, "offsetWidth", { value: 120 });
+  let frames: Keyframe[] = [];
+  card.animate = ((f: Keyframe[]) => ((frames = f), { finished: new Promise(() => {}) })) as unknown as typeof card.animate;
+  playEstimateStamp(card);
+  const first = frames.find((f) => String(f.transform).startsWith("scale"))!;
+  const [x, y] = /scale\(([\d.]+), ([\d.]+)\)/.exec(String(first.transform))!.slice(1).map(Number);
+  expect(x).toBeCloseTo(1.043, 2);
+  expect(y).toBeCloseTo(0.929, 2);
 });
 
 it("hands the card being written to the story it becomes, once, and deals a fresh blank after it", () => {

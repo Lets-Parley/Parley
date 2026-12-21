@@ -386,5 +386,4 @@ export const centerOf = (d: Disc) => {
   return { x: d.x - Math.sin(a) * o, y: d.y + Math.cos(a) * o };
 };
 
-/** Squash on first contact: amount from the impact speed. */
-export const squashFor = (speed: number) => Math.max(0.06, Math.min(0.17, speed * 0.012));
+export { squashFor } from "./impact";

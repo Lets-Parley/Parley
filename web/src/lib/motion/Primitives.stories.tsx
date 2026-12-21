@@ -215,7 +215,7 @@ const P = {
       const l = all(s, "[data-layer]")[0];
       const geometry = measurePileOn({ layer: l, throwers: all(s, "[data-thrower] [data-avatar]"), target: all(s, "[data-target] [data-avatar]")[0], emojiRadius: EMOJI_RADIUS });
       // Elapsed past any reveal wait, so the volley starts at once.
-      return geometry ? playPileOn(l, planPileOn(geometry, 1, 1e6)) : undefined;
+      return geometry ? playPileOn(l, planPileOn(geometry, 1, 1e6), all(s, "[data-target] [data-avatar]")[0]) : undefined;
     },
   },
   kick: {

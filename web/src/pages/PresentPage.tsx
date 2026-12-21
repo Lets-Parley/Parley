@@ -749,10 +749,12 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
     const a = seatOf(passing.from)?.querySelector("[data-seat-av]")?.getBoundingClientRect();
     const b = seatOf(passing.to)?.querySelector("[data-seat-av]")?.getBoundingClientRect();
     let ms = 0;
+    let landSpeed = 0;
     if (a && b && marker.current && typeof marker.current.animate === "function") {
       const flight = batonFlight({ x: a.left - b.left, y: a.top - b.top }, { x: 0, y: 0 }, 70);
-      ms = flight.ms;
-      marker.current.animate(flight.frames, { duration: ms, easing: "linear" });
+      ms = flight.landMs;
+      landSpeed = flight.landSpeed;
+      marker.current.animate(flight.frames, { duration: flight.ms, easing: "linear" });
     }
     // The heading, the seats, their labels, the clock and the Next line all
     // turn over the moment the marker lands, never one before the others.
@@ -761,7 +763,7 @@ function Standup({ env, live, exit }: { env: Envelope; live: boolean; exit: Reac
       play(nextLine.current, springSettle().map((x) => ({ translate: `${(x * 32).toFixed(2)}px 0` })));
       arc.current?.querySelectorAll("[data-seat-state]").forEach((el) => play(el, [0, 0.25, 0.5, 0.75, 1].map((o) => ({ opacity: o }))));
       const seat = seatOf(passing.to)?.querySelector("[data-seat-av]");
-      if (seat) void squash(seat, { amount: 0.1 });
+      if (seat) void squash(seat, landSpeed ? { speed: landSpeed } : { amount: 0.1 });
     }, ms);
     return () => clearTimeout(timer);
   }, [passing]);

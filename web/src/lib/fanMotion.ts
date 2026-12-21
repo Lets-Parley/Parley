@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 
 import { SPRING_FRAME_MS, springSamples, type SpringTuning } from "./motion/spring";
 import { GRAVITY } from "./motion/world";
+import { prefersReducedMotion, squashFor } from "./motion/impact";
+export { prefersReducedMotion };
 
 // The sampler moved to lib/motion/spring; re-exported for existing callers.
 export { springDurationMs, springEasing, springSamples, type SpringTuning } from "./motion/spring";
@@ -32,14 +34,6 @@ function animateSpring(
     delay: delayMs,
     easing: "linear",
   });
-}
-
-export function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 }
 
 function canAnimate(element: Element): boolean {
@@ -227,27 +221,51 @@ export function useMotionHold(shouldHold: boolean, holdMs: number): () => boolea
   return useCallback(() => millisecondsNow() < heldUntil.current, []);
 }
 
-/** The keyframes of an estimate card falling onto its slot: constant gravity, so it accelerates, frame by frame at 60 fps. */
-export function estimateFallFrames(): Keyframe[] {
+/**
+ * The keyframes of an estimate card falling onto its slot. In the air nothing turns it, so it falls at its tilt,
+ * accelerating under constant gravity. Its low corner lands first (the transform origin, so the corner stays on
+ * the slot); the impact's angular momentum about that corner, m*v*(W/2)*cos(tilt) over I = m*W²/3, sets the card
+ * turning, and gravity's torque about the corner, alpha = 3*g*cos(angle)/(2W), slaps it flat. `slapSpeed` is the
+ * middle of its bottom edge at that slap, px/s: the squash's impact.
+ */
+export function estimateFallFrames(width = 0): { frames: Keyframe[]; slapSpeed: number } {
   const fallSeconds = Math.sqrt((2 * ESTIMATE_DROP_PX) / GRAVITY);
-  const frames = Math.ceil((fallSeconds * 1000) / SPRING_FRAME_MS);
-  return Array.from({ length: frames + 1 }, (_, frameIndex) => {
+  const steps = Math.ceil((fallSeconds * 1000) / SPRING_FRAME_MS);
+  const origin = ESTIMATE_TILT_DEG < 0 ? "0% 100%" : "100% 100%";
+  const frames: Keyframe[] = Array.from({ length: steps + 1 }, (_, frameIndex) => {
     const seconds = Math.min((frameIndex * SPRING_FRAME_MS) / 1000, fallSeconds);
     const drop = -ESTIMATE_DROP_PX + 0.5 * GRAVITY * seconds * seconds;
-    const tilt = ESTIMATE_TILT_DEG * (1 - seconds / fallSeconds);
     return {
-      transform: `translateY(${Number(drop.toFixed(2))}px) rotate(${Number(tilt.toFixed(2))}deg)`,
+      transform: `translateY(${Number(drop.toFixed(2))}px) rotate(${ESTIMATE_TILT_DEG}deg)`,
+      transformOrigin: origin,
       opacity: Math.min(1, frameIndex / 2),
     };
   });
+  if (!(width > 0)) {
+    frames.push({ transform: "translateY(0px) rotate(0deg)", transformOrigin: origin, opacity: 1 });
+    return { frames, slapSpeed: GRAVITY * fallSeconds };
+  }
+  let angle = Math.abs(ESTIMATE_TILT_DEG) * (Math.PI / 180);
+  let omega = (3 * GRAVITY * fallSeconds * Math.cos(angle)) / (2 * width);
+  const dt = SPRING_FRAME_MS / 1000 / 10;
+  for (let i = 1; angle > 0; i++) {
+    omega += ((3 * GRAVITY * Math.cos(angle)) / (2 * width)) * dt;
+    angle -= omega * dt;
+    if (i % 10 === 0 || angle <= 0) {
+      const deg = Math.sign(ESTIMATE_TILT_DEG) * Math.max(0, angle) * (180 / Math.PI);
+      frames.push({ transform: `translateY(0px) rotate(${Number(deg.toFixed(2))}deg)`, transformOrigin: origin, opacity: 1 });
+    }
+  }
+  return { frames, slapSpeed: (omega * width) / 2 };
 }
 
-/** An estimate lands: it falls onto its slot, squashes on its bottom edge and rebounds, and its words wipe in from the left. */
+/** An estimate lands: it falls onto its slot, slaps flat, squashes on its bottom edge as hard as it hit and rebounds, and its words wipe in from the left. */
 export function playEstimateStamp(card: HTMLElement | null) {
   if (!card || !canAnimate(card) || prefersReducedMotion()) return;
-  const fall = estimateFallFrames();
+  const { frames: fall, slapSpeed } = estimateFallFrames(card.offsetWidth);
+  const amount = squashFor(slapSpeed / 60);
   const rebound: Keyframe[] = springSamples(STAMP_SPRING).map((progress) => ({
-    transform: `scale(${1 + 0.1 * (1 - progress)}, ${1 - 0.14 * (1 - progress)})`,
+    transform: `scale(${1 + amount * 0.6 * (1 - progress)}, ${1 - amount * (1 - progress)})`,
     transformOrigin: "50% 100%",
   }));
   card.animate([...fall, ...rebound], {

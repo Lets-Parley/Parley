@@ -9,14 +9,29 @@ const xy = (k: Keyframe) => {
 describe("baton motion", () => {
   it("throws from the old seat to the new one on a real arc that peaks at the rise", () => {
     // 100px to the right, rising 100px: vy = -√(2·2600·100) = -721.1, T = 2·721.1/2600 = 0.5547s.
-    const { frames, ms } = batonFlight({ x: 0, y: 0 }, { x: 100, y: 0 }, 100);
-    expect(ms).toBeCloseTo(554.7, 0);
+    const { frames, landMs } = batonFlight({ x: 0, y: 0 }, { x: 100, y: 0 }, 100);
+    expect(landMs).toBeCloseTo(554.7, 0);
     expect(xy(frames[0])).toEqual({ x: -100, y: 0, r: 0 });
     const end = xy(frames[frames.length - 1]);
     expect(Math.abs(end.x)).toBeLessThan(0.1);
     expect(Math.abs(end.y)).toBeLessThan(0.1);
     expect(end.r).toBe(360);
     expect(Math.min(...frames.map((f) => xy(f).y))).toBeCloseTo(-100, 0);
+  });
+
+  it("keeps the vertical velocity across a retarget, within 1%", () => {
+    // Mid-flight at vy = -400 px/s, retargeted 60px lower: T = (400 + √(160000 + 2·2600·60)) / 2600 = (400 + 687.02) / 2600 = 0.4181s.
+    const f = batonFlight({ x: 0, y: 0 }, { x: 80, y: 60 }, 90, { vy0: -400 });
+    expect(Math.abs(f.vy - -400) / 400).toBeLessThan(0.01);
+    expect(f.T).toBeCloseTo(0.4181, 3);
+  });
+
+  it("lands still spinning and is spun down on the seat, not stopped dead", () => {
+    const { frames, ms, landMs } = batonFlight({ x: 0, y: 0 }, { x: 100, y: 0 }, 100);
+    expect(ms).toBeGreaterThan(landMs);
+    const r = frames.map((f) => xy(f).r);
+    // Turning faster in the air than in the last frame on the seat: decelerated to rest.
+    expect(r[1] - r[0]).toBeGreaterThan(r[r.length - 1] - r[r.length - 2]);
   });
 
   it("slides to rest in √(2d/μ)", () => {

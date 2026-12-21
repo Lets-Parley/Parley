@@ -84,6 +84,18 @@ describe("throwTo", () => {
     expect(landing.el).toBe(target);
   });
 
+  it("lands still turning and spins down on the felt to the same final angle", async () => {
+    const { el, target } = pair();
+    Object.defineProperty(el, "offsetWidth", { value: 60 });
+    await throwTo(el, target, { reduced: false });
+    // THROW_G = 8 * 120 / 620² = 0.0024974 px/ms²; half 30: alpha = 4 * .4 * g / 90 rad = 0.0025438 deg/ms².
+    // w = alpha * (-620 + √(620² + 72 / alpha)) = 0.05706 deg/ms; it spins out over w / alpha = 22.43ms.
+    const slide = calls.find((c) => c.el === el && c !== calls[0])!;
+    expect(slide.opts.duration).toBeCloseTo(22.43, 1);
+    expect(slide.frames[slide.frames.length - 1]).toMatchObject({ rotate: "36deg" });
+    expect(el.style.rotate).toBe("36deg");
+  });
+
   it("lands at the given angle with one spin, and without a landing squash when land is off", async () => {
     const { el, target } = pair();
     await throwTo(el, target, { reduced: false, endRotate: -4, land: false });
@@ -274,6 +286,18 @@ describe("throwTo", () => {
 });
 
 describe("squash", () => {
+  it("squashes harder the faster the hit, from squashFor", async () => {
+    // px/s over 60 = px per frame: 5 -> floor 0.06; 10 -> 0.12; 20 -> cap 0.17. First frame is full displacement.
+    const amp = [];
+    for (const speed of [300, 600, 1200]) {
+      calls = [];
+      const el = document.createElement("div");
+      await squash(el, { speed, reduced: false });
+      amp.push(calls[0].frames[0].transform);
+    }
+    expect(amp).toEqual(["scale(1.036, 0.94)", "scale(1.072, 0.88)", "scale(1.102, 0.83)"]);
+  });
+
   it("starts at full compression and ends at rest", async () => {
     await squash(document.createElement("div"), { reduced: false, amount: 0.1 });
     const { frames } = calls[0];

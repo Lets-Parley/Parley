@@ -584,7 +584,7 @@ export function Table({
       let seed = 0;
       for (const ch of outlier) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
       const plan = planPileOn(geometry, seed, performance.now() - revealedAt);
-      const stopMotion = playPileOn(layer, plan);
+      const stopMotion = playPileOn(layer, plan, target);
       // Heard only by viewers with sounds on; a seat change mid-reveal replays
       // the volley, and its sound with it.
       const stopSound = notificationAudio.hits(

@@ -58,7 +58,7 @@ describe("felt growth", () => {
   // jsdom has no layout or Web Animations: the field is 375px tall until the
   // center mounts, then 708px, and animate() is recorded.
   function grow(reduce: boolean) {
-    const animate = vi.fn(() => ({ cancel() {} }) as unknown as Animation);
+    const animate = vi.fn(() => ({ cancel() {}, finished: new Promise(() => {}) }) as unknown as Animation);
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       const h = this.dataset.testid === "table-field" ? (this.querySelector("[data-table-center]") ? 708 : 375) : 0;
       return { height: h } as DOMRect;
@@ -94,7 +94,7 @@ describe("felt growth", () => {
 
   it("grows from the voting height a mid-round joiner made, not the round's first one", () => {
     // 375px with three seats, 520px once a fourth joins, 708px with the result.
-    const animate = vi.fn(() => ({ cancel() {} }) as unknown as Animation);
+    const animate = vi.fn(() => ({ cancel() {}, finished: new Promise(() => {}) }) as unknown as Animation);
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       if (this.dataset.testid !== "table-field") return { height: 0 } as DOMRect;
       if (this.querySelector("[data-table-center]")) return { height: 708 } as DOMRect;
@@ -1371,6 +1371,7 @@ describe("the kick", () => {
           rec.canceled = true;
         },
         finish: () => {},
+        finished: new Promise(() => {}),
       } as unknown as Animation;
     };
     const restore = () => {

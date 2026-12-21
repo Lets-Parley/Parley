@@ -137,5 +137,12 @@ systemd-run --user --scope -q -p MemoryMax=5G -p MemorySwapMax=0 \
 ```
 
 It writes `<story-id>--<theme>--<width>.webm`. The fifth argument is the
-recording length in ms (default 4000). Story ids are the kebab-case title and
+recording length in ms (default 4000). Each clip starts at a click on the
+story's Replay button: the script waits for the button and for the play-on-load to finish, clicks
+it, records for that length, and trims the load off with ffmpeg, so frame 0 is
+the start of the motion, never a play-on-load already in progress. A sixth
+argument, `slow`, also writes a 0.5x copy (`<name>--0.5x.webm`). If the play-on-load is
+still running after 20 s, the script warns on stderr and exits 1; pass
+`--allow-loop` for a story that loops forever. Needs `ffmpeg`
+on the PATH. Story ids are the kebab-case title and
 export, as in `motion-primitives--gravity-sink`. Stop Storybook when done.
