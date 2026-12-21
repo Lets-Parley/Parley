@@ -304,7 +304,7 @@ describe("health", () => {
           health: {
             state: "degraded",
             reason: "it failed repeatedly, so calls to it are being refused",
-            lastError: "dial tcp: connection refused",
+            lastError: "coffee 1.0: the stored bundle for this name and version is not trusted by this instance",
           },
         },
       ],
@@ -314,7 +314,7 @@ describe("health", () => {
     const card = await screen.findByRole("dialog", { name: /reporter/i });
     expect(within(card).getByText("Degraded")).toBeTruthy();
     expect(within(card).getByText(/failed repeatedly/)).toBeTruthy();
-    expect(within(card).getByText(/dial tcp: connection refused/)).toBeTruthy();
+    expect(within(card).getByText(/coffee 1.0: the stored bundle for this name and version is not trusted by this server/)).toBeTruthy();
   });
 
   it("does not call an install healthy when no host is running to have observed it", async () => {
@@ -358,7 +358,7 @@ describe("health", () => {
         },
       ],
     };
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       mockImplementationOnce: (f: unknown) => void;
     };
     render();
@@ -368,7 +368,7 @@ describe("health", () => {
     // The irreversibility is stated before the second click, not after it.
     expect(screen.getByText(/cannot be recovered/i)).toBeTruthy();
 
-    api.mockImplementationOnce(async () => {
+    mockApi.mockImplementationOnce(async () => {
       throw new (await import("../lib/api")).ApiError(
         409,
         "this plugin cannot be uninstalled while sessions of the kinds it provides still exist: Retrospective (3). Delete or export those rooms first.",
@@ -870,13 +870,13 @@ describe("installing by digest", () => {
   });
 
   it("says so when the catalog cannot be read", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation();
+    const original = mockApi.getMockImplementation();
     const real = registry;
-    api.mockImplementation(async (method: string, path: string) => {
+    mockApi.mockImplementation(async (method: string, path: string) => {
       if (path === "/api/catalog") throw new ApiError(500, "could not load the catalog");
       return method === "GET" ? real : undefined;
     });
@@ -885,18 +885,18 @@ describe("installing by digest", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Install" }));
       expect((await screen.findByRole("alert")).textContent).toContain("could not load the catalog");
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 
 
   it("shows the catalog loading", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation();
-    api.mockImplementation(async (method: string, path: string) =>
+    const original = mockApi.getMockImplementation();
+    mockApi.mockImplementation(async (method: string, path: string) =>
       path === "/api/catalog" ? new Promise(() => {}) : method === "GET" ? registry : undefined,
     );
     try {
@@ -904,19 +904,19 @@ describe("installing by digest", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Install" }));
       expect(await screen.findByText("Reading the catalog…")).toBeTruthy();
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 
   it("never lets a late preview overwrite a newer pick", async () => {
     catalog.plugins[0].versions.push({ version: "2.0.0", digest: "d2", key_id: "k1", grants: [logGrant] });
     let answerOld: (p: PluginPreview) => void = () => {};
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation();
-    api.mockImplementation(async (method: string, path: string, body?: { digest?: string }) => {
+    const original = mockApi.getMockImplementation();
+    mockApi.mockImplementation(async (method: string, path: string, body?: { digest?: string }) => {
       if (path === "/api/catalog") return catalog;
       if (path.endsWith("/preview"))
         return body?.digest === "d1"
@@ -935,7 +935,7 @@ describe("installing by digest", () => {
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByText(/Can send anything it holds/)).toBeNull();
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 
@@ -1086,12 +1086,12 @@ describe("installing by digest", () => {
   });
 
   it("puts a refused install's error beside its action, not above the title", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation() as (...a: unknown[]) => unknown;
-    api.mockImplementation(async (method: string, path: string, body?: unknown) => {
+    const original = mockApi.getMockImplementation() as (...a: unknown[]) => unknown;
+    mockApi.mockImplementation(async (method: string, path: string, body?: unknown) => {
       if (method === "POST" && path === "/api/orgs/acme/admin/plugins") throw new ApiError(409, "the server said no");
       return original(method, path, body);
     });
@@ -1108,7 +1108,7 @@ describe("installing by digest", () => {
       expect(title.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(action.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 
@@ -1147,12 +1147,12 @@ describe("installing by digest", () => {
   });
 
   it("says a move waiting on approval is waiting, and on what", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation() as (...a: unknown[]) => unknown;
-    api.mockImplementation(async (method: string, path: string, body?: unknown) => {
+    const original = mockApi.getMockImplementation() as (...a: unknown[]) => unknown;
+    mockApi.mockImplementation(async (method: string, path: string, body?: unknown) => {
       if (method === "POST" && path === "/api/orgs/acme/admin/plugins")
         return { id: "p1", pending: { version: "1.0.0", grants: [fetchGrant], added: [fetchGrant], removed: [] } };
       return original(method, path, body);
@@ -1165,7 +1165,7 @@ describe("installing by digest", () => {
       await user.click(screen.getByRole("button", { name: "Install reporter 1.0.0" }));
       expect(await screen.findByText("Waiting for approval: fetch *.example.com")).toBeTruthy();
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 });
