@@ -189,12 +189,20 @@ describe("simulateThrow cartoon", () => {
     const p0 = { x: 0, y: 320 }, center = { x: 220, y: 300 };
     const plain = simulateThrow({ p0, center, hitRadius: 37, radius: 12, rise: 84, spin: 0, bounds: { box: { width: 24, height: 24 }, viewport: { width: 800, height: 600 }, offset: { x: 0, y: 0 } } });
     const toon = simulateThrow({ p0, center, hitRadius: 37, radius: 12, rise: 84, spin: 0, bounds: { box: { width: 24, height: 24 }, viewport: { width: 800, height: 600 }, offset: { x: 0, y: 0 } }, stretch: { perPxS: 0.00025, max: 0.3 }, impactSquash: 0.4 });
-    // Release: vy = -sqrt(2 * 2600 * 84) = -660.9; T = 2 * 660.9 / 2600 + a bit for the 20px drop, vx about 220 / T.
-    // Speed about 700 px/s, so the stretch is 1 + 0.00025 * 700 = 1.17 (below the 1.3 cap), volume kept: 1/1.17.
-    const k = /scale\(([\d.]+), ([\d.]+)\) rotate/.exec(toon.frames[0].transform)!.slice(1).map(Number);
-    expect(k[0]).toBeCloseTo(1.17, 1);
+    // Release: vy = -sqrt(2 * 2600 * 84) = -660.91; dy = -20, so T = (660.91 + sqrt(660.91² - 2 * 2600 * 20)) / 2600
+    // = (660.91 + 576.89) / 2600 = 0.47608 s and vx = 220 / T = 462.11. Speed 806.4 px/s: stretch 1 + 0.2016 = 1.202
+    // (under the 1.3 cap), volume kept, along atan2(-660.91, 462.11) = -55.04 deg.
+    const m = /rotate\((-?[\d.]+)deg\) scale\(([\d.]+), ([\d.]+)\) rotate\((-?[\d.]+)deg\)/.exec(toon.frames[0].transform)!;
+    const [axis, k0, k1, back] = m.slice(1).map(Number);
+    expect(axis).toBeCloseTo(-55.0, 0);
+    expect(back).toBeCloseTo(55.0, 0);
+    const k = [k0, k1];
+    expect(k[0]).toBeCloseTo(1.202, 2);
     expect(k[0] * k[1]).toBeCloseTo(1, 2);
     expect(plain.frames[0].transform).not.toMatch(/scale\([\d.]+, /);
+    // A zero stretch leaves the transform exactly as the plain throw's.
+    const flat = simulateThrow({ p0, center, hitRadius: 37, radius: 12, rise: 84, spin: 0, bounds: { box: { width: 24, height: 24 }, viewport: { width: 800, height: 600 }, offset: { x: 0, y: 0 } }, stretch: { perPxS: 0, max: 0.3 } });
+    expect(flat.frames.map((f) => f.transform)).toEqual(plain.frames.map((f) => f.transform));
     // The impact frame flattens to 0.6 along the normal, 1/0.6 = 1.667 across.
     const hit = toon.frames.find((f) => /scale\(0\.600, 1\.667\)/.test(f.transform));
     expect(hit).toBeDefined();
