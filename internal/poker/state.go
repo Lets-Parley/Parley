@@ -65,7 +65,7 @@ func Kind() session.Kind {
 		Name:      "poker",
 		State:     buildState,
 		NewConfig: func() any { return &Config{} },
-		CSV:       exportCSV,
+		CSV:       func(_ context.Context, env session.Envelope) ([][]string, error) { return exportCSV(env) },
 		Actions:   actions(),
 		// A round waits for the people who can still vote, so the moment
 		// somebody sits out it may already be complete.

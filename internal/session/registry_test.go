@@ -166,25 +166,25 @@ func TestParseConfigRejectsTrailingDocuments(t *testing.T) {
 
 func TestCSVRows(t *testing.T) {
 	k := testKind()
-	k.CSV = func(env Envelope) ([][]string, error) {
+	k.CSV = func(_ context.Context, env Envelope) ([][]string, error) {
 		return [][]string{{env.ID}}, nil
 	}
 	r := registryWith(t, k)
 
-	rows, err := r.CSVRows(Envelope{ID: "s1", Kind: "kindtest"})
+	rows, err := r.CSVRows(t.Context(), Envelope{ID: "s1", Kind: "kindtest"})
 	if err != nil {
 		t.Fatalf("CSVRows: %v", err)
 	}
 	if len(rows) != 1 || rows[0][0] != "s1" {
 		t.Fatalf("CSVRows = %v, want [[s1]]", rows)
 	}
-	if _, err := r.CSVRows(Envelope{Kind: "nope"}); err == nil {
+	if _, err := r.CSVRows(t.Context(), Envelope{Kind: "nope"}); err == nil {
 		t.Error("CSVRows accepted an unregistered kind")
 	}
 	// A kind may register without an exporter; asking for its rows is an
 	// error, not a nil-function panic.
 	noCSV := registryWith(t, testKind())
-	if _, err := noCSV.CSVRows(Envelope{Kind: "kindtest"}); err == nil {
+	if _, err := noCSV.CSVRows(t.Context(), Envelope{Kind: "kindtest"}); err == nil {
 		t.Error("CSVRows accepted a kind with no exporter")
 	}
 }

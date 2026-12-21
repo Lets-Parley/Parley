@@ -84,7 +84,9 @@ only. Parley cannot import it or roll a room back from it.
 
 ## Plugin-provided kinds
 
-A plugin ceremony has no fixed columns. The file is `id,kind,title,phase` plus
+A plugin can use [the optional CSV hook](/reference/plugin-api/#export_csv)
+to choose its columns and rows. The host sanitizes every cell including
+headers. Without that hook the file is `id,kind,title,phase` plus
 one column per top-level field of the kind's wire `state` document — the same
 projection the room already broadcasts, never raw storage. Nested values are
 JSON.
