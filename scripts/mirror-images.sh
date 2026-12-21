@@ -6,7 +6,7 @@ set -eu
 
 list=$1
 prefix=$2
-refs=$(sed -n 's/^FROM //p' "$list")
+refs=$(sed -nE 's/^[[:space:]]*[Ff][Rr][Oo][Mm][[:space:]]+//p' "$list")
 [ -n "$refs" ] || { echo "no FROM lines in $list" >&2; exit 1; }
 
 for ref in $refs; do
@@ -14,6 +14,9 @@ for ref in $refs; do
     echo "not pinned as name:tag@sha256:digest: $ref" >&2
     exit 1
   fi
+done
+
+for ref in $refs; do
   digest=${ref#*@}
   named=${ref%@*}
   source="${named%:*}@$digest"

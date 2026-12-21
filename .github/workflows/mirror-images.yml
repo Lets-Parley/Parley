@@ -32,6 +32,9 @@ jobs:
       - name: Log in to GHCR
         env:
           GH_TOKEN: ${{ github.token }}
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/registry-auth.json
         run: printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Copy images by digest
+        env:
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/registry-auth.json
         run: scripts/mirror-images.sh .github/mirror/Dockerfile ghcr.io/lets-parley/mirror
