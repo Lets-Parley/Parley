@@ -91,6 +91,9 @@ function packArchive(root, seed) {
     if (existsSync(join(root, n))) files[n] = readFileSync(join(root, n));
   }
   if (!files["plugin.wasm"]) throw new Error(`${join(root, "plugin.wasm")} is missing; build the guest first`);
+  if (pkg.kinds?.length && !files["slots.json"]) {
+    process.stderr.write('Warning: missing slots.json. The UI defaults to a panel in every room. Use ["room"] for a ceremony.\n');
+  }
   return { pkg, archive: pack(manifest, files, seed) };
 }
 
@@ -119,6 +122,8 @@ function signCmd(file) {
 function scaffold(root) {
   mkdirSync(root, { recursive: true });
   const name = "example";
+  const slots = join(root, "slots.json");
+  if (!existsSync(slots)) writeFileSync(slots, '["room"]\n');
   writeFileSync(
     join(root, "manifest.json"),
     JSON.stringify(
@@ -204,6 +209,8 @@ function build(root) {
   }
   if (Array.isArray(pkg.slots)) {
     writeFileSync(join(dist, stem + ".slots.json"), JSON.stringify(pkg.slots) + "\n");
+  } else if (existsSync(join(root, "slots.json"))) {
+    writeFileSync(join(dist, stem + ".slots.json"), readFileSync(join(root, "slots.json")));
   }
 }
 
