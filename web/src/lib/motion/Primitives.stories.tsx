@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Burst } from "../../components/Table";
+import { RingMark } from "../../pages/StandupRoom";
 import { playArrival, playEstimateStamp, playSquaring } from "../fanMotion";
 import { FRAME_MS, batonFlight, fallFrames, riseFrames, slideIn, slideOff, springKick, springSettle } from "./baton";
 import { SINK_DT, makeSink, sinkAtRest, stepSink } from "./gravity";
@@ -77,6 +79,24 @@ function simulate(dt: number, step: () => boolean): () => void {
 
 type Run = (stage: HTMLElement) => (() => void) | void;
 type Primitive = { title: string; text: string; reducedText?: string; scene: ReactNode; run: Run; rest?: Run };
+
+/** The standup ring mark, stepped one turn every 900 ms. */
+function Ring({ reduced }: { reduced?: boolean }) {
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (reduced) return;
+    const id = setInterval(() => setTurn((t) => (t + 1) % 5), 900);
+    return () => clearInterval(id);
+  }, [reduced]);
+  return <div data-ring="" style={{ width: 120, color: "var(--tt-card-face)" }}><style>{"[data-ring] svg{display:block;width:120px;height:120px}"}</style><RingMark turn={turn} seats={5} /></div>;
+}
+
+/** One high-five burst, remounted after Demo clears inline animations on load. */
+function BurstOnce() {
+  const [round, setRound] = useState(0);
+  useEffect(() => setRound(1), []);
+  return <Burst key={round} pair={0} beat={0} at={{ x: 0, y: 60 }} />;
+}
 
 function Demo({ p, reduced }: { p: Primitive; reduced: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -256,9 +276,9 @@ const P = {
   },
   fanSquaring: {
     title: "fanMotion squaring (playSquaring)",
-    scene: [-6, 4, -3].map((t, i) => <Card key={t} face={String(i + 1)} data-tilt={String(t)} />),
-    text: "The split is made: loose slips square up, one after another.",
-    run: (s) => { const cards = all(s, "[data-tilt]"); playSquaring(cards, cards.map((c) => Number(c.dataset.tilt)), true); },
+    scene: [-1.2, 0.8, -0.6].map((t, i) => <Card key={t} face={String(i + 1)} data-slip="" style={{ rotate: `${t}deg` }} />),
+    text: "The split is made: the ordinals stamp in. The slips keep their loose resting angle; nothing turns them.",
+    run: (s) => playSquaring(all(s, "[data-slip]"), true),
   },
   hop: {
     title: "card-hop keyframes", scene: [0, 1, 2].map((i) => <Card key={i} face="3" data-hop={String(i)} />),
@@ -267,7 +287,7 @@ const P = {
   },
   wobble: {
     title: "card-wobble keyframes", scene: <><Card face="?" data-wobble="question" /><Card face="☕" data-wobble="coffee" /></>,
-    text: "Impulse-driven damped swings about the resting angle: livelier for ?, heavier for coffee.",
+    text: "The landing squashes the card and it rocks out to rest, each swing smaller: livelier for ?, heavier for coffee.",
     run: (s) => all(s, "[data-wobble]").forEach((c) => css(c, `card-wobble-${c.dataset.wobble} ${CARD_WOBBLE_MS}ms linear`)),
   },
   highFive: {
@@ -275,9 +295,40 @@ const P = {
     text: "A matched pair leans in and meets at the burst; an odd seat out celebrates alone.",
     run: (s) => all(s, "[data-five]").forEach((c) => css(c, `highfive-${c.dataset.five} 820ms linear both`)),
   },
+  cardTurn: {
+    title: "card-turn keyframes (the reveal flip)",
+    scene: [0, 1, 2].map((i) => (
+      <div key={i} style={{ position: "relative", perspective: 600 }}>
+        <Card data-turn-back={String(i)} style={{ position: "absolute", inset: 0, backfaceVisibility: "hidden" }} />
+        <Card face={String(i + 2)} data-turn-face={String(i)} style={{ backfaceVisibility: "hidden" }} />
+      </div>
+    )),
+    text: "Each card's back turns edge-on and its face turns down onto the felt.",
+    run: (s) => {
+      all(s, "[data-turn-back]").forEach((c, i) => css(c, `card-turn-out 100ms linear ${i * 70}ms both`));
+      all(s, "[data-turn-face]").forEach((c, i) => css(c, `card-turn-in 200ms linear ${100 + i * 70}ms both`));
+    },
+    rest: (s) => { for (const c of all(s, "[data-turn-back]")) c.style.opacity = "0"; },
+  },
+  confetti: {
+    title: "high-five burst and confetti",
+    scene: <div data-confetti="" style={{ position: "relative", width: 1, height: 200 }}>
+      {/* Storybook loads tokens.css, not Tailwind: size the burst's pieces as its classes do. */}
+      <style>{"[data-confetti] span{position:absolute} [data-confetti] span span{width:6px;height:9px} [data-confetti] span span:first-child{width:34px;height:34px;left:-17px;top:-17px;border-radius:50%}"}</style>
+      <BurstOnce />
+    </div>,
+    text: "The flash at the contact and the confetti thrown from it.",
+    run: () => undefined,
+  },
+  ringMark: {
+    title: "standup RingMark",
+    scene: <Ring />,
+    text: "The marigold piece turns to the current speaker.",
+    run: () => undefined,
+  },
   dealIn: {
     title: "deal-in keyframes", scene: [-2, 3, -1].map((r) => <Card key={r} data-deal={String(r)} />),
-    text: "Dealt from up-left, under-rotated, arriving a degree past its angle and settling back.",
+    text: "Dealt from up-left, under-rotated, skidding to its angle under friction.",
     run: (s) => all(s, "[data-deal]").forEach((c, i) => css(c, `deal-in ${CARD_DEAL_MS}ms linear ${i * 60}ms both`, { "--rot": `${c.dataset.deal}deg` })),
     rest: (s) => { for (const c of all(s, "[data-deal]")) c.style.rotate = `${c.dataset.deal}deg`; },
   },
@@ -360,6 +411,10 @@ export const WobbleReduced = reduced(P.wobble);
 export const HighFive = full(P.highFive);
 export const HighFiveDark = { ...HighFive, ...dark };
 export const HighFiveReduced = reduced(P.highFive);
+export const CardTurn = full(P.cardTurn);
+export const CardTurnReduced = reduced(P.cardTurn);
+export const Confetti = full(P.confetti);
+export const RingMarkTurn = full(P.ringMark);
 export const DealIn = full(P.dealIn);
 export const DealInDark = { ...DealIn, ...dark };
 export const DealInReduced = reduced(P.dealIn);

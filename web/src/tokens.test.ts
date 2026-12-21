@@ -364,31 +364,92 @@ describe("programmatic focus targets", () => {
 const block = (name: string) => css.match(new RegExp(`@keyframes ${name} \\{[\\s\\S]*?\\n\\}`))?.[0] ?? "";
 const squash = (s: string) => s.replace(/\s+/g, " ");
 
-describe("card wobble keyframes", () => {
-  it("swings the question mark through an impulse start and three decaying half-swings", () => {
-    const k = squash(block("card-wobble-question"));
-    for (const stop of [
-      "0% { transform: rotate(var(--rot,0deg)); animation-timing-function: cubic-bezier(.61,1,.88,1) }",
-      "13.21% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,7deg))); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "46.54% { transform: rotate(calc(var(--rot,0deg) - var(--wobble,7deg)*0.346)); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "79.88% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,7deg)*0.12)); animation-timing-function: cubic-bezier(.12,0,.39,0) }",
-      "100% { transform: rotate(var(--rot,0deg)) }",
-    ]) expect(k).toContain(stop);
+// The reveal's rotations (#1533): no angle springs. A card's angle moves one
+// way and stops; it reverses at most once, and only where it strikes something.
+const stops = (name: string) =>
+  [...block(name).matchAll(/([\d.]+)%\s*\{([^}]*)\}/g)].map(([, at, body]) => ({ at: Number(at), body }));
+/** Rotation offset at each stop that sets one, in degrees: rotate() past --rot, or rotateY(). */
+const angles = (name: string, fn: "rotate" | "rotateY") =>
+  stops(name).flatMap(({ at, body }) => {
+    const m = body.match(fn === "rotate" ? /rotate\((?:calc\(var\(--rot,\s*0deg\)\s*([+-])\s*([\d.]+)deg\)|(-?[\d.]+)deg|var\(--rot,\s*0deg\))\)/ : /rotateY\((-?[\d.]+)deg\)/);
+    if (!m) return [];
+    const v = fn === "rotateY" ? Number(m[1]) : m[3] !== undefined ? Number(m[3]) : m[1] ? Number(m[1] + m[2]) : 0;
+    return [{ at, v }];
+  });
+const reversals = (a: { v: number }[]) => {
+  const d = a.slice(1).map((p, i) => Math.sign(p.v - a[i].v)).filter(Boolean);
+  return d.slice(1).filter((x, i) => x !== d[i]).length;
+};
+
+describe("reveal rotations", () => {
+  it("never reverses a rotation in the deal or the flip", () => {
+    for (const name of ["deal-in", "flip-in", "card-turn-out", "card-turn-in", "card-hop"]) {
+      for (const fn of ["rotate", "rotateY"] as const) expect(reversals(angles(name, fn)), `${name} ${fn}`).toBe(0);
+    }
   });
 
-  it("gives the coffee a slower, heavier two-swing settle", () => {
-    const k = squash(block("card-wobble-coffee"));
-    for (const stop of [
-      "0% { transform: rotate(var(--rot,0deg)); animation-timing-function: cubic-bezier(.61,1,.88,1) }",
-      "14.29% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,3.5deg))); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "57.14% { transform: rotate(calc(var(--rot,0deg) - var(--wobble,3.5deg)*0.163)); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "100% { transform: rotate(var(--rot,0deg)) }",
-    ]) expect(k).toContain(stop);
+  // A cartoon settle is allowed only as a reaction: it starts at the resting
+  // angle at the contact (0%), every swing is smaller than the one before, it
+  // reverses a bounded number of times and is back at rest by 100%.
+  const settle = (a: { at: number; v: number }[]) => ({
+    starts: a[0].at === 0 && a[0].v === 0,
+    ends: a[a.length - 1].at === 100 && a[a.length - 1].v === 0,
+    swings: a.slice(1, -1).map((p) => p.v),
+    reversals: reversals(a),
   });
 
-  it("has dropped the old uniform set", () => {
-    expect(css).not.toMatch(/@keyframes card-wobble \{/);
-    expect(css).not.toContain("20%  { transform: rotate(calc(var(--rot, 0deg) + var(--wobble");
+  it("rocks a landed ? card out in four shrinking swings", () => {
+    expect(settle(angles("card-wobble-question", "rotate"))).toEqual({ starts: true, ends: true, swings: [9, -4.5, 2, -0.6], reversals: 4 });
+    expect(block("card-wobble-question")).toMatch(/0%\s*\{ transform: rotate\(var\(--rot, 0deg\)\) scale\(1\.12, 0\.86\) \}/);
+  });
+
+  it("rocks a landed coffee card out in three, heavier and shorter", () => {
+    expect(settle(angles("card-wobble-coffee", "rotate"))).toEqual({ starts: true, ends: true, swings: [5, -2, 0.6], reversals: 3 });
+    expect(block("card-wobble-coffee")).toMatch(/0%\s*\{ transform: rotate\(var\(--rot, 0deg\)\) scale\(1\.1, 0\.88\) \}/);
+  });
+
+  // The pair lean into the slap: upright through the jump (to 32%), leaning
+  // hardest at the contact (48%, IMPACT), rebounding smaller, upright by 86%.
+  it("leans each high-five seat into the slap and lets it spring back", () => {
+    const right = angles("highfive-right", "rotate");
+    expect(right).toEqual([
+      { at: 0, v: 0 }, { at: 14, v: 0 }, { at: 32, v: 0 }, { at: 48, v: 12 }, { at: 58, v: -4 }, { at: 78, v: 1.5 }, { at: 86, v: 0 }, { at: 100, v: 0 },
+    ]);
+    expect(reversals(right)).toBe(3);
+    expect(angles("highfive-left", "rotate").map((p) => p.v)).toEqual([0, 0, 0, -12, 4, -1.5, 0, 0]);
+  });
+
+  it("does not tilt a lone seat with no partner to slap", () => {
+    expect(block("highfive-solo")).not.toMatch(/rotate/);
+  });
+
+  // Skids to rest under constant friction from 14deg under its angle:
+  // offset = -14 (1-u)^2 at u = 0, .2, .4, .6, .8, 1.
+  it("deals a card that skids to its angle, its spin slowing every step", () => {
+    const a = angles("deal-in", "rotate");
+    expect(a).toEqual([
+      { at: 0, v: -14 }, { at: 20, v: -8.96 }, { at: 40, v: -5.04 }, { at: 60, v: -2.24 }, { at: 80, v: -0.56 }, { at: 100, v: 0 },
+    ]);
+    // Angle covered per 20% step: 5.04, 3.92, 2.8, 1.68, 0.56. |omega| only falls.
+    const w = a.slice(1).map((p, i) => Math.abs(p.v - a[i].v));
+    for (let i = 1; i < w.length; i++) expect(w[i]).toBeLessThan(w[i - 1]);
+    expect(block("deal-in")).not.toMatch(/cubic-bezier/);
+  });
+
+  // Back rises to the balance point slowing (90 (1-(1-u)^2)); the face falls
+  // from it speeding up (-90 (1-u^2)) and lands flat, never past it.
+  it("turns a card over through its balance point without overshooting flat", () => {
+    expect(angles("card-turn-out", "rotateY").map((p) => p.v)).toEqual([0, 39.375, 67.5, 84.375, 90]);
+    expect(angles("card-turn-in", "rotateY").map((p) => p.v)).toEqual([-90, -84.375, -67.5, -39.375, 0]);
+    expect(angles("flip-in", "rotateY").map((p) => p.v)).toEqual([90, 84.375, 67.5, 39.375, 0]);
+    for (const name of ["card-turn-out", "card-turn-in", "flip-in"]) expect(block(name)).not.toMatch(/cubic-bezier/);
+  });
+
+  // y = up*u + fall*u^2: a parabola in time, fall = g T^2 / 2 set per bit.
+  it("throws confetti on a parabola", () => {
+    const k = squash(block("highfive-confetti"));
+    expect(k).toContain("50% { transform: translate(calc(var(--dx) * 0.5), calc(var(--up) * 0.5 + var(--fall) * 0.25)) rotate(calc(var(--spin) * 0.5)) }");
+    expect(k).toContain("100% { transform: translate(var(--dx), calc(var(--up) + var(--fall))) rotate(var(--spin)); opacity: 0 }");
   });
 
   it("still cancels every animation under reduced motion", () => {
@@ -543,4 +604,50 @@ describe("tabletop scope", () => {
 it("font-mono resolves to Geist Mono", () => {
   expect(css).toMatch(/--font-mono: "Geist Mono Variable", ui-monospace, monospace;/);
   expect(css).not.toMatch(/JetBrains/);
+});
+
+describe("spring samplers", () => {
+  const SAMPLER = /\b(springSamples|springSettle|springKick|animateSpring)\(/g;
+  /** From the "(" at `open`, the text up to its matching ")". */
+  const call = (src: string, open: number) => {
+    for (let i = open, depth = 0; i < src.length; i++) {
+      if (src[i] === "(") depth++;
+      else if (src[i] === ")" && --depth === 0) return src.slice(open, i + 1);
+    }
+    return src.slice(open);
+  };
+  /** Every rotation a sampler's output reaches: its own call, a `.map` on it, or a `.map` on a name it was stored in. */
+  const springRotations = (src: string) => {
+    const hits: string[] = [];
+    for (const m of src.matchAll(SAMPLER)) {
+      const open = m.index! + m[0].length - 1;
+      const own = call(src, open);
+      const after = src.slice(open + own.length);
+      const chained = after.startsWith(".map(") ? call(after, 4) : "";
+      if (/rotate/.test(own + chained)) hits.push(m[1]);
+      const name = src.slice(0, m.index).match(/(\w+)\s*=\s*$/)?.[1];
+      if (!name) continue;
+      for (const use of src.matchAll(new RegExp(`\\b${name}\\.map\\(`, "g"))) {
+        if (/rotate/.test(call(src, use.index! + use[0].length - 1))) hits.push(`${m[1]} via ${name}`);
+      }
+    }
+    return hits;
+  };
+
+  it("flags a rotation built from a stored spring, as the ring mark once was", () => {
+    const ring = "const k = springSettle();\nconst a = el.animate(k.map((x) => ({ transform: `rotate(${x}deg)` })), { duration: 1 });";
+    expect(springRotations(ring)).toEqual(["springSettle via k"]);
+    expect(springRotations("animateSpring(card, T, (p) => ({ rotate: `${p}deg` }), 40);")).toEqual(["animateSpring"]);
+    expect(springRotations("const k = springKick();\nel.animate(k.map((v) => ({ transform: `translateY(${v}px)` })));")).toEqual([]);
+  });
+
+  // A spring drives translation or scale; it never turns anything (#1533).
+  it("feed no rotation anywhere in the app", () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) && !/\.(test|stories)\./.test(e.name) ? [path.join(dir, e.name)] : []);
+    const offenders = walk(path.join(__dirname)).flatMap((file) =>
+      springRotations(readFileSync(file, "utf-8")).map((hit) => `${path.relative(__dirname, file)}: ${hit}`));
+    expect(offenders).toEqual([]);
+  });
 });

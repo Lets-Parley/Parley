@@ -352,10 +352,11 @@ describe("flip (card)", () => {
       { transform: "perspective(500px) rotateY(0) translateZ(0)" },
       { transform: "perspective(500px) rotateY(90deg) translateZ(14px)" },
     ]);
-    expect(calls[0].opts).toMatchObject({ duration: 170, delay: 40, easing: "cubic-bezier(.55,0,1,.45)" });
+    // Exact parabolas: rising to the edge 1-(1-t)^2, falling from it t^2.
+    expect(calls[0].opts).toMatchObject({ duration: 170, delay: 40, easing: "cubic-bezier(0.3333, 0.6667, 0.6667, 1)" });
     expect(order).toEqual(["swap after 1"]);
     expect(calls[1].frames[0]).toEqual({ transform: "perspective(500px) rotateY(-90deg) translateZ(14px)" });
-    expect(calls[1].opts).toMatchObject({ duration: 300, easing: "cubic-bezier(.16,1,.3,1)", composite: "add" });
+    expect(calls[1].opts).toMatchObject({ duration: 300, easing: "cubic-bezier(0.3333, 0, 0.6667, 0.3333)", composite: "add" });
     expect(calls[0].opts.composite).toBe("add");
     // squash 0.06: scale(1 + 0.06*0.6, 1 - 0.06) at full compression
     expect(calls[2].frames[0].transform).toBe("scale(1.036, 0.94)");

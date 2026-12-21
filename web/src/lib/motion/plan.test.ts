@@ -36,6 +36,13 @@ import {
 
 const ballots = (values: string[]) => values.map((value, i) => ({ userId: `u${i}`, value }));
 
+describe("CARD_WOBBLE_MS", () => {
+  it("keeps the cartoon settle quick and inside the hop's beat", () => {
+    expect(CARD_WOBBLE_MS).toBe(340);
+    expect(CARD_WOBBLE_MS).toBeLessThan(CARD_HOP_MS);
+  });
+});
+
 describe("pileOnOutlier", () => {
   it("names the single dissenter", () => {
     expect(pileOnOutlier(ballots(["5", "5", "5", "8"]))).toBe("u3");
@@ -113,13 +120,6 @@ describe("beats", () => {
     expect(revealSettledAt(1)).toBe(780);
     expect(revealSettledAt(6)).toBe(1184);
     expect(revealSettledAt(0)).toBe(revealSettledAt(1));
-  });
-
-  it("keeps the wobble exactly as long as the hop, so nothing downstream slips", () => {
-    expect(CARD_WOBBLE_MS).toBe(420);
-    expect(CARD_WOBBLE_MS).toBe(CARD_HOP_MS);
-    expect(revealSettledAt(3)).toBe(885);
-    expect(resultStampsAt(3)).toBe(495);
   });
 
   it("lands every card face-up before the result stamps in", () => {
