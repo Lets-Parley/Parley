@@ -1,0 +1,37 @@
+name: mirror images
+
+# Anonymous pulls from public.ecr.aws are refused at times ("toomanyrequests"),
+# which fails CI and can spend a release tag. This keeps our own copy on GHCR.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/mirror/Dockerfile
+      - .github/workflows/mirror-images.yml
+      - scripts/mirror-images.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-images
+
+jobs:
+  mirror:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Copy images by digest
+        run: scripts/mirror-images.sh .github/mirror/Dockerfile ghcr.io/lets-parley/mirror
