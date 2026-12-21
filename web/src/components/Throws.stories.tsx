@@ -189,10 +189,65 @@ export const FlipCarriesDisc: Story = {
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument;
     const cx = (el: Element | null) => { const r = el!.getBoundingClientRect(); return r.left + r.width / 2; };
-    await waitFor(() => expect(doc.querySelector("[data-joiner]")).toBeTruthy(), { timeout: 2000 });
-    // After the 260ms slide, the disc sits over Derek's head where it ended, not where the slide began.
-    await new Promise((r) => setTimeout(r, 350));
-    const head = doc.querySelector('[data-seat-av][data-throw-anchor="derek"]') ?? doc.querySelector('[data-throw-anchor="derek"]');
-    await expect(Math.abs(cx(doc.querySelector('[data-reaction="f1"]')) - cx(head))).toBeLessThan(30);
+    await waitFor(() => expect(doc.querySelector("[data-joiner]")).toBeTruthy(), { timeout: 2000, interval: 5 });
+    const head = () => doc.querySelector('[data-seat-av][data-throw-anchor="derek"]') ?? doc.querySelector('[data-throw-anchor="derek"]');
+    const gap = () => Math.abs(cx(doc.querySelector('[data-reaction="f1"]')) - cx(head()));
+    // Mid-slide (about 130ms of 260): the disc rides with the head, not where the slide began.
+    await new Promise((r) => setTimeout(r, 130));
+    await expect(gap()).toBeLessThan(40);
+    // After the slide, it sits over Derek's head where it ended.
+    await new Promise((r) => setTimeout(r, 220));
+    await expect(gap()).toBeLessThan(30);
+  },
+};
+
+/**
+ * A disc placed asleep on Derek while his seat glides 200px under a delayed Web Animation (no CSS event fires for
+ * one): the stage keeps running while the felt animates, so the disc rides along instead of resting where it landed.
+ */
+export const FeltAnimationCarriesDisc: Story = {
+  args: { script: [[300, { id: "g1", from: "ghost", to: "derek", emote: "heart" }]] },
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    const cx = (el: Element | null) => { const r = el!.getBoundingClientRect(); return r.left + r.width / 2; };
+    await waitFor(() => expect(doc.querySelector('[data-reaction="g1"]')).toBeTruthy(), { timeout: 2000, interval: 5 });
+    const head = () => doc.querySelector('[data-seat-av][data-throw-anchor="derek"]') ?? doc.querySelector('[data-throw-anchor="derek"]');
+    const seat = head()!.closest("[data-felt] > *")!;
+    await new Promise((r) => setTimeout(r, 100));
+    // A delayed glide, as the reveal's row grow waits for the hand to leave: the disc is asleep before the seat moves,
+    // and nothing but the running animation says the head is about to.
+    seat.animate({ transform: ["translateX(0)", "translateX(200px)"] }, { duration: 300, delay: 500, fill: "both" });
+    // 850ms after placement: two thirds into the glide, before the shortest hold (935ms) ends.
+    await new Promise((r) => setTimeout(r, 750));
+    await expect(Math.abs(cx(doc.querySelector('[data-reaction="g1"]')) - cx(head()))).toBeLessThan(30);
+  },
+};
+
+/**
+ * A throw from someone with no seat on screen is placed on Derek's head, asleep from the start: the stage asks for
+ * no frames while it rests, then wakes for its hold's end and the roll off.
+ */
+export const RestStopsFrames: Story = {
+  args: { script: [[300, { id: "p1", from: "ghost", to: "derek", emote: "heart" }]] },
+  play: async ({ canvasElement }) => {
+    const win = canvasElement.ownerDocument.defaultView!;
+    const doc = canvasElement.ownerDocument;
+    let calls = 0;
+    const raf = win.requestAnimationFrame.bind(win);
+    win.requestAnimationFrame = (cb) => { calls++; return raf(cb); };
+    try {
+      await waitFor(() => expect(doc.querySelector('[data-reaction="p1"]')).toBeTruthy(), { timeout: 2000 });
+      const windows: number[] = [];
+      for (let i = 0; i < 25; i++) {
+        calls = 0;
+        await new Promise((r) => setTimeout(r, 100));
+        windows.push(doc.querySelector('[data-reaction="p1"]') ? calls : -1);
+      }
+      // At rest: some 300ms of the hold with the disc on the head and not one frame asked for.
+      const rest = windows.findIndex((c, i) => c === 0 && windows[i + 1] === 0 && windows[i + 2] === 0);
+      await expect(rest).toBeGreaterThan(-1);
+    } finally {
+      win.requestAnimationFrame = raf;
+    }
   },
 };

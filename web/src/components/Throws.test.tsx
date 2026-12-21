@@ -111,6 +111,26 @@ describe("throws on the stage", () => {
     }
   });
 
+  it.each(["animationstart", "animationend", "animationcancel", "transitionrun", "transitionend", "transitioncancel"])("%s on the page drops the felt's kept style", (type) => {
+    const css = window.getComputedStyle;
+    let styles = 0;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => { styles++; return css(el, pseudo); });
+    const Felt = ({ reactions }: { reactions: ReceivedReaction[] }) => (
+      <ThrowsProvider sessionId="s" meId="carrie" people={PEOPLE} reactions={reactions} live>
+        <div data-felt="">{PEOPLE.map((p) => <span key={p.userId} data-throw-anchor={p.userId}><span data-face="" /></span>)}</div>
+      </ThrowsProvider>
+    );
+    const { rerender } = render(<Felt reactions={[]} />);
+    rerender(<Felt reactions={[ev("a", "kyle")]} />);
+    tick();
+    styles = 0;
+    tick();
+    expect(styles).toBe(0);
+    act(() => void document.body.dispatchEvent(new Event(type, { bubbles: false })));
+    tick();
+    expect(styles).toBe(1);
+  });
+
   it("credits the steps skipped at rest: the hold's timer tips the disc off on its first frame awake", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const delays: number[] = [];

@@ -1602,6 +1602,16 @@ describe("gravity cards", () => {
     }
   });
 
+  it("rests a fractional depth on a whole pixel: a 5 of 1-2-3-5-8-13 sinks 14 x 3/5 = 8.4px, shown at 8px", () => {
+    reducedMotion();
+    try {
+      render(<Table seated={[dana]} spectators={[]} online={new Set(["dana"])} votedUserIds={["dana"]} votes={new Map([["dana", "5"]])} revealed consensus={false} facilitatorId="dana" meId="dana" antics roundVersion={3} deck={deck} />);
+      expect(slot()).toBe("translateY(8px)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("sinks nothing with antics off", () => {
     reducedMotion();
     try {
