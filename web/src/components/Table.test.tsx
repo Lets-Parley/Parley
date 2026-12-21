@@ -1266,7 +1266,7 @@ describe("the kick", () => {
       expect(layer().textContent).toContain("🥾");
 
       // Past the boot's own ending, but before the seat is gone.
-      act(() => vi.advanceTimersByTime(560));
+      act(() => vi.advanceTimersByTime(500));
       expect(layer().textContent).not.toContain("🥾");
       // The seat's flight and the row's reflow are untouched by that.
       expect(layer().querySelector("[aria-hidden='true'] [data-seat-name]")).not.toBeNull();

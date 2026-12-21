@@ -1,5 +1,6 @@
 import {
   BOOT_FOLLOW_MS,
+  BOOT_WINDUP_MS,
   BOOT_RETRACT_MS,
   BOOT_TIP_SPEED,
   KICK_TRANSFER,
@@ -219,7 +220,6 @@ function jitter(i: number, axis: number): number {
 /** The least time between two impacts. Each one has a sound, and two inside
  *  this blur into one hit rather than reading as a volley. */
 export const IMPACT_GAP_MS = 110;
-
 
 /** Every throw of one pile-on, solved but not yet handed to the DOM. */
 /**
@@ -462,6 +462,7 @@ export function planKick({ avatar, seat, bootRadius, bounds }: KickGeometry): Ki
     // in 1/sqrt(scale) the time, and the seat leaves that much faster.
     g: GRAVITY * SNAPPY_G_SCALE,
     angularSpeed: (BOOT_TIP_SPEED * Math.sqrt(SNAPPY_G_SCALE)) / Math.hypot(halfChord, lift),
+    windupMs: BOOT_WINDUP_MS / Math.sqrt(SNAPPY_G_SCALE),
     followMs: BOOT_FOLLOW_MS / Math.sqrt(SNAPPY_G_SCALE),
     retractMs: BOOT_RETRACT_MS / Math.sqrt(SNAPPY_G_SCALE),
   });

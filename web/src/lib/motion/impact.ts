@@ -27,6 +27,8 @@ const THROW_G = (WORLD_G * cardThrowScale(THROW_ARC_PX, THROW_MS)) / 1e6;
 const RETARGET_MIN_MS = 200;
 const THROW_SPIN_DEG = 36;
 const DEG = 180 / Math.PI;
+/** Snappy: a thrown card holds its landing flatten this long, one 60Hz frame. */
+const LAND_HOLD_MS = 1000 / 60;
 /** Card on felt, Coulomb coefficient: what stops a landed card's spin. */
 const FELT_MU = 0.4;
 const THROW_SAMPLES = 30;
@@ -212,8 +214,12 @@ export async function throwTo(
   };
   const frames = reduced
     ? [end]
-    : Array.from({ length: THROW_SAMPLES + 1 }, (_, i) => ({ ...at(i / THROW_SAMPLES), transform: deform(i / THROW_SAMPLES), composite: "add" as const, offset: i / THROW_SAMPLES }));
-  const run = track(el, "throw", frames, { duration: reduced ? 1 : ms, easing: "linear", fill: "forwards" });
+    : Array.from({ length: THROW_SAMPLES + 2 }, (_, i) => {
+        // The last keyframe repeats the landing, so the flatten holds for LAND_HOLD_MS rather than flashing.
+        const u = Math.min(1, i / THROW_SAMPLES);
+        return { ...at(u), transform: deform(u), composite: "add" as const, offset: i > THROW_SAMPLES ? 1 : (u * ms) / (ms + LAND_HOLD_MS) };
+      });
+  const run = track(el, "throw", frames, { duration: reduced ? 1 : ms + LAND_HOLD_MS, easing: "linear", fill: "forwards" });
   const flight = { t0: performance.now(), dy, arc, ms };
   if (run) flights.set(el, flight);
   const status = run ? await run.status : "finished";

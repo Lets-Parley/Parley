@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batonFlight, fallFrames, riseFrames, shortestTurn, slideIn, slideMs, slideOff, springKick, springSettle } from "./baton";
+import { batonFlight, carriedVy, catchDip, fallFrames, riseFrames, shortestTurn, slideIn, slideMs, slideOff, springKick, springSettle } from "./baton";
 
 const xy = (k: Keyframe) => {
   const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\).* rotate\((-?[\d.]+)deg\)$/.exec(String(k.transform))!;
@@ -28,6 +28,16 @@ describe("baton motion", () => {
     expect(squashed).toHaveLength(1);
     expect(String(squashed[0].transform)).toContain("rotate(76.0deg) scale(0.600, 1.667) rotate(-76.0deg)");
     expect(String(frames[frames.length - 1].transform)).not.toContain("scale");
+  });
+
+  it("snappy: the catcher dips 50px per unit of flinch, 6 to 17 px", () => {
+    // 300 px/s = 5 px a frame: squashFor floor 0.06, flinch 0.12, 6px. 600: 0.24, 12px. 1200 and up: cap 0.34, 17px.
+    expect([300, 600, 1200, 3000].map((s) => +catchDip(s).toFixed(3))).toEqual([6, 12, 17, 17]);
+  });
+
+  it("snappy: a retarget carries the vertical velocity on under 2600 * 2.25 = 5850 px/s²", () => {
+    // Thrown up at -1000 px/s, 0.1s later: -1000 + 585 = -415 px/s.
+    expect(carriedVy(-1000, 0.1)).toBeCloseTo(-415, 6);
   });
 
   it("keeps the vertical velocity across a retarget, within 1%", () => {

@@ -351,9 +351,11 @@ describe("planKick", () => {
 
   it("snappy: the boot swings in 1/1.5 the time, the same arc under 2.25 g", () => {
     // At one g this geometry swings 96.7ms after the 200ms wind-up and sends the seat off at 1540.8 px/s.
-    // Scaled, the arc takes 96.7 / 1.5 = 64.5ms (to within the 16ms Euler step) and the seat leaves 1.5x faster.
+    // Scaled, the wind-up is 200 / 1.5 = 133.3ms and the arc 96.7 / 1.5 = 64.5ms (to within the 16ms Euler
+    // step), so contact is at about 197.8ms, and the seat leaves 1.5x faster.
     const plan = planKick(geometry())!;
-    expect(Math.abs(plan.impactMs - 200 - 64.5)).toBeLessThan(2);
+    expect(plan.boot.frames[1].offset * plan.boot.durationMs).toBeCloseTo(133.33, 1);
+    expect(Math.abs(plan.impactMs - 197.8)).toBeLessThan(2);
     expect(Math.hypot(plan.velocity.x, plan.velocity.y) / (1540.8 * 1.5)).toBeCloseTo(1, 1);
   });
 

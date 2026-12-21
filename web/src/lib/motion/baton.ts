@@ -4,6 +4,7 @@
  * a frame list is the whole motion and can be checked arithmetically.
  */
 import { sampleSpring } from "./spring";
+import { flinchFor } from "./impact";
 import { SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, TABLE_RESTITUTION, VOTE_BARS_GRAVITY } from "./world";
 import { GRAVITY, deformAlong, projectileAt, solveThrow, stretchAlong, type Vec } from "./physics";
 
@@ -13,6 +14,12 @@ const DT = 1 / 60;
 const SEAT_MU = 0.4;
 /** Snappy: the baton flies under the shared gravity times SNAPPY_G_SCALE. A retarget's vy0 is under this too. */
 export const BATON_G = GRAVITY * SNAPPY_G_SCALE;
+/** Snappy: the catcher's avatar dips this many px per unit of flinch, so 6 to 17 px as the catch hardens. */
+export const CATCH_DIP_PX = 50;
+/** How far the catcher dips for a baton landing at `landSpeed` px/s. */
+export const catchDip = (landSpeed: number) => CATCH_DIP_PX * flinchFor(landSpeed);
+/** A baton thrown at `vy` px/s is falling at this, `t` s later: the retarget carries it on. */
+export const carriedVy = (vy: number, t: number) => vy + BATON_G * t;
 
 export type BatonFlight = { frames: Keyframe[]; ms: number; landMs: number; vx: number; vy: number; T: number; landSpeed: number };
 
