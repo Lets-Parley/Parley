@@ -28,8 +28,12 @@ beforeAll(() => loadThrowEngine());
 describe("throws on the stage", () => {
   let frames: FrameRequestCallback[] = [];
   let now = 1000;
+  // jsdom has no ResizeObserver: each one made is kept, to fire by hand.
+  const observers: ResizeObserverCallback[] = [];
   beforeEach(() => {
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: ResizeObserverCallback) { observers.push(cb); } observe() {} disconnect() {} });
     frames = [];
+    observers.length = 0;
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
     vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
     vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -38,7 +42,10 @@ describe("throws on the stage", () => {
       return (x ? { left: x - 24, top: 176, width: 48, height: 48, right: x + 24, bottom: 224, x: x - 24, y: 176 } : { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0 }) as DOMRect;
     });
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
   const tick = () => act(() => { now += 16; const run = frames.splice(0); for (const cb of run) cb(now); });
   const ev = (id: string, from: string): ReceivedReaction => ({ id, from, to: "derek", emote: "heart", at: Date.now() });
 
@@ -104,7 +111,52 @@ describe("throws on the stage", () => {
     }
   });
 
-  it("reads each head once until the layout changes, and every read before any write, spawn and felt included", () => {
+  it("credits the steps skipped at rest: the hold's timer tips the disc off on its first frame awake", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const delays: number[] = [];
+    const set = window.setTimeout;
+    vi.spyOn(window, "setTimeout").mockImplementation(((cb: () => void, ms?: number) => { delays.push(ms ?? 0); return set(cb, ms); }) as typeof setTimeout);
+    try {
+      const { container, rerender } = render(<Room reactions={[]} />);
+      rerender(<Room reactions={[ev("a", "kyle")]} />);
+      let n = 0;
+      while (frames.length && n < 300) { tick(); n++; }
+      expect(frames).toHaveLength(0);
+      const wait = delays.at(-1)!;
+      // The timer is the rest of the hold: under the 1100ms hold (x1.15 at most), over nothing.
+      expect(wait).toBeGreaterThan(0);
+      expect(wait).toBeLessThan(1265);
+      const disc = container.querySelector<HTMLElement>('[data-reaction="a"]')!;
+      const still = disc.style.transform;
+      // The clock moves the hold's length; the timer fires; one 60Hz step later the disc has been flicked.
+      now += wait;
+      act(() => void vi.advanceTimersByTime(wait));
+      expect(frames).toHaveLength(1);
+      tick();
+      tick();
+      expect(disc.style.transform).not.toBe(still);
+      expect(frames).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves no wake behind when the stage unmounts at rest", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { rerender, unmount } = render(<Room reactions={[]} />);
+      rerender(<Room reactions={[ev("a", "kyle")]} />);
+      let n = 0;
+      while (frames.length && n < 300) { tick(); n++; }
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads each head once a frame, keeps the felt's style until the layout changes, and reads before any write", async () => {
     const log: string[] = [];
     const base = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
     vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
@@ -142,19 +194,28 @@ describe("throws on the stage", () => {
       log.length = 0;
       rerender(<Felt reactions={[ev("a", "kyle"), ev("b", "ann"), ev("c", "levi"), ev("d", "carrie")]} />);
       check();
-      // The next frame reuses the spawn's reads: nothing is measured while the layout holds.
+      // The next frame reads every head and the felt again, but keeps the felt's computed style.
       log.length = 0;
-      tick();
-      expect(log.filter((l) => l.startsWith("read"))).toEqual([]);
-      expect(log).toContain("write transform");
-      // A scroll drops them: the frame after reads felt and heads again, once, before any write.
-      log.length = 0;
-      act(() => void window.dispatchEvent(new Event("scroll")));
       tick();
       check();
       expect(log).toContain("read felt");
-      expect(log).toContain("read style");
+      expect(log).not.toContain("read style");
       expect(log).toContain("write clipPath");
+      // A scroll, a resize, a node added and a resize seen by the observer each drop it: the next frame reads it again.
+      const ro = observers.at(-1)!;
+      for (const change of [
+        () => act(() => void window.dispatchEvent(new Event("scroll"))),
+        () => act(() => void window.dispatchEvent(new Event("resize"))),
+        () => act(async () => void document.body.append(document.createElement("i"))),
+        () => act(() => ro([], {} as ResizeObserver)),
+        () => act(() => void document.dispatchEvent(new Event("animationend"))),
+      ]) {
+        await change();
+        log.length = 0;
+        tick();
+        check();
+        expect(log.filter((l) => l === "read style")).toHaveLength(1);
+      }
     } finally {
       for (const [k, d] of saved) Object.defineProperty(proto, k, d);
     }

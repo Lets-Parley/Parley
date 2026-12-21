@@ -1077,7 +1077,7 @@ export function Table({
                   style={
                     {
                       perspective: "600px",
-                      transform: sink === "rest" && depths.get(p.userId) ? `translateY(${depths.get(p.userId)}px)` : undefined,
+                      transform: sink === "rest" && depths.get(p.userId) ? `translateY(${Math.round(depths.get(p.userId)!)}px)` : undefined,
                       "--dent": sink === "rest" ? (depths.get(p.userId) ?? 0) / maxSink(felt) : undefined,
                     } as CSSProperties
                   }

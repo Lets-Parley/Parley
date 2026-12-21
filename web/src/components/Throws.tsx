@@ -191,19 +191,27 @@ const anchorOf = (id: string) => {
  * 760px breakpoint, where seats sit in a grid) get no sky: flights stay under
  * the felt's clip there, which the burst sweeps prove.
  */
-function measure(id: string, at = anchorOf(id)): (Head & { felt: DOMRect | null; rail: number }) | null {
+function measure(at: ReturnType<typeof anchorOf>, cache: Cache): (Head & { felt: DOMRect | null; rail: number }) | null {
   if (!at) return null;
   const { el, r } = at;
   const feltEl = el.closest<HTMLElement>("[data-felt]");
   const felt = feltEl ? feltEl.getBoundingClientRect() : null;
+  // Rail, cap and sky are kept per felt until the layout changes, and re-read while the felt itself animates.
+  const kept = feltEl && !feltEl.getAnimations?.().length ? cache.felts.get(feltEl) : undefined;
+  const { rail, cap, sky } = kept ?? feltStatics(feltEl, felt);
+  if (feltEl && !kept) cache.felts.set(feltEl, { rail, cap, sky });
+  const fall = felt ? felt.bottom - rail : innerHeight;
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + rail : 0, cap, xmin: felt ? felt.left + rail : 0, xmax: felt ? felt.right - rail : innerWidth, sky, rail, felt };
+}
+
+function feltStatics(feltEl: HTMLElement | null, felt: DOMRect | null) {
   // The rail's depth is the felt's --tt-rail (the inset band its box-shadow draws).
   const cs = feltEl ? getComputedStyle(feltEl) : null;
   const rail = cs ? parseFloat(cs.getPropertyValue("--tt-rail")) || 0 : 0;
-  const fall = felt ? felt.bottom - rail : innerHeight;
   // A layout with little headroom over its first row caps its columns (--tt-throw-cap).
   const cap = cs ? parseInt(cs.getPropertyValue("--tt-throw-cap")) || undefined : undefined;
   let sky: number | undefined;
-  if (felt && innerWidth > 760) {
+  if (feltEl && felt && innerWidth > 760) {
     // The top bar, and everything that comes before the felt or any box holding it (a header, a strip, a button
     // row; not only the nearest, which may be an empty live region), wherever it ends above the felt.
     const ends = [document.querySelector("[data-top]")];
@@ -211,37 +219,45 @@ function measure(id: string, at = anchorOf(id)): (Head & { felt: DOMRect | null;
     sky = 0;
     for (const e of ends) { const b = e?.getBoundingClientRect().bottom ?? 0; if (b <= felt.top) sky = Math.max(sky, b); }
   }
-  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + rail : 0, cap, xmin: felt ? felt.left + rail : 0, xmax: felt ? felt.right - rail : innerWidth, sky, rail, felt };
+  return { rail, cap, sky };
 }
 
+/** What outlives a frame: each head's anchor element, and each felt's rail, cap and sky. Dropped on layout changes. */
+const layoutCache = () => ({ els: new Map<string, HTMLElement>(), felts: new Map<HTMLElement, { rail: number; cap?: number; sky?: number }>() });
+type Cache = ReturnType<typeof layoutCache>;
+
 /**
- * Layout reads, kept until the layout changes: each anchor and head measured once, however many discs, events or
- * frames ask. The stage drops the whole cache on scroll, resize and DOM changes; a missing seat is not kept, and an
- * anchor that left the page is read again.
+ * One frame's layout reads: each head's rect read once, however many discs or events ask. A head's rect is read
+ * every frame (a FLIP, a drop or a growing row moves it with no event to say so); the query that finds it and the
+ * felt's computed style and sky walk come from the cache.
  */
-function frameReader() {
-  const anchors = new Map<string, NonNullable<ReturnType<typeof anchorOf>>>();
-  const heads = new Map<string, NonNullable<ReturnType<typeof measure>>>();
+function frameReader(cache: Cache = layoutCache()) {
+  const anchors = new Map<string, ReturnType<typeof anchorOf>>();
+  const heads = new Map<string, ReturnType<typeof measure>>();
   const anchor = (id: string) => {
-    const was = anchors.get(id);
-    if (was?.el.isConnected) return was;
-    heads.delete(id);
-    const at = anchorOf(id);
-    if (at) anchors.set(id, at);
-    else anchors.delete(id);
+    if (anchors.has(id)) return anchors.get(id)!;
+    const el = cache.els.get(id);
+    let at: ReturnType<typeof anchorOf> = null;
+    if (el?.isConnected) { const r = el.getBoundingClientRect(); if (r.width > 0) at = { el, r }; }
+    at ??= anchorOf(id);
+    if (at) cache.els.set(id, at.el);
+    else cache.els.delete(id);
+    anchors.set(id, at);
     return at;
   };
   return {
     anchor,
     measure: (id: string) => {
-      const at = anchor(id);
-      if (!at) return null;
-      if (!heads.has(id)) heads.set(id, measure(id, at)!);
+      if (!heads.has(id)) heads.set(id, measure(anchor(id), cache));
       return heads.get(id)!;
     },
   };
 }
 type Reader = ReturnType<typeof frameReader>;
+
+/** A finite animation running in a felt (a FLIP, a seat drop, the row growing): heads may move with no event. */
+const feltMoving = () =>
+  [...document.querySelectorAll("[data-felt]")].some((f) => f.getAnimations?.({ subtree: true }).some((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity));
 
 /** Steps a stopped loop did not run, counted toward each landed disc's hold. */
 const skipSteps = (discs: Disc[], n: number) => {
@@ -288,7 +304,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
   const sayTimer = useRef(0);
   const raf = useRef(0);
   const clock = useRef({ last: 0, acc: 0 });
-  const layout = useRef(frameReader());
+  const layout = useRef(layoutCache());
   /** When the loop stopped at rest, and the timer that wakes it for the next hold to end. */
   const restAt = useRef(0);
   const restTimer = useRef(0);
@@ -420,7 +436,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     const w = world.current;
     const now = performance.now();
     // Every layout read of the frame happens here, once per head, before any write; none while the layout holds.
-    const reader = layout.current;
+    const reader = frameReader(layout.current);
     const anchor = reader.anchor;
     // Events still waiting for a seat to commit start here, from the same reads.
     const spawned = pending.current.length ? spawnRef.current(reader) : [];
@@ -495,7 +511,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     if (gone || fell) setShown((s) => s.filter((x) => w.discs.includes(x.disc)).map((x) => (x.disc.mode === "free" && !x.back ? { ...x, back: true } : x)));
     if (spawned.length) setShown((s) => [...s, ...spawned]);
     // Every disc asleep in Planck, with nothing else moving: the loop stops until its hold ends, a throw or a layout change.
-    const resting = w.discs.length > 0 && !fx.current.length && !pending.current.length && w.discs.every((d) => d.asleep);
+    const resting = w.discs.length > 0 && !fx.current.length && !pending.current.length && w.discs.every((d) => d.asleep) && !feltMoving();
     if (resting) {
       clock.current.last = 0;
       restAt.current = now;
@@ -521,17 +537,20 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
   // Layout is read once and kept: scroll, resize and DOM changes drop it and wake a resting loop, so discs follow their heads.
   useEffect(() => {
     const stale = () => {
-      layout.current = frameReader();
+      layout.current = layoutCache();
       wakeRef.current();
     };
-    // ponytail: a seat moved by a CSS animation or a class change alone is not seen; observe attributes if one appears.
     const mo = new MutationObserver(stale);
     mo.observe(document.body, { childList: true, subtree: true });
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(stale);
     ro?.observe(document.body);
     addEventListener("scroll", stale, { capture: true, passive: true });
     addEventListener("resize", stale);
+    // A slide, drop or grow starting or ending: re-read, and wake a resting loop so its discs ride along.
+    const motion = ["animationstart", "animationend", "animationcancel", "transitionrun", "transitionend", "transitioncancel"];
+    for (const type of motion) document.addEventListener(type, stale, true);
     return () => {
+      for (const type of motion) document.removeEventListener(type, stale, true);
       mo.disconnect();
       ro?.disconnect();
       removeEventListener("scroll", stale, { capture: true });
@@ -573,7 +592,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       }
       pending.current.push(r);
     }
-    const added = spawnRef.current(layout.current);
+    const added = spawnRef.current(frameReader(layout.current));
     if (added.length) setShown((s) => [...s, ...added]);
     if (added.length || pending.current.length) wakeRef.current();
   }, [reactions, reduced, calm, present, flush]);

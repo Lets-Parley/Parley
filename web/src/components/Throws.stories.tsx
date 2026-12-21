@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { Person } from "../lib/api";
@@ -152,5 +152,47 @@ export const OptedOut: Story = {
     await userEvent.click(page.getByRole("button", { name: "Rafael Ortiz, Voted" }));
     const say = await page.findByText("Rafael isn't taking throws.");
     await waitFor(() => expect(say).toBeVisible());
+  },
+};
+
+/** A seat joins left of Derek while a disc rests on him: his seat FLIPs 200px right, and the disc rides with his head. */
+function FlipRoom() {
+  const [joined, setJoined] = useState(false);
+  const [reactions, setReactions] = useState<ReceivedReaction[]>([]);
+  useEffect(() => {
+    const a = setTimeout(() => setReactions([{ id: "f1", from: "kyle", to: "derek", emote: "heart", at: Date.now() }]), 200);
+    const b = setTimeout(() => setJoined(true), 1000);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, []);
+  return (
+    <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}>
+      <ThrowsProvider sessionId="flip" meId="carrie" people={CAST} reactions={reactions} live>
+        <Felt style={{ padding: "150px 24px 48px", display: "flex", gap: 40, justifyContent: "flex-start" }}>
+          {CAST.map((p) => (
+            <div key={p.userId} style={{ display: "flex", gap: 40 }}>
+              {p.userId === "derek" && joined && <div data-joiner="" style={{ width: 160 }} />}
+              <div style={p.userId === "derek" && joined ? ({ "--flip-dx": "-200px", animation: "seat-flip-release 260ms linear both" } as CSSProperties) : undefined}>
+                <Seat userId={p.userId} name={p.name.split(" ")[0]} hue={p.avatarHue} me={p.userId === "carrie"} state={STATE[p.userId]}>
+                  <PlayingCard state="back" />
+                </Seat>
+              </div>
+            </div>
+          ))}
+        </Felt>
+      </ThrowsProvider>
+    </div>
+  );
+}
+
+export const FlipCarriesDisc: Story = {
+  render: () => <FlipRoom />,
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    const cx = (el: Element | null) => { const r = el!.getBoundingClientRect(); return r.left + r.width / 2; };
+    await waitFor(() => expect(doc.querySelector("[data-joiner]")).toBeTruthy(), { timeout: 2000 });
+    // After the 260ms slide, the disc sits over Derek's head where it ended, not where the slide began.
+    await new Promise((r) => setTimeout(r, 350));
+    const head = doc.querySelector('[data-seat-av][data-throw-anchor="derek"]') ?? doc.querySelector('[data-throw-anchor="derek"]');
+    await expect(Math.abs(cx(doc.querySelector('[data-reaction="f1"]')) - cx(head))).toBeLessThan(30);
   },
 };
