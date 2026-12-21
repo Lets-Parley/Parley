@@ -6,7 +6,7 @@ description: Every environment variable, its default, and whether a bad value st
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import EnvVar from "../../../components/EnvVar.astro";
 
-<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/main.go", "internal/api/orgs.go", "internal/api/router.go", "deploy/charts/parley/templates/deployment.yaml", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/main.go", "internal/api/orgs.go", "internal/api/router.go", "deploy/charts/parley/templates/deployment.yaml", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/plugin/host.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
 
 Configuration is environment variables, optionally backed by a file that fills
 the gaps (`PARLEY_CONFIG_FILE`, below). There is no command-line flag other than
@@ -314,8 +314,8 @@ The Atlassian app's client secret. Set both keys or neither.
 Parley's plugin foundations — the event outbox, the job queue and plugin
 storage — are present from v0.6 onwards, and the WebAssembly host that runs
 plugins on top of them always runs. Every variable here is optional. The host
-compiles a module only when an enabled install is first called, so an instance
-with nothing installed never builds one.
+loads or compiles a module before enabling its install. A replica without a
+cached module can also compile it on the first call.
 
 What a plugin can and cannot do, and the mechanism behind each claim, is in
 [Plugin sandbox](/security/plugin-sandbox/).
@@ -400,12 +400,10 @@ A stored bundle that is not trusted is refused; it never falls back to a file.
 Loose files named `<name>-<version>.wasm` (with `.ui.js` and `.slots.json`
 beside them) are legacy and unsigned. They are read only when no bundle at all
 is stored for that name and version, and a read logs a warning, at most once
-every few seconds per plugin version. `PLUGIN_DIR` is optional. The plugin host
-runs whether or not it is set, but no plugin module is compiled or run until an
-org has an enabled install. `GET /plugin-ui/<name>/<version>` is registered on
-every boot, including when `PLUGIN_DIR` is unset and no plugin is installed. A
-name and version with no UI to serve returns 404 and does not serve the
-application. Unset, only stored bundles are served.
+every few seconds per plugin version. Leave `PLUGIN_DIR` unset to serve only
+stored bundles. The public route `GET /plugin-ui/<name>/<version>` is registered
+on every boot, even with no directory or installs. A missing UI yields 404 on
+lookup. The route never falls back to the application.
 
 A running host re-checks which bundle answers at most every 5 seconds, so a
 bundle stored by another replica replaces a loose file within that bound. Trust

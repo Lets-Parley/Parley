@@ -139,13 +139,9 @@ beacon, no image. That is what makes a capability grant enforceable, because
 every byte the plugin sees has to come through the host, and it is also why an
 air-gapped install works.
 
-`PLUGIN_DIR` is optional. At boot every `*.parley` file in it is verified
-against `PLUGIN_TRUSTED_KEYS` and stored in the plugin catalog; a refused file
-is logged and skipped. The plugin host runs whether or not `PLUGIN_DIR` is set,
-but no plugin module is compiled or run until an org has an enabled install.
-`GET /plugin-ui/<name>/<version>` is registered on every boot, including when
-`PLUGIN_DIR` is unset and no plugin is installed. A name and version with no UI
-to serve returns 404 and does not serve the application.
+The host registers the public route `GET /plugin-ui/<name>/<version>` on every
+boot, even when `PLUGIN_DIR` is unset and no plugin is installed. A missing UI
+yields 404 on lookup. The route never falls back to the application.
 
 The host assembles the frame by inlining the bridge bootstrap and the plugin's
 UI bundle. A loose UI bundle lives beside its WASM file as
@@ -573,16 +569,12 @@ library.
 
 There is no central plugin registry. `PLUGIN_DIR` is optional. At boot every
 `*.parley` file in it is verified against `PLUGIN_TRUSTED_KEYS` and stored in
-the plugin catalog; a refused file is logged and skipped. The plugin host runs
-whether or not `PLUGIN_DIR` is set, but no plugin module is compiled or run
-until an org has an enabled install. A stored bundle is re-verified by each
-replica and runs only while its signing key is still trusted. Loose `.wasm`
-files in `PLUGIN_DIR` are legacy and unsigned, read only where no bundle is
-stored for that name and version. `GET /plugin-ui/<name>/<version>` is
-registered on every boot, including when `PLUGIN_DIR` is unset and no plugin
-is installed. A name and version with no UI to serve returns 404 and does not
-serve the application. An install is pinned to the digest and key id it was
-installed from and runs only those bytes; see [the bundle
+the plugin catalog. Parley logs and skips refused files. The host starts even
+without a directory. It loads or compiles the module before enabling an
+install. Each replica re-verifies stored bundles against its trust policy.
+Legacy unsigned files in `PLUGIN_DIR` can supply code and UI only when no
+bundle is stored for that name and version. An install pinned to a digest
+runs only those bytes. See [the bundle
 reference](/reference/plugin-bundle/#installing-by-digest). Approving the
 grants is still the operator's decision. There are no per-plugin Postgres
 schemas and no auth-provider plugins.
