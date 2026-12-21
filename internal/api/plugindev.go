@@ -32,7 +32,7 @@ func (a *app) handleDevRegisterPlugin(w http.ResponseWriter, r *http.Request) {
 	if !a.requirePluginStore(w) {
 		return
 	}
-	if msg, ok := req.Package.validate(); !ok {
+	if msg, ok := req.Package.validate(false); !ok {
 		http.Error(w, `{"error":`+jsonString(msg)+`}`, http.StatusBadRequest)
 		return
 	}

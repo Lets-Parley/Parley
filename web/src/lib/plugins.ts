@@ -77,6 +77,7 @@ export type PluginRegistry = {
 
 /** One session kind a package declares, as preview and install both carry it. */
 export type PluginKindDef = {
+  icon_png?: string;
   kind: string;
   display: string;
 };
