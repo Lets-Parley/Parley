@@ -15,7 +15,7 @@ export {
 } from "./physics";
 export type { BootSwing, Bounds, Frame, Size, Vec } from "./physics";
 export { flip, flipDeltas, flipLayout, releaseFlip } from "./flip";
-export { SQUASH_SPRING, THROW_ARC_PX, THROW_MS, cancelMotion, landingSpeed, motionReduced, squash, squashFor, throwTo } from "./impact";
+export { SQUASH_SPRING, THROW_ARC_PX, THROW_MS, cancelMotion, flinchFor, landingSpeed, motionReduced, squash, squashFor, throwTo } from "./impact";
 export type { MotionKind, MotionOptions, MotionStatus } from "./impact";
 export type { Box } from "./flip";
 export {
@@ -73,4 +73,4 @@ export {
 export { SPRING_FRAME_MS, sampleSpring, springDurationMs, springEasing, springSamples } from "./spring";
 export type { SpringSpec, SpringTuning } from "./spring";
 export { SINK_DT, makeSink, maxSink, sinkAtRest, sinkDepth, sinkOffsets, sinkRest, stepSink } from "./gravity";
-export { FRAME_MS, FRICTION_EASE, batonFlight, shortestTurn, fallFrames, riseFrames, slideMs, slideOff, slideIn, springKick, springSettle } from "./baton";
+export { BATON_G, FRAME_MS, FRICTION_EASE, batonFlight, shortestTurn, fallFrames, riseFrames, slideMs, slideOff, slideIn, springKick, springSettle } from "./baton";

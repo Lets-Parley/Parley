@@ -9,6 +9,8 @@
  * the work, not a bezier imitating it.
  */
 import { GRAVITY, TABLE_RESTITUTION } from "./world";
+import { deformAlong, flinchFor, stretchAlong } from "./impact";
+export { deformAlong, stretchAlong };
 export { GRAVITY };
 
 export type Vec = { x: number; y: number };
@@ -198,11 +200,8 @@ export function simulateThrow({
   const apexRise = Math.max(1, rise);
   const frames: Frame[] = [];
 
-  // Volume-kept deformation along a direction (deg): stretched by k along it.
-  const along = (deg: number, k: number) =>
-    k === 1 ? "" : ` rotate(${deg.toFixed(1)}deg) scale(${k.toFixed(3)}, ${(1 / k).toFixed(3)}) rotate(${(-deg).toFixed(1)}deg)`;
-  const stretchOf = (v: Vec) =>
-    stretch ? along(Math.atan2(v.y, v.x) * DEG, 1 + Math.min(stretch.max, stretch.perPxS * Math.hypot(v.x, v.y))) : "";
+  const along = deformAlong;
+  const stretchOf = (v: Vec) => (stretch ? stretchAlong(v, stretch) : "");
   const push = (t: number, p: Vec, rot: number, opacity: number, deform = "") => {
     const lift = Math.max(
       0,
@@ -348,6 +347,7 @@ export function swingBoot({
   followMs = BOOT_FOLLOW_MS,
   retractMs = BOOT_RETRACT_MS,
   transfer = KICK_TRANSFER,
+  g = GRAVITY,
 }: {
   pivot: Vec;
   radius: number;
@@ -360,6 +360,8 @@ export function swingBoot({
   followMs?: number;
   retractMs?: number;
   transfer?: number;
+  /** Gravity on the pendulum, px/s². */
+  g?: number;
 }): BootSwing | null {
   const dt = SAMPLE_S;
   const posAt = (a: number): Vec => ({
@@ -377,9 +379,10 @@ export function swingBoot({
   let a = startAngle;
   let w = -angularSpeed;
   let contact: { t: number; a: number; w: number } | null = null;
-  for (let step = 1; step * dt <= SWING_CAP_S; step++) {
+  // The cap is on the same clock as the swing: a scaled g runs the arc in sqrt(GRAVITY / g) the time.
+  for (let step = 1; step * dt <= SWING_CAP_S * Math.sqrt(GRAVITY / g); step++) {
     const prev = { a, w };
-    w += -(GRAVITY / radius) * Math.sin(a) * dt;
+    w += -(g / radius) * Math.sin(a) * dt;
     a += w * dt;
     const t = step * dt;
     samples.push({ t, a });
@@ -418,7 +421,7 @@ export function swingBoot({
   let fw = contact.w * (1 - transfer);
   const follow: { t: number; a: number }[] = [];
   for (let t = contact.t + dt; t <= contact.t + followMs / 1000; t += dt) {
-    fw += -(GRAVITY / radius) * Math.sin(fa) * dt;
+    fw += -(g / radius) * Math.sin(fa) * dt;
     fa += fw * dt;
     follow.push({ t, a: fa });
   }
@@ -435,7 +438,7 @@ export function swingBoot({
   let rw = angularSpeed;
   const retractStart = last.t;
   for (let t = retractStart + dt; t <= retractStart + retractMs / 1000; t += dt) {
-    rw += -(GRAVITY / radius) * Math.sin(ra) * dt;
+    rw += -(g / radius) * Math.sin(ra) * dt;
     ra += rw * dt;
     retract.push({ t, a: ra });
     if (ra >= startAngle + BOOT_RETRACT_ARC) break;
@@ -509,20 +512,28 @@ export function simulateLaunch({
   v,
   bounds,
   spin,
+  g = GRAVITY,
 }: {
   p0: Vec;
   v: Vec;
   bounds: Bounds;
   spin: number;
+  /** Gravity, px/s². */
+  g?: number;
 }): { frames: Frame[]; durationMs: number; exitMs: number } {
   const gone = offScreenTest(bounds);
   const path: { t: number; transform: string }[] = [];
   let exitMs: number | null = null;
+  // Snappy: the struck seat flinches flat along the kick on the contact frame, as hard as it was hit,
+  // then stretches along its velocity in flight.
+  const hitDeg = Math.atan2(v.y, v.x) * DEG;
+  const flinch = flinchFor(Math.hypot(v.x, v.y));
   for (let t = 0; t <= LAUNCH_CAP_MS / 1000; t += SAMPLE_S) {
-    const p = projectileAt(p0, v, t);
+    const p = projectileAt(p0, v, t, g);
+    const deform = t === 0 ? deformAlong(hitDeg, 1 - flinch) : stretchAlong({ x: v.x, y: v.y + g * t });
     path.push({
       t,
-      transform: `translate(${(p.x - p0.x).toFixed(2)}px, ${(p.y - p0.y).toFixed(2)}px) rotate(${(spin * t).toFixed(1)}deg)`,
+      transform: `translate(${(p.x - p0.x).toFixed(2)}px, ${(p.y - p0.y).toFixed(2)}px)${deform} rotate(${(spin * t).toFixed(1)}deg)`,
     });
     if (gone(p)) {
       exitMs = t * 1000;
@@ -535,10 +546,10 @@ export function simulateLaunch({
   // one step short of the cap. The last frame is the real position at the cap,
   // fully dissolved — the only fade in this whole animation.
   if (exitMs === null) {
-    const p = projectileAt(p0, v, durationMs / 1000);
+    const p = projectileAt(p0, v, durationMs / 1000, g);
     path.push({
       t: durationMs / 1000,
-      transform: `translate(${(p.x - p0.x).toFixed(2)}px, ${(p.y - p0.y).toFixed(2)}px) rotate(${((spin * durationMs) / 1000).toFixed(1)}deg)`,
+      transform: `translate(${(p.x - p0.x).toFixed(2)}px, ${(p.y - p0.y).toFixed(2)}px)${stretchAlong({ x: v.x, y: v.y + (g * durationMs) / 1000 })} rotate(${((spin * durationMs) / 1000).toFixed(1)}deg)`,
     });
   }
   const fadeFrom = exitMs === null ? Math.max(0, durationMs - FADE_MS) : Infinity;

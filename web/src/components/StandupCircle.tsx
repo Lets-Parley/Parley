@@ -1,6 +1,6 @@
 import { TouchHint } from "./Throws";
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { FRAME_MS, GRAVITY, batonFlight, motionReduced, springKick, squash } from "../lib/motion";
+import { BATON_G, FRAME_MS, batonFlight, flinchFor, motionReduced, springKick, squash } from "../lib/motion";
 import { Felt } from "./Felt";
 import { Seat } from "./Seat";
 
@@ -44,6 +44,9 @@ export function BatonArt() {
     </svg>
   );
 }
+
+/** Snappy: the catcher's avatar dips this many px per unit of flinch, so 6 to 17 px as the catch hardens. */
+const CATCH_DIP_PX = 50;
 
 function kick(el: Element | null | undefined, y: number) {
   if (!el || motionReduced() || typeof (el as HTMLElement).animate !== "function") return;
@@ -124,7 +127,7 @@ export function StandupCircle({
     const rise = Math.max(40, Math.min(Math.min(from.y, to.y) + 20, Math.max(70, dist * 0.24)));
     const prev = inAir.current;
     const t = prev ? (performance.now() - prev.t0) / 1000 : Infinity;
-    const vy0 = prev && t < prev.T ? prev.vy + GRAVITY * t : undefined;
+    const vy0 = prev && t < prev.T ? prev.vy + BATON_G * t : undefined;
     const thrown = batonFlight(from, to, rise, { vy0, half: el.offsetWidth / 2 || undefined });
     const flight = el.animate(thrown.frames, { duration: thrown.ms, easing: "linear" });
     const mine = { t0: performance.now(), vy: thrown.vy, T: thrown.T };
@@ -135,7 +138,7 @@ export function StandupCircle({
     const land = window.setTimeout(() => {
       if (inAir.current !== mine) return;
       void squash(el, { speed: thrown.landSpeed });
-      kick(r.querySelector(`[data-spot="${CSS.escape(receiver!)}"] [data-seat-av]`), 9);
+      kick(r.querySelector(`[data-spot="${CSS.escape(receiver!)}"] [data-seat-av]`), CATCH_DIP_PX * flinchFor(thrown.landSpeed));
     }, thrown.landMs);
     flight.finished.catch(() => window.clearTimeout(land));
     // The flight is cancelled only by the next throw, which starts from it.

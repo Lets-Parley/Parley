@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dropBounce } from "./physics";
+import { SNAPPY_FLINCH, SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, SNAPPY_STRETCH } from "./world";
 import {
   leaveDelays,
   DROP_DISTANCE_PX,
@@ -8,10 +9,6 @@ import {
   flipPlan,
   PILE_ON_EMOJI,
   IMPACT_GAP_MS,
-  PILE_ON_FLINCH,
-  PILE_ON_G_SCALE,
-  PILE_ON_IMPACT_SQUASH,
-  PILE_ON_STRETCH,
   joinBeats,
   pileOnBeats,
   pileOnOutlier,
@@ -207,7 +204,7 @@ describe("planPileOn", () => {
   });
 
   it("pins the snappy-cartoon amplitudes", () => {
-    expect([PILE_ON_G_SCALE, PILE_ON_STRETCH, PILE_ON_IMPACT_SQUASH, PILE_ON_FLINCH]).toEqual([2.25, { perPxS: 0.00025, max: 0.3 }, 0.4, 2]);
+    expect([SNAPPY_G_SCALE, SNAPPY_STRETCH, SNAPPY_IMPACT_SQUASH, SNAPPY_FLINCH]).toEqual([2.25, { perPxS: 0.00025, max: 0.3 }, 0.4, 2]);
   });
 
   it("is deterministic, so a websocket repaint cannot restart a throw", () => {
@@ -340,6 +337,24 @@ describe("planKick", () => {
     expect(m.startOffsetX).toBeGreaterThanOrEqual(150);
     expect(plan.boot.velocity.x).toBeLessThan(0);
     expect(plan.boot.velocity.y).toBeLessThan(0);
+  });
+
+  it("snappy: the seat flinches flat along the kick at contact, unspun, then stretches along its flight", () => {
+    const plan = planKick(geometry())!;
+    // The boot tip lands at about 1600 * 1.5 px/s and the seat takes 0.95 of it, past the 1200 px/s where
+    // squashFor caps at 0.17: flinched twice that, 1 - 0.34 = 0.660 along the kick and 1/0.66 = 1.515 across.
+    const [first, second] = plan.launch.frames;
+    expect(first.transform).toMatch(/\) rotate\(-?[\d.]+deg\) scale\(0\.660, 1\.515\) rotate\(-?[\d.]+deg\) rotate\(0\.0deg\)$/);
+    // In flight still past 1200 px/s, so at the 0.3 cap: 1.300 along and 1/1.3 = 0.769 across.
+    expect(second.transform).toContain("scale(1.300, 0.769)");
+  });
+
+  it("snappy: the boot swings in 1/1.5 the time, the same arc under 2.25 g", () => {
+    // At one g this geometry swings 96.7ms after the 200ms wind-up and sends the seat off at 1540.8 px/s.
+    // Scaled, the arc takes 96.7 / 1.5 = 64.5ms (to within the 16ms Euler step) and the seat leaves 1.5x faster.
+    const plan = planKick(geometry())!;
+    expect(Math.abs(plan.impactMs - 200 - 64.5)).toBeLessThan(2);
+    expect(Math.hypot(plan.velocity.x, plan.velocity.y) / (1540.8 * 1.5)).toBeCloseTo(1, 1);
   });
 
   it("sends the seat up and to the left, and off the screen", () => {

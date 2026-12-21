@@ -4,13 +4,15 @@
  * a frame list is the whole motion and can be checked arithmetically.
  */
 import { sampleSpring } from "./spring";
-import { TABLE_RESTITUTION, VOTE_BARS_GRAVITY } from "./world";
-import { GRAVITY, projectileAt, solveThrow, type Vec } from "./physics";
+import { SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, TABLE_RESTITUTION, VOTE_BARS_GRAVITY } from "./world";
+import { GRAVITY, deformAlong, projectileAt, solveThrow, stretchAlong, type Vec } from "./physics";
 
 const DT = 1 / 60;
 
 /** The piece on the seat it lands on, Coulomb coefficient: friction is what stops its spin. */
 const SEAT_MU = 0.4;
+/** Snappy: the baton flies under the shared gravity times SNAPPY_G_SCALE. A retarget's vy0 is under this too. */
+export const BATON_G = GRAVITY * SNAPPY_G_SCALE;
 
 export type BatonFlight = { frames: Keyframe[]; ms: number; landMs: number; vx: number; vy: number; T: number; landSpeed: number };
 
@@ -21,26 +23,30 @@ export type BatonFlight = { frames: Keyframe[]; ms: number; landMs: number; vx: 
  * `vy0` (px/s) starts a retarget at the old flight's vertical velocity, so it never hops.
  */
 export function batonFlight(from: Vec, to: Vec, rise: number, { vy0, half = 12 }: { vy0?: number; half?: number } = {}): BatonFlight {
-  let { vx, vy, T } = solveThrow(from, to, rise);
+  const g = BATON_G;
+  let { vx, vy, T } = solveThrow(from, to, rise, g);
   const dy = to.y - from.y;
-  const disc = vy0 === undefined ? -1 : vy0 * vy0 + 2 * GRAVITY * dy;
+  const disc = vy0 === undefined ? -1 : vy0 * vy0 + 2 * g * dy;
   if (vy0 !== undefined && disc >= 0) {
-    const t = (-vy0 + Math.sqrt(disc)) / GRAVITY;
+    const t = (-vy0 + Math.sqrt(disc)) / g;
     if (t > 0.1) ({ vx, vy, T } = { vx: (to.x - from.x) / t, vy: vy0, T: t });
   }
-  const alpha = (4 * SEAT_MU * GRAVITY) / (3 * half) * (180 / Math.PI); // deg/s²
+  const alpha = (4 * SEAT_MU * g) / (3 * half) * (180 / Math.PI); // deg/s²
   const w = alpha * (-T + Math.sqrt(T * T + (2 * 360) / alpha)); // deg/s
   const settle = w / alpha;
   const frames: Keyframe[] = [];
   const steps = Math.max(2, Math.ceil((T + settle) / DT));
   for (let i = 0; i <= steps; i++) {
     const t = (i / steps) * (T + settle);
-    const p = projectileAt(from, { x: vx, y: vy }, Math.min(t, T));
+    const p = projectileAt(from, { x: vx, y: vy }, Math.min(t, T), g);
     const s = Math.max(0, t - T);
     const ang = w * Math.min(t, T) + w * s - (alpha * s * s) / 2;
-    frames.push({ transform: `translate(${(p.x - to.x).toFixed(1)}px, ${(p.y - to.y).toFixed(1)}px) rotate(${ang.toFixed(1)}deg)`, offset: t / (T + settle) });
+    // Snappy: stretched along its velocity in the air, flattened along it on the first frame on the seat.
+    const vt = { x: vx, y: vy + g * Math.min(t, T) };
+    const deform = t < T ? stretchAlong(vt) : t - T < DT ? deformAlong(Math.atan2(vt.y, vt.x) * (180 / Math.PI), 1 - SNAPPY_IMPACT_SQUASH) : "";
+    frames.push({ transform: `translate(${(p.x - to.x).toFixed(1)}px, ${(p.y - to.y).toFixed(1)}px)${deform} rotate(${ang.toFixed(1)}deg)`, offset: t / (T + settle) });
   }
-  return { frames, ms: (T + settle) * 1000, landMs: T * 1000, vx, vy, T, landSpeed: Math.hypot(vx, vy + GRAVITY * T) };
+  return { frames, ms: (T + settle) * 1000, landMs: T * 1000, vx, vy, T, landSpeed: Math.hypot(vx, vy + g * T) };
 }
 
 /**

@@ -14,17 +14,19 @@
  *   state is the same on the reduced path, the normal path, and where WAAPI is
  *   missing. Reduced plays a 1ms animation so the promise and `finish` fire.
  */
-import { WORLD_G, cardThrowScale } from "./world";
+import { SNAPPY_FLINCH, SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, SNAPPY_STRETCH, WORLD_G, cardThrowScale } from "./world";
 import { springDurationMs, springSamples, type SpringTuning } from "./spring";
 
 export const SQUASH_SPRING: SpringTuning = { stiffness: 700, damping: 18 };
-/** Prototype throw: 120px arc above the chord, 620ms, 36deg of spin over the flight. */
+/** Prototype throw: 120px arc above the chord, 620ms, 36deg of spin over the flight; snappy, the same arc
+ *  under SNAPPY_G_SCALE times the gravity, so 620 / 1.5 ms. */
 export const THROW_ARC_PX = 120;
-export const THROW_MS = 620;
+export const THROW_MS = 620 / Math.sqrt(SNAPPY_G_SCALE);
 /** A normal throw's gravity, px/ms²; a retarget keeps it. */
 const THROW_G = (WORLD_G * cardThrowScale(THROW_ARC_PX, THROW_MS)) / 1e6;
 const RETARGET_MIN_MS = 200;
 const THROW_SPIN_DEG = 36;
+const DEG = 180 / Math.PI;
 /** Card on felt, Coulomb coefficient: what stops a landed card's spin. */
 const FELT_MU = 0.4;
 const THROW_SAMPLES = 30;
@@ -102,6 +104,18 @@ const flights = new WeakMap<HTMLElement, { t0: number; dy: number; arc: number; 
 
 /** Squash on first contact: amount from the impact speed, px per 60Hz frame. The emote throws' model, shared. */
 export const squashFor = (speed: number) => Math.max(0.06, Math.min(0.17, speed * 0.012));
+/**
+ * Volume-kept deformation along a direction (deg, screen): stretched by k along it, 1/k across. Placed outside
+ * the spin, so it follows the motion rather than the glyph. Empty at k = 1.
+ */
+export const deformAlong = (deg: number, k: number) =>
+  k === 1 ? "" : ` rotate(${deg.toFixed(1)}deg) scale(${k.toFixed(3)}, ${(1 / k).toFixed(3)}) rotate(${(-deg).toFixed(1)}deg)`;
+/** The cartoon stretch along a velocity (px/s): 1 + min(max, perPxS * speed). */
+export const stretchAlong = (v: { x: number; y: number }, stretch: { perPxS: number; max: number } = SNAPPY_STRETCH) =>
+  deformAlong(Math.atan2(v.y, v.x) * DEG, 1 + Math.min(stretch.max, stretch.perPxS * Math.hypot(v.x, v.y)));
+
+/** Snappy: what is struck at a closing speed (px/s) gives SNAPPY_FLINCH times `squashFor`, 0.12 to 0.34. */
+export const flinchFor = (speed: number) => SNAPPY_FLINCH * squashFor(speed / 60);
 
 /**
  * Compress along the hit axis, then rebound on a damped spring to rest.
@@ -109,13 +123,13 @@ export const squashFor = (speed: number) => Math.max(0.06, Math.min(0.17, speed 
  */
 export async function squash(el: Element, { amount = 0.14, speed, reduced = motionReduced() }: MotionOptions & { amount?: number; speed?: number } = {}): Promise<MotionStatus> {
   cancelMotion(el, "squash");
-  if (speed !== undefined) amount = squashFor(speed / 60);
+  if (speed !== undefined) amount = flinchFor(speed);
   // springSamples runs 0 -> 1, so 1 - x is the displacement from rest.
   const frames = reduced
     ? [{ transform: "none" }]
     : springSamples(SQUASH_SPRING).map((p) => {
         const x = 1 - p;
-        return { transform: `scale(${1 + amount * 0.6 * x}, ${1 - amount * x})`, transformOrigin: "50% 100%" };
+        return { transform: `scale(${+(1 + amount * 0.6 * x).toFixed(4)}, ${+(1 - amount * x).toFixed(4)})`, transformOrigin: "50% 100%" };
       });
   const run = track(el, "squash", frames, reduced ? { duration: 1 } : { duration: springDurationMs(SQUASH_SPRING), easing: "linear", composite: "add" });
   return run ? run.status : "finished";
@@ -187,7 +201,18 @@ export async function throwTo(
   const end = { ...at(1), rotate: `${+(rot0 + turn).toFixed(2)}deg` };
   const restore = raise(el);
 
-  const frames = reduced ? [end] : Array.from({ length: THROW_SAMPLES + 1 }, (_, i) => ({ ...at(i / THROW_SAMPLES), offset: i / THROW_SAMPLES }));
+  // Snappy: stretched along its velocity in flight and flattened along it on the landing frame. Added onto the
+  // element's own transform (translate and rotate were cleared above, so adding them is setting them). The
+  // transform applies inside `rotate`, so the screen direction is taken relative to the spin.
+  const deform = (u: number) => {
+    const v = { x: (dx / ms) * 1000, y: ((dy - 4 * arc * (1 - 2 * u)) / ms) * 1000 };
+    const rel = Math.atan2(v.y, v.x) - ((rot0 + spin * u) * Math.PI) / 180;
+    const speed = Math.hypot(v.x, v.y);
+    return (u < 1 ? stretchAlong({ x: speed * Math.cos(rel), y: speed * Math.sin(rel) }) : deformAlong(rel * DEG, 1 - SNAPPY_IMPACT_SQUASH)).trim() || "none";
+  };
+  const frames = reduced
+    ? [end]
+    : Array.from({ length: THROW_SAMPLES + 1 }, (_, i) => ({ ...at(i / THROW_SAMPLES), transform: deform(i / THROW_SAMPLES), composite: "add" as const, offset: i / THROW_SAMPLES }));
   const run = track(el, "throw", frames, { duration: reduced ? 1 : ms, easing: "linear", fill: "forwards" });
   const flight = { t0: performance.now(), dy, arc, ms };
   if (run) flights.set(el, flight);

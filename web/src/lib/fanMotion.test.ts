@@ -34,33 +34,34 @@ it("samples a spring that starts at rest, overshoots when lightly damped, and al
   expect(lively.length).toBeLessThanOrEqual(86);
 });
 
-it("drops an estimate card 34px onto its slot under gravity at a constant tilt, in 10 frames at 60 fps", () => {
-  // sqrt(2 * 34 / 2600) = 0.16172 s = 9.70 frames of 16.67 ms, so 10 frames and 11 keyframes in the air.
+it("drops an estimate card 34px onto its slot under snappy gravity at a constant tilt, stretched down, in 7 frames", () => {
+  // g = 2600 * 2.25 = 5850. sqrt(2 * 34 / 5850) = 0.10781 s = 6.47 frames of 16.67 ms, so 7 frames and 8 keyframes in the air.
   const { frames } = estimateFallFrames();
   expect(frames[0].transform).toBe("translateY(-34px) rotate(-7deg)");
-  // t = 1/60 s: 1300 * (1/60)^2 = 0.36 px down. Nothing turns it in the air.
-  expect(frames[1].transform).toBe("translateY(-33.64px) rotate(-7deg)");
-  expect(frames[5].transform).toBe("translateY(-24.97px) rotate(-7deg)");
-  expect(frames[10].transform).toBe("translateY(0px) rotate(-7deg)");
-  expect(frames[10].transformOrigin).toBe("0% 100%");
+  // t = 1/60 s: 2925 * (1/60)^2 = 0.81 px down at 97.5 px/s, stretched 1 + 0.00025 * 97.5 = 1.024 along the fall.
+  // Nothing turns it in the air.
+  expect(frames[1].transform).toBe("translateY(-33.19px) rotate(90.0deg) scale(1.024, 0.976) rotate(-90.0deg) rotate(-7deg)");
+  // t = 5/60: 2925 * 25/3600 = 20.31 down; 487.5 px/s, 1.122 along and 1/1.122 = 0.891 across.
+  expect(frames[5].transform).toBe("translateY(-13.69px) rotate(90.0deg) scale(1.122, 0.891) rotate(-90.0deg) rotate(-7deg)");
+  // Landing at 5850 * 0.10781 = 630.7 px/s: 1.158 along, 0.864 across.
+  expect(frames[7].transform).toBe("translateY(0px) rotate(90.0deg) scale(1.158, 0.864) rotate(-90.0deg) rotate(-7deg)");
+  expect(frames[7].transformOrigin).toBe("0% 100%");
 });
 
 it("slaps a landed estimate flat about its low corner, faster than it started turning", () => {
-  // 120px card: v = 2600 * 0.16172 = 420.5 px/s; w0 = 3 * 420.5 * cos 7deg / 240 = 5.217 rad/s;
-  // alpha about 32.3 rad/s², so 0.1222 rad closes in about 0.0221 s: two frames, ending flat.
+  // 120px card: v = 5850 * 0.10781 = 630.7 px/s; w0 = 3 * 630.7 * cos 7deg / 240 = 7.825 rad/s;
+  // alpha about 72.6 rad/s², so 0.1222 rad closes in about 0.0148 s: inside one frame, ending flat.
   const { frames, slapSpeed } = estimateFallFrames(120);
-  const slap = frames.slice(11);
-  expect(slap).toHaveLength(2);
-  expect(slap[1].transform).toBe("translateY(0px) rotate(0deg)");
-  // One frame in: 0.12217 - 5.217/60 - 32.3/2/3600 = 0.0307 rad = 1.76deg, still tilted left.
-  expect(Number(/rotate\((-?[\d.]+)deg/.exec(String(slap[0].transform))![1])).toBeCloseTo(-1.76, 1);
-  // The bottom edge's middle at the slap: w * 60, w = 5.217 + 32.3 * 0.0221 = 5.93 rad/s.
-  expect(slapSpeed).toBeCloseTo(356, -1);
+  const slap = frames.slice(8);
+  expect(slap).toHaveLength(1);
+  expect(slap[0].transform).toBe("translateY(0px) rotate(0deg)");
+  // The bottom edge's middle at the slap: w * 60, w = 7.825 + 72.6 * 0.0148 = 8.90 rad/s.
+  expect(slapSpeed).toBeCloseTo(534, -1);
 });
 
 it("squashes a landed estimate as hard as it slapped flat", () => {
-  // 120px card: slap speed about 356 px/s = 5.93 px a frame, so squashFor gives 0.0712:
-  // the first rebound frame is scale(1 + 0.0712 * 0.6, 1 - 0.0712) = scale(1.043, 0.929).
+  // 120px card: slap speed about 534 px/s = 8.90 px a frame, so squashFor gives 0.1068, flinched twice to 0.2136:
+  // the first rebound frame is scale(1 + 0.2136 * 0.6, 1 - 0.2136) = scale(1.128, 0.786).
   const card = document.createElement("div");
   Object.defineProperty(card, "offsetWidth", { value: 120 });
   let frames: Keyframe[] = [];
@@ -68,8 +69,8 @@ it("squashes a landed estimate as hard as it slapped flat", () => {
   playEstimateStamp(card);
   const first = frames.find((f) => String(f.transform).startsWith("scale"))!;
   const [x, y] = /scale\(([\d.]+), ([\d.]+)\)/.exec(String(first.transform))!.slice(1).map(Number);
-  expect(x).toBeCloseTo(1.043, 2);
-  expect(y).toBeCloseTo(0.929, 2);
+  expect(x).toBeCloseTo(1.128, 2);
+  expect(y).toBeCloseTo(0.786, 2);
 });
 
 it("hands the card being written to the story it becomes, once, and deals a fresh blank after it", () => {

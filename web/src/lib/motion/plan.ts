@@ -1,4 +1,7 @@
 import {
+  BOOT_FOLLOW_MS,
+  BOOT_RETRACT_MS,
+  BOOT_TIP_SPEED,
   KICK_TRANSFER,
   dropBounce,
   simulateLaunch,
@@ -11,6 +14,7 @@ import {
   type Frame,
   type Vec,
 } from "./physics";
+import { SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, SNAPPY_STRETCH } from "./world";
 
 /**
  * Playfully cross and classic heckling, never mocking — this fires
@@ -216,17 +220,6 @@ function jitter(i: number, axis: number): number {
  *  this blur into one hit rather than reading as a volley. */
 export const IMPACT_GAP_MS = 110;
 
-/**
- * Snappy cartoon (#1534, owner): one g, scaled up for the pile-on so the same arcs fly in 1/1.5 the time
- * (T goes as 1/sqrt(g)), and the bounce falls away as fast.
- */
-export const PILE_ON_G_SCALE = 2.25;
-/** In flight an emoji stretches along its velocity, 1 + 0.00025 per px/s, at most 1.3. */
-export const PILE_ON_STRETCH = { perPxS: 0.00025, max: 0.3 };
-/** On the avatar it flattens to 0.6 of its size along the contact normal for that one frame. */
-export const PILE_ON_IMPACT_SQUASH = 0.4;
-/** The struck avatar flinches twice the emote throws' squash for the same closing speed. */
-export const PILE_ON_FLINCH = 2;
 
 /** Every throw of one pile-on, solved but not yet handed to the DOM. */
 /**
@@ -281,9 +274,9 @@ export function planPileOn(
       rise,
       spin,
       bounds,
-      g: GRAVITY * PILE_ON_G_SCALE,
-      stretch: PILE_ON_STRETCH,
-      impactSquash: PILE_ON_IMPACT_SQUASH,
+      g: GRAVITY * SNAPPY_G_SCALE,
+      stretch: SNAPPY_STRETCH,
+      impactSquash: SNAPPY_IMPACT_SQUASH,
     });
     return {
       emoji: PILE_ON_EMOJI[(first + i * 5) % PILE_ON_EMOJI.length],
@@ -465,6 +458,12 @@ export function planKick({ avatar, seat, bootRadius, bounds }: KickGeometry): Ki
     startAngle: Math.atan2(halfChord, lift),
     target: avatar.center,
     hitRadius,
+    // Snappy: the pendulum swings under the scaled g from a tip speed scaled by its root, so the same arc runs
+    // in 1/sqrt(scale) the time, and the seat leaves that much faster.
+    g: GRAVITY * SNAPPY_G_SCALE,
+    angularSpeed: (BOOT_TIP_SPEED * Math.sqrt(SNAPPY_G_SCALE)) / Math.hypot(halfChord, lift),
+    followMs: BOOT_FOLLOW_MS / Math.sqrt(SNAPPY_G_SCALE),
+    retractMs: BOOT_RETRACT_MS / Math.sqrt(SNAPPY_G_SCALE),
   });
   if (!boot) return null;
 
@@ -478,7 +477,7 @@ export function planKick({ avatar, seat, bootRadius, bounds }: KickGeometry): Ki
     y: avatar.center.y + ((boot.hit.y - avatar.center.y) / toBoot) * avatar.radius,
   };
   const spin = kickSpin(contact, avatar.center, velocity, avatar.radius);
-  const launch = simulateLaunch({ p0: { x: seat.x, y: seat.y }, v: velocity, bounds, spin });
+  const launch = simulateLaunch({ p0: { x: seat.x, y: seat.y }, v: velocity, bounds, spin, g: GRAVITY * SNAPPY_G_SCALE });
   const impactMs = boot.impactMs;
   const exitMs = impactMs + launch.exitMs;
   return {
