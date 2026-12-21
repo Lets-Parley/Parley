@@ -793,6 +793,16 @@ describe("the consensus high-five", () => {
 
   // The global reduced-motion rule only cancels animations; it cannot remove
   // 14 particle nodes per pair, so the celebration is never built at all.
+  it("builds no celebration at all under the in-app reduce toggle alone", () => {
+    document.documentElement.classList.add("reduce");
+    try {
+      renderTable(agreed);
+      expect(screen.queryByTestId("highfive-burst")).toBeNull();
+    } finally {
+      document.documentElement.classList.remove("reduce");
+    }
+  });
+
   it("builds no celebration at all under prefers-reduced-motion", () => {
     const real = window.matchMedia;
     window.matchMedia = ((q: string) =>

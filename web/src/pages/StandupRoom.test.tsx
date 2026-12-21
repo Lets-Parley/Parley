@@ -3368,6 +3368,18 @@ describe("StandupRoom kudos", () => {
       await waitFor(() => expect(pageStatus().textContent).toBe("Dana Whitfield thanked Marcus Okonjo."));
     });
 
+    it("simply appears under the in-app reduce toggle alone", () => {
+      // Set after mount: the room's own mirror writes the OS query onto the class as it mounts.
+      const { rerender } = renderApp(<StandupRoom env={doneEnv([old])} me={me} />);
+      document.documentElement.classList.add("reduce");
+      try {
+        rerender(<StandupRoom env={doneEnv([old, { id: "k1", fromUserId: "dana", toUserId: "marcus", text: "unstuck the deploy" }], { version: 2 })} me={me} />);
+        expect(animated("k1")).toBe(false);
+      } finally {
+        document.documentElement.classList.remove("reduce");
+      }
+    });
+
     it("simply appears under reduced motion, still announced", async () => {
       const restore = reduce(true);
       try {

@@ -3,11 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 import { SPRING_FRAME_MS, springSamples, type SpringTuning } from "./motion/spring";
 import { FRAME_MS, slideIn } from "./motion/baton";
 import { GRAVITY, SNAPPY_G_SCALE } from "./motion/world";
-import { flinchFor, prefersReducedMotion, stretchAlong } from "./motion/impact";
+import { flinchFor, motionReduced, stretchAlong } from "./motion/impact";
 
 /** Snappy: the estimate falls and slaps flat under the shared gravity times SNAPPY_G_SCALE. */
 const STAMP_G = GRAVITY * SNAPPY_G_SCALE;
-export { prefersReducedMotion };
 
 // The sampler moved to lib/motion/spring; re-exported for existing callers.
 export { springDurationMs, springEasing, springSamples, type SpringTuning } from "./motion/spring";
@@ -204,7 +203,7 @@ export function useFanReflow(scopeRef: RefObject<HTMLElement | null>, isMotionHe
     queueMicrotask(() => {
       hasRunThisCommit.current = false;
     });
-    const shouldAnimate = hasSettled.current && !holdCheck.current() && !prefersReducedMotion();
+    const shouldAnimate = hasSettled.current && !holdCheck.current() && !motionReduced();
     boxes.current = reflow(scope, boxes.current, shouldAnimate);
     measuredWidth.current = scope.offsetWidth;
     hasSettled.current = true;
@@ -280,7 +279,7 @@ export function estimateFallFrames(width = 0): { frames: Keyframe[]; slapSpeed: 
 
 /** An estimate lands: it falls onto its slot, slaps flat, squashes on its bottom edge as hard as it hit and rebounds, and its words wipe in from the left. */
 export function playEstimateStamp(card: HTMLElement | null) {
-  if (!card || !canAnimate(card) || prefersReducedMotion()) return;
+  if (!card || !canAnimate(card) || motionReduced()) return;
   const { frames: fall, slapSpeed } = estimateFallFrames(card.offsetWidth);
   // Snappy: it gives as hard as it slapped, SNAPPY_FLINCH times the emote throws' squash.
   const amount = flinchFor(slapSpeed);
@@ -307,7 +306,7 @@ export function playEstimateStamp(card: HTMLElement | null) {
 
 /** The split is made: the slips' ordinals stamp in. Slips sit square throughout; nothing turns them. */
 export function playSquaring(cards: HTMLElement[], isAdopted: boolean) {
-  if (prefersReducedMotion()) return;
+  if (motionReduced()) return;
   cards.forEach((card, index) => {
     if (!canAnimate(card)) return;
     const ordinal = card.querySelector("[data-ord]");
@@ -318,7 +317,7 @@ export function playSquaring(cards: HTMLElement[], isAdopted: boolean) {
 }
 
 export function playArrival(element: Element | null) {
-  if (!element || !canAnimate(element) || prefersReducedMotion()) return;
+  if (!element || !canAnimate(element) || motionReduced()) return;
   animateSpring(element, DEAL_SPRING, (progress, frameIndex) => ({
     scale: String(0.82 + 0.18 * progress),
     opacity: Math.min(1, frameIndex / 3),
@@ -388,7 +387,7 @@ export function scrollRoundBy(
     .filter((element): element is Element => Boolean(element))
     .map((element) => element.getBoundingClientRect());
   const distance = permittedScroll(wanted, kept, trayFreeArea());
-  if (Math.abs(distance) >= 1) window.scrollBy(smooth && !prefersReducedMotion() ? { top: distance, behavior: "smooth" } : { top: distance });
+  if (Math.abs(distance) >= 1) window.scrollBy(smooth && !motionReduced() ? { top: distance, behavior: "smooth" } : { top: distance });
 }
 
 export function bringRoundIntoView(roundTop: Element | null, region: Element | null = null): void {

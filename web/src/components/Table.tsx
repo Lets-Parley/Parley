@@ -476,8 +476,7 @@ export function Table({
   const ranksRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<number[]>([]);
   const [reach, setReach] = useState<Map<number, Reach>>(() => new Map());
-  const reduced =
-    typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = motionReduced();
   const [revealRing, setRevealRing] = useState(false);
   const wasRevealed = useRef(revealed);
   useEffect(() => {
