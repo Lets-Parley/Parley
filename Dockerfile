@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS webbuild
+FROM ghcr.io/lets-parley/mirror/node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS webbuild
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -8,7 +8,7 @@ COPY web/public ./public
 COPY web/src ./src
 RUN npm run build
 
-FROM public.ecr.aws/docker/library/golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS gobuild
+FROM ghcr.io/lets-parley/mirror/golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS gobuild
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

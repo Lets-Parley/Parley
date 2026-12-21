@@ -22,13 +22,12 @@ Dependabot checks Go modules, web and documentation npm packages, GitHub
 Actions, and Docker images every week and groups each ecosystem's updates.
 
 The Docker build uses digest-pinned Node, Go, and distroless base images. Node
-and Go come from Amazon's public ECR mirror of the Docker official images
-(`public.ecr.aws/docker/library`), at the same digests Docker Hub serves, and so
-does CI's Postgres. The release builders' BuildKit and binfmt images come from a
-third-party mirror on the same service (`public.ecr.aws/vend`), pinned to Docker
-Hub's digests. A digest pin makes either mirror unable to change what is built;
-it does not keep the mirror available. BuildKit's SBOM scanner is still pulled
-from Docker Hub. It
+and Go come from Parley's own mirror on GitHub's registry
+(`ghcr.io/lets-parley/mirror`), and so do CI's Postgres and the release builders'
+BuildKit and binfmt images. A workflow copies each one there unchanged, at the
+same digest Docker Hub serves; `.github/mirror/Dockerfile` lists them. A digest
+pin makes the mirror unable to change what is built; it does not keep the mirror
+available. BuildKit's SBOM scanner is still pulled from Docker Hub. The build
 copies dependency manifests before source and copies only the source directories
 needed by each stage. The runtime remains a static Go binary in the non-root
 distroless image, with no shell or package manager. A `-fips` image is
