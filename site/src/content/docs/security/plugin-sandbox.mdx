@@ -125,6 +125,13 @@ reaches a hook from a cache that a job filled.
 
 A plugin that draws something gets a rectangle, not the page.
 
+Each replica allows 120 frame requests per IPv4 address or IPv6 /64 in a fixed
+10-second window across all plugins. The replica tracks up to 4,096 clients per
+window. Additional clients share one overflow budget. Excess requests receive
+HTTP 429 with `Retry-After` before any bundle lookup. A shared proxy can pool
+users into one budget unless [trusted proxy headers](/reference/configuration/)
+are configured.
+
 Its UI is served from `/plugin-ui/<name>/<version>` and embedded in an iframe
 with `sandbox="allow-scripts"` — and **nothing else**. `allow-same-origin` is
 the attribute that would undo the whole thing: with it the frame shares the
