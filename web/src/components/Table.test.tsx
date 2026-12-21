@@ -1564,7 +1564,7 @@ describe("gravity cards", () => {
   const at = (antics: boolean, revealed = true) => (
     <Table seated={[dana]} spectators={[]} online={new Set(["dana"])} votedUserIds={["dana"]} votes={new Map([["dana", "13"]])} revealed={revealed} consensus={false} facilitatorId="dana" meId="dana" antics={antics} roundVersion={3} deck={deck} />
   );
-  const slot = () => (screen.getByRole("img", { name: /voted/ }).closest("[data-seat-slot]") as HTMLElement).style.top;
+  const slot = () => (screen.getByRole("img", { name: /voted/ }).closest("[data-seat-slot]") as HTMLElement).style.transform;
   const reducedMotion = () =>
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("prefers-reduced-motion"),
@@ -1577,7 +1577,7 @@ describe("gravity cards", () => {
     reducedMotion();
     try {
       render(at(true));
-      expect(slot()).toBe("14px");
+      expect(slot()).toBe("translateY(14px)");
       expect(screen.getByTestId("felt-dent")).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
@@ -1596,7 +1596,7 @@ describe("gravity cards", () => {
       act(() => {
         vi.advanceTimersByTime(5000);
       });
-      expect(slot()).toBe("14px");
+      expect(slot()).toBe("translateY(14px)");
     } finally {
       vi.useRealTimers();
     }

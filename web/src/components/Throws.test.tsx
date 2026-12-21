@@ -62,7 +62,49 @@ describe("throws on the stage", () => {
     discs.forEach((d, i) => expect(d.style.transform, d.dataset.reaction).not.toBe(before[i]));
   });
 
-  it("reads each head once a frame, and every read before any write, spawn and felt included", () => {
+  it("stops the loop once every disc sleeps, and wakes it for a throw, a scroll and the end of the hold", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { container, rerender } = render(<Room reactions={[]} />);
+      const a = ev("a", "kyle");
+      rerender(<Room reactions={[a]} />);
+      let n = 0;
+      while (frames.length && n < 300) { tick(); n++; }
+      // At rest on Derek's head: no frame asked for, the disc still shown.
+      expect(frames).toHaveLength(0);
+      expect(container.querySelector('[data-reaction="a"]')).not.toBeNull();
+      // A scroll wakes it, to carry discs with their heads; asleep and unmoved, it stops again.
+      act(() => void window.dispatchEvent(new Event("scroll")));
+      expect(frames).toHaveLength(1);
+      tick();
+      expect(frames).toHaveLength(0);
+      // The hold's end wakes it: the disc is tipped off and the stage clears.
+      now += 5000;
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(frames).toHaveLength(1);
+      n = 0;
+      while ((frames.length || container.querySelector("[data-reaction]")) && n < 600) {
+        if (!frames.length) { now += 1000; act(() => void vi.advanceTimersByTime(1000)); }
+        tick();
+        n++;
+      }
+      expect(container.querySelector("[data-reaction]")).toBeNull();
+      expect(frames).toHaveLength(0);
+      // A throw at a resting stage wakes it.
+      const b = ev("b", "ann");
+      rerender(<Room reactions={[a, b]} />);
+      n = 0;
+      while (frames.length && n < 300) { tick(); n++; }
+      expect(frames).toHaveLength(0);
+      expect(container.querySelector('[data-reaction="b"]')).not.toBeNull();
+      rerender(<Room reactions={[a, b, ev("c", "levi")]} />);
+      expect(frames).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads each head once until the layout changes, and every read before any write, spawn and felt included", () => {
     const log: string[] = [];
     const base = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
     vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
@@ -100,8 +142,14 @@ describe("throws on the stage", () => {
       log.length = 0;
       rerender(<Felt reactions={[ev("a", "kyle"), ev("b", "ann"), ev("c", "levi"), ev("d", "carrie")]} />);
       check();
-      // A frame: felt read, clip written, and every disc painted after the reads.
+      // The next frame reuses the spawn's reads: nothing is measured while the layout holds.
       log.length = 0;
+      tick();
+      expect(log.filter((l) => l.startsWith("read"))).toEqual([]);
+      expect(log).toContain("write transform");
+      // A scroll drops them: the frame after reads felt and heads again, once, before any write.
+      log.length = 0;
+      act(() => void window.dispatchEvent(new Event("scroll")));
       tick();
       check();
       expect(log).toContain("read felt");

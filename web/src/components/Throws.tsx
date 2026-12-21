@@ -6,7 +6,7 @@ import { useMotionPreference } from "../lib/motionPreference";
 import { useMediaQuery } from "../lib/ui";
 import { motionReduced } from "../lib/motion";
 import type { Disc, Head } from "../lib/motion/throw";
-import { DISC, addStill, advance, createWorld, paintAt } from "../lib/motion/still";
+import { DISC, THROW_DT, addStill, advance, createWorld, paintAt } from "../lib/motion/still";
 import { loadThrowEngine, throwEngine } from "../lib/motion/engine";
 import { ThrowsContext, fullName, firstName, useThrows, type Throws } from "../lib/throws";
 import { Avatar } from "./Avatar";
@@ -214,23 +214,39 @@ function measure(id: string, at = anchorOf(id)): (Head & { felt: DOMRect | null;
   return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2, w: felt ? felt.left + felt.right : innerWidth, fall, top: felt ? felt.top + rail : 0, cap, xmin: felt ? felt.left + rail : 0, xmax: felt ? felt.right - rail : innerWidth, sky, rail, felt };
 }
 
-/** One frame's layout reads: each anchor and head measured once, however many discs or events ask. */
+/**
+ * Layout reads, kept until the layout changes: each anchor and head measured once, however many discs, events or
+ * frames ask. The stage drops the whole cache on scroll, resize and DOM changes; a missing seat is not kept, and an
+ * anchor that left the page is read again.
+ */
 function frameReader() {
-  const anchors = new Map<string, ReturnType<typeof anchorOf>>();
-  const heads = new Map<string, ReturnType<typeof measure>>();
+  const anchors = new Map<string, NonNullable<ReturnType<typeof anchorOf>>>();
+  const heads = new Map<string, NonNullable<ReturnType<typeof measure>>>();
   const anchor = (id: string) => {
-    if (!anchors.has(id)) anchors.set(id, anchorOf(id));
-    return anchors.get(id)!;
+    const was = anchors.get(id);
+    if (was?.el.isConnected) return was;
+    heads.delete(id);
+    const at = anchorOf(id);
+    if (at) anchors.set(id, at);
+    else anchors.delete(id);
+    return at;
   };
   return {
     anchor,
     measure: (id: string) => {
-      if (!heads.has(id)) heads.set(id, measure(id, anchor(id)));
+      const at = anchor(id);
+      if (!at) return null;
+      if (!heads.has(id)) heads.set(id, measure(id, at)!);
       return heads.get(id)!;
     },
   };
 }
 type Reader = ReturnType<typeof frameReader>;
+
+/** Steps a stopped loop did not run, counted toward each landed disc's hold. */
+const skipSteps = (discs: Disc[], n: number) => {
+  for (const d of discs) if (d.landed && d.mode !== "free") d.sleepN += n;
+};
 
 type Fx = { id: string; kind: "squash" | "kick" | "ring"; t0: number; amt: number; dir: number };
 const springX = (t: number) => Math.exp(-9 * t) * Math.cos(25.4 * t);
@@ -272,6 +288,10 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
   const sayTimer = useRef(0);
   const raf = useRef(0);
   const clock = useRef({ last: 0, acc: 0 });
+  const layout = useRef(frameReader());
+  /** When the loop stopped at rest, and the timer that wakes it for the next hold to end. */
+  const restAt = useRef(0);
+  const restTimer = useRef(0);
   /** How far between the last two steps the loop last painted. */
   const blend = useRef(1);
   const fxTouched = useRef(new Set<string>());
@@ -364,7 +384,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
           kicking.current = true;
           void loadThrowEngine().then(() => {
             kicking.current = false;
-            if (alive.current && !raf.current) raf.current = requestAnimationFrame(loopRef.current);
+            wakeRef.current();
           });
         }
         return true;
@@ -399,8 +419,8 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     raf.current = 0;
     const w = world.current;
     const now = performance.now();
-    // Every layout read of the frame happens here, once per head, before any write.
-    const reader = frameReader();
+    // Every layout read of the frame happens here, once per head, before any write; none while the layout holds.
+    const reader = layout.current;
     const anchor = reader.anchor;
     // Events still waiting for a seat to commit start here, from the same reads.
     const spawned = pending.current.length ? spawnRef.current(reader) : [];
@@ -474,11 +494,50 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     fxTouched.current = new Set(per.keys());
     if (gone || fell) setShown((s) => s.filter((x) => w.discs.includes(x.disc)).map((x) => (x.disc.mode === "free" && !x.back ? { ...x, back: true } : x)));
     if (spawned.length) setShown((s) => [...s, ...spawned]);
-    if (w.discs.length || fx.current.length || pending.current.length) raf.current = requestAnimationFrame(loop);
+    // Every disc asleep in Planck, with nothing else moving: the loop stops until its hold ends, a throw or a layout change.
+    const resting = w.discs.length > 0 && !fx.current.length && !pending.current.length && w.discs.every((d) => d.asleep);
+    if (resting) {
+      clock.current.last = 0;
+      restAt.current = now;
+      restTimer.current = window.setTimeout(() => wakeRef.current(), Math.max(0, Math.min(...w.discs.map((d) => d.hold - d.sleepN * THROW_DT))));
+    } else if (w.discs.length || fx.current.length || pending.current.length) raf.current = requestAnimationFrame(loop);
     else clock.current.last = 0;
   }, []);
   const loopRef = useRef(loop);
   loopRef.current = loop;
+  /** Restarts a stopped loop. Steps skipped at rest count toward each landed disc's hold, so it still leaves on time. */
+  const wake = useCallback(() => {
+    clearTimeout(restTimer.current);
+    restTimer.current = 0;
+    if (restAt.current) {
+      const skipped = Math.floor((performance.now() - restAt.current) / THROW_DT);
+      restAt.current = 0;
+      skipSteps(world.current.discs, skipped);
+    }
+    if (alive.current && !raf.current && (world.current.discs.length || pending.current.length || fx.current.length)) raf.current = requestAnimationFrame(loopRef.current);
+  }, []);
+  const wakeRef = useRef(wake);
+
+  // Layout is read once and kept: scroll, resize and DOM changes drop it and wake a resting loop, so discs follow their heads.
+  useEffect(() => {
+    const stale = () => {
+      layout.current = frameReader();
+      wakeRef.current();
+    };
+    // ponytail: a seat moved by a CSS animation or a class change alone is not seen; observe attributes if one appears.
+    const mo = new MutationObserver(stale);
+    mo.observe(document.body, { childList: true, subtree: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(stale);
+    ro?.observe(document.body);
+    addEventListener("scroll", stale, { capture: true, passive: true });
+    addEventListener("resize", stale);
+    return () => {
+      mo.disconnect();
+      ro?.disconnect();
+      removeEventListener("scroll", stale, { capture: true });
+      removeEventListener("resize", stale);
+    };
+  }, []);
 
   // Leaving the room (unmount, or a room switch remounting the stage) stops
   // the loop and clears every spring it wrote: a reused avatar never freezes.
@@ -489,6 +548,7 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
     return () => {
       alive.current = false;
       cancelAnimationFrame(raf.current);
+      clearTimeout(restTimer.current);
       held.forEach(unstyle);
     };
   }, []);
@@ -513,10 +573,10 @@ export function ReactionStage({ present = false, feed }: { present?: boolean; fe
       }
       pending.current.push(r);
     }
-    const added = spawnRef.current(frameReader());
+    const added = spawnRef.current(layout.current);
     if (added.length) setShown((s) => [...s, ...added]);
-    if ((added.length || pending.current.length) && !raf.current) raf.current = requestAnimationFrame(loop);
-  }, [reactions, reduced, calm, present, flush, loop]);
+    if (added.length || pending.current.length) wakeRef.current();
+  }, [reactions, reduced, calm, present, flush]);
 
   useEffect(() => () => clearTimeout(sayTimer.current), []);
 
