@@ -517,6 +517,7 @@ describe("AppShell Tabletop frame, round 1", () => {
     );
     const rail = within(screen.getAllByRole("navigation", { name: "Main" })[0]);
     expect((await rail.findByRole("link", { name: "Admin" })).getAttribute("aria-current")).toBe("page");
+    expect(rail.getByRole("link", { name: "Catalog" })).toBeTruthy();
     expect(rail.getByRole("link", { name: "Spaces" }).getAttribute("aria-current")).toBeNull();
   });
 
@@ -528,6 +529,7 @@ describe("AppShell Tabletop frame, round 1", () => {
     renderShell();
     await screen.findByRole("button", { name: "Acme, switch organization" });
     expect(screen.queryAllByRole("link", { name: "Admin" })).toHaveLength(0);
+    expect(screen.queryAllByRole("link", { name: "Catalog" })).toHaveLength(0);
   });
 
   it("never asks a guest's browser for the org list", () => {

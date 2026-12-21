@@ -1122,8 +1122,8 @@ describe("installing by digest", () => {
     render();
     const user = userEvent.setup();
     // The signing key is on the chip itself, not only in a tooltip.
-    expect((await chip("reporter 1.0.0, running, signed by key k1")).textContent).toContain("Signed by key k1");
-    await user.click(await chip("reporter 1.0.0, running, signed by key k1"));
+    expect((await chip("reporter 1.0.0, running, signed by key k1, bundle d1")).textContent).toContain("Signed by key k1");
+    await user.click(await chip("reporter 1.0.0, running, signed by key k1, bundle d1"));
     expect(await screen.findByRole("dialog", { name: "reporter 1.0.0" })).toBeTruthy();
   });
 
