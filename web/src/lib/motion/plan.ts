@@ -135,6 +135,15 @@ export function staggerFor(groupCount: number): number {
   return groupCount <= 1 ? 0 : Math.min(110, 420 / (groupCount - 1));
 }
 
+/**
+ * When each of `count` falling pieces lets go, `beatMs` apart on average: each
+ * start is jittered inside its own slot (hash axis 8) and the last stays on its
+ * beat, so the whole leave fits the same budget as a uniform stagger.
+ */
+export function leaveDelays(count: number, beatMs: number): number[] {
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? i : i + jitter(i, 8) * 0.85) * beatMs);
+}
+
 export function pileOnBeats(seatCount: number, throwerCount: number) {
   return { start: revealSettledAt(seatCount), stagger: staggerFor(throwerCount) };
 }

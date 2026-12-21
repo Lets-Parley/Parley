@@ -1671,3 +1671,32 @@ export const MenuSwitchesTrailAt1440 = switchesTrail("w1440", "light");
 export const MenuSwitchesTrailAt1440Dark = switchesTrail("w1440", "dark");
 export const MenuSwitchesTrailPhone = switchesTrail("phone", "light");
 export const MenuSwitchesTrailPhoneDark = switchesTrail("phone", "dark");
+
+/** The room ends 1.2 s in, so the live table plays its exit drop (#1536). */
+function EndsSoon(props: ComponentProps<typeof PokerRoom>) {
+  const [endedAt, setEndedAt] = useState<string | null>(null);
+  useEffect(() => {
+    const id = setTimeout(() => setEndedAt(new Date().toISOString()), 1200);
+    return () => clearTimeout(id);
+  }, []);
+  return <PokerRoom {...props} env={{ ...props.env, endedAt }} />;
+}
+
+const exitDrop = (w: "phone" | "w1440"): Story => ({
+  decorators: [room],
+  parameters: { focusCheck: "no-controls" },
+  globals: { viewport: { value: w, isRotated: false } },
+  args: { env: roomEnv(false) },
+  render: (args) => <EndsSoon {...args} />,
+  // Wait out the drop: the focus check then reads the ended room, not the inert falling one.
+  play: async ({ canvasElement }) => {
+    // The poker summary replaces the room; the hand leaves once the last piece has landed.
+    await waitFor(() => {
+      within(canvasElement).getByRole("heading", { name: "Who was here" });
+      if (canvasElement.querySelector("[data-poker-hand]")) throw new Error("the hand is still on screen");
+    }, { timeout: 5000 });
+  },
+});
+
+export const ExitDropAt390 = exitDrop("phone");
+export const ExitDropAt1440 = exitDrop("w1440");

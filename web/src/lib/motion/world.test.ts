@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GRAVITY, VOTE_BARS_GRAVITY, WORLD_G, CLOSED_FORM_PX_PER_M, THROWS_PX_PER_M, VOTE_BARS_PX_PER_M, TUMBLEWEED_PX_PER_M_PER_R, cardThrowScale } from "./world";
+import { GRAVITY, TABLE_RESTITUTION, VOTE_BARS_GRAVITY, WORLD_G, CLOSED_FORM_PX_PER_M, THROWS_PX_PER_M, VOTE_BARS_PX_PER_M, TUMBLEWEED_PX_PER_M_PER_R, cardThrowScale } from "./world";
 import { THROW_G } from "./throw";
 import { THROW_ARC_PX, THROW_MS } from "./impact";
 import { makeWeed } from "./tumbleweed";
+import { DROP_RESTITUTION } from "./physics";
+import { fallFrames } from "./baton";
 
 describe("one gravity, a scale per world", () => {
   it("keeps every world's gravity at the value it shipped with", () => {
@@ -20,4 +22,15 @@ describe("one gravity, a scale per world", () => {
   it("gives a tumbleweed of radius 20 a gravity of 660", () => {
     expect(makeWeed(20).g).toBe(660);
   });
+});
+
+describe("one restitution for everything that lands on the table", () => {
+  it("is 0.35 for seat drops, fallFrames and the vote bars", () => {
+    expect(TABLE_RESTITUTION).toBe(0.35);
+    expect(DROP_RESTITUTION).toBe(0.35);
+    // From 100 px at 4200 px/s² the first bounce leaves at 0.35 of the impact speed;
+    // the default must match an explicit 0.35, or the three sites have drifted apart.
+    expect(fallFrames(100)).toEqual(fallFrames(100, 4200, 0.35));
+  });
+
 });

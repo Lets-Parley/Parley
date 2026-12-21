@@ -37,6 +37,7 @@ export {
   flipStartsAt,
   hopStartsAt,
   joinBeats,
+  leaveDelays,
   pileOnBeats,
   pileOnOutlier,
   planDropIn,

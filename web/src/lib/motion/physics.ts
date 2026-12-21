@@ -8,7 +8,7 @@
  * sampled in *time* with `easing: "linear"`. Fast-slow-fast is gravity doing
  * the work, not a bezier imitating it.
  */
-import { GRAVITY } from "./world";
+import { GRAVITY, TABLE_RESTITUTION } from "./world";
 export { GRAVITY };
 
 export type Vec = { x: number; y: number };
@@ -201,7 +201,7 @@ export function offScreenTest({ box, viewport, offset }: Bounds): (p: Vec) => bo
  * `@keyframes seat-drop` in tokens.css: change this and the keyframe's stops
  * have to be regenerated, which is what `physics.test.ts` guards.
  */
-export const DROP_RESTITUTION = 0.35;
+export const DROP_RESTITUTION = TABLE_RESTITUTION;
 
 /**
  * The timings of a fall from rest through `d` px plus one bounce.

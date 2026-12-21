@@ -46,7 +46,7 @@ describe("sinkOffsets", () => {
 
 describe("stepSink", () => {
   it("falls one semi-implicit Euler step under its weight", () => {
-    // m = 1, depth 14: g = 145·14 = 2030. v = 2030·0.01 = 20.3; y = 0.203.
+    // m = 1, depth 14: preload p = 145·14 = 2030. v = 2030·0.01 = 20.3; y = 0.203.
     const s = stepSink(makeSink(14, 0), 0.01);
     expect(s.v).toBeCloseTo(20.3);
     expect(s.y).toBeCloseTo(0.203);
