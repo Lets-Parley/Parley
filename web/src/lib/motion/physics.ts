@@ -33,8 +33,8 @@ const FADE_MS = 180;
 const FALL_CAP_MS = 5000;
 const DEG = 180 / Math.PI;
 
-export function projectileAt(p0: Vec, v: Vec, t: number): Vec {
-  return { x: p0.x + v.x * t, y: p0.y + v.y * t + 0.5 * GRAVITY * t * t };
+export function projectileAt(p0: Vec, v: Vec, t: number, g = GRAVITY): Vec {
+  return { x: p0.x + v.x * t, y: p0.y + v.y * t + 0.5 * g * t * t };
 }
 
 /**
@@ -43,12 +43,12 @@ export function projectileAt(p0: Vec, v: Vec, t: number): Vec {
  * Fixing the apex fixes vy, which fixes the flight time T, which fixes vx —
  * none of the three is a tuned constant.
  */
-export function solveThrow(p0: Vec, p2: Vec, rise: number): { vx: number; vy: number; T: number } {
+export function solveThrow(p0: Vec, p2: Vec, rise: number, g = GRAVITY): { vx: number; vy: number; T: number } {
   // A target above the thrower still has to be cleared on the way up.
   const climb = Math.max(rise, p0.y - p2.y + 20);
-  const vy = -Math.sqrt(2 * GRAVITY * climb);
+  const vy = -Math.sqrt(2 * g * climb);
   const dy = p2.y - p0.y;
-  const T = (-vy + Math.sqrt(vy * vy + 2 * GRAVITY * dy)) / GRAVITY;
+  const T = (-vy + Math.sqrt(vy * vy + 2 * g * dy)) / g;
   return { vx: (p2.x - p0.x) / T, vy, T };
 }
 
@@ -58,9 +58,9 @@ export function solveThrow(p0: Vec, p2: Vec, rise: number): { vx: number; vy: nu
  * Stepping alone would put the impact up to a frame inside or outside the
  * avatar; the bisection is what makes it land *on* it.
  */
-export function solveContact(p0: Vec, v: Vec, center: Vec, radius: number, tMax: number): number {
+export function solveContact(p0: Vec, v: Vec, center: Vec, radius: number, tMax: number, g = GRAVITY): number {
   const gap = (t: number) => {
-    const p = projectileAt(p0, v, t);
+    const p = projectileAt(p0, v, t, g);
     return Math.hypot(p.x - center.x, p.y - center.y) - radius;
   };
   let prev = 0;
@@ -152,21 +152,30 @@ export function simulateThrow({
   rise,
   spin,
   bounds,
+  g = GRAVITY,
+  stretch,
+  impactSquash = 0,
 }: {
   p0: Vec;
   center: Vec;
   hitRadius: number;
+  /** Gravity, px/s²: GRAVITY times a named scale. */
+  g?: number;
+  /** Cartoon stretch along the velocity: 1 + min(max, perPxS * speed) along it, its inverse across. */
+  stretch?: { perPxS: number; max: number };
+  /** Cartoon squash along the contact normal on the impact frame, as a share of the size. */
+  impactSquash?: number;
   /** The emoji's own radius, px. */
   radius: number;
   rise: number;
   spin: number;
   bounds: Bounds;
 }): { frames: Frame[]; durationMs: number; impactMs: number; impactSpeed: number } {
-  const { vx, vy, T } = solveThrow(p0, center, rise);
+  const { vx, vy, T } = solveThrow(p0, center, rise, g);
   const v0 = { x: vx, y: vy };
-  const tHit = solveContact(p0, v0, center, hitRadius, T);
-  const hit = projectileAt(p0, v0, tHit);
-  const vHit = { x: v0.x, y: v0.y + GRAVITY * tHit };
+  const tHit = solveContact(p0, v0, center, hitRadius, T, g);
+  const hit = projectileAt(p0, v0, tHit, g);
+  const vHit = { x: v0.x, y: v0.y + g * tHit };
   const { velocity: vBounce, spin: spinAfter } = bounceOff({ hit, v: vHit, center, spin, radius });
   // Closing speed along the contact normal, px/s: what the struck avatar feels.
   const impactSpeed = Math.abs(((hit.x - center.x) * vHit.x + (hit.y - center.y) * vHit.y) / (Math.hypot(hit.x - center.x, hit.y - center.y) || 1));
@@ -177,7 +186,7 @@ export function simulateThrow({
     gone({ x: p.x - bounds.box.width / 2, y: p.y - bounds.box.height / 2 });
   let tFall = FALL_CAP_MS / 1000;
   for (let t = SAMPLE_S; t <= FALL_CAP_MS / 1000; t += SAMPLE_S) {
-    if (left(projectileAt(hit, vBounce, t))) {
+    if (left(projectileAt(hit, vBounce, t, g))) {
       tFall = t;
       break;
     }
@@ -189,7 +198,12 @@ export function simulateThrow({
   const apexRise = Math.max(1, rise);
   const frames: Frame[] = [];
 
-  const push = (t: number, p: Vec, rot: number, opacity: number) => {
+  // Volume-kept deformation along a direction (deg): stretched by k along it.
+  const along = (deg: number, k: number) =>
+    k === 1 ? "" : ` rotate(${deg.toFixed(1)}deg) scale(${k.toFixed(3)}, ${(1 / k).toFixed(3)}) rotate(${(-deg).toFixed(1)}deg)`;
+  const stretchOf = (v: Vec) =>
+    stretch ? along(Math.atan2(v.y, v.x) * DEG, 1 + Math.min(stretch.max, stretch.perPxS * Math.hypot(v.x, v.y))) : "";
+  const push = (t: number, p: Vec, rot: number, opacity: number, deform = "") => {
     const lift = Math.max(
       0,
       p0.y + ((p.x - p0.x) / (center.x - p0.x || 1)) * (center.y - p0.y) - p.y,
@@ -197,19 +211,23 @@ export function simulateThrow({
     const scale = 1 + 0.12 * Math.min(1, lift / apexRise);
     frames.push({
       offset: Math.min(1, Math.max(0, (t * 1000) / durationMs)),
-      transform: `translate(${(p.x - p0.x).toFixed(2)}px, ${(p.y - p0.y).toFixed(2)}px) scale(${scale.toFixed(3)}) rotate(${rot.toFixed(1)}deg)`,
+      transform: `translate(${(p.x - p0.x).toFixed(2)}px, ${(p.y - p0.y).toFixed(2)}px)${deform} scale(${scale.toFixed(3)}) rotate(${rot.toFixed(1)}deg)`,
       opacity,
     });
   };
 
-  for (let t = 0; t < tHit; t += SAMPLE_S) push(t, projectileAt(p0, v0, t), spin * t, 1);
-  push(tHit, hit, spin * tHit, 1);
+  const vAt = (v: Vec, t: number) => ({ x: v.x, y: v.y + g * t });
+  for (let t = 0; t < tHit; t += SAMPLE_S) push(t, projectileAt(p0, v0, t, g), spin * t, 1, stretchOf(vAt(v0, t)));
+  // On contact it flattens against the disc: squashed along the normal.
+  const normalDeg = Math.atan2(hit.y - center.y, hit.x - center.x) * DEG;
+  push(tHit, hit, spin * tHit, 1, impactSquash ? along(normalDeg, 1 - impactSquash) : "");
 
   // Fully opaque until the first frame it is wholly off screen: it leaves, it never dissolves in view.
-  for (let t = SAMPLE_S; t < tFall; t += SAMPLE_S) push(tHit + t, projectileAt(hit, vBounce, t), spin * tHit + spinAfter * t, 1);
+  for (let t = SAMPLE_S; t < tFall; t += SAMPLE_S) push(tHit + t, projectileAt(hit, vBounce, t, g), spin * tHit + spinAfter * t, 1, stretchOf(vAt(vBounce, t)));
   // Opaque at the off-screen frame too, then cut at the same offset: no fade interpolated across the edge.
-  push(tHit + tFall, projectileAt(hit, vBounce, tFall), spin * tHit + spinAfter * tFall, 1);
-  push(tHit + tFall, projectileAt(hit, vBounce, tFall), spin * tHit + spinAfter * tFall, 0);
+  const end = projectileAt(hit, vBounce, tFall, g), endStretch = stretchOf(vAt(vBounce, tFall));
+  push(tHit + tFall, end, spin * tHit + spinAfter * tFall, 1, endStretch);
+  push(tHit + tFall, end, spin * tHit + spinAfter * tFall, 0, endStretch);
   return { frames, durationMs, impactMs, impactSpeed };
 }
 

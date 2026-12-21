@@ -8,7 +8,10 @@ import {
   flipPlan,
   PILE_ON_EMOJI,
   IMPACT_GAP_MS,
-  STRAGGLER_MS,
+  PILE_ON_FLINCH,
+  PILE_ON_G_SCALE,
+  PILE_ON_IMPACT_SQUASH,
+  PILE_ON_STRETCH,
   joinBeats,
   pileOnBeats,
   pileOnOutlier,
@@ -196,16 +199,15 @@ describe("planPileOn", () => {
     }
   });
 
-  it("has one straggler land about a second after the rest of the room", () => {
-    const at = planPileOn(geom(5)).throws.map((t) => t.delayMs + t.impactMs).sort((x, y) => x - y);
-    const late = at[at.length - 1] - at[at.length - 2];
-    expect(late).toBeGreaterThanOrEqual(STRAGGLER_MS - 200);
-    for (let i = 1; i < at.length - 1; i++) expect(at[i] - at[i - 1]).toBeLessThan(STRAGGLER_MS - 200);
+  it("fires as one burst: no impact more than 400ms after the one before, five or twelve throwers", () => {
+    for (const n of [2, 5, 12]) {
+      const at = planPileOn(geom(n)).throws.map((t) => t.delayMs + t.impactMs).sort((x, y) => x - y);
+      for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1]).toBeLessThan(400);
+    }
   });
 
-  it("has no straggler with only two throwers, which would just be a slow room", () => {
-    const at = planPileOn(geom(2)).throws.map((t) => t.delayMs + t.impactMs).sort((x, y) => x - y);
-    expect(at[1] - at[0]).toBeLessThan(STRAGGLER_MS - 200);
+  it("pins the snappy-cartoon amplitudes", () => {
+    expect([PILE_ON_G_SCALE, PILE_ON_STRETCH, PILE_ON_IMPACT_SQUASH, PILE_ON_FLINCH]).toEqual([2.25, { perPxS: 0.00025, max: 0.3 }, 0.4, 2]);
   });
 
   it("is deterministic, so a websocket repaint cannot restart a throw", () => {
