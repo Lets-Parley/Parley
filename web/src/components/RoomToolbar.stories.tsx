@@ -5,9 +5,9 @@ import { menuItem } from "./ActionMenu";
 import { useState, type ComponentProps } from "react";
 import { RoomHeaderContext } from "../lib/roomHeader";
 
-const tabletop: Decorator = (Story) => (
+const tabletop: Decorator = (Story, { globals, args }) => (
   <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)" }}>
-    <Story />
+    <Story args={{ ...args, isDark: globals.theme === "dark" }} />
   </div>
 );
 
@@ -39,7 +39,7 @@ export const Poker: Story = {
     await expect(Math.abs(label.top + label.height / 2 - (pill.top + pill.height / 2))).toBeLessThanOrEqual(1);
   },
 };
-export const PokerDark: Story = { globals: { theme: "dark" }, args: { isDark: true } };
+export const PokerDark: Story = { globals: { theme: "dark" } };
 /** The Celebration animations switch is drawn from aria-checked: go when on, grey once calm. */
 export const CalmSwitchInteraction: Story = {
   globals: { theme: "light" },
@@ -87,7 +87,10 @@ export const Standup: Story = {
 /** Retro has no shared-screen view, so no Present. */
 export const Retro: Story = {
   args: { kind: "retro" },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, globals }) => {
+    const dark = globals.theme === "dark";
+    await expect(getComputedStyle(canvasElement.firstElementChild!).backgroundColor).toBe(dark ? "rgb(16, 18, 22)" : "rgb(243, 244, 246)");
+    await expect(within(canvasElement).getByRole("button", { name: dark ? "Switch to light theme" : "Switch to dark theme" })).toBeVisible();
     await expect(within(canvasElement).queryByRole("link", { name: /Present/ })).toBeNull();
   },
 };
