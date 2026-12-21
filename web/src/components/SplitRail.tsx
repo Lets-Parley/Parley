@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useRef } from "react";
 import type { Story } from "../lib/api";
 import { openEstimateWord } from "../lib/derive";
+import { motionReduced } from "../lib/motion";
 import { blockerLinks, storyName, type SplitFan } from "../lib/splitFan";
 import { EstimateCard, StandingWords } from "./EstimateCard";
 import { faceOf } from "./Table";
@@ -26,7 +27,7 @@ function revealInRail(card: HTMLElement) {
   // The rail is position: relative, so offsetLeft is the card's start in the rail's scroll content.
   const left = card.offsetLeft;
   if (left >= rail.scrollLeft && left + card.offsetWidth <= rail.scrollLeft + rail.clientWidth) return true;
-  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const smooth = !motionReduced();
   // The card's own start is one of the rail's snap points, so the scroll ends where the snap would put it.
   rail.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
   return true;
