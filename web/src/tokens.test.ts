@@ -405,6 +405,7 @@ describe("reveal rotations", () => {
 
   it("rocks a landed coffee card out in three, heavier and shorter", () => {
     expect(settle(angles("card-wobble-coffee", "rotate"))).toEqual({ starts: true, ends: true, swings: [5, -2, 0.6], reversals: 3 });
+    expect(block("card-wobble-coffee")).toMatch(/0%\s*\{ transform: rotate\(var\(--rot, 0deg\)\) scale\(1\.1, 0\.88\) \}/);
   });
 
   // The pair lean into the slap: upright through the jump (to 32%), leaning
