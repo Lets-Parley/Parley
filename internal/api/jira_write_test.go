@@ -44,13 +44,16 @@ func fakeJiraField(r plugin.FetchRequest, key string) (*plugin.FetchResponse, er
 		return &plugin.FetchResponse{Status: 400, Body: []byte("UPSTREAM-SECRET")}, nil
 	}
 	if _, held := fakeJira.values[key]; held && r.Method == "GET" {
-		// FLAKY and RBRATE fail only the readback after a write.
+		// FLAKY, RBDENY and RBRATE fail only the readback after a write.
 		if strings.HasPrefix(key, "FLAKY") && !fakeJira.flakyReadback {
 			fakeJira.flakyReadback = true
 			return &plugin.FetchResponse{Status: 500, Body: []byte("UPSTREAM-SECRET")}, nil
 		}
 		if strings.HasPrefix(key, "RBRATE") {
 			return &plugin.FetchResponse{Status: 429, Body: []byte("UPSTREAM-SECRET")}, nil
+		}
+		if strings.HasPrefix(key, "RBDENY") {
+			return &plugin.FetchResponse{Status: 403, Body: []byte("UPSTREAM-SECRET")}, nil
 		}
 	}
 	if r.Method == "PUT" {
@@ -411,6 +414,8 @@ func TestJiraWriteGates(t *testing.T) {
 		writeBatch(writeItem(s, "ABC-1", "3"), writeItem(s, "ABC-1", "3")),
 		writeBatch(writeItem(s, "ABC-1", "3", `,"confirm":{"key":"ABC-1"}`)),
 		writeBatch(writeItem(s, "ABC-1", "3", `,"replace":{"key":"ABC-1","site":"site","field":"field"}`)),
+		writeBatch(writeItem(s, "ABC-1", "3", `,"retry":{"key":"ABC-1"}`)),
+		writeBatch(writeItem(s, "ABC-1", "3", replaceJira("ABC-1", 1), `,"retry":{"key":"ABC-1","site":"site","field":"field"}`)),
 	} {
 		if code, _, _ := e.write(t, id, ada, invalid); code != http.StatusBadRequest {
 			t.Fatalf("invalid approval or duplicate item: %d %s", code, invalid)
@@ -488,6 +493,48 @@ func TestJiraWriteReadbackError(t *testing.T) {
 	}
 }
 
+func TestJiraWriteRetryKeepsDestination(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.writeRoom(t)
+	story := e.story(t, id, "FLAKY-1", "3", jiraSite)
+	item := writeItem(story, "FLAKY-1", "3")
+	_, got, _ := e.write(t, id, ada, writeBatch(item))
+	if r := got[story]; r.Outcome != "try_again" || r.Key != "FLAKY-1" || r.Site != jiraSite || r.Field != jiraField {
+		t.Errorf("retry did not name the attempted destination: %+v", r)
+	}
+
+	retry := fmt.Sprintf(`,"retry":{"key":"FLAKY-1","site":%q,"field":%q}`, jiraSite, jiraField)
+	e.exec(t, "update spaces set jira_estimate_field = 'customfield_10016' where id = (select space_id from sessions where id = $1)", id)
+	before := e.jiraCalls()
+	_, got, _ = e.write(t, id, ada, writeBatch(writeItem(story, "FLAKY-1", "3", retry)))
+	if got[story].Outcome != "refused" || e.jiraCalls() != before || len(jiraPuts()) != 1 {
+		t.Fatalf("retry reached the new destination: %+v, puts %v", got[story], jiraPuts())
+	}
+
+	e.exec(t, "update spaces set jira_estimate_field = $2 where id = (select space_id from sessions where id = $1)", id, jiraField)
+	otherKey := strings.Replace(retry, "FLAKY-1", "FLAKY-2", 1)
+	_, got, _ = e.write(t, id, ada, writeBatch(writeItem(story, "FLAKY-1", "3", otherKey)))
+	if got[story].Outcome != "refused" || e.jiraCalls() != before {
+		t.Fatalf("retry with a different key reached Jira: %+v", got[story])
+	}
+
+	_, got, _ = e.write(t, id, ada, writeBatch(writeItem(story, "FLAKY-1", "3", retry)))
+	if got[story].Outcome != "matched" || len(jiraPuts()) != 1 {
+		t.Fatalf("retry did not reconcile the original destination: %+v, puts %v", got[story], jiraPuts())
+	}
+}
+
+func TestJiraWriteRetryAfterDeniedReadback(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.writeRoom(t)
+	story := e.story(t, id, "RBDENY-1", "3", jiraSite)
+	_, got, _ := e.write(t, id, ada, writeBatch(writeItem(story, "RBDENY-1", "3")))
+	if r := got[story]; r.Outcome != "try_again" || r.Key != "RBDENY-1" || r.Site != jiraSite || r.Field != jiraField ||
+		!strings.Contains(r.Reason, "access changed") || !strings.Contains(r.Reason, "may have kept") || len(jiraPuts()) != 1 {
+		t.Fatalf("denied readback did not preserve uncertainty, access error, and original destination: %+v", r)
+	}
+}
+
 func TestJiraWriteConcurrentFacilitatorsReconcileLostResponse(t *testing.T) {
 	e := newJiraEnv(t)
 	first, _, firstRoom := e.writeRoom(t)
@@ -537,7 +584,8 @@ func TestJiraWriteConcurrentFacilitatorsReconcileLostResponse(t *testing.T) {
 		t.Fatalf("second facilitator: %+v, puts %v", got[secondStory], jiraPuts())
 	}
 	unblock()
-	if r := <-result; r.err != nil || r.item.Outcome != "try_again" {
+	if r := <-result; r.err != nil || r.item.Outcome != "try_again" ||
+		r.item.Key != "LOST-1" || r.item.Site != jiraSite || r.item.Field != jiraField {
 		t.Fatalf("lost write response: %+v (%v)", r.item, r.err)
 	}
 	_, got, _ = e.write(t, firstRoom, first, writeBatch(writeItem(firstStory, "LOST-1", "3")))
@@ -720,7 +768,14 @@ func TestJiraWriteRefEditDuringWrite(t *testing.T) {
 				}
 			})
 			_, got, _ := e.write(t, id, ada, writeBatch(writeItem(story, "ABC-1", "3")))
-			if got[story].Outcome != "refused" || len(jiraPuts()) != tc.puts {
+			want := "refused"
+			if tc.method == http.MethodPut {
+				want = "try_again"
+				if r := got[story]; r.Key != "ABC-1" || r.Site != jiraSite || r.Field != jiraField || r.Reason == "" {
+					t.Fatalf("write with a failed baseline guard did not report the original destination: %+v", r)
+				}
+			}
+			if got[story].Outcome != want || len(jiraPuts()) != tc.puts {
 				t.Fatalf("ref edit: %+v, puts %v", got[story], jiraPuts())
 			}
 			select {
@@ -734,6 +789,52 @@ func TestJiraWriteRefEditDuringWrite(t *testing.T) {
 			var sent *float64
 			if err := e.pool.QueryRow(context.Background(), "select jira_last_sent from stories where id = $1", story).Scan(&sent); err != nil || sent != nil {
 				t.Fatalf("old write recorded against new ref: %v, %v", sent, err)
+			}
+		})
+	}
+}
+
+func TestJiraWriteAuthorityChangeDuringRead(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sql  string
+	}{
+		{"facilitator", `update sessions se set facilitator_id = (
+			select user_id from members where space_id = se.space_id and user_id <> se.facilitator_id limit 1
+			) where se.id = $1`},
+		{"space membership", `delete from members m using sessions se
+			where se.id = $1 and m.space_id = se.space_id and m.user_id = se.facilitator_id`},
+		{"org membership", `update org_members om set revoked_at = now()
+			from sessions se join spaces sp on sp.id = se.space_id
+			where se.id = $1 and om.org_id = sp.org_id and om.user_id = se.facilitator_id`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newJiraEnv(t)
+			ada, _, id := e.writeRoom(t)
+			story := e.story(t, id, "ABC-1", "3", jiraSite)
+			later := e.story(t, id, "ABC-2", "3", jiraSite)
+			edit := make(chan error, 1)
+			var once sync.Once
+			onJiraFieldCall(t, func(r plugin.FetchRequest, key string) {
+				if r.Method == http.MethodGet && key == "ABC-1" {
+					once.Do(func() {
+						_, err := e.pool.Exec(context.Background(), tc.sql, id)
+						edit <- err
+					})
+				}
+			})
+			before := e.jiraCalls()
+			_, got, _ := e.write(t, id, ada, writeBatch(writeItem(story, "ABC-1", "3"), writeItem(later, "ABC-2", "3")))
+			select {
+			case err := <-edit:
+				if err != nil {
+					t.Fatal(err)
+				}
+			default:
+				t.Fatal("authority change did not run")
+			}
+			if got[story].Outcome != "refused" || got[later].Outcome != "refused" || e.jiraCalls()-before != 1 || len(jiraPuts()) != 0 {
+				t.Fatalf("former facilitator reached Jira after the authority change: %+v, puts %v", got, jiraPuts())
 			}
 		})
 	}

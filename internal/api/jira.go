@@ -283,6 +283,9 @@ func missingKeys(asked []string, got []jira.Issue) []string {
 	have := map[string]bool{}
 	for _, i := range got {
 		have[i.Key] = true
+		for _, alias := range i.Aliases {
+			have[alias] = true
+		}
 	}
 	missing := []string{}
 	for _, k := range asked {

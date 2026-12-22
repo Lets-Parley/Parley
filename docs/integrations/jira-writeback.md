@@ -119,7 +119,9 @@ readback records a new baseline for that issue and field. Pre-upgrade values
 without a known field cannot authorize an overwrite. The baseline records the
 site, key, field and verified number together so a legacy server updating
 only the number cannot transfer approval to another value. A failed readback leaves
-delivery uncertain. Retrying reads Jira again before any write. A concurrent
+delivery uncertain. For a resolved issue the client includes the original
+site, field and key in `retry`. That restricts the destination without
+authorizing replacement. Parley reads Jira again before any write. A concurrent
 edit in the gap between the final read and PUT can still be overwritten.
 
 A writer must match the space's saved `jira_cloud_id` against the site chosen on their own connection before writing; a mismatch is refused, never sent.

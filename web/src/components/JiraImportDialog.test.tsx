@@ -342,6 +342,29 @@ describe("JiraImportDialog", () => {
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(true);
     });
 
+    it("checks the displayed site when a queued search returns", async () => {
+      const user = setup();
+      const reply = (siteBinding: string, summary: string) => new Response(JSON.stringify({
+        issues: [{ key: "PLAT-1", summary }], nextPageToken: "", siteBinding,
+      }));
+      let finishOtherSite!: () => void;
+      vi.spyOn(globalThis, "fetch")
+        .mockImplementationOnce(() => Promise.resolve(reply("first-site", "Original site")))
+        .mockImplementationOnce(() => new Promise((resolve) => { finishOtherSite = () => resolve(reply("other-site", "Other site")); }))
+        .mockImplementationOnce(() => Promise.resolve(reply("first-site", "Back on original site")));
+      renderApp(<JiraImportDialog sessionId="s" onClose={() => {}} />);
+      const box = screen.getByLabelText("Find issues");
+      await user.type(box, "ab");
+      await pause();
+      await user.type(box, "c");
+      await pause();
+      await user.type(box, "d");
+      await act(async () => { finishOtherSite(); });
+      await user.click(screen.getByRole("checkbox", { name: /Other site/ }));
+      await pause();
+      expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Back on original site/ }).checked).toBe(false);
+    });
+
     it("keeps the selection when newer results arrive", async () => {
       const user = setup();
       stub(() => [200, { issues: issues(2), nextPageToken: "", siteBinding: "first-site" }]);

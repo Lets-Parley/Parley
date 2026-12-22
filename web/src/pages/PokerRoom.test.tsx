@@ -5081,7 +5081,7 @@ describe("PokerRoom Jira write", () => {
   const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 10 };
   const target = { key: "PLAT-9", site: "cloud-1", field: "customfield_1" };
   const item = { storyId: "story-9", ref: "PLAT-9", estimate: "8", contentRevision: 4, scopeRevision: 2 };
-  type Answer = (body: { items: (typeof item & { replace?: unknown; confirm?: unknown })[] }) => [number, unknown];
+  type Answer = (body: { items: (typeof item & { replace?: unknown; confirm?: unknown; retry?: unknown })[] }) => [number, unknown];
   const conflictThenReplace: Answer = (body) => [200, { results: [{ storyId: "story-9", outcome: body.items?.[0]?.replace ? "replaced" : "conflict", current: 5, ...target }] }];
   function writeFetch(answer: Answer = conflictThenReplace, beforeAnswer?: () => Promise<void>) {
     return vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -5162,7 +5162,8 @@ describe("PokerRoom Jira write", () => {
       attempts++;
       return [200, { results: items.map(({ storyId }, i) => {
         if (attempts === 1 && i >= 49) return { storyId, outcome: "later" };
-        if (attempts === 2 && i >= 1) return { storyId, outcome: "try_again", retryAfter: 1 };
+        if (attempts === 2 && i >= 1) return { storyId, outcome: "try_again", retryAfter: 1, ...(i === 1 && { ...target, key: "PLAT-50" }) };
+        if (attempts === 4 && i === 0) return { storyId, outcome: "later" };
         return { storyId, outcome: "written" };
       }) }];
     });
@@ -5176,37 +5177,87 @@ describe("PokerRoom Jira write", () => {
     await screen.findByText("49 of 101 written");
     await userEvent.click(screen.getByRole("button", { name: "Write next 50" }));
     await screen.findByText("50 of 101 written");
-    const next = screen.getByRole("button", { name: "Write next 50" });
+    const next = screen.getByRole("button", { name: "Write next 2" });
     expect(next.getAttribute("aria-disabled")).toBe("true");
     await userEvent.click(next);
     expect(sent(spy)).toHaveLength(2);
     await waitFor(() => expect(next.getAttribute("aria-disabled")).toBeNull(), { timeout: 2000 });
     await userEvent.click(next);
+    await screen.findByText("52 of 101 written");
+    await userEvent.click(screen.getByRole("button", { name: "Write the other 49" }));
     await screen.findByText("100 of 101 written");
-    await userEvent.click(screen.getByRole("button", { name: "Write 8 to PLAT-100" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write 8 to PLAT-50" }));
     await screen.findByText("All written");
-    const requests = sent(spy) as { items: (typeof item)[] }[];
-    expect(requests.map((r) => r.items.length)).toEqual([50, 50, 50, 1]);
-    expect(requests.map((r) => r.items[0].storyId)).toEqual(["story-0", "story-49", "story-50", "story-100"]);
+    const requests = sent(spy) as Parameters<Answer>[0][];
+    expect(requests.map((r) => r.items.length)).toEqual([50, 50, 2, 49, 1]);
+    expect(requests.map((r) => r.items[0].storyId)).toEqual(["story-0", "story-49", "story-99", "story-50", "story-50"]);
+    expect(requests.slice(3).map((r) => r.items[0].retry)).toEqual(Array(2).fill({ ...target, key: "PLAT-50" }));
   });
 
-  for (const [outcome, status] of [["refused", "Not written"], ["not_applied", "Jira kept nothing"]] as const) {
+  for (const [outcome, status] of [["refused", "Not written"], ["not_applied", "Jira kept nothing"], ["try_again", "Jira did not confirm the write"]] as const) {
     it(`rechecks a ${outcome} result and reports when Jira already matches`, async () => {
       let first = true;
-      writeFetch(() => {
+      const spy = writeFetch(() => {
         const result = first ? outcome : "matched";
         first = false;
-        return [200, { results: [{ storyId: "story-9", outcome: result, ...target }] }];
+        return [200, { results: [{ storyId: "story-9", outcome: result, ...target, ...(result === "try_again" && { reason: status }) }] }];
       });
       renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
       await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
       await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
       await screen.findByText(status);
-      await userEvent.click(screen.getByRole("button", { name: "Recheck and write" }));
+      await userEvent.click(screen.getByRole("button", { name: outcome === "try_again" ? "Write PLAT-9" : "Recheck and write" }));
       expect(await screen.findByText("Already matches")).toBeTruthy();
       expect(screen.queryByText("All written")).toBeNull();
+      expect(sent(spy)[1]).toEqual({ items: [outcome === "refused" ? item : { ...item, retry: target }] });
     });
   }
+
+  it("keeps an uncertain retry bound through a refusal with no destination", async () => {
+    let attempt = 0;
+    const spy = writeFetch(() => [200, { results: [{ storyId: item.storyId, ...[
+      { outcome: "try_again", ...target },
+      { outcome: "refused", reason: "reconnect Jira" },
+      { outcome: "matched", ...target },
+    ][attempt++] }] }]);
+    renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
+    await screen.findByText("Jira was busy");
+    await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
+    await screen.findByText("Not written: reconnect Jira");
+    await userEvent.click(screen.getByRole("button", { name: "Recheck and write" }));
+    await screen.findByText("Already matches");
+    expect(sent(spy).slice(1)).toEqual(Array(2).fill({ items: [{ ...item, retry: target }] }));
+  });
+
+  it("shows the field a receipt applies to and clears receipts without sending a write", async () => {
+    const spy = writeFetch(() => [200, { results: [{ storyId: item.storyId, outcome: "written", ...target }] }]);
+    renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
+    expect(await screen.findByText("cloud-1 · customfield_1")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Clear completed results" }));
+    expect(screen.queryByText("All written")).toBeNull();
+    expect(screen.getByRole("button", { name: "Write PLAT-9" })).toBeTruthy();
+    expect(sent(spy)).toHaveLength(1);
+  });
+
+  it("clears an earlier field's receipt after Jira answers for a different field", async () => {
+    const spy = writeFetch(({ items }) => [200, { results: items.map((row) => ({
+      ...target, storyId: row.storyId, key: row.ref, outcome: "written", field: row.ref === "PLAT-9" ? target.field : "customfield_2",
+    })) }]);
+    const env = withSaved(null);
+    env.state.stories.push({ ...env.state.stories.at(-1)!, id: "story-10", ref: "PLAT-10", position: 10 });
+    renderApp(<PokerRoom env={env} me={dana} />);
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    await userEvent.click(screen.getByRole("button", { name: "Write 8 to PLAT-9" }));
+    await screen.findByText("1 of 2 written");
+    await userEvent.click(screen.getByRole("button", { name: "Write 8 to PLAT-10" }));
+    expect(await screen.findByRole("button", { name: "Write 8 to PLAT-9" })).toBeTruthy();
+    expect(screen.queryByText("All written")).toBeNull();
+    expect(sent(spy)).toHaveLength(2);
+  });
 
   it.each([null, "2026-12-15T12:00:00Z"])("pauses an open Jira disclosure while the room reconnects (endedAt %s)", async (endedAt) => {
     const spy = writeFetch();

@@ -677,8 +677,8 @@ func TestJiraFallbackImportsMovedKeyOnce(t *testing.T) {
 	binding := e.searchBinding(t, id, ada)
 	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import",
 		boundImport(`{"keys":["OLD-1","NEW-1","GONE-1"]}`, binding), ada)
-	if resp.StatusCode != http.StatusOK || body["imported"] != float64(1) {
-		t.Fatalf("expected one canonical issue, got %d %v", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(1) || fmt.Sprint(body["missing"]) != "[GONE-1]" {
+		t.Fatalf("expected one canonical issue and only GONE-1 missing, got %d %v", resp.StatusCode, body)
 	}
 }
 

@@ -59,8 +59,7 @@ export function JiraImportDialog({ sessionId, onClose, onImported, paused = fals
   const [issues, setIssues] = useState<Issue[] | null>(null);
   const [notFound, setNotFound] = useState<string[]>([]);
   const [next, setNext] = useState("");
-  const [siteBinding, setSiteBinding] = useState("");
-  const [chosen, setChosen] = useState<Map<string, string>>(new Map());
+  const [{ siteBinding, chosen }, setSelection] = useState({ siteBinding: "", chosen: new Map<string, string>() });
   const [searching, setSearching] = useState(false);
   const [importing, setImporting] = useState(false);
   const busy = searching || importing;
@@ -94,10 +93,9 @@ export function JiraImportDialog({ sessionId, onClose, onImported, paused = fals
       if (reconnect || (e instanceof ApiError && (e.body as { siteChanged?: boolean } | undefined)?.siteChanged)) {
         clearTimeout(timer.current);
         holdLiveSearch.current = true;
-        setSiteBinding("");
+        setSelection({ siteBinding: "", chosen: new Map() });
         setIssues(null);
         setNext("");
-        setChosen(new Map());
       }
       if (e instanceof ApiError && e.status === 429) holdLiveSearch.current = true;
       setError({ text: jiraError(e), reconnect });
@@ -123,8 +121,10 @@ export function JiraImportDialog({ sessionId, onClose, onImported, paused = fals
       setQuery(q);
       setIssues((prev) => (more && prev ? [...prev, ...r.issues] : r.issues));
       setNotFound(r.missing ?? []);
-      if (siteBinding !== r.siteBinding || (!more && !live)) setChosen(new Map());
-      setSiteBinding(r.siteBinding);
+      setSelection((prev) => ({
+        siteBinding: r.siteBinding,
+        chosen: prev.siteBinding !== r.siteBinding || (!more && !live) ? new Map() : prev.chosen,
+      }));
       setNext(r.nextPageToken);
     }, stale);
   };
@@ -148,11 +148,11 @@ export function JiraImportDialog({ sessionId, onClose, onImported, paused = fals
     });
   };
 
-  const toggle = (i: Issue) => setChosen((prev) => {
-    const s = new Map(prev);
+  const toggle = (i: Issue) => setSelection((prev) => {
+    const s = new Map(prev.chosen);
     if (s.has(i.key)) s.delete(i.key);
     else if (s.size < MAX) s.set(i.key, i.summary);
-    return s;
+    return { ...prev, chosen: s };
   });
 
   const atCap = chosen.size >= MAX;
@@ -169,11 +169,11 @@ export function JiraImportDialog({ sessionId, onClose, onImported, paused = fals
   // Select all fills up to the cap in list order, completing a partial choice; only a full list clears.
   const toggleAll = () => {
     if (allFull) return;
-    setChosen((prev) => {
-      const s = new Map(prev);
+    setSelection((prev) => {
+      const s = new Map(prev.chosen);
       if (allShown) for (const i of issues ?? []) s.delete(i.key);
       else for (const i of issues ?? []) if (s.size < MAX) s.set(i.key, i.summary);
-      return s;
+      return { ...prev, chosen: s };
     });
   };
   const row = (i: Issue) => {

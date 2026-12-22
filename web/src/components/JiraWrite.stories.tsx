@@ -85,7 +85,7 @@ export const OneStory: Story = {
     await expect(page.getAllByRole("button")).toHaveLength(1);
     await userEvent.click(page.getByRole("button", { name: "Write PLAT-412" }));
     await expect(await page.findByText("All written")).toBeTruthy();
-    await expect(page.queryAllByRole("button")).toHaveLength(0);
+    await expect(page.getByRole("button")).toHaveAccessibleName("Clear completed results");
   },
 };
 /** Jira busy for a lone story: one button to retry, not two. */
@@ -132,7 +132,7 @@ export const AllWritten: Story = {
     await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
     await userEvent.click(page.getByRole("button", { name: "Write all 2" }));
     await expect(await page.findByText("All written")).toBeTruthy();
-    await expect(page.queryAllByRole("button")).toHaveLength(0);
+    await expect(page.getByRole("button")).toHaveAccessibleName("Clear completed results");
   },
 };
 export const Replaced: Story = { parameters: { result: { outcome: "replaced", key: "PLAT-412" } }, play: outcome("Replaced") };

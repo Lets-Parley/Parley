@@ -131,8 +131,12 @@ and accept their estimates again before writing them.
   the value, the story says what Jira holds.
 - **Limits.** At most 50 stories per press, one at a time, within about 20
   seconds. Send any remaining stories in the next batch. If Jira asks you to
-  wait, retry when the button becomes available. If a response was lost, trying again
-  checks Jira before sending another edit.
+  wait, retry when the button becomes available. Parley checks Jira before
+  sending another edit. A retry for a known issue stops if its destination
+  has changed.
+- **After a field change.** Check the field shown beside the result. Choose
+  **Clear completed results** to make those stories available for a new write.
+  Clearing results leaves Jira unchanged.
 - **Watchers are notified.** Parley does not turn off Jira's notifications,
   so each write emails the issue's watchers as Jira normally does for an
   edit by the facilitator.

@@ -40,6 +40,8 @@ type Issue struct {
 	Summary string `json:"summary"`
 	// CloudID is the site the issue was read from; kept server-side.
 	CloudID string `json:"-"`
+	// Old keys resolved by an individual lookup are not missing.
+	Aliases []string `json:"-"`
 }
 
 // RateLimitedError is Jira's 429. RetryAfter is its header, passed through;
@@ -72,7 +74,7 @@ func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string, 
 	}
 	jql := "key in (" + strings.Join(keys, ",") + ")"
 	issues := make([]Issue, 0, len(keys))
-	seenKeys := map[string]bool{}
+	byKey := map[string]int{}
 	seenPages := map[string]bool{}
 	for page := ""; ; {
 		found, next, err := s.search(ctx, token, cloudID, jql, page)
@@ -87,9 +89,9 @@ func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string, 
 		}
 		for _, issue := range found {
 			delete(pending, issue.Key)
-			if !seenKeys[issue.Key] {
+			if _, seen := byKey[issue.Key]; !seen {
+				byKey[issue.Key] = len(issues)
 				issues = append(issues, issue)
-				seenKeys[issue.Key] = true
 			}
 		}
 		if next == "" || len(pending) == 0 {
@@ -121,9 +123,14 @@ func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string, 
 		if json.Unmarshal(resp, &one) != nil {
 			return nil, "", fmt.Errorf("%w: unreadable issue answer", ErrUpstream)
 		}
-		if !seenKeys[one.Key] {
+		index, seen := byKey[one.Key]
+		if !seen {
+			index = len(issues)
+			byKey[one.Key] = index
 			issues = append(issues, Issue{Key: one.Key, Summary: one.Fields.Summary, CloudID: cloudID})
-			seenKeys[one.Key] = true
+		}
+		if k != one.Key {
+			issues[index].Aliases = append(issues[index].Aliases, k)
 		}
 	}
 	return issues, current, nil

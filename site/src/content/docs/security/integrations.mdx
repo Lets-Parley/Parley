@@ -219,9 +219,12 @@ estimates to Jira. Evidence against the criteria above:
   Each request names the stories, references, saved estimates and the content
   and scope revisions the facilitator saw (`TestJiraWriteRequiresLatestStoryRevisions`).
   Stories awaiting review are ineligible. Before any Jira call the handler
-  requires the space's field and site, a
-  write-capable grant, and the writer's chosen site equal to the space's
-  site; each story must record that site, and a legacy story with a bare key
+  requires the space's field and site, a write-capable grant and the writer's
+  chosen site to match the space. After reading Jira and before dispatch,
+  Parley rechecks the facilitator role and space and organization memberships
+  (`TestJiraWriteAuthorityChangeDuringRead`). A retry of a resolved issue
+  must still target the same site, field and key (`TestJiraWriteRetryKeepsDestination`).
+  Each story must record that site. A legacy story with a bare key
   is only read (key and summary) until the facilitator confirms it, which
   stamps its provenance (`TestJiraWriteLegacyConfirm`). It sends only
   `PUT /rest/api/3/issue/{key}` with the one field, reads the field before

@@ -1,8 +1,8 @@
 # Jira backlog and implementation status · December 22, 2026
 
 The audit covered 21 open GitHub issues mentioning Jira or Atlassian at
-`03b86386`. The changes below are local to `fix/jira-publication`. Issue
-statuses describe GitHub at audit time.
+`03b86386`. The changes below are tracked in [#1579](https://github.com/Lets-Parley/Parley/pull/1579).
+Issue statuses describe GitHub at audit time.
 
 The import and manual estimate loop shipped in [#1187](https://github.com/Lets-Parley/Parley/issues/1187)
 and [#768](https://github.com/Lets-Parley/Parley/issues/768). A facilitator
@@ -10,7 +10,7 @@ imports keys and summaries, saves estimates locally, then explicitly writes
 numeric values. The space owner chooses a site and field. The facilitator
 grants write access on their own account. #768 records the v0.31.0 live check.
 
-## Implemented on this branch
+## Implemented in #1579
 
 - [x] **P0 · Limit publication to approved stories.** Even the single-story
   button previously sent `all: true`. The [client](../../web/src/components/JiraWrite.tsx)
@@ -75,7 +75,7 @@ latency or production percentiles.
 | #378 | Keep as umbrella. Check off JQL import. Mark export partial until the owner accepts manual writes or ships automatic publication on consensus. Decide separately on board/sprint picker, description updates, issue creation and status sync. |
 | #391, #1363 | #1363 amends #391. Propose consolidating under #1363 and closing #391 for per-user delivery once the owner accepts explicit writes or moves automatic Save and persistent status to a separate ticket. Update #1363 to reflect the decision. |
 | #766 | Keep for the outstanding scope review. Record the existing consent and live write evidence in the [decision record](jira-writeback.md#pending-manual-check-maintainer). Verify the redacted scope response and scratch readback evidence separately from the live check. The bulk-delete scope question remains explicitly open. |
-| #774 | Roadmap, operator and evidence updates are local. Check scope wording against #766 before closing. |
+| #774 | Roadmap, operator and evidence updates are in #1579. Check scope wording against #766 before closing. |
 | #765, #767, #771 | Keep parked together. Maintainers explicitly retained the service-account option on #765 and #767. Revisit setup guidance only if that path resumes. |
 | #769, #773 | Rewrite for manual per-user delivery. Use #769 for conflict and recovery tests. Keep #773 for a real-team pilot covering permissions, revocation, failure recovery and independent verification in Jira. One successful live write covers only part of that pilot. |
 | #1434, #1415 | Close after the ref and reconnect fixes merge. |
@@ -84,4 +84,4 @@ latency or production percentiles.
 | #1187–#1190, #1405, #768 | Already closed as completed. |
 | #1191, #772, #770 | Already closed as not planned. Leave closed. |
 
-No issues were changed on GitHub.
+The audit did not close any issues directly.
