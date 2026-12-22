@@ -79,3 +79,19 @@ func TestGuestCSVLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestGuestCSVFallbackNeedsNoSecondSlot(t *testing.T) {
+	h, in := hosted(t, guestHistoryReplies(ExportSessionState, 0, "{}", ""), HostConfig{MaxConcurrentPerInstall: 1}, 1024)
+	ctx := WithCSVProjection(t.Context())
+	if _, err := h.Call(ctx, in.ID, ExportSessionState, nil, ModeSync); err != nil {
+		t.Fatal(err)
+	}
+	if !h.acquire(in.ID) {
+		t.Fatal("could not occupy the only slot")
+	}
+	defer h.release(in.ID)
+	rows, err := h.exportCSV(ctx, in.ID, session.Envelope{Title: "=name"})
+	if err != nil || rows[1][2] != "'=name" {
+		t.Fatalf("missing sanitized fallback: %v, %v", rows, err)
+	}
+}
