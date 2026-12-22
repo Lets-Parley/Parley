@@ -645,7 +645,7 @@ function InstalledCard({
           </p>
           {health.lastError && (
             <p className="tt-sub mt-1">
-              Last error: {health.lastError}
+              Last error: {appWords(health.lastError)}
             </p>
           )}
           {install.provides.length > 0 && (
