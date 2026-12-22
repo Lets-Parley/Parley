@@ -527,9 +527,9 @@ function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
       toast("Org invite link revoked");
     });
 
-  const made = link && `Made ${seenWhen(link.createdAt)}${link.createdBy ? ` by ${link.createdBy}` : ""}.`;
+  const made = link && `Made ${seenWhen(link.createdAt).replace(/^[TY]/, (c) => c.toLowerCase())}${link.createdBy ? ` by ${link.createdBy}` : ""}.`;
   return (
-    <div data-org-invite="" className="w-full border-t border-(--tt-line) pt-3">
+    <div data-org-invite="" className="mt-2 w-full border-t border-(--tt-line) pt-3">
       <h3 className="text-sm font-semibold">Org invite link</h3>
       <p className="mt-1 max-w-prose text-[13px] text-(color:--tt-ink-soft) text-pretty">
         {open
