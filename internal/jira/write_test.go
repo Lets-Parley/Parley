@@ -308,6 +308,10 @@ func TestReadNumber(t *testing.T) {
 	if v, err := s.ReadNumber(ctx, orgID, userID, site1, "AB-1", "customfield_7"); err != nil || v != nil {
 		t.Fatalf("null read = %v %v", v, err)
 	}
+	body = `{"key":"AB-1","fields":{}}`
+	if v, err := s.ReadNumber(ctx, orgID, userID, site1, "AB-1", "customfield_7"); !errors.Is(err, ErrUpstream) || v != nil {
+		t.Fatalf("missing field read = %v %v", v, err)
+	}
 }
 
 func TestNumberFields(t *testing.T) {

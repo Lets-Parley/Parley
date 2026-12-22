@@ -551,9 +551,8 @@ func actionRefusal(out []byte) (string, error) {
 // block on either (AGENTS.md gotcha 3).
 const actionLockClass int32 = 0x70616374
 
-// lockReserve is how many pooled connections room locks always leave free. A
-// lock holds its connection for the whole guest call and the guest's own
-// key-value calls draw on the same pool, so locks may never take all of it.
+// lockReserve leaves connections available for work that uses the pool while
+// holding an advisory lock, such as a guest's key-value calls.
 const lockReserve = 2
 
 var (
@@ -622,26 +621,37 @@ func (h *Host) enterRoom(ctx context.Context, sessionID string) (func(), error) 
 	}
 }
 
+// TryReserveLockConnection accounts for an advisory-lock transaction on the
+// host's pool. It returns nil at capacity. Call the release once the transaction
+// ends or fails to begin.
+func (h *Host) TryReserveLockConnection() func() {
+	pool := h.Store.Pool
+	if h.roomLocks.Add(1) > max(1, pool.Config().MaxConns-lockReserve) {
+		h.roomLocks.Add(-1)
+		return nil
+	}
+	return func() { h.roomLocks.Add(-1) }
+}
+
 // lockRoom takes the room's advisory lock, which is what holds the other
 // replicas out. The returned func releases it and must be called exactly
 // once. Two hash-colliding rooms share a lock, which costs them a wait and
 // nothing else.
 func (h *Host) lockRoom(ctx context.Context, sessionID string, by time.Time) (func(), error) {
-	pool := h.Store.Pool
-	if h.roomLocks.Add(1) > max(1, pool.Config().MaxConns-lockReserve) {
-		h.roomLocks.Add(-1)
+	release := h.TryReserveLockConnection()
+	if release == nil {
 		return nil, ErrTooBusy
 	}
 	ctx, cancel := context.WithDeadline(ctx, by)
 	defer cancel()
-	tx, err := pool.Begin(ctx)
+	tx, err := h.Store.Pool.Begin(ctx)
 	if err == nil {
 		if _, err = tx.Exec(ctx, `select pg_advisory_xact_lock($1, hashtext($2))`, actionLockClass, sessionID); err != nil {
 			endRoomLock(tx)
 		}
 	}
 	if err != nil {
-		h.roomLocks.Add(-1)
+		release()
 		if ctx.Err() != nil {
 			return nil, errRoomBusy
 		}
@@ -649,7 +659,7 @@ func (h *Host) lockRoom(ctx context.Context, sessionID string, by time.Time) (fu
 	}
 	return func() {
 		endRoomLock(tx)
-		h.roomLocks.Add(-1)
+		release()
 	}, nil
 }
 

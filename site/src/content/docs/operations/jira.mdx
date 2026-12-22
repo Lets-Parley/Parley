@@ -5,7 +5,7 @@ description: Register an Atlassian app so people can connect their own Jira Clou
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx", "internal/api/jira_estimate.go", "web/src/components/JiraEstimateField.tsx", "internal/api/jira_write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx", "internal/api/jira_estimate.go", "web/src/components/JiraEstimateField.tsx", "internal/api/jira_write.go", "internal/api/jira_write_lock.go", "internal/jira/write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
 
 Each person connects their own Jira Cloud account, once per organization, from
 **Profile → Jira**. A facilitator who is connected can then choose **Import
@@ -129,9 +129,18 @@ and accept their estimates again before writing them.
   instant between that check and the write can be overwritten. After writing,
   Parley reads the field back and shows the key written; if Jira did not keep
   the value, the story says what Jira holds.
-- **Limits.** At most 50 stories per press, one at a time, within about 20
-  seconds. Send any remaining stories in the next batch. If Jira asks you to
-  wait, retry when the button becomes available. Parley checks Jira before
+- **Simultaneous writes.** Each Parley replica can hold at most two Jira write
+  locks across all requests, so a story may wait for capacity within the time
+  limit. If a write in your organization still holds the lock for the same
+  site, issue and field when Parley tries to acquire it, Parley asks you to
+  retry. Once Parley acquires the lock, it reads the current value in Jira.
+  Check the value in Jira first if the earlier request timed out. If Jira
+  reports a different issue key, verify the new key and update the story
+  reference before writing again.
+- **Limits.** Each press sends up to 50 stories, processing up to two at a
+  time within about 20 seconds. If Jira asks you to wait, the other story
+  already in progress may still finish. Check both results and send remaining
+  stories when the button becomes available. Parley checks Jira before
   sending another edit. A retry for a known issue stops if its destination
   has changed. Choose **Clear retry** to discard that attempt before starting
   a new write with the current settings.

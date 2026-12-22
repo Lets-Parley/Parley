@@ -514,7 +514,7 @@ mutate "waiting actions served oldest first" \
 
 mutate "the pool reserve room locks leave free" \
     'TestRoomLocksLeaveTheReserveOfThePoolFree' \
-    kinds.go 'if h.roomLocks.Add(1) > max(1, pool.Config().MaxConns-lockReserve) {' 'if h.roomLocks.Add(1) < 0 {'
+    kinds.go 'if h.roomLocks.Add(1) > max(1, pool.Config().MaxConns-lockReserve) {' 'if h.roomLocks.Add(1) > pool.Config().MaxConns {'
 
 mutate "the one deadline on waiting for a room" \
     'TestAnActionThatCannotGetTheRoomIsRefusedRatherThanLeftWaiting|TestAnActionWaitingInLineGivesUpAtTheSameDeadline' \

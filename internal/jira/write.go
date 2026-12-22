@@ -15,6 +15,8 @@ import (
 
 var (
 	ErrWriteChanged = errors.New("jira write no longer authorized")
+	// ErrWriteIssueMoved reports that the number read resolved a different Jira key.
+	ErrWriteIssueMoved = errors.New("jira issue key changed")
 	// ErrFieldRejected is Jira's 400 to a field read or write: the field is
 	// not on the issue's screen, or not a number.
 	ErrFieldRejected = errors.New("jira refused the field")
@@ -85,12 +87,20 @@ func (s *Store) ReadNumber(ctx context.Context, orgID, userID, cloudID, issueKey
 		return nil, err
 	}
 	var out struct {
+		Key    string              `json:"key"`
 		Fields map[string]*float64 `json:"fields"`
 	}
-	if json.Unmarshal(raw, &out) != nil {
+	if json.Unmarshal(raw, &out) != nil || out.Key == "" {
 		return nil, fmt.Errorf("%w: unreadable issue answer", ErrUpstream)
 	}
-	return out.Fields[fieldID], nil
+	if out.Key != issueKey {
+		return nil, ErrWriteIssueMoved
+	}
+	v, present := out.Fields[fieldID]
+	if !present {
+		return nil, fmt.Errorf("%w: number field missing from issue answer", ErrUpstream)
+	}
+	return v, nil
 }
 
 // NumberFields lists the site's custom fields whose schema type is number.

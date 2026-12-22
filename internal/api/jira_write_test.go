@@ -31,10 +31,14 @@ var fakeJira = struct {
 func fakeJiraField(r plugin.FetchRequest, key string) (*plugin.FetchResponse, error) {
 	fakeJira.Lock()
 	onCall := fakeJira.onCall
+	requested := key
+	if moved := fakeJira.moved[key]; moved != "" {
+		key = moved
+	}
 	defer func() {
 		fakeJira.Unlock()
 		if onCall != nil {
-			onCall(r, key)
+			onCall(r, requested)
 		}
 	}()
 	switch {
@@ -80,7 +84,7 @@ func fakeJiraField(r plugin.FetchRequest, key string) (*plugin.FetchResponse, er
 	if v, ok := fakeJira.values[key]; ok {
 		fields[field] = v
 	}
-	body, _ := json.Marshal(map[string]any{"fields": fields})
+	body, _ := json.Marshal(map[string]any{"key": key, "fields": fields})
 	return &plugin.FetchResponse{Status: 200, Body: body}, nil
 }
 
@@ -478,6 +482,9 @@ func TestJiraWriteReadbackError(t *testing.T) {
 	if got[flaky].Outcome != "try_again" || got[rate].Outcome != "try_again" || got[after].Outcome != "try_again" {
 		t.Fatalf("readback errors: %s", raw)
 	}
+	if !strings.HasPrefix(got[rate].Reason, "Jira may have kept the value.") || got[after].Reason != "" {
+		t.Fatalf("readback uncertainty leaked to an untouched story or went unreported: %s", raw)
+	}
 	if _, ok := jiraValue("ABC-1"); ok {
 		t.Fatal("written after a 429 on readback")
 	}
@@ -582,14 +589,19 @@ func TestJiraWriteConcurrentFacilitatorsReconcileLostResponse(t *testing.T) {
 		t.Fatal("first facilitator's PUT did not arrive")
 	}
 
+	before := e.jiraCalls()
 	_, got, _ := e.write(t, secondRoom, second, writeBatch(writeItem(secondStory, "LOST-1", "3")))
-	if got[secondStory].Outcome != "matched" || len(jiraPuts()) != 1 {
+	if got[secondStory].Outcome != "try_again" || e.jiraCalls() != before || len(jiraPuts()) != 1 {
 		t.Fatalf("second facilitator: %+v, puts %v", got[secondStory], jiraPuts())
 	}
 	unblock()
 	if r := <-result; r.err != nil || r.item.Outcome != "try_again" ||
 		r.item.Key != "LOST-1" || r.item.Site != jiraSite || r.item.Field != jiraField {
 		t.Fatalf("lost write response: %+v (%v)", r.item, r.err)
+	}
+	_, got, _ = e.write(t, secondRoom, second, writeBatch(writeItem(secondStory, "LOST-1", "3")))
+	if got[secondStory].Outcome != "matched" || len(jiraPuts()) != 1 {
+		t.Fatalf("second facilitator retry: %+v, puts %v", got[secondStory], jiraPuts())
 	}
 	_, got, _ = e.write(t, firstRoom, first, writeBatch(writeItem(firstStory, "LOST-1", "3")))
 	if got[firstStory].Outcome != "matched" || len(jiraPuts()) != 1 {
@@ -599,6 +611,19 @@ func TestJiraWriteConcurrentFacilitatorsReconcileLostResponse(t *testing.T) {
 	if err := e.pool.QueryRow(context.Background(), "select count(*) from stories where id::text = any($1) and jira_last_sent is not null",
 		[]string{firstStory, secondStory}).Scan(&owners); err != nil || owners != 0 {
 		t.Fatalf("ambiguous write or reconciliation recorded ownership: %d %v", owners, err)
+	}
+}
+
+func TestJiraWriteRefusesMovedImportedAlias(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.writeRoom(t)
+	story := e.story(t, id, "OLD-1", "3", jiraSite)
+	fakeJira.Lock()
+	fakeJira.moved["OLD-1"] = "NEW-2"
+	fakeJira.Unlock()
+	_, got, _ := e.write(t, id, ada, writeBatch(writeItem(story, "OLD-1", "3")))
+	if r := got[story]; r.Outcome != "refused" || r.Current != nil || len(jiraPuts()) != 0 {
+		t.Fatalf("moved issue passed the original key's lock: %+v, puts %v", r, jiraPuts())
 	}
 }
 
@@ -674,10 +699,10 @@ func TestJiraWriteRechecksExplicitSnapshots(t *testing.T) {
 	e := newJiraEnv(t)
 	ada, _, id := e.writeRoom(t)
 	first := e.story(t, id, "ABC-1", "3", jiraSite)
+	stale := e.story(t, id, "ABC-5", "3", jiraSite)
 	late := e.story(t, id, "ABC-2", "3", jiraSite)
 	removed := e.story(t, id, "ABC-3", "3", jiraSite)
 	unselected := e.story(t, id, "ABC-4", "3", jiraSite)
-	stale := e.story(t, id, "ABC-5", "3", jiraSite)
 	review := e.story(t, id, "ABC-6", "3", jiraSite)
 	e.exec(t, "update stories set removed_at = now() where id = $1", removed)
 	e.exec(t, "update stories set split_revision = 1, scope_revision = 1, accepted_scope_revision = 0 where id = $1", review)
@@ -689,8 +714,8 @@ func TestJiraWriteRechecksExplicitSnapshots(t *testing.T) {
 		}
 	})
 	before := e.jiraCalls()
-	code, got, raw := e.write(t, id, ada, writeBatch(writeItem(first, "ABC-1", "3"), writeItem(late, "ABC-2", "3"),
-		writeItem(removed, "ABC-3", "3"), writeItem(stale, "ABC-7", "3"), writeItem(review, "ABC-6", "3", `,"scopeRevision":1`)))
+	code, got, raw := e.write(t, id, ada, writeBatch(writeItem(first, "ABC-1", "3"), writeItem(stale, "ABC-7", "3"),
+		writeItem(late, "ABC-2", "3"), writeItem(removed, "ABC-3", "3"), writeItem(review, "ABC-6", "3", `,"scopeRevision":1`)))
 	if code != http.StatusOK || got[first].Outcome != "written" || got[late].Outcome != "refused" ||
 		got[removed].Outcome != "refused" || got[stale].Outcome != "refused" || got[review].Reason != "the estimate needs review" || got[unselected].Outcome != "" {
 		t.Fatalf("mixed batch: %d %s", code, raw)
@@ -838,6 +863,7 @@ func TestJiraWriteAuthorityChangeDuringRead(t *testing.T) {
 			e := newJiraEnv(t)
 			ada, _, id := e.writeRoom(t)
 			story := e.story(t, id, "ABC-1", "3", jiraSite)
+			nonnumeric := e.story(t, id, "ABC-3", "?", jiraSite)
 			later := e.story(t, id, "ABC-2", "3", jiraSite)
 			edit := make(chan error, 1)
 			var once sync.Once
@@ -850,7 +876,7 @@ func TestJiraWriteAuthorityChangeDuringRead(t *testing.T) {
 				}
 			})
 			before := e.jiraCalls()
-			_, got, _ := e.write(t, id, ada, writeBatch(writeItem(story, "ABC-1", "3"), writeItem(later, "ABC-2", "3")))
+			_, got, _ := e.write(t, id, ada, writeBatch(writeItem(story, "ABC-1", "3"), writeItem(nonnumeric, "ABC-3", "?"), writeItem(later, "ABC-2", "3")))
 			select {
 			case err := <-edit:
 				if err != nil {
