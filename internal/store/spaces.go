@@ -240,17 +240,22 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 //     deletes the spaces row first and reaches members and org_members by
 //     cascade: the same order.
 //   - custody.RevokeOrgMember locks the person's spaces (no key update), then
-//     deletes their invite handles, then locks org_members, then members: the
-//     same order, with the handles between spaces and org_members.
+//     deletes their invite handles, then locks the org (key share), deletes its
+//     org invite, then locks org_members, then members: the same order, with
+//     the handles, the org and its invite between spaces and org_members.
 //   - Spaces.Enroll locks the space (no key update), then an invite handle,
 //     then org_members, then members. Its org_members and members inserts take
 //     key share on orgs, users and spaces; the space is already held and a
 //     purge reaches orgs only after the spaces it must first lock.
+//   - Orgs.RedeemInvite touches no space: it locks the org (share), then its
+//     org invite, then org_members. custody CreateInvite and RevokeInvite lock
+//     the org, then the invite. A purge locks the org after its spaces and
+//     cascades to the invite and org_members.
 //   - Spaces.Join locks the space, then org_members, then members.
 //   - CreateInviteHandle takes share on the space, then inserts a handle.
 //
-// Each of these goes spaces, then invite handles, then org_members, then
-// members, skipping the ones it does not touch. This function deletes the space's handles right after its
+// Each of these goes spaces, then invite handles, then the org, then its org
+// invite, then org_members, then members, skipping the ones it does not touch. This function deletes the space's handles right after its
 // space lock: a new code, or none, retires every handle minted from the old
 // one, including the ones that would enroll.
 //   - mutateMembership (SetRole, RemoveMember) lock only members rows. custody

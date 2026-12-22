@@ -31,6 +31,10 @@ let auditRows: unknown[] | null = null;
 // The org's saved audit retention, in days; null is forever.
 let retention: number | null = null;
 let selfService = false;
+// The claimed org's invite switch, and its one invite link as the server reports it.
+let invitesEnroll = false;
+let link: { createdAt: string; createdBy: string | null } | null = null;
+let authMode = "oidc";
 // A GET status to throw, keyed by path.
 let failGet: Record<string, number> = {};
 let spacesGate: Promise<void> | null = null;
@@ -69,8 +73,14 @@ vi.mock("../lib/api", async () => {
           { userId: "u4", name: "Leo Fischer", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-04-20T12:00:00Z" },
           ...extra,
         ];
+      if (path === "/api/auth") return { mode: authMode };
+      if (path === "/api/orgs/acme/admin/invites/link") {
+        if (method === "GET") return { link };
+        link = method === "POST" ? { createdAt: `2026-05-0${calls.filter((c) => c.startsWith("POST")).length}T10:00:00Z`, createdBy: "Dana Whitfield" } : null;
+        return method === "POST" ? { token: `tok-${link!.createdAt.slice(9, 10)}`, createdAt: link!.createdAt } : undefined;
+      }
       if (path === "/api/orgs/acme/admin/invites/settings")
-        return method === "GET" ? { invitesEnroll: false, selfService } : { ...(body as object), selfService };
+        return method === "GET" ? { invitesEnroll, selfService } : { ...(body as object), selfService };
       if (path === "/api/orgs/acme/admin/audit/settings") return method === "GET" ? { retentionDays: retention } : body;
       if (path === "/api/orgs/acme/admin/audit" && auditRows) return auditRows;
       if (path === "/api/orgs/acme/admin/audit")
@@ -102,6 +112,9 @@ beforeEach(() => {
   auditRows = null;
   retention = null;
   selfService = false;
+  invitesEnroll = false;
+  link = null;
+  authMode = "oidc";
   failGet = {};
   spacesGate = null;
   vi.mocked(api).mockClear();
@@ -300,7 +313,8 @@ describe("org admin hub", () => {
         "plugin.settings", "plugin.uninstall", "plugin.upgrade", "plugin.upgrade_approved", "plugin.upgrade_requested",
         "space.add_owner", "space.claim", "space.delete", "theme.install", "theme.reset",
         "space.rename", "space.visibility", "space.passcode.rotate", "space.passcode.remove", "space.passcode.protect", "space.archive", "space.unarchive",
-        "member.role", "member.revoke", "member.restore",
+        "member.role", "member.revoke", "member.restore", "member.enroll",
+        "org.invites_enroll", "org.invite.create", "org.invite.rotate", "org.invite.revoke",
       ].concat("audit.retention_changed").sort());
       expect(familyOf("member.revoke")).toBe("members");
       expect(familyOf("space.archive")).toBe("spaces");
@@ -341,6 +355,91 @@ describe("org admin hub", () => {
       render("/o/acme/admin/members");
       expect(await screen.findByText(/Invite links always add people to this org\. This can't be changed/)).toBeTruthy();
       expect(screen.queryByLabelText("Invite links add people to")).toBeNull();
+    });
+
+    describe("org invite link", () => {
+      const card = async () => {
+        render("/o/acme/admin/members");
+        return within((await screen.findByRole("heading", { name: "Org invite link" })).parentElement!);
+      };
+      const linkCalls = () => calls.filter((c) => c.endsWith("/invites/link") && !c.startsWith("GET"));
+
+      it("makes a link, shows it once to copy, and keeps it out of the caches", async () => {
+        const user = userEvent.setup();
+        invitesEnroll = true;
+        const { queryClient } = render("/o/acme/admin/members");
+        await user.click(await screen.findByRole("button", { name: "Make an org invite link" }));
+        const field = (await screen.findByLabelText("New org invite link")) as HTMLInputElement;
+        expect(field.value).toBe(`${window.location.origin}/invite#t=tok-1`);
+        await user.click(screen.getByRole("button", { name: "Copy link" }));
+        expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/invite#t=tok-1`);
+        expect(screen.getByText(/It has no expiry/)).toBeTruthy();
+        const cached = [
+          ...queryClient.getQueryCache().getAll().map((q) => [q.queryKey, q.state.data]),
+          ...queryClient.getMutationCache().getAll().map((m) => m.state),
+        ];
+        expect(JSON.stringify(cached)).not.toContain("tok-1");
+      });
+
+      it("shows an existing link's age and never the link", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        const c = await card();
+        expect(await c.findByText(new RegExp(`Made ${seenWhen(link.createdAt)} by Leo Fischer\\. .*It was shown once`))).toBeTruthy();
+        expect(c.queryByRole("textbox")).toBeNull();
+        expect(c.queryByRole("button", { name: "Make an org invite link" })).toBeNull();
+      });
+
+      it("replaces and revokes only after a confirm", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        const c = await card();
+        await userEvent.click(await c.findByRole("button", { name: "Replace link…" }));
+        expect(screen.getByRole("dialog", { name: "Replace the org invite link?" }).textContent).toContain("Every copy already sent stops working now.");
+        expect(linkCalls()).toEqual([]);
+        await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+        await screen.findByLabelText("New org invite link");
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(linkCalls()).toHaveLength(1);
+        await userEvent.click(screen.getByRole("button", { name: "Revoke link" }));
+        await c.findByRole("button", { name: "Make an org invite link" });
+        expect(screen.queryByLabelText("New org invite link")).toBeNull();
+        expect(linkCalls()).toEqual(["POST /api/orgs/acme/admin/invites/link", "DELETE /api/orgs/acme/admin/invites/link"]);
+      });
+
+      it("explains instead of offering a link while the org takes no invites", async () => {
+        const c = await card();
+        expect(await c.findByText(/To make one, first set/)).toBeTruthy();
+        expect(c.queryByRole("button")).toBeNull();
+      });
+
+      it("says a link is paused, and still lets it be revoked, once the org stops taking invites", async () => {
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: null };
+        const c = await card();
+        expect(await c.findByText(/It is paused/)).toBeTruthy();
+        expect(c.getAllByRole("button").map((b) => b.textContent)).toEqual(["Revoke link…"]);
+      });
+
+      it("offers nothing on a server without a sign-in", async () => {
+        authMode = "open";
+        const c = await card();
+        expect(await c.findByText(/This server has no sign-in/)).toBeTruthy();
+        expect(c.queryByRole("button")).toBeNull();
+      });
+
+      it("shows the server's refusal", async () => {
+        invitesEnroll = true;
+        fail["POST /api/orgs/acme/admin/invites/link"] = [409, "this org does not take invites"];
+        const c = await card();
+        await userEvent.click(await c.findByRole("button", { name: "Make an org invite link" }));
+        expect((await c.findByRole("alert")).textContent).toBe("this org does not take invites");
+      });
+    });
+
+    it("shows how somebody joined in the audit log", async () => {
+      auditRows = [{ id: "e1", createdAt: "2026-05-02T10:00:00Z", actorName: "Priya Raman", action: "member.enroll", spaceSlug: "", detail: "via org invite" }];
+      render("/o/acme/admin/audit");
+      expect(await screen.findByText("via org invite")).toBeTruthy();
     });
 
     it("shortens retention only after a confirm that is not focused", async () => {
@@ -619,6 +718,7 @@ describe("org admin hub", () => {
       expect(mutations()).toEqual([]);
       expect(d.getByText(/every space in this org/)).toBeTruthy();
       expect(d.getByText(/live sessions/)).toBeTruthy();
+      expect(d.getByText(/revokes the org invite link/)).toBeTruthy();
       const go = d.getByRole("button", { name: "Revoke" });
       expect(document.activeElement).toBe(d.getByRole("button", { name: "Cancel" }));
       await userEvent.click(go);

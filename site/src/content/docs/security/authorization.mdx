@@ -6,7 +6,7 @@ description: Membership, facilitator rights, and what the server checks on every
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["web/src/pages/SessionPage.tsx", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/passcode.go", "internal/api/client_address.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx", "internal/api/spaces.go"]} />
+<VerifiedStamp version="unreleased" source={["web/src/pages/SessionPage.tsx", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/store/org_invites.go", "internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/passcode.go", "internal/api/client_address.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx", "internal/api/spaces.go"]} />
 
 Parley has five authorization concepts and no more: **you are a member of the
 org**, **you are a member of the space**, **you own the space**, **you are the
@@ -70,7 +70,9 @@ claim value (`POST /api/orgs`).
 Any other signed-in OIDC user may also create an org, with three limits. They
 may not send a claim value: the request is refused `403` naming `claimValue`,
 so nobody can capture an identity-provider group, registered or not, and their
-org holds only its creator until the operator gives it a claim value. A person whose
+org starts with only its creator. People join it by
+[invite](/security/organizations/#invites-that-enroll), or by claim once the
+operator gives it a claim value. A person whose
 default-org membership was revoked is refused `403`. And they may create at
 most [`PARLEY_MAX_ORGS_PER_USER`](/reference/configuration/#PARLEY_MAX_ORGS_PER_USER)
 orgs (default 3), counted from `orgs.created_by` inside the creating
@@ -85,6 +87,12 @@ no such member`, as for an unknown account, and writes no tombstone. Nobody can
 join that org by claim, so a tombstone would protect nothing, and refusing it
 keeps the org's admin from reaching an outsider. Claimed orgs and the default
 org keep preemptive tombstones.
+
+An org's own invite link is the one credential that names an org by itself.
+`POST /api/org-invites/redeem` therefore takes no org in its path: the token in
+the body is checked first, and the org comes from the invite it matches. Only an
+org admin may make, replace or revoke the link, through the custody routes. See
+[the org invite link](/security/organizations/#the-org-invite-link).
 
 Creating an org is refused `403` for everyone on an instance without sign-in
 configured (`AUTH_MODE=open`), before any store read: every identity there is

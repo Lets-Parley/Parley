@@ -54,6 +54,7 @@ there is no second driver and no plan for one.
   { name: "0052_poker_splits", value: "stories parent identity, planning roles, revisions and retained removals", note: "Additive: historical flat stories remain planning units at revision zero" },
   { name: "0076_native_retro", value: "retro_boards, retro_predecessors", note: "Seeds core.retro. One versioned document per room and one successor claim per predecessor. Deleting the successor preserves the claim. Existing plugin rooms stay separate." },
   { name: "0078_catalog_removal", value: "plugin_bundles.removed_at", note: "Removal clears the payload and replaces the digest with a tombstone. The name and version stay reserved." },
+  { name: "0080_org_invites", value: "org_invites", note: "At most one invite link per org, stored as a sha256 digest. Deleted with the org; created_by goes null with the user" },
 ]} />
 
 ### How the runner behaves

@@ -345,7 +345,8 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	// goroutine and nothing has a socket yet.
 	a.hub.MaxPerToken = a.limits.WSMaxPerToken
 	a.custody = &custody.Handlers{
-		Store: &custody.Store{Pool: pool, NewPasscode: func() string { return passcodeSource() }},
+		Store:      &custody.Store{Pool: pool, NewPasscode: func() string { return passcodeSource() }, NewInviteToken: store.NewToken},
+		InvitesOff: mode != ModeOIDC,
 		// An org revoke drops every space the person held in that org, so the
 		// sockets they already have open have to go too — here, and on every
 		// other replica, which is what the notification is for. One space at a
@@ -622,6 +623,11 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		// one /api route that neither requires an identity nor rejects a link
 		// one. Everything it mints is scoped to a single room.
 		r.Post("/links/redeem", a.handleRedeemLink)
+		// An org invite link (#1397). The token in the body names the org, so
+		// the route carries no org and never calls orgFrom. A link guest is
+		// refused at the door and again in SQL; an embedded session by the
+		// allow-list.
+		r.With(rejectLinkPrincipal, RequireUser).Post("/org-invites/redeem", a.handleRedeemOrgInvite)
 		// The landing page's join-code box. Anonymous by purpose, and open to
 		// a link guest for the same reason the invite handle it mints is: the
 		// code, not the caller, is the capability. Embedded sessions are

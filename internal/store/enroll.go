@@ -83,9 +83,9 @@ var errRollback = errors.New("rollback")
 //
 // Order matters. The credential is checked first, so only a holder of a valid
 // code or handle learns anything about the org. A refusal spends the handle
-// and charges nothing. The cap is checked and charged in one upsert before
-// the handle is spent; a 429 rolls the whole transaction back, so the handle
-// survives and the cap is only ever charged by an enrollment that commits.
+// and charges nothing. The cap is checked and charged in one upsert, and a 429
+// rolls the whole transaction back, so the handle survives and the cap is only
+// ever charged by an enrollment that commits.
 //
 // Membership is GrantMember-shaped: an existing row is never touched, so a
 // revoked one stays revoked. The insert also requires users.link_id is null,
@@ -129,14 +129,9 @@ func (s *Spaces) Enroll(ctx context.Context, in EnrollInput) (EnrollOutcome, err
 			return err
 		}
 
-		var role string
-		var revoked bool
-		err := tx.QueryRow(ctx,
-			"select role, revoked_at is not null from org_members where org_id = $1 and user_id = $2 for update",
-			t.Org.ID, in.UserID).Scan(&role, &revoked)
-		member := err == nil
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("reading the org membership: %w", err)
+		member, revoked, err := lockOrgMember(ctx, tx, t.Org.ID, in.UserID)
+		if err != nil {
+			return err
 		}
 		if member && !revoked {
 			if err := spend(); err != nil {
@@ -153,40 +148,11 @@ func (s *Spaces) Enroll(ctx context.Context, in EnrollInput) (EnrollOutcome, err
 			return spend()
 		}
 
-		var charged int
-		err = tx.QueryRow(ctx, `
-			insert into passcode_attempts (client_digest, attempts, window_start)
-			values ($1, 1, now())
-			on conflict (client_digest) do update
-			set attempts = case when passcode_attempts.window_start <= now() - make_interval(secs => $3) then 1
-			                    else passcode_attempts.attempts + 1 end,
-			    window_start = case when passcode_attempts.window_start <= now() - make_interval(secs => $3) then now()
-			                        else passcode_attempts.window_start end
-			where passcode_attempts.attempts < $2 or passcode_attempts.window_start <= now() - make_interval(secs => $3)
-			returning attempts`,
-			EnrollCapDigest(t.Org.ID), in.CapLimit, in.CapWindow.Seconds()).Scan(&charged)
-		if errors.Is(err, pgx.ErrNoRows) {
-			out = EnrollCapped
-			return errRollback
-		}
-		if err != nil {
-			return fmt.Errorf("charging the enrollment cap: %w", err)
-		}
-
-		if err := spend(); err != nil {
+		if out, err = enrollOrgMember(ctx, tx, t.Org.ID, in.UserID, in.CapLimit, in.CapWindow); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `
-			insert into org_members (org_id, user_id, role, enrolled_via)
-			select $1, u.id, 'member', 'invite' from users u where u.id = $2 and u.link_id is null
-			on conflict (org_id, user_id) do nothing`, t.Org.ID, in.UserID)
-		if err != nil {
-			return fmt.Errorf("enrolling an org member: %w", err)
-		}
-		if tag.RowsAffected() != 1 {
-			// A link guest, or a row that appeared since the read above.
-			out = EnrollRefused
-			return errRollback
+		if err := spend(); err != nil {
+			return err
 		}
 		if err := seat(ctx, tx, t, in.UserID); err != nil {
 			return err
@@ -197,7 +163,6 @@ func (s *Spaces) Enroll(ctx context.Context, in EnrollInput) (EnrollOutcome, err
 			t.Org.ID, t.Org.Slug, t.Space.ID, t.Space.Slug, in.UserID, in.Detail); err != nil {
 			return fmt.Errorf("writing the enrollment audit: %w", err)
 		}
-		out = EnrollJoined
 		return nil
 	})
 	if errors.Is(err, errRollback) || errors.Is(err, errNotSeated) {
@@ -210,6 +175,56 @@ func (s *Spaces) Enroll(ctx context.Context, in EnrollInput) (EnrollOutcome, err
 		return EnrollRefused, err
 	}
 	return out, nil
+}
+
+// lockOrgMember reads and locks a person's org_members row, revoked or not.
+func lockOrgMember(ctx context.Context, tx pgx.Tx, orgID, userID string) (member, revoked bool, err error) {
+	err = tx.QueryRow(ctx,
+		"select revoked_at is not null from org_members where org_id = $1 and user_id = $2 for update",
+		orgID, userID).Scan(&revoked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("reading the org membership: %w", err)
+	}
+	return true, revoked, nil
+}
+
+// enrollOrgMember charges the org's hourly cap and inserts the membership, for
+// a space invite and an org invite alike. Any outcome but EnrollJoined comes
+// with errRollback, so only an enrollment that commits is ever charged.
+func enrollOrgMember(ctx context.Context, tx pgx.Tx, orgID, userID string, capLimit int, capWindow time.Duration) (EnrollOutcome, error) {
+	var charged int
+	err := tx.QueryRow(ctx, `
+		insert into passcode_attempts (client_digest, attempts, window_start)
+		values ($1, 1, now())
+		on conflict (client_digest) do update
+		set attempts = case when passcode_attempts.window_start <= now() - make_interval(secs => $3) then 1
+		                    else passcode_attempts.attempts + 1 end,
+		    window_start = case when passcode_attempts.window_start <= now() - make_interval(secs => $3) then now()
+		                        else passcode_attempts.window_start end
+		where passcode_attempts.attempts < $2 or passcode_attempts.window_start <= now() - make_interval(secs => $3)
+		returning attempts`,
+		EnrollCapDigest(orgID), capLimit, capWindow.Seconds()).Scan(&charged)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return EnrollCapped, errRollback
+	}
+	if err != nil {
+		return EnrollRefused, fmt.Errorf("charging the enrollment cap: %w", err)
+	}
+	tag, err := tx.Exec(ctx, `
+		insert into org_members (org_id, user_id, role, enrolled_via)
+		select $1, u.id, 'member', 'invite' from users u where u.id = $2 and u.link_id is null
+		on conflict (org_id, user_id) do nothing`, orgID, userID)
+	if err != nil {
+		return EnrollRefused, fmt.Errorf("enrolling an org member: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		// A link guest, or a row that appeared since lockOrgMember.
+		return EnrollRefused, errRollback
+	}
+	return EnrollJoined, nil
 }
 
 var errNotSeated = errors.New("no unrevoked org membership")

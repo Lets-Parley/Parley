@@ -94,10 +94,11 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"DELETE /api/me/ics":     embedRefused,
 	// Away days are the account's own and count in every space's standups,
 	// not one room's, so they stay with the account's other settings.
-	"GET /api/me/away":         embedRefused,
-	"POST /api/me/away":        embedRefused,
-	"DELETE /api/me/away/{id}": embedRefused,
-	"POST /api/links/redeem":   embedRefused,
+	"GET /api/me/away":             embedRefused,
+	"POST /api/me/away":            embedRefused,
+	"DELETE /api/me/away/{id}":     embedRefused,
+	"POST /api/links/redeem":       embedRefused,
+	"POST /api/org-invites/redeem": embedRefused,
 
 	"GET /api/orgs":                      embedAllowed,
 	"POST /api/orgs":                     embedRefused,
@@ -171,6 +172,9 @@ var embeddedRouteTable = map[string]embedRouteClass{
 	"PATCH /api/orgs/{org}/admin/audit/settings":          embedRefused,
 	"GET /api/orgs/{org}/admin/invites/settings":          embedRefused,
 	"PATCH /api/orgs/{org}/admin/invites/settings":        embedRefused,
+	"GET /api/orgs/{org}/admin/invites/link":              embedRefused,
+	"POST /api/orgs/{org}/admin/invites/link":             embedRefused,
+	"DELETE /api/orgs/{org}/admin/invites/link":           embedRefused,
 
 	// The room: reading it and taking part in it, the same participate set a
 	// link guest is given. The dispatcher is allowed on every method, because
