@@ -6,6 +6,8 @@ package jira
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,14 +71,17 @@ type Site struct {
 
 // Status is everything the client may see about a connection: never a token.
 type Status struct {
-	Connected      bool   `json:"connected"`
-	CloudID        string `json:"cloudId,omitempty"`
-	SiteName       string `json:"siteName,omitempty"`
-	Sites          []Site `json:"sites"`
-	NeedsReconnect bool   `json:"needsReconnect"`
+	Connected          bool   `json:"connected"`
+	CloudID            string `json:"cloudId,omitempty"`
+	SiteName           string `json:"siteName,omitempty"`
+	Sites              []Site `json:"sites"`
+	NeedsReconnect     bool   `json:"needsReconnect"`
+	ConnectionRevision string `json:"connectionRevision,omitempty"`
 	// CanWrite: the stored grant is write-capable (WriteCapable). A hint for
 	// the profile; Atlassian enforces the real grant on every call.
 	CanWrite bool `json:"canWrite"`
+	// GrantGeneration changes on reconnect, and stays stable through refresh.
+	GrantGeneration string `json:"-"`
 }
 
 // Store keeps connections in jira_user_connections.
@@ -337,7 +342,8 @@ func (s *Store) Status(ctx context.Context, orgID, userID string) (Status, error
 	var cloudID *string
 	var raw []byte
 	var scopes []string
-	err := s.Pool.QueryRow(ctx, "select c.cloud_id, c.sites, c.needs_reconnect, c.scopes "+live, orgID, userID).Scan(&cloudID, &raw, &st.NeedsReconnect, &scopes)
+	err := s.Pool.QueryRow(ctx, "select c.cloud_id, c.sites, c.needs_reconnect, c.scopes, c.grant_generation::text "+live, orgID, userID).
+		Scan(&cloudID, &raw, &st.NeedsReconnect, &scopes, &st.GrantGeneration)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, nil
 	}
@@ -346,6 +352,8 @@ func (s *Store) Status(ctx context.Context, orgID, userID string) (Status, error
 	}
 	st.Connected = true
 	st.CanWrite = WriteCapable(scopes)
+	revision := sha256.Sum256([]byte(st.GrantGeneration))
+	st.ConnectionRevision = hex.EncodeToString(revision[:])
 	if cloudID != nil {
 		st.CloudID = *cloudID
 	}

@@ -9,7 +9,7 @@ import { TtIcon } from "./TtIcon";
 
 export type JiraWriteResult = {
   storyId: string;
-  outcome: "written" | "replaced" | "matched" | "conflict" | "needs_confirm" | "refused" | "try_again" | "not_applied" | "later";
+  outcome: "written" | "replaced" | "matched" | "conflict" | "needs_confirm" | "refused" | "try_again" | "not_applied" | "uncertain" | "later";
   current?: number;
   key?: string;
   summary?: string;
@@ -17,13 +17,14 @@ export type JiraWriteResult = {
   site?: string;
   field?: string;
   retryAfter?: number;
+  reviewId?: string;
 };
 type Target = { key: string; site: string; field: string };
-type Approval = { confirm?: Target; replace?: Target & { current: number } };
+type Approval = { confirm: Target } | { replace: Target & { current: number } } | { review: Target & { current: number | null; reviewId: string } };
 type Shown = { r: JiraWriteResult; scope: { key: string }; retry?: Target };
 const batchSize = 50;
 
-function targetOf(r?: JiraWriteResult): Target | undefined {
+function targetOf(r?: Partial<Target>): Target | undefined {
   if (r?.key && r.site && r.field) return { key: r.key, site: r.site, field: r.field };
 }
 
@@ -83,7 +84,10 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
   }, [focusId, results]);
   const saved = stories.filter((s) => s.ref && !s.removedAt && isSettledStory(s));
   const writable = saved.filter((s) => numeric(s.estimate));
-  const scopeKey = (s: Story) => JSON.stringify([sessionId, orgSlug, jira.data?.cloudId, s.ref, s.estimate, s.contentRevision, s.scopeRevision]);
+  const scopeKey = (s: Story) => JSON.stringify([
+    sessionId, orgSlug, spaceSlug, jira.data?.cloudId, jira.data?.connected, jira.data?.canWrite, jira.data?.needsReconnect,
+    jira.data?.connectionRevision, s.ref, s.estimate, s.contentRevision, s.scopeRevision,
+  ]);
   const live = useRef(new Map<string, Shown["scope"]>());
   useLayoutEffect(() => {
     // Keep identity for an unchanged row, even if another row was edited.
@@ -116,7 +120,8 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
         contentRevision: s.contentRevision ?? 0, scopeRevision: s.scopeRevision ?? 0, ...approval, retry,
       };
     });
-    const retryTargets = new Map(items.map((item) => [item.storyId, item.retry]));
+    const reviewed = approval && "review" in approval ? targetOf(approval.review) : undefined;
+    const retryTargets = new Map(items.map((item) => [item.storyId, item.retry ?? reviewed]));
     sending.current = true;
     setBusy(true);
     setSetup(null);
@@ -135,16 +140,24 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
         const attempted = retryTargets.get(r.storyId);
         // A refusal can name the new field. It cannot redirect an earlier retry.
         let retry: Target | undefined;
-        if (retryable(r)) retry = target ?? attempted;
+        if (retryable(r)) retry = attempted ?? target;
         if (r.outcome === "refused") retry = attempted;
         accepted.set(r.storyId, { r: retry ? { ...r, ...retry } : r, scope, retry });
       }
       if (wait > 0) setRetryUntil(Date.now() + wait * 1000);
       const answered = [...accepted.values()];
       setResults((prev) => {
-        const current = Object.entries(prev).filter(([, { r }]) =>
-          !completed(r) || !destination || !r.field || (r.field === destination.field && r.site === destination.site),
-        );
+        const current = Object.entries(prev).flatMap(([id, row]): [string, Shown][] => {
+          const { r, scope } = row;
+          if (!destination || !r.field || (r.field === destination.field && r.site === destination.site)) return [[id, row]];
+          if (completed(r)) return [];
+          const retry = r.outcome === "uncertain" || r.outcome === "conflict" || r.outcome === "needs_confirm" ? targetOf(r) : undefined;
+          if (!retry) return [[id, row]];
+          return [[id, {
+            scope, retry,
+            r: { storyId: id, outcome: "refused", reason: "the Jira destination changed", ...retry },
+          }]];
+        });
         return Object.fromEntries([...current, ...accepted]);
       });
       const written = answered.filter(({ r }) => r.outcome === "written" || r.outcome === "replaced").length;
@@ -152,6 +165,12 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
       setSaid(answered.length ? `${written} of ${answered.length} written to Jira${matched ? `, ${matched} already matched` : ""}` : "");
       setFocusId(accepted.has(focus) ? focus : null);
     } catch (e) {
+      const scope = requested.get(focus);
+      if (reviewed && scope && scope === live.current.get(focus)) {
+        const r: JiraWriteResult = { storyId: focus, outcome: "try_again", reason: "Review result unavailable", ...reviewed };
+        setResults((prev) => ({ ...prev, [focus]: { r, scope, retry: reviewed } }));
+        setFocusId(focus);
+      }
       setSetup(setupText(e));
       setSaid("");
     } finally {
@@ -225,6 +244,8 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
         return mark("alert", r.reason ? `Not written: ${r.reason}` : "Not written", warn);
       case "not_applied":
         return mark("alert", `Jira kept ${r.current ?? "nothing"}`, warn);
+      case "uncertain":
+        return mark("alert", "Review required", warn);
       case "try_again":
         return mark("alert", r.reason || "Jira was busy", warn);
     }
@@ -235,7 +256,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
     const target = targetOf(r);
     const destination = target && (
       <p className={mute + " break-all"}>
-        {retryable(r) && target.key !== s.ref && `${target.key} · `}
+        {(r?.outcome === "uncertain" || ((retryable(r) || r?.outcome === "refused") && target.key !== s.ref)) && `${target.key} · `}
         {jira.data?.cloudId === target.site ? jira.data.siteName || target.site : target.site} · {target.field}
       </p>
     );
@@ -246,6 +267,27 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
       case "matched":
       case "later":
         return destination;
+      case "uncertain": {
+        const reviewId = r.reviewId;
+        const riskId = `jira-review-${s.id}`;
+        const matches = current === (s.estimate === "\u00bd" ? 0.5 : Number(s.estimate));
+        return (
+          <>
+            {destination}
+            <div id={riskId} className={note}>
+              <p>{current === undefined ? "Jira reported an empty field." : `Jira reported ${current}.`}</p>
+              <p>The earlier write may still arrive after you continue and change the field. Check the issue in Jira before continuing.</p>
+            </div>
+            {target && reviewId && jira.data?.canWrite !== false && !jira.data?.needsReconnect && (
+              <button {...line} className={quiet + " self-start"} {...controlState}
+                aria-describedby={blockedReason ? `${riskId} ${reasonId}` : riskId}
+                onClick={() => void send([s], s.id, { review: { ...target, reviewId, current: current ?? null } })}>
+                {matches ? "Confirm matching estimate" : `Write ${s.estimate} after review`}
+              </button>
+            )}
+          </>
+        );
+      }
       case "conflict":
         return target && current !== undefined && (
           <>

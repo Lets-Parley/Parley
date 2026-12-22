@@ -5,7 +5,7 @@ description: Current outbound traffic and the security acceptance criteria for c
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go", "internal/jira/jira.go", "internal/jira/search.go", "internal/api/jira.go", "web/src/components/JiraImportDialog.tsx", "internal/api/custody/store.go", "internal/api/jira_estimate.go", "internal/api/jira_write.go", "internal/api/jira_write_lock.go", "internal/jira/write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0080_jira_write_attempts.sql", "internal/api/jira_write_attempt.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go", "internal/jira/jira.go", "internal/jira/search.go", "internal/api/jira.go", "web/src/components/JiraImportDialog.tsx", "internal/api/custody/store.go", "internal/api/jira_estimate.go", "internal/api/jira_write.go", "internal/api/jira_write_lock.go", "internal/jira/write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
 
 Meeting content, retrospectives, plans, identities, and imported issue or
 repository data can be sensitive. Self-hosting describes who runs Parley;
@@ -159,7 +159,10 @@ estimates to Jira. Evidence against the criteria above:
   marks the connection for reconnect without retrying
   (`TestInvalidGrantNeedsReconnect`). The granted scopes are stored from each
   token response; `grant_generation` changes on connect and reconnect, never on
-  a refresh (`TestGrantGenerationOnlyMovesOnConnect`). Rotation, corrupt ciphertext, the wrong
+  a refresh (`TestGrantGenerationOnlyMovesOnConnect`). Connection status
+  exposes an opaque revision so the browser can discard stale approvals
+  when it observes a reconnect. The server checks the grant independently.
+  Rotation, corrupt ciphertext, the wrong
   key and another table's binding are covered by
   `TestJiraConnectionSecretRotation` and `TestEverySealedTableIsCountedAndLocked`.
 - **Revocation (4).** Disconnect deletes the row, and the next request finds
@@ -224,6 +227,9 @@ estimates to Jira. Evidence against the criteria above:
   Parley rechecks the facilitator role and space and organization memberships
   (`TestJiraWriteAuthorityChangeDuringRead`). The same check runs before
   each PUT, including after token refresh (`TestJiraWriteRechecksAfterTokenRefresh`).
+  Reconnecting replaces the grant. The rest of a batch cannot use that new
+  grant or claim a verified receipt for an earlier write
+  (`TestJiraWriteRecoverySurvivesGrantChangeDuringPut`).
   A retry of a resolved issue
   must still target the same site, field and key (`TestJiraWriteRetryKeepsDestination`).
   Each story must record that site. A legacy story with a bare key
@@ -248,6 +254,13 @@ estimates to Jira. Evidence against the criteria above:
   (`TestJiraWriteForeignStoryAndRefEdit`). Jira's bodies are never shown, logged or
   forwarded. `notifyUsers` is not sent, so the issue's watchers get Jira's
   usual email.
+- **Interrupted estimates.** A committed recovery record protects the
+  destination across restarts. A subsequent authorized facilitator can
+  review the live Jira value without seeing the originating room, user or
+  proposed value. A review applies to one observed value and attempt.
+  Clearing the browser result cannot authorize another edit
+  (`TestJiraWriteRecoveryRequiresReviewOnAnotherRouter`). See
+  [retention and erasure](/security/data-and-privacy/#retention-and-erasure).
 - **Operator duties.** Register your own Atlassian app with the callback
   `{BASE_URL}/auth/jira/callback`, keep its secret out of literal values, and
   keep `PLUGIN_SECRET_KEY` separate from the database backups. The live check

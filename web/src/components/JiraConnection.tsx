@@ -5,7 +5,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { TtIcon } from "./TtIcon";
 
 export type JiraSite = { id: string; name: string; url: string };
-export type JiraStatus = { connected: boolean; cloudId?: string; siteName?: string; sites: JiraSite[]; needsReconnect: boolean; canWrite?: boolean };
+export type JiraStatus = { connected: boolean; cloudId?: string; siteName?: string; sites: JiraSite[]; needsReconnect: boolean; canWrite?: boolean; connectionRevision?: string };
 
 /** The org a Connect started in, kept across the Atlassian round trip. */
 export const JIRA_RETURN_KEY = "parley:jira-connect-org";

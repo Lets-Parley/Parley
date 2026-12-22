@@ -2,6 +2,7 @@ package jira
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -35,6 +36,31 @@ func TestGrantGenerationOnlyMovesOnConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	gen1, grant1, scopes, _ := grant(t, s, orgID, userID)
+	connectionRevision := func(rawGrant string) string {
+		t.Helper()
+		status, err := s.Status(ctx, orgID, userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, err := json.Marshal(status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(payload), rawGrant) {
+			t.Fatal("status exposed raw grant generation")
+		}
+		var response struct {
+			ConnectionRevision string `json:"connectionRevision"`
+		}
+		if err := json.Unmarshal(payload, &response); err != nil {
+			t.Fatal(err)
+		}
+		if response.ConnectionRevision == "" {
+			t.Fatal("status omitted connection revision")
+		}
+		return response.ConnectionRevision
+	}
+	revision1 := connectionRevision(grant1)
 	if !slices.Equal(scopes, []string{"read:jira-work", "offline_access"}) {
 		t.Fatalf("scopes = %v", scopes)
 	}
@@ -46,6 +72,9 @@ func TestGrantGenerationOnlyMovesOnConnect(t *testing.T) {
 	gen2, grant2, scopes, _ := grant(t, s, orgID, userID)
 	if gen2 == gen1 || grant2 != grant1 {
 		t.Fatalf("refresh: generation %s→%s, grant %s→%s", gen1, gen2, grant1, grant2)
+	}
+	if connectionRevision(grant2) != revision1 {
+		t.Fatal("refresh changed connection revision")
 	}
 	if !WriteCapable(scopes) {
 		t.Fatalf("refresh did not record scopes: %v", scopes)
@@ -71,8 +100,12 @@ func TestGrantGenerationOnlyMovesOnConnect(t *testing.T) {
 	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
 		t.Fatal(err)
 	}
-	if _, grant3, _, _ := grant(t, s, orgID, userID); grant3 == grant2 {
+	_, grant3, _, _ := grant(t, s, orgID, userID)
+	if grant3 == grant2 {
 		t.Fatal("reconnect kept grant_generation")
+	}
+	if connectionRevision(grant3) == revision1 {
+		t.Fatal("reconnect kept connection revision")
 	}
 }
 

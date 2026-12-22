@@ -5,7 +5,7 @@ description: Dump it, encrypt it, restore it, and the one command that deletes e
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp source={["internal/db/migrate.go", "internal/plugin/secrets.go", "internal/poker/publication/connections.go", "internal/db/migrations/0057_publication_connections.sql", "internal/plugin/runtime.go", "internal/standup/webhook.go", "cmd/parley/main.go", "docs/security/README.md"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0080_jira_write_attempts.sql", "internal/api/jira_write_attempt.go", "internal/db/migrate.go", "internal/plugin/secrets.go", "internal/poker/publication/connections.go", "internal/db/migrations/0057_publication_connections.sql", "internal/plugin/runtime.go", "internal/standup/webhook.go", "cmd/parley/main.go", "docs/security/README.md"]} />
 
 Nothing in Parley backs itself up. `pg_dump` is the whole story; there is no
 built-in scheduler, no retention policy, and no encryption unless you add one.
@@ -115,6 +115,11 @@ membership and grants. Review pending outbox/jobs and webhook deliveries for
 stale authority and duplicate effects, and resolve queued work that must not
 run, while Parley is still stopped. Confirm that the configured keys can
 decrypt retained secrets before any delivery is attempted.
+
+Before resuming Jira writes, check the affected issues in Jira history.
+A backup can restore an old unresolved attempt or omit a more recent one.
+Parley does not replay those attempts automatically. Keep writes paused
+until facilitators can account for changes since the backup.
 
 Restoring can also resurrect deleted content. Apply the deployment's retention
 and deletion decisions to live records and recovery copies, and document any

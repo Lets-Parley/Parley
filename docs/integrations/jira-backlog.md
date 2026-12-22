@@ -42,10 +42,13 @@ grants write access on their own account. #768 records the v0.31.0 live check.
   writes across rooms in one organization by site, issue key and field.
   A busy destination requires a fresh read on retry. Independent stories
   can run in pairs. See the [write contract](jira-writeback.md#manual-write-contract).
-- [ ] **P1 · #769, uncertain delivery.** Preserve unresolved attempts across
-  restarts and require reconciliation before a successor writes. Record the
-  risk of an in-flight request arriving late or an external edit occurring
-  between the last GET and PUT in the pilot.
+- [x] **P1 · #769, uncertain delivery.** Retain unresolved writes across
+  restarts. Check Jira again and require a fresh decision before writing
+  over an unresolved value, including an empty field.
+- [ ] **P1 · #769, remaining risks.** Evaluate conditional writes if Jira
+  supports them. Include late arrivals and external edits between the final
+  GET and PUT in the pilot. Decide which completed receipts to retain and
+  how long to keep them.
 - [ ] **P1 · #766 and #773.** Retain redacted grant and scratch readback
   evidence, resolve the open scope question, and run a real-team pilot with
   revocation, lost responses and independent verification of Jira history.

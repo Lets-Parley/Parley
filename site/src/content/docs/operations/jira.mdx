@@ -5,7 +5,7 @@ description: Register an Atlassian app so people can connect their own Jira Clou
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx", "internal/api/jira_estimate.go", "web/src/components/JiraEstimateField.tsx", "internal/api/jira_write.go", "internal/api/jira_write_lock.go", "internal/jira/write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0080_jira_write_attempts.sql", "internal/api/jira_write_attempt.go", "internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx", "internal/api/jira_estimate.go", "web/src/components/JiraEstimateField.tsx", "internal/api/jira_write.go", "internal/api/jira_write_lock.go", "internal/jira/write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
 
 Each person connects their own Jira Cloud account, once per organization, from
 **Profile → Jira**. A facilitator who is connected can then choose **Import
@@ -97,6 +97,10 @@ can see or change it; with no Jira connection there is nothing to pick.
 
 ## Writing estimates to Jira
 
+When upgrading, finish the rollout on all replicas and reload open room
+tabs before resuming writes. Older servers cannot enforce recovery checks.
+Verify any interrupted writes from before the upgrade in Jira history.
+
 After an upgrade, refresh older room tabs before importing or writing. On a
 multi-replica deployment, finish updating every replica before resuming writes.
 
@@ -137,6 +141,15 @@ and accept their estimates again before writing them.
   Check the value in Jira first if the earlier request timed out. If Jira
   reports a different issue key, verify the new key and update the story
   reference before writing again.
+- **Interrupted writes.** If Parley cannot verify a write, check the issue
+  history in Jira before trying again. Parley remembers the unresolved
+  attempt across restarts and checks the field again. If the value still
+  needs review, compare the issue key, field and current value, including
+  an empty field, before approving a new write. The earlier request could
+  still arrive later and overwrite your edit. Clearing a result in the
+  browser does not clear the server's recovery record. If a second write
+  was interrupted, you may need to confirm a matching value. Confirming
+  a match leaves Jira unchanged.
 - **Limits.** Each press sends up to 50 stories, processing up to two at a
   time within about 20 seconds. If Jira asks you to wait, the other story
   already in progress may still finish. Check both results and send remaining
