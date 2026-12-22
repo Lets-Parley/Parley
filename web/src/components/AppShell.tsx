@@ -378,8 +378,10 @@ export function AppShell({
   );
   const places: { id: typeof here; to: string; label: string }[] = [
     { id: "spaces", to: orgPath(orgSlug), label: "Spaces" },
-    { id: "catalog", to: catalogPath, label: "Catalog" },
-    ...(orgAdmin ? [{ id: "admin" as const, to: adminPath(orgSlug), label: "Admin" }] : []),
+    ...(orgAdmin ? [
+      { id: "catalog" as const, to: catalogPath, label: "Catalog" },
+      { id: "admin" as const, to: adminPath(orgSlug), label: "Admin" },
+    ] : []),
   ];
   return (
     <div

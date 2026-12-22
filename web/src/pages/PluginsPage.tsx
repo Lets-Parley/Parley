@@ -527,7 +527,7 @@ function InstallPanel({
                         <button
                           key={key}
                           type="button"
-                          aria-label={`${p.name} ${v.version}${running.has(key) ? ", running" : ""}, ${v.key_id ? `signed by key ${v.key_id.slice(0, 8)}` : "unsigned"}`}
+                          aria-label={`${p.name} ${v.version}${running.has(key) ? ", running" : ""}, ${v.key_id ? `signed by key ${v.key_id.slice(0, 8)}` : "unsigned"}, bundle ${v.digest.slice(0, 12)}`}
                           onClick={() => choose({ digest: v.digest, key_id: v.key_id })}
                           className="tt-card flex min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-left"
                         >
@@ -536,8 +536,8 @@ function InstallPanel({
                             {running.has(key) && <span className="tt-badge tt-badge-go">Running</span>}
                           </span>
                           <span className="tt-sub" title={v.key_id ? `Signed by key ${v.key_id}` : undefined}>{v.key_id ? <>Signed by key <span className="tt-mono">{v.key_id.slice(0, 8)}</span></> : "Unsigned"}</span>
-                          <span className="tt-mono" title={v.digest}>
-                            {v.digest.slice(0, 12)}
+                          <span className="tt-sub" title={v.digest}>
+                            Bundle <span className="tt-mono">{v.digest.slice(0, 12)}</span>
                           </span>
                         </button>
                       );
