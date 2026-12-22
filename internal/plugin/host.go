@@ -579,6 +579,13 @@ func (h *Host) invoke(ctx context.Context, compiled *extism.CompiledPlugin, fn s
 	}
 	defer func() { _ = instance.CloseWithContext(context.WithoutCancel(ctx)) }()
 
+	if probe, _ := ctx.Value(csvProjectionKey{}).(*csvProjection); fn == ExportSessionState && probe != nil {
+		if instance.FunctionExists(ExportCSV) {
+			probe.missing.Store(nil)
+		} else {
+			probe.missing.Store(&info.installID)
+		}
+	}
 	if info.exporting && !instance.FunctionExists(fn) {
 		return nil, errNoGuestCSV
 	}

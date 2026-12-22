@@ -596,7 +596,7 @@ function InstalledCard({
   // The tick is for this pending version and what it adds: a new pending
   // upgrade, or the same version asking for more, unticks it.
   const warning = trustWarning(install.bundle, install.pending?.bundle);
-  const pendingKey = install.pending ? JSON.stringify([install.pending.version, install.pending.bundle, install.pending.added, warning]) : null;
+  const pendingKey = install.pending?.revision ?? null;
   const [approveFor, setApproveFor] = useState<string | null>(null);
   const approveAck = pendingKey !== null && approveFor === pendingKey;
   const setApproveAck = (on: boolean) => setApproveFor(on ? pendingKey : null);
@@ -608,13 +608,17 @@ function InstalledCard({
     onError: (e) => onSay(errorText(e)),
   });
   const approve = useMutation({
-    mutationFn: () => api("POST", `${base}/${install.id}/upgrade`, { approve: true }),
+    mutationFn: () => api("POST", `${base}/${install.id}/upgrade`, { approve: true, revision: install.pending?.revision }),
     onSuccess: () => {
       setApproveAck(false);
       onSay("Upgrade approved.");
       onDone();
     },
-    onError: (e) => onSay(errorText(e)),
+    onError: (e) => {
+      setApproveAck(false);
+      onSay(errorText(e));
+      onDone();
+    },
   });
   const rollback = useMutation({
     mutationFn: (to: BundleRef) =>
@@ -630,9 +634,10 @@ function InstalledCard({
     },
   });
   const [rollingBack, setRollingBack] = useState("");
-  const rollbackTo = (install.history ?? []).filter((h) => h.digest !== install.bundle?.digest);
-  const moving = rollbackTo.find((h) => h.digest === rollingBack);
-  const revision = install.bundle?.digest ?? install.version;
+  const pin = (h: BundleRef) => `${h.digest}/${h.key_id}`;
+  const rollbackTo = (install.history ?? []).filter((h) => !install.bundle || pin(h) !== pin(install.bundle));
+  const moving = rollbackTo.find((h) => pin(h) === rollingBack);
+  const revision = install.bundle ? pin(install.bundle) : install.version;
   const uninstall = useMutation({
     mutationFn: () => api("DELETE", `${base}/${install.id}`),
     onSuccess: () => {
@@ -682,19 +687,20 @@ function InstalledCard({
               onCancel={() => setRollingBack("")}
             >
               {`It moves from ${install.version} to ${moving.version}.`} {trustWarning(install.bundle, moving)}
+              <span className="block break-all">Bundle {moving.digest} · {moving.key_id || "unsigned"}</span>
             </ConfirmDialog>
           )}
           {rollbackTo.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
               {rollbackTo.map((h) => (
                 <button
-                  key={`${h.digest}/${h.key_id}`}
+                  key={pin(h)}
                   type="button"
                   className={buttonQuiet}
                   disabled={rollback.isPending}
-                  onClick={() => setRollingBack(h.digest)}
+                  onClick={() => setRollingBack(pin(h))}
                 >
-                  {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version}
+                  {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version} · {h.digest.slice(0, 10)} · {h.key_id || "unsigned"}
                 </button>
               ))}
             </div>
@@ -756,13 +762,13 @@ function InstalledCard({
         onSay={onSay}
       />
 
-      {install.pending && dismissedUpgrade === install.pending.version && (
+      {install.pending && dismissedUpgrade === install.pending.revision && (
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-(--tt-line) pt-3 text-sm text-(color:--tt-ink-soft)">
           <span>Version {install.pending.version} still awaits approval. Current capabilities remain in effect.</span>
           <button type="button" className={buttonQuiet} onClick={() => setDismissedUpgrade("")}>Review upgrade</button>
         </div>
       )}
-      {install.pending && dismissedUpgrade !== install.pending.version && (
+      {install.pending && dismissedUpgrade !== install.pending.revision && (
         <div className="tt-card tt-pad mt-4">
           <h3 className="tt-h2">
             Version {install.pending.version} is waiting for you
@@ -798,7 +804,7 @@ function InstalledCard({
               className={buttonPrimary}
               onClick={() => {
                 setApproveAck(false);
-                setDismissedUpgrade(install.pending!.version);
+                setDismissedUpgrade(install.pending!.revision);
               }}
             >
               Dismiss for now
@@ -860,6 +866,7 @@ function SettingsPanel({ queryKey, onSay }: { queryKey: SettingsKey; onSay: (m: 
   }
   return (
     <SettingsEditor
+      key={current.data.revision}
       data={current.data}
       queryKey={queryKey}
       readError={current.error}
@@ -914,7 +921,7 @@ function SettingsEditor({
         } else if (f.type === "boolean") body[name] = v === true;
         else if (typeof v === "string" && v !== "") body[name] = f.type === "string" ? v : Number(v);
       }
-      return api<PluginSettings>("PUT", queryKey[1], body);
+      return api<PluginSettings>("PUT", queryKey[1], body, { "Plugin-Revision": data.revision });
     },
     onSuccess: (updated) => {
       qc.setQueryData(queryKey, updated);
@@ -926,6 +933,11 @@ function SettingsEditor({
       onRefresh();
     },
     onError: (e) => {
+      if (e instanceof ApiError && e.status === 409) {
+        setEdits({});
+        setClearing({});
+        onRefresh();
+      }
       setErrors(e instanceof ApiError && e.fields ? e.fields : {});
       onSay(errorText(e));
     },

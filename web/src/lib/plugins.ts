@@ -28,6 +28,7 @@ export type PluginHealth = {
 
 /** An upgrade waiting on an operator, as a diff against the grants in force. */
 export type PendingUpgrade = {
+  revision: string;
   bundle?: BundleRef;
   version: string;
   grants: DescribedGrant[];
@@ -181,6 +182,7 @@ export type SettingField = {
  * is set, and whether a configured key can open it.
  */
 export type PluginSettings = {
+  revision: string;
   schema: { properties?: Record<string, SettingField>; required?: string[] } | null;
   values: Record<string, string | number | boolean>;
   secrets: Record<string, { set: boolean; undecryptable: boolean }>;

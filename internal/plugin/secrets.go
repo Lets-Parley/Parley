@@ -192,11 +192,12 @@ func (s *Store) bound(ctx context.Context) (bool, error) {
 // after the marker reads "bound". Lock order is secret_binding, then the
 // secret tables, here and in the reseal.
 func (s *Store) sealAndWrite(ctx context.Context, aad []byte, plaintext string, write func(tx pgx.Tx, nonce, ciphertext []byte, keyID string) error) error {
-	tx, err := s.Pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("starting a secret write: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		return s.sealAndWriteTx(ctx, tx, aad, plaintext, write)
+	})
+}
+
+func (s *Store) sealAndWriteTx(ctx context.Context, tx pgx.Tx, aad []byte, plaintext string, write func(tx pgx.Tx, nonce, ciphertext []byte, keyID string) error) error {
 	if _, err := tx.Exec(ctx, "lock table secret_binding in share mode"); err != nil {
 		return fmt.Errorf("locking the secret binding marker: %w", err)
 	}
@@ -215,10 +216,7 @@ func (s *Store) sealAndWrite(ctx context.Context, aad []byte, plaintext string, 
 	if err != nil {
 		return err
 	}
-	if err := write(tx, nonce, ciphertext, keyID); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return write(tx, nonce, ciphertext, keyID)
 }
 
 // SealBoundInTx seals plaintext bound to aad inside the caller's transaction,
@@ -263,7 +261,13 @@ func (s *Store) PutSecret(ctx context.Context, installID, name, value string) er
 	if s.Cipher == nil {
 		return ErrNoSecretKey
 	}
-	return s.sealAndWrite(ctx, pluginSecretAAD(installID, name), value, func(tx pgx.Tx, nonce, ciphertext []byte, keyID string) error {
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		return s.putSecretTx(ctx, tx, installID, name, value)
+	})
+}
+
+func (s *Store) putSecretTx(ctx context.Context, tx pgx.Tx, installID, name, value string) error {
+	return s.sealAndWriteTx(ctx, tx, pluginSecretAAD(installID, name), value, func(tx pgx.Tx, nonce, ciphertext []byte, keyID string) error {
 		if _, err := tx.Exec(ctx, `
 			insert into plugin_secrets (install_id, name, nonce, ciphertext, key_id)
 			values ($1, $2, $3, $4, nullif($5, ''))

@@ -16,6 +16,7 @@ export type PluginSlot = "panel" | "room" | "toolbar" | "nav" | "export-menu";
 export type PluginPanelProps = {
   name: string;
   version: string;
+  bundle?: string;
   /** What this install was granted. The bridge redacts against it. */
   grants: readonly string[];
   env?: Envelope;
@@ -48,6 +49,7 @@ function breakerFor(name: string): CrashBreaker {
 export function PluginPanel({
   name,
   version,
+  bundle,
   grants,
   env,
   selfId,
@@ -63,6 +65,7 @@ export function PluginPanel({
   const trip = breaker ?? breakerFor(name);
   const tripped = trip.open();
   const room = slot === "room";
+  const frameKey = JSON.stringify([name, version, bundle, grants, attempt]);
 
   useEffect(() => {
     if (tripped) return;
@@ -87,14 +90,14 @@ export function PluginPanel({
     };
     // A remount is exactly what a retry is, so `attempt` belongs here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, version, attempt, tripped]);
+  }, [frameKey, tripped]);
 
   // State is pushed from the react-query cache the room already keeps. There
   // is no second websocket, and nothing crosses that redactSession did not
   // build. Chrome with no session (org nav) has nothing to push.
   useEffect(() => {
     if (env) bridge.current?.sendState(env, selfId);
-  }, [env, selfId]);
+  }, [env, selfId, frameKey]);
 
   // The host theme can change under a live frame: a pinned theme writes
   // `data-theme`, a theme pack writes the root's inline style, and an unpinned
@@ -112,19 +115,22 @@ export function PluginPanel({
     };
   }, []);
 
-  useEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    // `inert` is a platform attribute: the browser takes the subtree out of
-    // the focus order and out of the accessibility tree, which a JS focus trap
-    // in the parent document could not do to a cross-origin frame at all.
-    el.toggleAttribute("inert", modalOpen);
-  }, [modalOpen]);
-
   function retry() {
     trip.reset();
     setFailure(null);
     setAttempt((n) => n + 1);
+  }
+
+  if (slot === "toolbar" && (tripped || failure === "handshake-timeout")) {
+    const reason = tripped ? "paused after repeated failures" : "did not start";
+    return (
+      <section aria-label={ariaLabel(name, slot)} data-plugin-slot={slot} className={chromeClass(slot)}>
+        <button type="button" className={frameClass(slot)} aria-label={`Retry ${name}, ${reason}`}
+          title={`${name} ${reason}. Try again`} onClick={retry}>
+          ↻
+        </button>
+      </section>
+    );
   }
 
   if (tripped) {
@@ -153,10 +159,11 @@ export function PluginPanel({
         </Card>
       )}
       <iframe
-        key={attempt}
+        key={frameKey}
+        inert={modalOpen}
         ref={frame}
         title={frameTitle(name, slot)}
-        src={pluginFramePath(name, version, room)}
+        src={pluginFramePath(name, version, room, bundle)}
         sandbox={PLUGIN_SANDBOX}
         // referrerPolicy keeps the room URL out of a frame that has no
         // business knowing which room it is in beyond what the bridge tells it.

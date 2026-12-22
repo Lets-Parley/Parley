@@ -423,6 +423,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             slot="room"
             name={pluginUI.name}
             version={pluginUI.version}
+            bundle={pluginUI.bundle}
             grants={pluginUI.grants}
             env={env}
             selfId={identity.id}

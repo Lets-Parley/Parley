@@ -18,8 +18,10 @@ in [Plugin sandbox](/security/plugin-sandbox/); writing one is
 A plugin is a signed `.parley` bundle. Bundles are stored in Postgres, in an
 instance-wide **catalog**, and every replica re-verifies a stored bundle against
 its own trust set before using it. An org admin **installs** a catalog version
-into their org; the install is pinned to that bundle's digest, so it runs
-exactly those bytes. Nothing is fetched at run time.
+into their org. The runtime, UI frames, and slot declarations all use the
+same pinned digest and signing key, even when another bundle has the same
+name and version. A missing slots file keeps the legacy panel. Invalid JSON
+or a non-array declaration mounts no slots. Nothing is fetched at run time.
 
 The org's **Plugins** page describes only that org's installs and grants. If
 the catalog or installed-plugin list cannot be loaded, **Try again** retries
@@ -79,7 +81,9 @@ in another.
   act without one.
 - **Approvals.** An upgrade that asks for wider grants than the ones in force
   waits. The old version keeps running on the old grants until an admin approves
-  the new ones; an upgrade that asks for nothing new applies directly.
+  the new ones. Approval requires the reviewed pending revision. If the bundle
+  or grants change, reload and review them again before approving. An upgrade
+  that asks for nothing new applies directly.
 - **Disable and uninstall.** Disabling is reversible. Uninstall deletes the
   plugin's stored data and secrets and is refused while any session of a kind it
   provides still exists.
@@ -122,11 +126,16 @@ grant, stored encrypted, and never returned by the admin API, which reports only
 whether it is set and whether a configured key can open it. Secrets need
 `PLUGIN_SECRET_KEY`; without it a plugin asking for one fails to install.
 
+Settings writes must send the settings GET response’s `revision` in the
+`Plugin-Revision` header. If the install moves to a different bundle before
+you save, Parley refuses the stale form with HTTP 409 and reloads the fields.
+Review them before reentering any secrets.
+
 ## Upgrade, roll back, re-pin
 
 An install can move to any trusted catalog version of the same plugin, chosen
 from the install chooser (the Plugins page, or an **Install** link on `/catalog`).
-The install's own card offers only the versions it has already run. Moving to an older one is a rollback: it takes two clicks and is audited
+The install's own card shows the digest and signer for each bundle it has run. Moving to an older one is a rollback: it takes two clicks and is audited
 with the version and bundle it moved from and to. Installing an older version
 directly is refused. Saved settings must fit the target version's schema, or the
 move is refused with 409 naming the fields.

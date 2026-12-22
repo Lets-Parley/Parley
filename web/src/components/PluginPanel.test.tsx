@@ -52,6 +52,10 @@ afterEach(() => {
 });
 
 describe("PluginPanel", () => {
+  it("requests the exact pinned UI", () => {
+    panel({ bundle: "abc/def" });
+    expect(screen.getByTitle("retro plugin panel").getAttribute("src")).toBe("/plugin-ui/retro/1.0.0?bundle=abc%2Fdef");
+  });
   it("sandboxes the frame without allow-same-origin", () => {
     panel();
     const frame = screen.getByTitle("retro plugin panel");
@@ -135,6 +139,16 @@ describe("PluginPanel", () => {
     expect(screen.getByLabelText(/retro room/i).dataset.pluginSlot).toBe("room");
   });
 
+  it("keeps rebuilt frames inert and recreates the bridge after revocation", () => {
+    const view = panel({ modalOpen: true, bundle: "abc/" });
+    const props = { name: "retro", version: "1.0.0", bundle: "abc/key", env, modalOpen: true, onAction: async () => {} };
+    view.rerender(<PluginPanel {...props} grants={["session:read"]} />);
+    const frame = screen.getByTitle("retro plugin panel");
+    expect(frame.hasAttribute("inert")).toBe(true);
+    view.rerender(<PluginPanel {...props} grants={[]} />);
+    expect(screen.getByTitle("retro plugin panel")).not.toBe(frame);
+  });
+
   it("marks the frame inert while a host modal is open, and clears it after", () => {
     const view = panel({ modalOpen: false });
     const frame = screen.getByTitle("retro plugin panel");
@@ -171,6 +185,19 @@ describe("PluginPanel", () => {
     });
     expect(screen.getByRole("status")).toBeTruthy();
     expect(screen.getByText("retro did not start")).toBeTruthy();
+  });
+
+  it.each(["timeout", "paused"])("keeps toolbar retry compact after %s", (reason) => {
+    vi.useFakeTimers();
+    const breaker = new CrashBreaker(reason === "paused" ? 1 : 2, 60_000);
+    if (reason === "paused") breaker.crashed();
+    panel({ slot: "toolbar", breaker });
+    act(() => { vi.advanceTimersByTime(20_000); });
+    const retry = screen.getByRole("button", { name: /Retry retro/ });
+    expect(retry.closest('[data-plugin-slot="toolbar"]')).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => retry.click());
+    expect(screen.getByTitle("retro plugin toolbar")).toBeTruthy();
   });
 
   it("stops loading a plugin whose breaker has tripped", () => {

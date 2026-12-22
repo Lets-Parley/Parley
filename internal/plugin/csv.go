@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync/atomic"
 
 	"github.com/lets-parley/parley/internal/session"
 )
@@ -82,7 +83,11 @@ const ExportCSV = "export_csv"
 var errNoGuestCSV = errors.New("plugin has no CSV hook")
 
 func (h *Host) exportCSV(ctx context.Context, installID string, env session.Envelope) ([][]string, error) {
-	if h.Bundles == nil {
+	var missing *string
+	if probe, _ := ctx.Value(csvProjectionKey{}).(*csvProjection); probe != nil {
+		missing = probe.missing.Load()
+	}
+	if h.Bundles == nil || (missing != nil && *missing == installID) {
 		return exportCSV(env)
 	}
 	state := env.State
@@ -129,4 +134,13 @@ func guestRows(out []byte) ([][]string, error) {
 		}
 	}
 	return result, nil
+}
+
+type csvProjectionKey struct{}
+type csvProjection struct{ missing atomic.Pointer[string] }
+
+// WithCSVProjection carries hook availability from one export's state build
+// to its renderer, even if the compiled module is evicted between them.
+func WithCSVProjection(ctx context.Context) context.Context {
+	return context.WithValue(ctx, csvProjectionKey{}, new(csvProjection))
 }

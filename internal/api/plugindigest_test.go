@@ -125,7 +125,7 @@ func TestRollbackMovesToAnyTrustedVersionOfTheSamePlugin(t *testing.T) {
 		t.Fatalf("widening rollback = %d %v, want 202 and still 2.0.0", code, view)
 	}
 	assertAudited(t, f.pool, "plugin.rollback_requested", f.id)
-	if code, view = f.post(t, "/"+id+"/upgrade", `{"approve":true}`); code != http.StatusOK ||
+	if code, view = f.post(t, "/"+id+"/upgrade", approveBody(view)); code != http.StatusOK ||
 		view["version"] != "1.0.0" || pinnedDigest(view) != first {
 		t.Fatalf("approving the rollback = %d %v, want 1.0.0 pinned to %s", code, view, first)
 	}
@@ -229,5 +229,33 @@ func TestRepinningToAnotherBundleOfTheSameVersion(t *testing.T) {
 	}
 	if detail := assertAudited(t, f.pool, "plugin.rollback", f.id); !strings.Contains(detail, "signed to unsigned") {
 		t.Fatalf("missing trust change in %q", detail)
+	}
+	v2 := f.store(t, name, "2.0.0", "[]")
+	code, current := f.post(t, "", `{"grantsAccepted":true,`+v2+`}`)
+	if code != http.StatusOK {
+		t.Fatalf("drop grants = %d %v", code, current)
+	}
+	code, reviewed := f.post(t, "/"+id+"/rollback", `{`+signed+`}`)
+	if code != http.StatusAccepted {
+		t.Fatalf("stage signed = %d %v", code, reviewed)
+	}
+	code, replacement := f.post(t, "/"+id+"/rollback", target)
+	if code != http.StatusAccepted {
+		t.Fatalf("stage unsigned = %d %v", code, replacement)
+	}
+	if code, _ := f.post(t, "/"+id+"/upgrade", approveBody(reviewed)); code != http.StatusConflict {
+		t.Fatalf("stale approval after signer change = %d", code)
+	}
+	_, list := doJSON(t, f.srv, "GET", pluginsPath, "", f.admin)
+	for _, raw := range list["installs"].([]any) {
+		if row := raw.(map[string]any); row["id"] == id && pinnedDigest(row) != pinnedDigest(current) {
+			t.Fatal("stale approval changed the active bundle")
+		}
+	}
+	if code, view := f.post(t, "/"+id+"/upgrade", approveBody(replacement)); code != http.StatusOK || pinnedDigest(view) != unsigned.Digest {
+		t.Fatalf("approve reviewed replacement = %d %v", code, view)
+	}
+	if detail := assertAudited(t, f.pool, "plugin.upgrade_approved", f.id); !strings.Contains(detail, "signed to unsigned") {
+		t.Fatalf("missing approved trust change in %q", detail)
 	}
 }

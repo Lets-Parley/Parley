@@ -236,7 +236,9 @@ every row. The reply may contain 1 to 4,096 rows including the header,
 to every cell, including headers, before writing the CSV.
 
 A timeout or invalid reply fails the download. Omit the hook to keep the
-[default export](/reference/csv-format/#plugin-provided-kinds).
+[default export](/reference/csv-format/#plugin-provided-kinds). The host checks for
+the hook while building the room projection, so the default export needs no
+second guest execution slot.
 
 ### `on_event`
 

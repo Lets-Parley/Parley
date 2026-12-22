@@ -520,7 +520,7 @@ func TestApprovingAnUpgradeRebuildsTheKindPluginGrants(t *testing.T) {
 		t.Fatalf("a pending upgrade changed the kind's grants to %q", got)
 	}
 
-	resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+in.ID+"/upgrade", `{"approve":true}`, admin)
+	resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+in.ID+"/upgrade", approveBody(body), admin)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("approve = %d: %v", resp.StatusCode, body)
 	}

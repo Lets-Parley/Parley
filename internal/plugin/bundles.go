@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -125,6 +126,23 @@ func (s *BundleStore) Stored(ctx context.Context, name, version string) (*bundle
 	return s.verified(ctx, r, name, version)
 }
 
+// UIBundle resolves the same pin as the WASM host. Only unpinned installs
+// use name and version alone.
+func (s *BundleStore) UIBundle(ctx context.Context, name, version, pin string) (*bundle.Bundle, error) {
+	if pin == "" {
+		return s.Stored(ctx, name, version)
+	}
+	digest, key, ok := strings.Cut(pin, "/")
+	if !ok || digest == "" {
+		return nil, ErrBundleUntrusted
+	}
+	b, err := s.Pinned(ctx, BundleRef{Digest: digest, KeyID: key})
+	if err != nil {
+		return nil, err
+	}
+	return checkBundleIdentity(b, name, version)
+}
+
 // verified is the bundle a found row names, only if its archive verifies
 // under the trust set held now and its own manifest names the requested name
 // and version: the columns are an index, and a relabeled row is refused.
@@ -162,6 +180,10 @@ func (s *BundleStore) verified(ctx context.Context, r resolution, name, version 
 		}
 		s.mu.Unlock()
 	}
+	return checkBundleIdentity(b, name, version)
+}
+
+func checkBundleIdentity(b *bundle.Bundle, name, version string) (*bundle.Bundle, error) {
 	if n, v, err := manifestNameVersion(b.Manifest); err != nil || n != name || v != version {
 		return nil, fmt.Errorf("%s %s: the stored bundle's manifest names another plugin: %w", name, version, ErrBundleUntrusted)
 	}

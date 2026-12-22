@@ -165,7 +165,7 @@ export const OpenPlugin: Story = {
     installs: [{
       id: "reporter", name: "reporter", version: "1.0.0", enabled: false, provides: [], grants: [],
       health: { state: "disabled", reason: "" },
-      pending: { version: "1.1.0", added: [], removed: [], grants: [] },
+      pending: { revision: "pending", version: "1.1.0", added: [], removed: [], grants: [] },
     }],
   },
   play: async ({ canvasElement }) => {

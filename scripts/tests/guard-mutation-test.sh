@@ -8,7 +8,7 @@ mkdir -p "$test_root/scripts" "$test_root/bin"
 # Keep the harness implementation, replacing only its mutation catalog. Cut at
 # the first case, not a named one, so a case added above it never runs here.
 sed '/^mutate /,$d' "$repo_root/scripts/guard-mutation.sh" >"$test_root/scripts/guard-mutation.sh"
-for tree in internal/plugin internal/plugin/bundle internal/api internal/api/custody internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication; do
+for tree in internal/session internal/plugin internal/plugin/bundle internal/api internal/api/custody internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication; do
     mkdir -p "$test_root/$tree"
 done
 for tree in internal/plugin internal/api internal/poker; do

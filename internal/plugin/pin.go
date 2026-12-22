@@ -219,11 +219,11 @@ func (a *Admin) History(ctx context.Context, installID string) ([]PinnedVersion,
 }
 
 // UpgradeTo moves one of this org's installs to a version and pin.
-func (a *Admin) UpgradeTo(ctx context.Context, installID, version string, want []Grant, kinds []KindDef, pin *BundleRef) error {
-	if err := a.own(ctx, installID); err != nil {
+func (a *Admin) UpgradeTo(ctx context.Context, current State, version string, want []Grant, kinds []KindDef, pin *BundleRef) error {
+	if err := a.own(ctx, current.Install.ID); err != nil {
 		return err
 	}
-	return a.s.UpgradeTo(ctx, installID, version, want, kinds, pin)
+	return a.s.upgradeTo(ctx, current, version, want, kinds, pin)
 }
 
 // LoadedBundles is the identity of every module resident on this pod, for
