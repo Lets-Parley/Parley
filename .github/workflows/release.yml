@@ -380,6 +380,8 @@ jobs:
   sbom:
     needs: [validate, publish]
     runs-on: ubuntu-24.04
+    outputs:
+      sha256: ${{ steps.inventory.outputs.sha256 }}
     permissions:
       contents: read
       packages: read
@@ -451,6 +453,15 @@ jobs:
           output-file: /tmp/parley-${{ needs.validate.outputs.tag }}-source.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Record SBOM inventory digest
+        id: inventory
+        working-directory: /tmp
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -o pipefail
+          hash=$(sha256sum "parley-$TAG"{,-source}.{spdx,cdx}.json | sha256sum)
+          echo "sha256=${hash%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-sbom-${{ needs.validate.outputs.tag }}
@@ -465,6 +476,8 @@ jobs:
   sbom-fips:
     needs: [validate, publish-fips]
     runs-on: ubuntu-24.04
+    outputs:
+      sha256: ${{ steps.inventory.outputs.sha256 }}
     permissions:
       contents: read
       packages: read
@@ -528,6 +541,15 @@ jobs:
           output-file: /tmp/parley-${{ needs.validate.outputs.tag }}-fips-source.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Record SBOM inventory digest
+        id: inventory
+        working-directory: /tmp
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -o pipefail
+          hash=$(sha256sum "parley-$TAG-fips"{,-source}.{spdx,cdx}.json | sha256sum)
+          echo "sha256=${hash%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-sbom-${{ needs.validate.outputs.tag }}-fips
@@ -896,7 +918,7 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file /tmp/body.md
 
   verify-release-inventory:
-    needs: [validate, publish, publish-fips, chart, release-assets, lean-coffee-bundle, attestation-assets, attestation-assets-fips, sbom-assets, sbom-assets-fips, publish-receipt]
+    needs: [validate, publish, publish-fips, chart, release-assets, lean-coffee-bundle, attestation-assets, attestation-assets-fips, sbom, sbom-fips, sbom-assets, sbom-assets-fips, publish-receipt]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -910,6 +932,8 @@ jobs:
         run: sudo apt-get install --yes --no-install-recommends python3-yaml
       - name: Check published inventory, provenance, and plugin status
         env:
+          EXPECTED_SBOM_SHA256: ${{ needs.sbom.outputs.sha256 }}
+          EXPECTED_FIPS_SBOM_SHA256: ${{ needs.sbom-fips.outputs.sha256 }}
           EXPECTED_PLUGIN: ${{ needs.lean-coffee-bundle.outputs.asset }}
           EXPECTED_PLUGIN_SHA256: ${{ needs.lean-coffee-bundle.outputs.sha256 }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -918,6 +942,7 @@ jobs:
           DIGEST: ${{ needs.publish.outputs.digest }}
           FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
         run: |
+          test -n "$EXPECTED_SBOM_SHA256" && test -n "$EXPECTED_FIPS_SBOM_SHA256" || exit 1
           test -n "$EXPECTED_PLUGIN" && test -n "$EXPECTED_PLUGIN_SHA256" || exit 1
           scripts/verify-release-inventory.sh "$GITHUB_REPOSITORY" "$TAG" "$SOURCE" \
             "$DIGEST" "$FIPS_DIGEST" "$SKOPEO_IMAGE" "$RUNNER_TEMP/verified-plugin" >> "$GITHUB_STEP_SUMMARY"
