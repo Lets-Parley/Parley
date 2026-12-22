@@ -103,7 +103,29 @@ An older binary can refuse the newer schema.
 The old `retrospective` plugin and its data remain separate. No rooms,
 keys, history or grants are converted or deleted. Native rooms start fresh.
 A CSV is a report only. There is no import, conversion or in-app rollback.
-Keeping old installs and rooms is fine.
+Keep the original room URLs and the exact plugin bundle, trusted public key and
+configuration needed to open legacy boards. Leave intentionally disabled
+installs disabled. Moving to native Retro does not require cleanup.
+
+### Verify coexistence and recover
+
+1. Before the upgrade, record the org and space IDs, room IDs, provider,
+   enabled state, grants, bundle digest and signer for each legacy install.
+   Before first applying migration 0076,
+   check whether another provider owns `core.retro`. If so, stop and resolve
+   ownership before upgrading. Migration 0076 refuses a collision.
+   Do not rename or delete the existing kind to force an upgrade.
+2. Afterward, compare the inventory with the original. Check a legacy URL
+   as an authorized member and confirm that disabled installs stayed disabled.
+   Create a native board in each affected org. Confirm that it starts without
+   legacy notes or follow-ups and that members of other orgs cannot open it.
+3. If you must return to the previous build, stop writes and preserve a backup
+   of the upgraded database. Restore the **pre-upgrade** backup into an isolated
+   database using the [recovery procedure](/operations/backups-and-recovery/#restore-it).
+   Changes since that backup, including new native rooms, will be absent.
+   Reconcile access, links and queued work before starting the matching older
+   build. Check the inventory and room access again before reopening traffic.
+   Never point the older build at the upgraded schema.
 
 ### Optional destructive cleanup of first-party test data
 
