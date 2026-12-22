@@ -154,8 +154,8 @@ describe("OrgInvitePage", () => {
   it("parks the invite when the app already knew nobody was signed in", async () => {
     me = null;
     const Home = () => {
-      const [me, mode] = [useMe(), useAuthMode()];
-      return me.isSuccess && mode.data ? <Link to="/invite">Open</Link> : null;
+      const [who, how] = [useMe(), useAuthMode()];
+      return who.isSuccess && how.data ? <Link to="/invite">Open</Link> : null;
     };
     renderApp(<Routes><Route path="/" element={<Home />} /><Route path="/invite" element={<OrgInvitePage />} /></Routes>);
     await userEvent.click(await screen.findByRole("link", { name: "Open" }));
