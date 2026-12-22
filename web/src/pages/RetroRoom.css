@@ -1,136 +1,280 @@
+/* The retro room. One felt holds the people and the lanes; a side column holds
+   what the team will do. Sizes follow the room's own width, so an open space
+   drawer counts. --retro-pinned is the bar's height, set by RetroRoom.tsx. */
 .retro {
-  display: grid;
-  gap: var(--tt-s3);
-  grid-template-columns: minmax(0, 1fr);
+  container: retro / inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
   color: var(--tt-ink);
   font: var(--tt-t-ui) var(--tt-font-sans);
   overflow-wrap: anywhere;
 }
-
-.retro [role="alert"]:empty { display: none; }
-.retro [role="alert"] { color: var(--tt-stop); }
+.retro:focus { outline: none; }
+.retro[data-dragging] { user-select: none; cursor: grabbing; }
 .retro h2 { font: 650 var(--tt-t-heading) var(--tt-font-display); }
-.retro h3 { font-weight: 650; }
-.retro small { font: var(--tt-t-small) var(--tt-font-sans); }
+.retro h3 { font: 650 var(--tt-t-ui) var(--tt-font-sans); }
+.retro small { font: 500 var(--tt-t-small) var(--tt-font-sans); font-variant-numeric: tabular-nums; }
+.retro :is(ul, ol) { margin: 0; padding: 0; list-style: none; }
+.retro textarea.tt-input { display: block; width: 100%; height: auto; min-width: 0; padding: 8px 12px; resize: none; field-sizing: content; font: 400 var(--tt-t-body) var(--tt-font-sans); }
+.retro input.tt-input { min-width: 0; }
+.retro input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--tt-go); }
+.retro-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2); }
+.retro-row > .tt-input { flex: 1 1 10rem; }
 
-.retro-panel {
+[data-world="tabletop"] .retro .tt-btn { white-space: nowrap; }
+
+/* The bar: where the room is, how long is left, and anything that went wrong. */
+.retro-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: grid;
-  gap: var(--tt-s3);
-  padding: var(--tt-s4);
-  background: var(--tt-surface);
-  border-radius: var(--tt-r-card);
-  box-shadow: var(--tt-edge-card);
-}
-
-.retro-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--tt-s2);
+  padding: var(--tt-s2) var(--tt-s4);
+  background: var(--tt-surface);
+  box-shadow: 0 1px 0 var(--tt-line);
 }
-.retro-row > * { min-width: 0; max-width: 100%; }
-.retro-panel.retro-row { justify-content: space-between; }
-.retro [role="timer"] { font: 600 var(--tt-t-heading) var(--tt-font-mono); }
+.retro-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2) var(--tt-s4); }
+.retro-hint { flex: 1 1 8rem; color: var(--tt-ink-soft); }
+.retro-names, .retro-clock { display: flex; align-items: center; gap: var(--tt-s2); }
+.retro-names { margin-left: auto; color: var(--tt-ink-soft); }
+[data-world="tabletop"] .retro-stages > .tt-btn[aria-current] { background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink); }
+[data-world="tabletop"] .retro-stages > .tt-btn[aria-current]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
+[data-world="tabletop"] .retro-stages > li.tt-btn { cursor: default; transform: none; }
+.retro-clock > span:first-child { display: inline-block; }
+.retro-clock [role="timer"] { font: 700 1.625rem/2rem var(--tt-font-mono); font-variant-numeric: tabular-nums; }
+.retro-clock [role="status"]:empty { display: none; }
+.retro-clock[data-up] { color: var(--tt-stop); font-weight: 650; }
+.retro-minutes { display: flex; align-items: center; gap: var(--tt-s2); padding: var(--tt-s2) 12px; }
+.retro-minutes label { display: flex; align-items: center; gap: var(--tt-s2); }
+.retro-minutes .tt-input { width: 5rem; }
+.retro-bar > [role="alert"] { color: var(--tt-stop); font-weight: 600; }
+.retro-bar > [role="alert"]:empty { display: none; }
 
-.retro :is(button, summary, select, textarea, input:not([type="checkbox"])) {
-  border: 1px solid var(--tt-line-strong);
-  background-color: var(--tt-surface);
-  color: var(--tt-ink);
-  border-radius: var(--tt-r-control);
-  padding: 6px 10px;
-  font: 500 var(--tt-t-small) var(--tt-font-sans);
-  max-width: 100%;
-  min-height: 34px;
-}
-.retro :is(button, select, summary, label) { cursor: pointer; }
-.retro :is(button, summary):hover:not(:disabled) { background: var(--tt-sunken); }
-.retro :is(button, summary, select, input, textarea):focus-visible { box-shadow: var(--tt-focus-ring); outline: none; }
-.retro button:disabled { cursor: default; color: var(--tt-ink-mute); }
-.retro button:is([aria-pressed="true"], [aria-current="step"]) {
-  color: var(--tt-signal-on);
-  background: var(--tt-signal);
-  border-color: transparent;
-}
-.retro details[open] { width: 100%; }
-.retro details[open] > summary { margin-bottom: var(--tt-s2); }
-.retro details > label { margin: var(--tt-s2) 0; }
-.retro textarea { width: 100%; resize: vertical; font: var(--tt-t-body) var(--tt-font-sans); }
-.retro input[type="checkbox"] { accent-color: var(--tt-go); }
-.retro input[type="number"] { width: 6rem; }
-.retro-item { border-top: 1px solid var(--tt-line); padding-top: var(--tt-s3); }
-.retro-panel details { margin-top: var(--tt-s2); }
-.retro-row > [aria-label="Action item"] { flex: 1 1 16rem; }
-
-.retro-felt {
+.retro-body {
+  flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--tt-s4);
-  padding: var(--tt-s6);
-  background-color: var(--tt-felt);
-  background-image: var(--tt-felt-image);
-  background-size: var(--tt-felt-size);
-  background-position: var(--tt-felt-position);
-  background-repeat: var(--tt-felt-repeat);
-  box-shadow: var(--tt-felt-rail);
-  border-radius: var(--tt-r-table);
-  color: var(--tt-felt-ink);
+  width: 100%;
+  max-width: 1760px;
+  margin-inline: auto;
+  padding: var(--tt-s4);
 }
-.retro-lane, .retro-group, .retro-paper, .retro-compose {
+
+/* The table. */
+[data-world="tabletop"] .retro-felt { display: flex; flex-direction: column; padding: var(--tt-s4) var(--tt-s5) var(--tt-s6); }
+.retro-seats { --tt-throw-cap: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--tt-s3) var(--tt-s5); padding: 40px 0 var(--tt-s2); }
+.retro-seats [data-seat-state]:empty { display: none; }
+.retro-seats [data-seat-name-text] { display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+.retro-lanes { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--tt-s5); }
+.retro-lane { display: flex; flex-direction: column; gap: var(--tt-s3); min-width: 0; padding-bottom: var(--tt-s8); }
+.retro-lane > header {
+  position: sticky;
+  top: var(--retro-pinned, 0px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tt-s2);
+  min-height: 44px;
+  padding-inline: var(--tt-s3) var(--tt-s1);
+  background: var(--tt-felt-deep);
+  border-radius: var(--tt-r-control);
+}
+.retro-lane h2 small { margin-left: var(--tt-s1); color: var(--tt-felt-ink-soft); }
+.retro-empty { padding: var(--tt-s6) var(--tt-s4); border: 1px dashed color-mix(in oklab, var(--tt-felt-ink) 45%, transparent); border-radius: var(--tt-r-card); color: var(--tt-felt-ink-soft); text-align: center; text-wrap: balance; }
+
+.retro-compose { display: grid; gap: var(--tt-s2); }
+.retro-send { display: flex; align-items: center; justify-content: space-between; gap: var(--tt-s2); color: var(--tt-felt-ink-soft); }
+.retro-show { padding: 6px 0; border: 0; background: none; color: var(--tt-felt-ink); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* A note is paper in both themes, so its controls take the paper's ink. The
+   menus open inside it and keep the theme's: nothing here is set on the paper. */
+.retro-paper {
   display: flex;
   flex-direction: column;
-  gap: var(--tt-s3);
-  min-width: 0;
-}
-.retro-lane { padding-bottom: var(--tt-s8); }
-.retro-lane h2 { display: flex; justify-content: space-between; align-items: center; }
-.retro-lane h2 small { font: var(--tt-t-code) var(--tt-font-mono); }
-.retro-compose, .retro-group {
-  padding: var(--tt-s2);
-  background: var(--tt-felt-deep);
-  border-radius: var(--tt-r-card);
-}
-.retro-compose { gap: var(--tt-s1); }
-.retro-compose button { align-self: flex-end; }
-.retro-compose button:enabled, .retro-panel form button:enabled {
-  background: var(--tt-action);
-  color: var(--tt-action-ink);
-}
-.retro-paper {
   gap: var(--tt-s2);
-  padding: var(--tt-s3);
+  min-width: 0;
+  padding: var(--tt-s3) var(--tt-s3) var(--tt-s1);
   background: var(--tt-card-face);
   color: var(--tt-card-ink);
   box-shadow: var(--tt-shadow-card-play);
   border-radius: var(--tt-r-card);
 }
-.retro-paper p { font: var(--tt-t-body) var(--tt-font-sans); white-space: pre-wrap; }
-.retro-paper :is(button, summary):not([aria-pressed="true"]) {
-  background: transparent;
-  border-color: transparent;
-  color: var(--tt-card-ink);
-  padding-inline: 5px;
+.retro-paper p { font: var(--tt-t-body) var(--tt-font-sans); white-space: pre-wrap; text-wrap: pretty; }
+.retro-paper small { color: color-mix(in oklab, var(--tt-card-ink) 72%, var(--tt-card-face)); }
+.retro-paper form { display: grid; gap: var(--tt-s2); padding-bottom: var(--tt-s2); }
+.retro-paper :is(.retro-tool, .retro-vote, .retro-act, .tt-btn-piece, .tt-btn-quiet, .tt-input, .retro-stamp, .retro-pick) {
+  --tt-ink: var(--tt-card-ink);
+  --tt-ink-mute: color-mix(in oklab, var(--tt-card-ink) 62%, var(--tt-card-face));
+  --tt-sunken: color-mix(in oklab, var(--tt-card-ink) 9%, var(--tt-card-face));
+  --tt-raised: var(--tt-card-face);
+  --tt-line-strong: color-mix(in oklab, var(--tt-card-ink) 50%, var(--tt-card-face));
+  --tt-action: var(--tt-card-ink);
+  --tt-action-ink: var(--tt-card-face);
+  --tt-focus-ring: 0 0 0 2px var(--tt-card-face), 0 0 0 4px var(--tt-card-ink);
+  color-scheme: light;
 }
-.retro-paper :is(button, summary):hover:not(:disabled) {
-  background: var(--tt-sunken);
-  color: var(--tt-ink);
-}
-.retro-paper > .retro-row { gap: var(--tt-s1); }
-.retro-paper button[aria-pressed] { font-variant-numeric: tabular-nums; }
-.retro-paper svg { width: 36px; height: 36px; }
-.retro-stamps { position: relative; margin: 10px; height: 76px; }
-.retro .retro-stamps button.retro-stamp {
-  position: absolute;
-  padding: 0;
-  border: 0;
-  touch-action: none;
-  cursor: grab;
-}
-.retro-move summary { touch-action: none; cursor: grab; }
-.retro [data-drop] { outline: 3px dashed var(--tt-signal); outline-offset: 2px; }
+.retro-queued { padding-bottom: var(--tt-s3); opacity: .86; }
+.retro-paper[data-selected] { box-shadow: var(--tt-shadow-card-play), inset 0 0 0 2px var(--tt-card-ink); }
+.retro-paper[data-turning] .retro-by { visibility: hidden; }
 
+.retro-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--tt-s1); min-height: 36px; margin-inline: -6px; }
+.retro-votes { display: flex; gap: var(--tt-s1); }
+.retro-tools { display: flex; align-items: center; margin-left: auto; }
+[data-world="tabletop"] .retro-vote { height: 32px; gap: 3px; padding: 0 var(--tt-s2) 0 6px; font-variant-numeric: tabular-nums; }
+/* Marigold is yours: this is your vote. */
+[data-world="tabletop"] .retro-vote[aria-pressed="true"]:not(:disabled) { background: var(--tt-signal); color: var(--tt-signal-on); }
+[data-world="tabletop"] .retro-vote:disabled { background: transparent; }
+[data-world="tabletop"] .retro-tool { width: 32px; height: 32px; }
+.retro-tool svg { width: 20px; height: 20px; }
+[data-world="tabletop"] .retro-act { height: 32px; padding: 0 10px; font-size: .8125rem; }
+.retro-pick { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--tt-r-control); cursor: pointer; }
+.retro-pick:hover { background: var(--tt-sunken); }
+.retro-pick:focus-within { box-shadow: var(--tt-focus-ring); }
+.retro-pick input:focus-visible { outline: none; }
+.retro-tools > span { display: inline-flex; }
+.retro-grip > button { touch-action: none; cursor: grab; }
+@media (hover: hover) and (pointer: fine) {
+  .retro[data-open] .retro-paper[data-card] { cursor: grab; user-select: none; }
+  .retro-paper .retro-quiet { opacity: 0; }
+  .retro-paper:is(:hover, :focus-within) .retro-quiet { opacity: 1; }
+}
+
+/* Stickers. */
+.retro-stamps { position: relative; height: 48px; margin-inline: 20px; }
+.retro-stamps[data-rows] { height: 84px; }
+.retro-stamp { position: absolute; display: block; width: 44px; height: 44px; padding: 4px; border: 0; border-radius: var(--tt-r-control); background: none; touch-action: none; cursor: grab; }
+.retro-stamp svg { width: 36px; height: 36px; filter: drop-shadow(0 1px 1px rgb(20 23 31 / .35)); }
+.retro-stamp:focus-visible, .retro-stamp[data-picked] { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--tt-card-ink); }
+.retro-stamp:disabled { cursor: default; }
+.retro-tray { display: grid; grid-template-columns: repeat(4, 48px); gap: 2px; padding: var(--tt-s1); }
+.retro-tray > button { display: grid; place-items: center; height: 48px; padding: 0; border: 0; background: none; }
+.retro-tray svg { width: 34px; height: 34px; }
+.retro-tick { margin-left: auto; color: var(--tt-ink-soft); }
+
+/* A group is a tray sunk into the felt. */
+.retro-group { display: flex; flex-direction: column; gap: var(--tt-s2); min-width: 0; padding: var(--tt-s2); background: var(--tt-felt-deep); border-radius: calc(var(--tt-r-card) + var(--tt-s2)); }
+.retro-group > header { display: flex; align-items: center; gap: var(--tt-s2); min-height: 32px; padding-left: var(--tt-s2); }
+.retro-group > form > .tt-input { flex-basis: 100%; }
+.retro-group h3 { flex: 1; min-width: 0; }
+.retro-group > header :is(.retro-tool, .retro-act) {
+  --tt-ink: var(--tt-felt-ink);
+  --tt-sunken: color-mix(in oklab, var(--tt-felt-ink) 16%, var(--tt-felt-deep));
+  --tt-line-strong: var(--tt-felt-ink);
+}
+
+/* Dragging: the piece in your hand, the slot it would fill, the note it would join. */
+.retro-carried {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 80;
+  margin: 0;
+  pointer-events: none;
+  will-change: transform;
+  box-shadow: var(--tt-shadow-float), var(--tt-shadow-card-play);
+  color: var(--tt-card-ink);
+  font: var(--tt-t-ui) var(--tt-font-sans);
+  overflow-wrap: anywhere;
+}
+.retro-carried.retro-group { color: var(--tt-felt-ink); }
+.retro [data-lifted] { background: color-mix(in oklab, var(--tt-felt-deep) 60%, transparent); box-shadow: none; outline: 2px dashed var(--tt-felt-ink-soft); outline-offset: -2px; }
+.retro [data-lifted] > * { visibility: hidden; }
+.retro-paper[data-target] { outline: 3px solid var(--tt-signal); outline-offset: 2px; }
+/* Below the lane heads (4), which notes pass under. */
+.retro :is([data-landing], [data-passing]) { z-index: 3; }
+.retro [data-landing] { box-shadow: var(--tt-shadow-float), var(--tt-shadow-card-play); }
+.retro[data-dragging] .retro-quiet, .retro [data-landing] .retro-quiet { opacity: 0 !important; }
+/* Reduced motion shortens every transition in the app to 1ms, which would
+   paint a carried note's old place for a frame. The pieces themselves
+   never transition. */
+.retro-carried, .retro :is([data-card], [data-group]), html.reduce .retro :is([data-card], [data-group]) * { transition-property: none; }
+.retro-actions[data-over] { box-shadow: inset 0 0 0 2px var(--tt-ink); }
+
+/* The side column: trays of cards, so one item never runs into the next. A
+   dashed card is a suggestion, not yet an action. */
+.retro-aside { display: grid; align-content: start; gap: var(--tt-s4); min-width: 0; }
+.retro-panel { display: grid; gap: var(--tt-s3); padding: var(--tt-s4) var(--tt-s3) var(--tt-s3); background: var(--tt-sunken); border-radius: calc(var(--tt-r-card) + var(--tt-s2)); box-shadow: var(--tt-edge-card); }
+.retro-panel :is(h2, h3), .retro-foot-note { padding-inline: var(--tt-s1); }
+:is(.retro-actions > form, .retro-items > li, .retro-last li, .retro-top li) { padding: var(--tt-s3); background: var(--tt-raised); border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card); }
+:is(.retro-items, .retro-last ul, .retro-top ol) { display: grid; gap: var(--tt-s2); }
+.retro-panel form { display: grid; gap: var(--tt-s2); }
+.retro-foot-note { color: var(--tt-ink-soft); font: 500 var(--tt-t-small) var(--tt-font-sans); text-wrap: pretty; }
+.retro-last li { display: grid; gap: var(--tt-s1); }
+.retro-last li small { color: var(--tt-ink-soft); }
+.retro-last li [data-btn-group] { justify-self: start; margin-top: var(--tt-s1); }
+.retro-last li[data-settled] p { color: var(--tt-ink-soft); }
+.retro-actions form > .tt-input { width: 100%; }
+.retro-actions form .retro-row > .tt-input { flex-basis: 6rem; }
+.retro-chips { display: flex; flex-wrap: wrap; gap: var(--tt-s1); }
+.retro-panel .retro-chips li { display: flex; align-items: center; max-width: 100%; padding-left: 10px; border-radius: var(--tt-r-control); background: var(--tt-sunken); }
+.retro-chips span { overflow: hidden; max-width: 14rem; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; }
+[data-world="tabletop"] .retro-chips .tt-btn { width: 32px; height: 32px; }
+.retro-top { display: grid; gap: var(--tt-s2); }
+.retro-top li { display: flex; align-items: center; gap: var(--tt-s2); padding-block: var(--tt-s2); background: none; box-shadow: none; outline: 1px dashed var(--tt-line-strong); outline-offset: -1px; }
+[data-world="tabletop"] .retro-top .retro-act { background: var(--tt-raised); box-shadow: var(--tt-edge-card); }
+.retro-top li > span { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.retro-items > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--tt-s1) var(--tt-s2); align-items: start; padding-block: var(--tt-s1) var(--tt-s3); }
+.retro-items > li > label { display: flex; gap: 10px; padding-block: var(--tt-s2); cursor: pointer; }
+.retro-items > li > :not(label, button, [data-menu]) { grid-column: 1 / -1; margin-left: 28px; }
+.retro-items > li[data-done] > label > span { color: var(--tt-ink-mute); text-decoration: line-through; }
+.retro-items small { color: var(--tt-ink-soft); }
+.retro-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.retro-owned { display: flex; align-items: center; gap: var(--tt-s2); color: var(--tt-ink-soft); font: 500 var(--tt-t-small) var(--tt-font-sans); }
+[data-world="tabletop"] .retro-owner { flex: 1; height: 32px; padding-inline: 10px; }
+.retro-sources { min-width: 0; margin: 0; padding: var(--tt-s2) 0; border: 0; }
+.retro-sources legend { font-weight: 650; }
+.retro-sources > div { max-height: 240px; overflow-y: auto; margin-block: var(--tt-s2); }
+.retro-sources label { display: flex; gap: var(--tt-s2); padding-block: 6px; cursor: pointer; }
+
+/* Tools for what you have picked stay in reach, and never push the board. */
+.retro-dock { position: sticky; bottom: 0; z-index: 15; display: grid; gap: var(--tt-s2); padding: 0 var(--tt-s4) var(--tt-s4); pointer-events: none; }
+.retro-dock form.retro-row { display: flex; }
+.retro-dock > * { width: min(100%, 720px); margin-inline: auto; pointer-events: auto; background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); }
+
+@container retro (min-width: 1040px) {
+  [data-world="tabletop"] .retro-tabs { display: none; }
+  .retro-body { grid-template-columns: minmax(0, 1fr) clamp(280px, 28cqw, 340px); }
+  .retro-aside { position: sticky; top: calc(var(--retro-pinned, 0px) + var(--tt-s4)); align-self: start; max-height: calc(100dvh - var(--retro-pinned, 0px) - 96px); overflow-y: auto; }
+}
+@container retro (max-width: 1039.98px) {
+  .retro-body[data-show="board"] > .retro-aside, .retro-body[data-show="actions"] > .retro-felt { display: none; }
+  .retro-dock[data-show] > form { display: none; }
+  .retro-aside { width: min(100%, 720px); margin-inline: auto; }
+}
+@container retro (min-width: 700px) and (max-width: 900px) {
+  .retro-lanes { gap: var(--tt-s3); }
+  .retro-lane > header { padding-left: var(--tt-s2); }
+  .retro-lane > header > .tt-btn { padding-inline: 6px; }
+}
+@container retro (min-width: 700px) {
+  [data-world="tabletop"] .retro-tab-lane { display: none; }
+}
+/* One lane at a time. */
+@container retro (max-width: 699.98px) {
+  [data-world="tabletop"] .retro-tab-board { display: none; }
+  .retro-bar { padding-inline: var(--tt-s3); }
+  .retro-body { padding: var(--tt-s3); }
+  [data-world="tabletop"] .retro-felt { padding-inline: var(--tt-s4); }
+  .retro-lanes { display: block; }
+  .retro-lane:not([data-shown]) { display: none; }
+  [data-world="tabletop"] :is(.retro-tabs, .retro-stages) { display: flex; flex-wrap: nowrap; width: 100%; }
+  [data-world="tabletop"] :is(.retro-tabs, .retro-stages) > .tt-btn { flex: 1 1 auto; min-width: 0; padding-inline: 6px; font-size: .8125rem; white-space: nowrap; }
+  .retro-clock { order: -1; }
+  .retro-stages { order: -2; }
+  .retro-hint { flex-basis: 8rem; font-size: .8125rem; line-height: 1.125rem; }
+  .retro-names[data-tools] > span, .retro-status[data-lead] .retro-hint { display: none; }
+}
 @media (max-width: 760px) {
-  .retro-felt { grid-template-columns: minmax(0, 1fr); padding: var(--tt-s4); box-shadow: var(--tt-felt-rail-slim); }
-  .retro-lane { padding-bottom: var(--tt-s3); }
-  .retro :is(button, summary, select, label) { min-height: 44px; }
-  .retro :is(input:not([type="checkbox"]), textarea, select) { font-size: 1rem; }
+  [data-world="tabletop"] .retro :is(.retro-tool, .retro-pick, .retro-vote, .retro-act, .retro-stages > .tt-btn, .retro-tabs > .tt-btn, .retro-chips .tt-btn, .retro-owner, [data-btn-group] > button) { min-width: var(--tt-tap); height: var(--tt-tap); }
+  [data-world="tabletop"] .retro :is(.tt-input, textarea) { min-height: var(--tt-tap); font-size: 1rem; }
+  [data-world="tabletop"] .retro .retro-stages > li.tt-btn { min-height: 32px; height: 32px; }
+}
+@media (pointer: coarse) {
+  [data-world="tabletop"] .retro :is(.retro-tool, .retro-pick, .retro-vote, .retro-act) { min-width: var(--tt-tap); height: var(--tt-tap); }
+  [data-world="tabletop"] .retro :is(button.tt-btn, .tt-input) { min-height: var(--tt-tap); }
 }

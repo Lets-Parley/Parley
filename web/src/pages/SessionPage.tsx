@@ -285,6 +285,12 @@ function SessionRoom({ id }: { id: string }) {
     });
   };
 
+  const here = env.participants.filter((p) => env.presence.includes(p.userId));
+  const first = (p: Person) => safeDisplayName(p.name).split(/\s+/)[0];
+  // A shared first name shows in full, so two Carries are two people.
+  const seats = here.map((p) => (
+    <Seat key={p.userId} userId={p.userId} name={here.some((o) => o !== p && first(o) === first(p)) ? safeDisplayName(p.name) : first(p)} hue={p.avatarHue} icon={p.avatarIcon} me={p.userId === identity.id} facilitator={p.userId === env.facilitatorId} state={p.guest ? "guest" : undefined} size="md" />
+  ));
   return (
     <>
       <RoomHeaderContext.Provider value={{ slot: headerSlot, lead: invite, sound: canSetSounds ? { on: sounds.enabled, toggle: () => void sounds.toggle(), busy: sounds.saving, label: sounds.enabled ? "Mute notification sounds" : "Unmute notification sounds" } : undefined }}>
@@ -362,16 +368,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           setAnnounceOthers={guest ? undefined : setAnnounceOthers}
         >
         {!env.kindUnavailable && (retro || (!Room && pluginUI)) && <>
-          <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">
-            {(() => {
-              const here = env.participants.filter((p) => env.presence.includes(p.userId));
-              const first = (p: Person) => safeDisplayName(p.name).split(/\s+/)[0];
-              // A shared first name shows in full, so two Carries are two people.
-              return here.map((p) => (
-                <Seat key={p.userId} userId={p.userId} name={here.some((o) => o !== p && first(o) === first(p)) ? safeDisplayName(p.name) : first(p)} hue={p.avatarHue} icon={p.avatarIcon} me={p.userId === identity.id} facilitator={p.userId === env.facilitatorId} state={p.guest ? "guest" : undefined} size="md" />
-              ));
-            })()}
-          </Felt>
+          {!retro && <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">{seats}</Felt>}
           <TouchHint />
           {env.endedAt !== null && (
             <div className="mx-auto w-full max-w-2xl p-4">
@@ -384,7 +381,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               />
             </div>
           )}
-          {retro && isLive && <FacilitatorClaim env={env} isFacilitator={isFacilitator} guest={!!guest}
+          {retro && isLive && <FacilitatorClaim compact env={env} isFacilitator={isFacilitator} guest={!!guest}
             onClaim={() => chair(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`), "Could not take the chair. Try again.")} />}
         </>}
         {env.kindUnavailable ? (
@@ -415,6 +412,8 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               guest={!!guest}
               kickReason={session.kickReason}
               kicked={session.kicked}
+              seats={retro && seats}
+              catchUp={session.catchUp === env}
             />
           </Suspense>
         ) : pluginUI ? (

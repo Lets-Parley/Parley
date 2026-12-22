@@ -81,7 +81,7 @@ try {
   await composer(member).fill("Pairing");
   await composer(member).press("Enter");
   await note(guest, "Pairing").waitFor();
-  await note(guest, topic).getByText("Move note").press("Alt+ArrowRight");
+  await button(note(guest, topic), "Move note").press("Alt+ArrowRight");
   await note(lead.getByRole("region", { name: "To improve" }), topic).waitFor();
 
   await lead.getByText("Authors hidden").waitFor();
@@ -89,7 +89,10 @@ try {
   await button(lead, "Reveal authors").click();
   await button(lead, "Reveal to everyone").click();
   await note(member, topic).getByText("Gus").waitFor();
+  // The phone shows one lane at a time, and followed the note it moved.
+  await guest.getByRole("group", { name: "Show" }).getByRole("button", { name: "Went well" }).tap();
   await note(guest, "Pairing").getByText("Mo", { exact: true }).waitFor();
+  await guest.getByRole("group", { name: "Show" }).getByRole("button", { name: "To improve" }).tap();
   assert.match(await csv(lead), /'=release,false,Gus,/);
   await button(lead, "Hide authors").click();
   await member.getByText("Authors hidden").waitFor();
@@ -97,19 +100,21 @@ try {
 
   await button(lead, "3 · Vote").click();
   await button(note(member, topic), "Vote up").click();
-  await note(guest, topic).getByText("1 net").waitFor();
+  await button(note(guest, topic), "Vote up").getByText("1", { exact: true }).waitFor();
   await Promise.all([member.waitForEvent("websocket"), member.evaluate(() => window.disconnectRoom())]);
   await composer(member).waitFor();
   await button(note(guest, topic), "Vote up").tap();
-  await note(member, topic).getByText("2 net").waitFor();
+  await button(note(member, topic), "Vote up").getByText("2", { exact: true }).waitFor();
 
   const task = "Schedule pairing";
-  await note(lead, topic).getByText("More", { exact: true }).click();
-  await button(note(lead, topic), "Add action").click();
+  await button(note(lead, topic), "Note options").click();
+  await lead.getByRole("menuitem", { name: "Add action" }).click();
   await lead.getByLabel("Action item", { exact: true }).fill(task);
   await lead.getByLabel("Action owner").fill("Team");
   await button(lead, "Add action item").click();
+  await button(member, "Actions 1").click();
   await member.getByRole("checkbox", { name: task }).waitFor();
+  await member.getByRole("group", { name: "Show" }).getByRole("button", { name: "Board" }).click();
   await end(lead);
   await composer(member).waitFor({ state: "hidden" });
   assert.ok(await button(note(member, topic), "Vote up").isDisabled());
@@ -119,7 +124,7 @@ try {
   assert.match(hidden, /Schedule pairing,.*Team,open,c\d+/);
   await button(lead, "Reopen it").click();
   await composer(member).waitFor();
-  await note(member, topic).getByText("2 net").waitFor();
+  await button(note(member, topic), "Vote up").getByText("2", { exact: true }).waitFor();
   await end(lead);
 
   const next = await start(lead, space, "Next retro");

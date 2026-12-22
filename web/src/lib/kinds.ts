@@ -1,4 +1,4 @@
-import { lazy, type ComponentType } from "react";
+import { lazy, type ComponentType, type ReactNode } from "react";
 import type { Deck, Envelope, Me } from "./api";
 import type { ConnectionStatus } from "./socket";
 
@@ -28,6 +28,10 @@ export type RoomProps = {
   kickReason?: string;
   /** Somebody else was removed. Re-fired per removal, never per render. */
   kicked?: { userId: string; seq: number } | null;
+  /** The people here, for a room that seats them at its own table. */
+  seats?: ReactNode;
+  /** This is the first board after a reconnect: what it shows is not news. */
+  catchUp?: boolean;
 };
 
 /**
