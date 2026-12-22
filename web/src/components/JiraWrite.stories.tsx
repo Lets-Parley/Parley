@@ -85,7 +85,7 @@ export const OneStory: Story = {
     await expect(page.getAllByRole("button")).toHaveLength(1);
     await userEvent.click(page.getByRole("button", { name: "Write PLAT-412" }));
     await expect(await page.findByText("All written")).toBeTruthy();
-    await expect(page.queryAllByRole("button")).toHaveLength(0);
+    await expect(page.getByRole("button")).toHaveAccessibleName("Clear completed results");
   },
 };
 /** Jira busy for a lone story: one button to retry, not two. */
@@ -132,12 +132,12 @@ export const AllWritten: Story = {
     await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
     await userEvent.click(page.getByRole("button", { name: "Write all 2" }));
     await expect(await page.findByText("All written")).toBeTruthy();
-    await expect(page.queryAllByRole("button")).toHaveLength(0);
+    await expect(page.getByRole("button")).toHaveAccessibleName("Clear completed results");
   },
 };
 export const Replaced: Story = { parameters: { result: { outcome: "replaced", key: "PLAT-412" } }, play: outcome("Replaced") };
 export const Conflict: Story = {
-  parameters: { result: { outcome: "conflict", current: 5, key: "PLAT-412" } },
+  parameters: { result: { outcome: "conflict", current: 5, key: "PLAT-412", site: "cloud-1", field: "customfield_1" } },
   play: async (ctx) => {
     await outcome("Jira has 5")!(ctx as never);
     await expect(within(ctx.canvasElement).getByRole("button", { name: "Replace with 8" })).toBeTruthy();
@@ -146,7 +146,7 @@ export const Conflict: Story = {
 export const ConflictNarrow: Story = { ...Conflict, globals: phone };
 export const ConflictDark: Story = { ...Conflict, globals: dark };
 export const NeedsConfirm: Story = {
-  parameters: { result: { outcome: "needs_confirm", key: "PLAT-412", summary: "Rate-limit the join endpoint" } },
+  parameters: { result: { outcome: "needs_confirm", key: "PLAT-412", site: "cloud-1", field: "customfield_1", summary: "Rate-limit the join endpoint" } },
   play: async (ctx) => {
     await outcome("Rate-limit the join endpoint")!(ctx as never);
     await expect(within(ctx.canvasElement).getByText("Confirm")).toBeTruthy();
@@ -164,6 +164,19 @@ export const TryAgain: Story = {
   },
 };
 export const NotApplied: Story = { parameters: { result: { outcome: "not_applied", current: 3 } }, play: outcome("Jira kept 3") };
+export const AlreadyMatches: Story = {
+  parameters: { result: { outcome: "matched", key: "PLAT-412" } },
+  play: outcome("Already matches"),
+};
+export const Paused: Story = {
+  args: { paused: true },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(page.getByText("Write to Jira", { selector: "summary *" }));
+    await expect(page.getByText("Reconnecting…")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Write all 2" })).toHaveAttribute("aria-disabled", "true");
+  },
+};
 export const Later: Story = {
   parameters: { result: { outcome: "later", reason: "time" } },
   play: async (ctx) => {

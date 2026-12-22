@@ -25,6 +25,7 @@ import (
 )
 
 const jiraSite = "11111111-1111-4111-8111-111111111111"
+const jiraOtherSite = "22222222-2222-4222-8222-222222222222"
 
 // fieldListStatus, when set, is the status the fake answers /field with.
 var fieldListStatus atomic.Int32
@@ -48,13 +49,31 @@ func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 				`{"id":"customfield_10020","name":"Sprint","custom":true,"schema":{"type":"array"}},{"id":"summary","name":"Summary","custom":false,"schema":{"type":"string"}}]`)}, nil
 		}
 		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraSite+"/rest/api/3/search/jql") {
+			if strings.Contains(string(r.Body), "BUDGET-1") {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(70 * time.Millisecond):
+					return &plugin.FetchResponse{Status: 400}, nil
+				}
+			}
 			return fakeJiraSearch(r)
+		}
+		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraOtherSite+"/rest/api/3/search/jql") {
+			return &plugin.FetchResponse{Status: 200, Body: []byte(`{"issues":[{"key":"ABC-1","fields":{"summary":"Other site"}}]}`)}, nil
 		}
 		if key, ok := strings.CutPrefix(r.URL, "https://api.atlassian.com/ex/jira/"+jiraSite+"/rest/api/3/issue/"); ok && (r.Method == "PUT" || strings.Contains(key, "?fields=customfield_")) {
 			return fakeJiraField(r, strings.SplitN(key, "?", 2)[0])
 		}
 		if key, ok := strings.CutPrefix(r.URL, "https://api.atlassian.com/ex/jira/"+jiraSite+"/rest/api/3/issue/"); ok {
 			key = strings.TrimSuffix(key, "?fields=summary")
+			if key == "BUDGET-1" {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(70 * time.Millisecond):
+				}
+			}
 			if strings.HasPrefix(key, "SLOW") {
 				select {
 				case <-ctx.Done():
@@ -68,6 +87,7 @@ func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 			if strings.HasPrefix(key, "GONE") {
 				return &plugin.FetchResponse{Status: 404, Body: []byte("UPSTREAM-SECRET")}, nil
 			}
+			key = fakeJiraMovedKey(key)
 			body, _ := json.Marshal(map[string]any{"key": key, "fields": map[string]string{"summary": "Single " + key}})
 			return &plugin.FetchResponse{Status: 200, Body: body}, nil
 		}
@@ -335,10 +355,16 @@ func TestJiraRevokeDeletesAndRestoreDoesNotRevive(t *testing.T) {
 // a summary carrying a control character, and two JQL words by failing.
 func fakeJiraSearch(r plugin.FetchRequest) (*plugin.FetchResponse, error) {
 	var req struct {
-		JQL string `json:"jql"`
+		JQL  string `json:"jql"`
+		Next string `json:"nextPageToken"`
 	}
 	_ = json.Unmarshal(r.Body, &req)
 	switch req.JQL {
+	case "key in (PAGE-1,PAGE-2)":
+		if req.Next == "" {
+			return &plugin.FetchResponse{Status: 200, Body: []byte(`{"issues":[{"key":"PAGE-1","fields":{"summary":"First page"}}],"nextPageToken":"page-2"}`)}, nil
+		}
+		return &plugin.FetchResponse{Status: 200, Body: []byte(`{"issues":[{"key":"PAGE-2","fields":{"summary":"Second page"}}]}`)}, nil
 	case "rate":
 		return &plugin.FetchResponse{Status: 429, Headers: map[string]string{"retry-after": "7"}, Body: []byte("UPSTREAM-SECRET")}, nil
 	case "boom":
@@ -360,6 +386,7 @@ func fakeJiraSearch(r plugin.FetchRequest) (*plugin.FetchResponse, error) {
 		Fields map[string]string `json:"fields"`
 	}
 	var issues []issue
+	var next string
 	if inner, ok := strings.CutPrefix(req.JQL, "key in ("); ok {
 		for _, k := range strings.Split(strings.TrimSuffix(inner, ")"), ",") {
 			if sum, ok := summaries[k]; ok {
@@ -369,9 +396,10 @@ func fakeJiraSearch(r plugin.FetchRequest) (*plugin.FetchResponse, error) {
 			issues = append(issues, issue{k, map[string]string{"summary": "Fix\u0007 " + k + strings.Repeat("x", 250)}})
 		}
 	} else {
+		next = "page-2"
 		issues = []issue{{"ABC-1", map[string]string{"summary": "First"}}}
 	}
-	body, _ := json.Marshal(map[string]any{"issues": issues, "nextPageToken": "page-2"})
+	body, _ := json.Marshal(map[string]any{"issues": issues, "nextPageToken": next})
 	return &plugin.FetchResponse{Status: 200, Body: body}, nil
 }
 
@@ -400,6 +428,20 @@ func (e *jiraEnv) jiraRoom(t *testing.T) (ada, bob *http.Cookie, sessionID strin
 	return ada, bob, s["id"].(string)
 }
 
+func (e *jiraEnv) searchBinding(t *testing.T, sessionID string, user *http.Cookie) string {
+	t.Helper()
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+sessionID+"/jira/search", `{"jql":"project = ABC"}`, user)
+	binding, ok := body["siteBinding"].(string)
+	if resp.StatusCode != http.StatusOK || !ok || binding == "" || strings.Contains(binding, jiraSite) {
+		t.Fatalf("search binding: %d %v", resp.StatusCode, body)
+	}
+	return binding
+}
+
+func boundImport(body, binding string) string {
+	return strings.TrimSuffix(body, "}") + `,"siteBinding":"` + binding + `"}`
+}
+
 func TestJiraSearchAndImport(t *testing.T) {
 	e := newJiraEnv(t)
 	ada, bob, id := e.jiraRoom(t)
@@ -419,12 +461,13 @@ func TestJiraSearchAndImport(t *testing.T) {
 		t.Fatalf("malformed key: %d", resp.StatusCode)
 	}
 
+	binding := fmt.Sprint(body["siteBinding"])
 	// Duplicates collapse; a client-sent title is ignored for Jira's own.
-	resp, body = doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-1","ABC-1","AB_C-22"],"titles":["evil"],"title":"evil"}`, ada)
+	resp, body = doJSON(t, e.srv, "POST", base+"import", boundImport(`{"keys":["ABC-1","ABC-1","AB_C-22"],"titles":["evil"],"title":"evil"}`, binding), ada)
 	if resp.StatusCode != http.StatusOK || body["imported"] != float64(2) {
 		t.Fatalf("import: %d %v", resp.StatusCode, body)
 	}
-	resp, body = doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-1"]}`, ada)
+	resp, body = doJSON(t, e.srv, "POST", base+"import", boundImport(`{"keys":["ABC-1"]}`, binding), ada)
 	if resp.StatusCode != http.StatusOK || body["imported"] != float64(0) || len(body["skipped"].([]any)) != 1 {
 		t.Fatalf("re-import: %d %v", resp.StatusCode, body)
 	}
@@ -465,14 +508,82 @@ func TestJiraSearchAndImport(t *testing.T) {
 	}
 }
 
+func TestJiraImportRefusesChangedSite(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.jiraRoom(t)
+	base := "/api/sessions/" + id + "/jira/"
+	sitePath := "/api/orgs/" + store.DefaultOrgSlug + "/jira/connection/site"
+
+	resp, search := doJSON(t, e.srv, "POST", base+"search", `{"jql":"project = ABC"}`, ada)
+	if resp.StatusCode != http.StatusOK || fmt.Sprint(search["issues"]) != "[map[key:ABC-1 summary:First]]" {
+		t.Fatalf("initial search: %d %v", resp.StatusCode, search)
+	}
+	if _, err := e.pool.Exec(context.Background(), `update jira_user_connections set sites = sites || $1::jsonb where cloud_id = $2`,
+		`[{"id":"`+jiraOtherSite+`","name":"Other","url":"https://other.atlassian.net"}]`, jiraSite); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := doJSON(t, e.srv, "PUT", sitePath, `{"cloudId":"`+jiraOtherSite+`"}`, ada); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("choose other site: %d %v", resp.StatusCode, body)
+	}
+	request := `{"keys":["ABC-1"],"siteBinding":"` + fmt.Sprint(search["siteBinding"]) + `"}`
+	before := *e.calls
+	resp, body := doJSON(t, e.srv, "POST", base+"import", request, ada)
+	if resp.StatusCode != http.StatusConflict || body["siteChanged"] != true || *e.calls != before {
+		t.Fatalf("stale selection: %d %v, %d upstream calls", resp.StatusCode, body, *e.calls-before)
+	}
+	if resp, _ := doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-1"]}`, ada); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unbound selection: %d", resp.StatusCode)
+	}
+	resp, body = doJSON(t, e.srv, "POST", base+"search", `{"jql":"project = ABC","nextPageToken":"page-2","siteBinding":"`+fmt.Sprint(search["siteBinding"])+`"}`, ada)
+	if resp.StatusCode != http.StatusConflict || body["siteChanged"] != true || *e.calls != before {
+		t.Fatalf("stale pagination: %d %v, %d upstream calls", resp.StatusCode, body, *e.calls-before)
+	}
+	resp, search = doJSON(t, e.srv, "POST", base+"search", `{"jql":"project = ABC"}`, ada)
+	if resp.StatusCode != http.StatusOK || fmt.Sprint(search["issues"]) != "[map[key:ABC-1 summary:Other site]]" {
+		t.Fatalf("new search: %d %v", resp.StatusCode, search)
+	}
+	request = `{"keys":["ABC-1"],"siteBinding":"` + fmt.Sprint(search["siteBinding"]) + `"}`
+	resp, body = doJSON(t, e.srv, "POST", base+"import", request, ada)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(1) {
+		t.Fatalf("new selection: %d %v", resp.StatusCode, body)
+	}
+	var title string
+	if err := e.pool.QueryRow(context.Background(), "select title from stories where session_id = $1", id).Scan(&title); err != nil || title != "Other site" {
+		t.Fatalf("imported title %q: %v", title, err)
+	}
+}
+
+func TestJiraKeyLookupContinuesShortPage(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.jiraRoom(t)
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/search", `{"keys":["PAGE-1","PAGE-2"]}`, ada)
+	if resp.StatusCode != http.StatusOK || fmt.Sprint(body["missing"]) != "[]" || len(body["issues"].([]any)) != 2 {
+		t.Fatalf("paginated lookup: %d %v", resp.StatusCode, body)
+	}
+}
+
+func TestJiraKeyLookupSharesDeadlineWithFallback(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.jiraRoom(t)
+	old := jira.FetchDeadline
+	jira.FetchDeadline = 120 * time.Millisecond
+	t.Cleanup(func() { jira.FetchDeadline = old })
+
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/search", `{"keys":["BUDGET-1"]}`, ada)
+	if resp.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("bulk and fallback exceeded the deadline: %d %v", resp.StatusCode, body)
+	}
+}
+
 func TestJiraImportLimitIsAllOrNothing(t *testing.T) {
 	e := newJiraEnv(t)
 	ada, _, id := e.jiraRoom(t)
+	binding := e.searchBinding(t, id, ada)
 	if _, err := e.pool.Exec(context.Background(), `insert into stories (session_id, title, position)
 		select $1, 'filler', g from generate_series(1, $2) g`, id, Limits{}.withDefaults().StoriesPerSession-1); err != nil {
 		t.Fatal(err)
 	}
-	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import", `{"keys":["ABC-1","ABC-2"]}`, ada)
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import", boundImport(`{"keys":["ABC-1","ABC-2"]}`, binding), ada)
 	if resp.StatusCode != http.StatusConflict || body["fit"] != float64(1) {
 		t.Fatalf("over the limit: %d %v", resp.StatusCode, body)
 	}
@@ -530,6 +641,7 @@ func TestJiraRoomOrgKindAndSite(t *testing.T) {
 func TestJiraImportMissingKeysTitlesAndCase(t *testing.T) {
 	e := newJiraEnv(t)
 	ada, _, id := e.jiraRoom(t)
+	binding := e.searchBinding(t, id, ada)
 	ctx := context.Background()
 	base := "/api/sessions/" + id + "/jira/"
 
@@ -540,11 +652,11 @@ func TestJiraImportMissingKeysTitlesAndCase(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, "insert into stories (session_id, title, ref, position) values ($1, 'manual', 'abc-9', 1)", id); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-3","GONE-1","ABC-9"]}`, ada)
+	resp, body = doJSON(t, e.srv, "POST", base+"import", boundImport(`{"keys":["ABC-3","GONE-1","ABC-9"]}`, binding), ada)
 	if resp.StatusCode != http.StatusOK || body["imported"] != float64(1) || fmt.Sprint(body["missing"]) != "[GONE-1]" || fmt.Sprint(body["skipped"]) != "[ABC-9]" {
 		t.Fatalf("import with a missing key: %d %v", resp.StatusCode, body)
 	}
-	resp, body = doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-7","ABC-8"]}`, ada)
+	resp, body = doJSON(t, e.srv, "POST", base+"import", boundImport(`{"keys":["ABC-7","ABC-8"]}`, binding), ada)
 	if resp.StatusCode != http.StatusOK || body["imported"] != float64(2) {
 		t.Fatalf("import: %d %v", resp.StatusCode, body)
 	}
@@ -556,27 +668,42 @@ func TestJiraImportMissingKeysTitlesAndCase(t *testing.T) {
 	}
 }
 
+func TestJiraFallbackImportsMovedKeyOnce(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.writeRoom(t)
+	fakeJira.Lock()
+	fakeJira.moved["OLD-1"] = "NEW-1"
+	fakeJira.Unlock()
+	binding := e.searchBinding(t, id, ada)
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import",
+		boundImport(`{"keys":["OLD-1","NEW-1","GONE-1"]}`, binding), ada)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(1) || fmt.Sprint(body["missing"]) != "[GONE-1]" {
+		t.Fatalf("expected one canonical issue and only GONE-1 missing, got %d %v", resp.StatusCode, body)
+	}
+}
+
 // A single unknown key is reported missing, not refused; a site-wide 403 in
 // the fallback is an access change, not every key missing; and a fallback
 // that outlives its deadline imports nothing.
 func TestJiraFetchFallbackEdges(t *testing.T) {
 	e := newJiraEnv(t)
 	ada, _, id := e.jiraRoom(t)
+	binding := e.searchBinding(t, id, ada)
 	base := "/api/sessions/" + id + "/jira/"
 	for _, path := range []string{"search", "import"} {
-		resp, body := doJSON(t, e.srv, "POST", base+path, `{"keys":["GONE-1"]}`, ada)
+		resp, body := doJSON(t, e.srv, "POST", base+path, boundImport(`{"keys":["GONE-1"]}`, binding), ada)
 		if resp.StatusCode != http.StatusOK || fmt.Sprint(body["missing"]) != "[GONE-1]" {
 			t.Errorf("%s one unknown key: %d %v", path, resp.StatusCode, body)
 		}
 	}
-	resp, body := doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-1","DENY-1"]}`, ada)
+	resp, body := doJSON(t, e.srv, "POST", base+"import", boundImport(`{"keys":["ABC-1","DENY-1"]}`, binding), ada)
 	if resp.StatusCode != http.StatusConflict || body["accessChanged"] != true {
 		t.Errorf("403 in the fallback: %d %v", resp.StatusCode, body)
 	}
 	old := jira.FetchDeadline
 	jira.FetchDeadline = 50 * time.Millisecond
 	t.Cleanup(func() { jira.FetchDeadline = old })
-	if resp, _ := doJSON(t, e.srv, "POST", base+"import", `{"keys":["ABC-1","SLOW-1"]}`, ada); resp.StatusCode != http.StatusGatewayTimeout {
+	if resp, _ := doJSON(t, e.srv, "POST", base+"import", boundImport(`{"keys":["ABC-1","SLOW-1"]}`, binding), ada); resp.StatusCode != http.StatusGatewayTimeout {
 		t.Errorf("slow fallback: %d", resp.StatusCode)
 	}
 	var n int
@@ -591,8 +718,9 @@ func TestJiraFetchFallbackEdges(t *testing.T) {
 func TestJiraSkipOnlyImportDoesNotBroadcast(t *testing.T) {
 	e := newJiraEnv(t)
 	ada, _, id := e.jiraRoom(t)
+	binding := e.searchBinding(t, id, ada)
 	path := "/api/sessions/" + id + "/jira/import"
-	if resp, _ := doJSON(t, e.srv, "POST", path, `{"keys":["ABC-1"]}`, ada); resp.StatusCode != http.StatusOK {
+	if resp, _ := doJSON(t, e.srv, "POST", path, boundImport(`{"keys":["ABC-1"]}`, binding), ada); resp.StatusCode != http.StatusOK {
 		t.Fatalf("first import: %d", resp.StatusCode)
 	}
 	// Every broadcast also notifies the other replicas; listen for that.
@@ -617,7 +745,7 @@ func TestJiraSkipOnlyImportDoesNotBroadcast(t *testing.T) {
 			}
 		}
 	}
-	resp, body := doJSON(t, e.srv, "POST", path, `{"keys":["ABC-1"]}`, ada)
+	resp, body := doJSON(t, e.srv, "POST", path, boundImport(`{"keys":["ABC-1"]}`, binding), ada)
 	if resp.StatusCode != http.StatusOK || body["imported"] != float64(0) || fmt.Sprint(body["skipped"]) != "[ABC-1]" {
 		t.Fatalf("skip-only import: %d %v", resp.StatusCode, body)
 	}
@@ -625,7 +753,7 @@ func TestJiraSkipOnlyImportDoesNotBroadcast(t *testing.T) {
 		t.Fatal("a skip-only import broadcast")
 	}
 	// The control: a real import is heard.
-	if resp, _ := doJSON(t, e.srv, "POST", path, `{"keys":["ABC-2"]}`, ada); resp.StatusCode != http.StatusOK || !heard() {
+	if resp, _ := doJSON(t, e.srv, "POST", path, boundImport(`{"keys":["ABC-2"]}`, binding), ada); resp.StatusCode != http.StatusOK || !heard() {
 		t.Fatalf("a real import was not heard: %d", resp.StatusCode)
 	}
 }

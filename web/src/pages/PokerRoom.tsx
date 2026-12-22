@@ -202,6 +202,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     wasLive.current = status === "live";
   }, [status]);
   const reconnectingId = useId();
+  const tableAddReasonId = useId();
   const [confirmReset, setConfirmReset] = useState(false);
   const [dealReview, setDealReview] = useState<{story: Story; round: number | undefined; currentId: string | null} | null>(null);
   const [estimateEditor, setEstimateEditor] = useState<Story | null>(null);
@@ -820,6 +821,26 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Reconnecting, no verdict control can act, so none wears the edge, as Next story does (#1265).
   const verdictLeads = lead === "verdict" && status === "live";
   const leadClass = (on: boolean) => (on ? buttonLead : buttonQuiet);
+  const tableAddLeads = lead === "deal" && status === "live";
+  const tableAdd = (
+    <>
+      <button
+        type="button"
+        data-lead={tableAddLeads || undefined}
+        className={leadClass(tableAddLeads)}
+        aria-disabled={status !== "live" || undefined}
+        aria-describedby={status !== "live" ? tableAddReasonId : undefined}
+        onClick={() => {
+          if (status !== "live") return;
+          if (phone && fan) setPane("queue");
+          setComposingStory(true);
+        }}
+      >
+        Add a story
+      </button>
+      <span id={tableAddReasonId} aria-live="polite" className="text-[13px] font-semibold text-(color:--tt-ink-mute) empty:hidden">{status !== "live" ? "Reconnecting…" : ""}</span>
+    </>
+  );
   // One line, the ticket first: a long title in the loudest element wrapped to two.
   const nextStoryLabel = nextStory && (nextStory.ref && nextStory.title ? `${nextStory.ref} · ${nextStory.title}` : storyName(nextStory));
   const nextStoryButton = nextStory && (
@@ -1484,6 +1505,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             stories={planningStories}
             guest={guest}
             isFacilitator={isFacilitator}
+            paused={status !== "live"}
             announce={justEnded}
             enter={exit !== "none"}
             ready={!exiting}
@@ -1516,9 +1538,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <section aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">{queueDealIds(queue, st.currentStoryId).length > 0 ? "More to deal in the queue" : "Nothing left to deal"}</p>
-              <button data-lead="" className={buttonLead} onClick={() => { setPane("queue"); setComposingStory(true); }}>
-                Add a story
-              </button>
+              {tableAdd}
             </div>
           </section>
         )}
@@ -1558,11 +1578,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               }
               actions={
                 // A phone Table with no Deal to draw leads with Add a story too (#1270).
-                isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? (
-                  <button data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
-                    Add a story
-                  </button>
-                ) : undefined
+                isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? tableAdd : undefined
               }
             />
           </>

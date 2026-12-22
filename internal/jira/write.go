@@ -14,6 +14,7 @@ import (
 )
 
 var (
+	ErrWriteChanged = errors.New("jira write no longer authorized")
 	// ErrFieldRejected is Jira's 400 to a field read or write: the field is
 	// not on the issue's screen, or not a number.
 	ErrFieldRejected = errors.New("jira refused the field")
@@ -38,10 +39,31 @@ type Field struct {
 	Name string `json:"name"`
 }
 
+// ResolveWriteIssue reads the issue Jira currently names for a legacy ref.
+func (s *Store) ResolveWriteIssue(ctx context.Context, orgID, userID, cloudID, ref string) (Issue, error) {
+	if !ValidCloudID(cloudID) || !KeyRE.MatchString(ref) {
+		return Issue{}, ErrBadWrite
+	}
+	raw, err := s.jira(ctx, orgID, userID, cloudID, http.MethodGet, "/rest/api/3/issue/"+ref+"?fields=summary", nil, nil)
+	if err != nil {
+		return Issue{}, err
+	}
+	var out struct {
+		Key    string `json:"key"`
+		Fields struct {
+			Summary string `json:"summary"`
+		} `json:"fields"`
+	}
+	if json.Unmarshal(raw, &out) != nil {
+		return Issue{}, fmt.Errorf("%w: unreadable issue answer", ErrUpstream)
+	}
+	return Issue{Key: out.Key, Summary: out.Fields.Summary, CloudID: cloudID}, nil
+}
+
 // WriteNumber sets one number field on one issue as the person, on the site
 // their connection has chosen. It sends only PUT /rest/api/3/issue/{key}
 // with {"fields":{"<field>":<v>}}; nothing here takes a method or a path.
-func (s *Store) WriteNumber(ctx context.Context, orgID, userID, cloudID, issueKey, fieldID string, v float64) error {
+func (s *Store) WriteNumber(ctx context.Context, orgID, userID, cloudID, issueKey, fieldID string, v float64, beforePut func() bool) error {
 	if !ValidCloudID(cloudID) || !writeKeyRE.MatchString(issueKey) || !fieldRE.MatchString(fieldID) || math.IsNaN(v) || math.IsInf(v, 0) {
 		return ErrBadWrite
 	}
@@ -49,7 +71,7 @@ func (s *Store) WriteNumber(ctx context.Context, orgID, userID, cloudID, issueKe
 	if err != nil {
 		return ErrBadWrite
 	}
-	_, err = s.jira(ctx, orgID, userID, cloudID, http.MethodPut, "/rest/api/3/issue/"+issueKey, body)
+	_, err = s.jira(ctx, orgID, userID, cloudID, http.MethodPut, "/rest/api/3/issue/"+issueKey, body, beforePut)
 	return err
 }
 
@@ -58,7 +80,7 @@ func (s *Store) ReadNumber(ctx context.Context, orgID, userID, cloudID, issueKey
 	if !ValidCloudID(cloudID) || !writeKeyRE.MatchString(issueKey) || !fieldRE.MatchString(fieldID) {
 		return nil, ErrBadWrite
 	}
-	raw, err := s.jira(ctx, orgID, userID, cloudID, http.MethodGet, "/rest/api/3/issue/"+issueKey+"?fields="+fieldID, nil)
+	raw, err := s.jira(ctx, orgID, userID, cloudID, http.MethodGet, "/rest/api/3/issue/"+issueKey+"?fields="+fieldID, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +98,7 @@ func (s *Store) NumberFields(ctx context.Context, orgID, userID, cloudID string)
 	if !ValidCloudID(cloudID) {
 		return nil, ErrUnknownSite
 	}
-	raw, err := s.jira(ctx, orgID, userID, cloudID, http.MethodGet, "/rest/api/3/field", nil)
+	raw, err := s.jira(ctx, orgID, userID, cloudID, http.MethodGet, "/rest/api/3/field", nil, nil)
 	if errors.Is(err, ErrIssueNotFound) {
 		return nil, ErrAccessChanged // no issue here: the site itself is gone from view
 	}
@@ -105,7 +127,7 @@ func (s *Store) NumberFields(ctx context.Context, orgID, userID, cloudID string)
 // jira sends one request to cloudID, which must be the connection's chosen
 // site. Callers pass literal methods and paths built from validated input.
 // A 401 forces one refresh and one retry. Bodies never leave here on failure.
-func (s *Store) jira(ctx context.Context, orgID, userID, cloudID, method, path string, body []byte) ([]byte, error) {
+func (s *Store) jira(ctx context.Context, orgID, userID, cloudID, method, path string, body []byte, beforePut func() bool) ([]byte, error) {
 	token, chosen, err := s.token(ctx, orgID, userID)
 	if err != nil {
 		return nil, err
@@ -117,6 +139,10 @@ func (s *Store) jira(ctx context.Context, orgID, userID, cloudID, method, path s
 		headers := map[string]string{"Authorization": "Bearer " + token, "Accept": "application/json"}
 		if body != nil {
 			headers["Content-Type"] = "application/json"
+		}
+		// Refresh can outlive the caller's authority or change the destination.
+		if method == http.MethodPut && (beforePut == nil || !beforePut()) {
+			return nil, ErrWriteChanged
 		}
 		resp, err := s.fetch(ctx, plugin.FetchRequest{Method: method, URL: "https://api.atlassian.com/ex/jira/" + cloudID + path,
 			Headers: headers, Body: body, NoRedirect: true})

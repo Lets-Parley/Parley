@@ -68,16 +68,14 @@ Export lands first and on its own — it is half the work and most of the trust.
 
 ### The estimate lands on the ticket
 
-A poker story can carry a Jira issue key, and the agreed estimate writes to the
-story point field when it is saved. That is the whole of the first slice.
+Facilitators can import Jira issues and write saved estimates to a number
+field using their own connection. Saving in Parley and writing to Jira are
+separate actions. The next step is to make conflicts and retries clear, even
+when a batch stops halfway through.
 
-The wide version — importing a board, syncing status, filing issues from the
-room — is what the tools in this space already shipped, and it is also what
-their users still complain about. Breadth is not the gap. One write path that
-always works is. The same job for GitHub does not start until this one is
-boring.
+GitHub publication already creates issues from approved splits. Updating
+existing GitHub issues is a separate proposal.
 
-- Status: Backlog
 - Tracking: [#391](https://github.com/lets-parley/parley/issues/391), under [#378](https://github.com/lets-parley/parley/issues/378)
 
 ## Later
@@ -158,8 +156,8 @@ Ideas under consideration, not committed to.
 - Retro synthesis and meeting recaps, with a bring-your-own model endpoint;
   document whether it is local or external, what leaves, and provider data use
 - The rest of two-way issue sync — importing a board, syncing status, filing
-  from the room — beyond the write-back now under Next
-  ([#378](https://github.com/lets-parley/parley/issues/378)); the same job for GitHub, once Jira works
+  from the room — beyond manual write-back
+  ([#378](https://github.com/lets-parley/parley/issues/378)); two-way GitHub issue sync
   ([#383](https://github.com/lets-parley/parley/issues/383)); Linear to follow
 - Replaying how a board or a ceremony actually evolved
 - Spaces a creator can open to anyone, no sign-in required, on an instance

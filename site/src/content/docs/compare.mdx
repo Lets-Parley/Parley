@@ -60,10 +60,9 @@ feature.
   whoever opens it to one room, up to 25 redemptions, for 24 hours, never as
   facilitator.
 - **Integrations:** a [Jira Cloud connection](/operations/jira/) (OIDC
-  mode only) that lets a facilitator import issues into a poker room's queue;
-  it only reads Jira, and nothing is written back. One signed standup webhook
-  per space, and CSV export of a session. Nothing else is pushed to another
-  service; see [Known limitations](/known-limitations/).
+  mode only) lets facilitators import issues and separately authorize writing
+  saved estimates. Parley also supports a signed standup webhook per space
+  and CSV export of a session. See [Known limitations](/known-limitations/).
 - **Deployment:** one Go binary with the frontend embedded, plus Postgres. No
   hosted service.
 - **Google Meet:** an [add-on](/operations/google-meet/) the operator deploys
@@ -89,7 +88,7 @@ retrospectives can be shared as PDF or Markdown. It states that "you won't find
 AI-driven features in the product".
 
 **Where Thunderdome is ahead:** story mapping, import from more trackers (GitHub, GitLab, Linear and Forgejo
-as well as Jira), writing points back, more sign-in options than
+as well as Jira), writing points to Linear, more sign-in options than
 Parley, and a hosted option if you do not want to run anything.
 
 ## Parabol

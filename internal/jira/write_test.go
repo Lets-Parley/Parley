@@ -128,7 +128,7 @@ func TestReconsentKeepsChosenSite(t *testing.T) {
 	if _, _, scopes, cloudID := grant(t, s, orgID, userID); cloudID == nil || *cloudID != site2 || !WriteCapable(scopes) {
 		t.Fatalf("after upgrade: cloud %v scopes %v", cloudID, scopes)
 	}
-	if _, _, err := s.Search(ctx, orgID, userID, "project = X", ""); err != nil {
+	if _, _, _, err := s.Search(ctx, orgID, userID, "project = X", "", ""); err != nil {
 		t.Fatalf("import after upgrade: %v", err)
 	}
 	// The chosen site gone from the new grant: back to choosing.
@@ -142,6 +142,8 @@ func TestReconsentKeepsChosenSite(t *testing.T) {
 	}
 }
 
+func allowTestWrite() bool { return true }
+
 // WriteNumber's only request: PUT one issue with one field.
 func TestWriteNumberWire(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
@@ -154,7 +156,7 @@ func TestWriteNumberWire(t *testing.T) {
 		got = append(got, r)
 		w.WriteHeader(http.StatusNoContent)
 	}
-	if err := s.WriteNumber(ctx, orgID, userID, site1, "AB-12", "customfield_10016", 5.5); err != nil {
+	if err := s.WriteNumber(ctx, orgID, userID, site1, "AB-12", "customfield_10016", 5.5, allowTestWrite); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].Method != http.MethodPut || !got[0].NoRedirect ||
@@ -165,7 +167,7 @@ func TestWriteNumberWire(t *testing.T) {
 	}
 	// The signature carries no method or path: every string is data.
 	ft := reflect.TypeOf(s.WriteNumber)
-	want := []reflect.Type{reflect.TypeFor[context.Context](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[float64]()}
+	want := []reflect.Type{reflect.TypeFor[context.Context](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[float64](), reflect.TypeFor[func() bool]()}
 	if ft.NumIn() != len(want) {
 		t.Fatalf("WriteNumber takes %d args", ft.NumIn())
 	}
@@ -198,7 +200,7 @@ func TestWriteNumberRefusesBadInput(t *testing.T) {
 		{site2, "AB-1", "customfield_1", 1},
 		{"../x", "AB-1", "customfield_1", 1},
 	} {
-		if err := s.WriteNumber(ctx, orgID, userID, c.cloud, c.key, c.field, c.v); err == nil {
+		if err := s.WriteNumber(ctx, orgID, userID, c.cloud, c.key, c.field, c.v, allowTestWrite); err == nil {
 			t.Errorf("%+v accepted", c)
 		}
 		if math.IsNaN(c.v) || math.IsInf(c.v, 0) {
@@ -208,7 +210,7 @@ func TestWriteNumberRefusesBadInput(t *testing.T) {
 			t.Errorf("read %+v accepted", c)
 		}
 	}
-	if err := s.WriteNumber(ctx, orgID, userID, site2, "AB-1", "customfield_1", 1); !errors.Is(err, ErrUnknownSite) {
+	if err := s.WriteNumber(ctx, orgID, userID, site2, "AB-1", "customfield_1", 1, allowTestWrite); !errors.Is(err, ErrUnknownSite) {
 		t.Errorf("foreign site: %v", err)
 	}
 	for _, r := range fake.Requests[n:] {
@@ -235,7 +237,7 @@ func TestWriteNumberRefreshesOnce(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
-	if err := s.WriteNumber(ctx, orgID, userID, site1, "AB-1", "customfield_1", 3); err != nil {
+	if err := s.WriteNumber(ctx, orgID, userID, site1, "AB-1", "customfield_1", 3, allowTestWrite); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(auths, []string{"Bearer access-1", "Bearer access-2"}) {
@@ -246,7 +248,7 @@ func TestWriteNumberRefreshesOnce(t *testing.T) {
 		auths = append(auths, r.Headers["Authorization"])
 		w.WriteHeader(http.StatusUnauthorized)
 	}
-	if err := s.WriteNumber(ctx, orgID, userID, site1, "AB-1", "customfield_1", 3); !errors.Is(err, ErrUnauthorized) {
+	if err := s.WriteNumber(ctx, orgID, userID, site1, "AB-1", "customfield_1", 3, allowTestWrite); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(auths) != 2 {
@@ -268,7 +270,7 @@ func TestWriteNumberStatuses(t *testing.T) {
 			w.WriteHeader(status)
 			_, _ = w.WriteString(`{"errorMessages":["secret body"]}`)
 		}
-		err := s.WriteNumber(ctx, orgID, userID, site1, "AB-1", "customfield_1", 1)
+		err := s.WriteNumber(ctx, orgID, userID, site1, "AB-1", "customfield_1", 1, allowTestWrite)
 		if !errors.Is(err, want) {
 			t.Errorf("%d: %v", status, err)
 		}
@@ -281,7 +283,7 @@ func TestWriteNumberStatuses(t *testing.T) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}
 	var rl *RateLimitedError
-	if err := s.WriteNumber(ctx, orgID, userID, site1, "AB-1", "customfield_1", 1); !errors.As(err, &rl) || rl.Seconds != 17 {
+	if err := s.WriteNumber(ctx, orgID, userID, site1, "AB-1", "customfield_1", 1, allowTestWrite); !errors.As(err, &rl) || rl.Seconds != 17 {
 		t.Fatalf("429: %v %+v", err, rl)
 	}
 }
@@ -348,7 +350,7 @@ func TestMalformedCloudIDSendsNothing(t *testing.T) {
 	expire(t, s, orgID, userID)
 	n := len(fake.Requests)
 	for _, bad := range []string{"../x", "a/b", ""} {
-		if err := s.WriteNumber(ctx, orgID, userID, bad, "AB-1", "customfield_1", 1); !errors.Is(err, ErrBadWrite) {
+		if err := s.WriteNumber(ctx, orgID, userID, bad, "AB-1", "customfield_1", 1, allowTestWrite); !errors.Is(err, ErrBadWrite) {
 			t.Errorf("write %q: %v", bad, err)
 		}
 		if _, err := s.ReadNumber(ctx, orgID, userID, bad, "AB-1", "customfield_1"); !errors.Is(err, ErrBadWrite) {
