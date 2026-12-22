@@ -18,7 +18,7 @@ import { isFullAccount } from "../lib/links";
 import { openSessionLapsed } from "../lib/sessionMemory";
 import { AppShell, Logo } from "../components/AppShell";
 import { PluginChrome } from "../components/PluginChrome";
-import { KindChip } from "../components/KindChip";
+import { KindChip, KindImage } from "../components/KindChip";
 import { Avatar } from "../components/Avatar";
 import { listNames, safeDisplayName } from "../lib/displayName";
 import { Kudos, type ThankRequest } from "../components/Kudos";
@@ -592,6 +592,7 @@ export function SpacePage() {
       // has is who the server says is sitting in a live session right now.
       presence={(sp.members ?? []).filter((m) => m.at).map((m) => m.userId)}
       sessions={all}
+      kindOptions={sp.kindOptions}
       canManage={canManage}
       navExtra={<PluginChrome slot="nav" orgSlug={org} />}
       onThank={(userId) => setThank({ userId })}
@@ -777,7 +778,7 @@ function OpenRoomMenu({ s, onManage }: { s: SessionSummary; onManage?: (s: Sessi
 }
 
 function KindGlyph({ s }: { s: SessionSummary }) {
-  return <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />;
+  return <KindImage kind={s.kind}><TtIcon name={KIND_ICON[s.kind] ?? "catalog"} /></KindImage>;
 }
 
 /**
@@ -998,7 +999,7 @@ function History({
           <div role="group" aria-label="Kind" data-btn-group="">
             {[["", "All"] as [string, string], ...kinds].map(([id, label]) => (
               <button key={id} type="button" className="tt-btn" aria-pressed={kind === id} onClick={() => setKind(id)}>
-                {label}
+                <KindImage kind={id} size={16} />{label}
               </button>
             ))}
           </div>

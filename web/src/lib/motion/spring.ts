@@ -19,7 +19,18 @@ export type SpringSpec = {
   minFrames?: number;
   /** Whether the frame that met the thresholds is kept before the final 0. */
   keepSettled: boolean;
+  /** Speed limit toward rest: velocity is clamped to at most this after each step. */
+  maxVelocity?: number;
 };
+
+/**
+ * The one physics integrator: a semi-implicit Euler step of x'' = `accel`
+ * over `dt` seconds. Velocity first, then position on the new velocity.
+ */
+export function eulerStep(x: number, v: number, accel: number, dt: number): [number, number] {
+  const nv = v + accel * dt;
+  return [x + nv * dt, nv];
+}
 
 export function sampleSpring(s: SpringSpec): number[] {
   const step = s.dt / s.substeps;
@@ -28,7 +39,7 @@ export function sampleSpring(s: SpringSpec): number[] {
   let v = s.velocity;
   for (let frame = 1; frame <= s.cap; frame += 1) {
     for (let k = 0; k < s.substeps; k += 1) {
-      v += (-s.stiffness * x - s.damping * v) * step;
+      v = Math.min(s.maxVelocity ?? Infinity, v + (-s.stiffness * x - s.damping * v) * step);
       x += v * step;
     }
     const settled = frame > (s.minFrames ?? 0) && Math.abs(x) < s.eps.x && Math.abs(v) < s.eps.v;

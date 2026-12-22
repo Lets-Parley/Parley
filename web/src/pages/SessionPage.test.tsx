@@ -679,7 +679,7 @@ describe("SessionPage wiring", () => {
     expect(frame.getAttribute("src")).toBe("/plugin-ui/retro/1.0.0?slot=room");
     expect(frame.className.split(/\s+/)).not.toContain("h-64");
     expect(frame.className.split(/\s+/)).toContain("h-full");
-    expect(screen.getByLabelText(/retro room/i).className).toContain("h-[calc(100dvh-3.5rem)]");
+    expect(screen.getByLabelText(/retro room/i).dataset.pluginSlot).toBe("room");
     expect(screen.queryByText(/doesn't know how to open/i)).toBeNull();
     expect(screen.queryByTestId("kind-unavailable")).toBeNull();
 
@@ -1251,6 +1251,7 @@ describe("SessionPage phone actions", () => {
     mockSpaceExtra = { protected: true, passcode: "TEAM49" };
     renderApp(routed, { route: "/session/sess-1" });
     const invite = await screen.findByRole("button", { name: "Invite" });
+    expect(invite.classList.contains("tt-room-invite")).toBe(true);
     expect(screen.queryByRole("button", { name: "More room actions" })).toBeNull();
     expect(document.querySelector("[data-room-actions]")!.contains(invite)).toBe(true);
     const options = screen.getByRole("button", { name: "Room options" });

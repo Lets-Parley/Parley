@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -65,8 +67,37 @@ func pluginFrameHeaders(next http.Handler) http.Handler {
 // editing a prefix.
 func (a *app) mountPluginFrame(root chi.Router) {
 	root.Group(func(g chi.Router) {
-		g.Use(pluginFrameHeaders)
+		g.Use(pluginFrameHeaders, limitPluginFrames)
 		g.Get(pluginFramePrefix+"/{name}/{version}", a.handlePluginFrame)
+	})
+}
+
+// The budget spans all names and versions so a miss cannot buy another lookup.
+func limitPluginFrames(next http.Handler) http.Handler {
+	const window = 10 * time.Second
+	var mu sync.Mutex
+	var reset time.Time
+	counts := make(map[string]int)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := throttleKey(r)
+		mu.Lock()
+		now := time.Now()
+		if !now.Before(reset) {
+			clear(counts)
+			reset = now.Add(window)
+		}
+		if len(counts) >= 4096 && counts[key] == 0 {
+			key = "" // New clients share one overflow bucket until the next window.
+		}
+		if counts[key] >= 120 {
+			mu.Unlock()
+			w.Header().Set("Retry-After", "10")
+			http.Error(w, "too many plugin frame requests", http.StatusTooManyRequests)
+			return
+		}
+		counts[key]++
+		mu.Unlock()
+		next.ServeHTTP(w, r)
 	})
 }
 

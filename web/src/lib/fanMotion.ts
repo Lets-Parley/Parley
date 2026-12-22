@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
-import { SPRING_FRAME_MS, springSamples, type SpringTuning } from "./motion/spring";
+import { SPRING_FRAME_MS, eulerStep, springSamples, type SpringTuning } from "./motion/spring";
 import { FRAME_MS, slideIn } from "./motion/baton";
 import { GRAVITY, SNAPPY_G_SCALE } from "./motion/world";
 import { flinchFor, motionReduced, stretchAlong } from "./motion/impact";
@@ -267,8 +267,10 @@ export function estimateFallFrames(width = 0): { frames: Keyframe[]; slapSpeed: 
   let omega = (3 * STAMP_G * fallSeconds * Math.cos(angle)) / (2 * width);
   const dt = SPRING_FRAME_MS / 1000 / 10;
   for (let i = 1; angle > 0; i++) {
-    omega += ((3 * STAMP_G * Math.cos(angle)) / (2 * width)) * dt;
-    angle -= omega * dt;
+    // Angle falls at omega, so step the turn toward flat on -omega under -alpha.
+    let turn: number;
+    [angle, turn] = eulerStep(angle, -omega, -(3 * STAMP_G * Math.cos(angle)) / (2 * width), dt);
+    omega = -turn;
     if (i % 10 === 0 || angle <= 0) {
       const deg = Math.sign(ESTIMATE_TILT_DEG) * Math.max(0, angle) * (180 / Math.PI);
       frames.push({ transform: `translateY(0px) rotate(${Number(deg.toFixed(2))}deg)`, transformOrigin: origin, opacity: 1 });

@@ -39,6 +39,18 @@ for (const [name, dir] of [["small", vectors], ["large", join(vectors, "large")]
   });
 }
 
+test("a kind icon travels inside the signed manifest", () => {
+  const { files } = inputs(join(vectors, "input"));
+  const kind = { kind: "board", display: "Board", actions: [] };
+  const manifest = (k) => Buffer.from(JSON.stringify({ name: "board", version: "1.0.0", kinds: [k] }));
+  const icon_png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const bytes = manifest({ ...kind, icon_png });
+  const signed = readBundle(sign(pack(bytes, files), seed));
+  assert.deepEqual(signed.entries["manifest.json"], bytes);
+  assert.notEqual(signed.digest, readBundle(pack(manifest(kind), files, seed)).digest);
+  assert.equal(signed.keyID, keyID(seed));
+});
+
 test("source regenerates both committed WASM inputs and bundles", () => {
   const output = mkdtempSync(join(tmpdir(), "parley-vectors-"));
   try {

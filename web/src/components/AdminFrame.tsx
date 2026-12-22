@@ -46,6 +46,7 @@ export function AdminFrame({
   const list = Array.isArray(orgs.data) ? orgs.data : [];
   const railOrg = org ?? list[0]?.slug;
   const railAdmin = org ? true : list.some((o) => o.slug === railOrg && o.role === "admin");
+  const showCatalog = list.some((o) => (!org || o.slug === org) && o.role === "admin");
   const lead = !!org && list.length > 0;
   const last = crumbs.length - 1;
   let back = -1;
@@ -69,12 +70,14 @@ export function AdminFrame({
             Spaces
           </Link>
         )}
-        <Link to={catalogPath} aria-current={current === "catalog" ? "page" : undefined}>
-          <span data-ic="">
-            <TtIcon name="catalog" />
-          </span>
-          Catalog
-        </Link>
+        {showCatalog && (
+          <Link to={catalogPath} aria-current={current === "catalog" ? "page" : undefined}>
+            <span data-ic="">
+              <TtIcon name="catalog" />
+            </span>
+            Catalog
+          </Link>
+        )}
         {railOrg && railAdmin && (
           <Link to={adminPath(railOrg)} aria-current={current === "admin" ? "page" : undefined}>
             <span data-ic="">
@@ -134,10 +137,12 @@ export function AdminFrame({
             Spaces
           </Link>
         )}
-        <Link to={catalogPath} aria-current={current === "catalog" ? "page" : undefined}>
-          <TtIcon name="catalog" />
-          Catalog
-        </Link>
+        {showCatalog && (
+          <Link to={catalogPath} aria-current={current === "catalog" ? "page" : undefined}>
+            <TtIcon name="catalog" />
+            Catalog
+          </Link>
+        )}
         {railOrg && railAdmin && (
           <Link to={adminPath(railOrg)} aria-current={current === "admin" ? "page" : undefined}>
             <TtIcon name="admin" />

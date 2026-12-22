@@ -5,7 +5,7 @@ description: "Every contract a plugin has with Parley: the hooks the host calls,
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["sdk/abi/v1.json", "internal/plugin/hostfn.go", "internal/plugin/csv.go", "internal/plugin/kinds.go", "internal/plugin/host.go", "internal/plugin/fetch.go", "internal/plugin/bus.go", "internal/plugin/outbox.go", "internal/plugin/grants.go", "internal/api/pluginsessions.go", "internal/api/dispatch.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/plugins.go", "internal/session/registry.go", "web/src/lib/pluginBridge.ts", "web/src/lib/api.ts", "web/src/components/PluginPanel.tsx", "web/src/lib/theme.ts", "sdk/plugin-sdk/src/host.js", "sdk/plugin-ui/parley.css"]} />
+<VerifiedStamp version="unreleased" source={["sdk/abi/v1.json", "internal/plugin/hostfn.go", "internal/plugin/csv.go", "internal/plugin/kinds.go", "internal/plugin/host.go", "internal/plugin/fetch.go", "internal/plugin/bus.go", "internal/plugin/outbox.go", "internal/plugin/grants.go", "internal/api/pluginsessions.go", "internal/api/dispatch.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/plugins.go", "internal/api/pluginicon.go", "internal/session/registry.go", "web/src/lib/pluginBridge.ts", "web/src/lib/api.ts", "web/src/components/PluginPanel.tsx", "web/src/lib/theme.ts", "sdk/plugin-sdk/src/host.js", "sdk/plugin-ui/parley.css"]} />
 
 This page is the lookup table for plugin authors: what Parley hands your code,
 what your code may ask of Parley, and the exact shape of each. For a guided
@@ -734,6 +734,10 @@ Rules for `kinds`:
 
 - `kind` and each action `name` are 1 to 64 characters of `a-z`, `0-9` and dashes, starting and ending with a letter or digit.
 - `display` is 1 to 64 characters.
+- `icon_png` is optional. Supply a square PNG, 1–128 pixels per side, as
+  standard base64 with no data URL prefix. The PNG must fit within 16 KiB
+  both before and after the host decodes and re-encodes it. The host ignores
+  icons in unsigned bundles even when `PLUGIN_ALLOW_UNSIGNED=true`.
 - `verb` is `POST`, `PUT`, `PATCH` or `DELETE`.
 - `facilitatorOnly` defaults to `false`.
 - A kind name is unique across the whole instance. Installing a plugin whose kind another org or the core already owns is refused.

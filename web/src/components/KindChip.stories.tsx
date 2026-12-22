@@ -1,5 +1,6 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
+import { KindOptions } from "../lib/kindIcon";
 import { KindChip } from "./KindChip";
 
 const tabletop: Decorator = (Story) => (
@@ -31,3 +32,16 @@ export const PickerLarge: Story = { args: { kind: "poker", size: "lg" } };
 export const PickerLargeDark: Story = { ...PickerLarge, globals: { theme: "dark" } };
 export const PickerPlugin: Story = { args: { kind: "retrospective-v2", size: "lg" } };
 export const PickerPluginDark: Story = { ...PickerPlugin, globals: { theme: "dark" } };
+
+export const PickerArtwork: Story = {
+  args: { kind: "sample", display: "Sample", size: "lg" },
+  decorators: [(Story) => (
+    <KindOptions.Provider value={[{
+      kind: "sample", display: "Sample", plugin: true,
+      icon_png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    }]}>
+      <Story />
+    </KindOptions.Provider>
+  )],
+};
+export const PickerArtworkDark: Story = { ...PickerArtwork, globals: { theme: "dark" } };

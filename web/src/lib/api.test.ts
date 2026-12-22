@@ -161,6 +161,8 @@ describe("errorText", () => {
   it("says room where the server says session", () => {
     expect(errorText(new ApiError(409, "this session has ended"))).toBe("This room has ended");
     expect(errorText(new ApiError(422, "the bundle is not signed by a key this instance trusts"))).toBe("the bundle is not signed by a key this server trusts");
+    expect(errorText(new ApiError(409, "that session kind name is already taken on this instance: retro"))).toBe("that room kind name is already taken on this server: retro");
+    expect(errorText(new ApiError(422, "coffee: the stored bundle for this name and version is not trusted by this instance (bundle is signed by a key this instance does not trust)"))).toBe("coffee: the stored bundle for this name and version is not trusted by this server (bundle is signed by a key this server does not trust)");
     // Whole sentences only: a message that merely contains the word is the server's own.
     expect(errorText(new ApiError(400, "no instance of that room code exists on this instance yet"))).toBe("no instance of that room code exists on this instance yet");
   });

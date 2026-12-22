@@ -28,6 +28,7 @@ import { useToast } from "../lib/ui";
 import {
   contrastFailures,
   installThemePack,
+  themeColorsBlocked,
   pairName,
   parseThemePack,
   uninstallThemePack,
@@ -256,6 +257,7 @@ const escapeHatch: React.CSSProperties = {
   border: "1px solid #111111",
   borderRadius: "8px",
   padding: "0.5rem 1.15rem",
+  minHeight: "44px",
   fontWeight: 700,
   fontSize: "14px",
   colorScheme: "light",
@@ -271,7 +273,7 @@ function ThemeReset({ org, onSay, onReset }: { org: string; onSay: (m: string) =
   return (
     <div style={{ ...escapeHatch, borderRadius: "12px", cursor: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem", marginTop: "1rem" }} data-theme-reset="">
       <span id={textId} style={{ fontWeight: 400 }}>
-        {pack.name} {pack.version} is applied in this browser.{!pack.modes[mode] && ` It has no ${mode} colors, so it is not showing now.`}
+        {pack.name} {pack.version} is saved in this browser.{themeColorsBlocked() && " The browser blocked the colors."}{!pack.modes[mode] && ` It has no ${mode} colors, so it is not showing now.`}
       </span>
       <button
         type="button"
@@ -306,23 +308,23 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
   const [ack, setAck] = useState(false);
   const failures = pack ? contrastFailures(pack) : [];
 
-  // An input that already holds a file fires no change for the same one, so it
-  // is emptied before each pick, and what was read from it goes too.
   function clear() {
-    if (picker.current) picker.current.value = "";
     setAck(false);
     setPack(null);
     setProblem(null);
   }
 
   async function readFile(file: File) {
+    clear();
     let parsed;
     try {
       parsed = parseThemePack(JSON.parse(await file.text()));
     } catch {
+      if (picker.current?.files?.[0] !== file) return;
       setProblem({ lead: `${NOT_A_PACK} It is not valid JSON.`, list: [] });
       return;
     }
+    if (picker.current?.files?.[0] !== file) return;
     if (parsed.ok) setPack(parsed.pack);
     else if (parsed.errors[0] === VERSION_1) setProblem({ lead: VERSION_1, list: [] });
     else setProblem({ lead: `${NOT_A_PACK} Ask its author to fix these:`, list: parsed.errors });
@@ -346,10 +348,13 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
     }).catch(() => {});
     const mode = currentScheme();
     onSay(
-      pack.modes[mode]
+      themeColorsBlocked()
+        ? `Saved ${pack.name}. The browser blocked the colors.`
+        : pack.modes[mode]
         ? `Applied ${pack.name} in this browser.`
         : `Saved ${pack.name} in this browser. It has no ${mode} colors, so it shows only in ${mode === "dark" ? "light" : "dark"} mode.`,
     );
+    if (picker.current) picker.current.value = "";
     clear();
     heading.current?.focus();
   }
@@ -373,7 +378,10 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
           id={fileId}
           type="file"
           accept="application/json,.json"
-          onClick={clear}
+          onClick={(e) => {
+            // Allow retrying the same invalid file after editing it.
+            if (problem) e.currentTarget.value = "";
+          }}
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) void readFile(f);
@@ -382,10 +390,10 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
       </div>
 
       {problem && (
-        <div role="alert" className="tt-alert mt-3">
-          <p>{problem.lead}</p>
+        <div role="alert" className="mt-3">
+          <p className="tt-alert">{problem.lead}</p>
           {problem.list.length > 0 && (
-            <ul className="mt-2 space-y-1">
+            <ul className="mt-2 space-y-0.5 text-[13px] text-(color:--tt-ink-soft)">
               {problem.list.slice(0, LISTED).map((e) => (
                 <li key={e}>{e}</li>
               ))}
@@ -410,7 +418,7 @@ export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => 
                 {failures.slice(0, LISTED).map((f) => (
                   <li key={`${f.mode} ${pairName(f)}`}>
                     {/* Rounded down, so a near miss never reads as the ratio it needs. */}
-                    {f.mode === "dark" ? "Dark" : "Light"} mode, {f.where}: {(Math.floor(f.ratio * 10) / 10).toFixed(1)}:1, needs {f.required}:1 ({pairName(f)})
+                    {f.mode === "dark" ? "Dark" : "Light"} mode, {f.where}: {(Math.floor(f.ratio * 10) / 10).toFixed(1)}:1, needs {f.required}:1 <span className="whitespace-nowrap">({pairName(f)})</span>
                   </li>
                 ))}
                 {failures.length > LISTED && <li>And {failures.length - LISTED} more.</li>}
@@ -519,7 +527,7 @@ function InstallPanel({
                         <button
                           key={key}
                           type="button"
-                          aria-label={`${p.name} ${v.version}${running.has(key) ? ", running" : ""}, ${v.key_id ? `signed by key ${v.key_id.slice(0, 8)}` : "unsigned"}`}
+                          aria-label={`${p.name} ${v.version}${running.has(key) ? ", running" : ""}, ${v.key_id ? `signed by key ${v.key_id.slice(0, 8)}` : "unsigned"}, bundle ${v.digest.slice(0, 12)}`}
                           onClick={() => choose({ digest: v.digest, key_id: v.key_id })}
                           className="tt-card flex min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-left"
                         >
@@ -528,8 +536,8 @@ function InstallPanel({
                             {running.has(key) && <span className="tt-badge tt-badge-go">Running</span>}
                           </span>
                           <span className="tt-sub" title={v.key_id ? `Signed by key ${v.key_id}` : undefined}>{v.key_id ? <>Signed by key <span className="tt-mono">{v.key_id.slice(0, 8)}</span></> : "Unsigned"}</span>
-                          <span className="tt-mono" title={v.digest}>
-                            {v.digest.slice(0, 12)}
+                          <span className="tt-sub" title={v.digest}>
+                            Bundle <span className="tt-mono">{v.digest.slice(0, 12)}</span>
                           </span>
                         </button>
                       );
@@ -645,7 +653,7 @@ function InstalledCard({
           </p>
           {health.lastError && (
             <p className="tt-sub mt-1">
-              Last error: {health.lastError}
+              Last error: {appWords(health.lastError)}
             </p>
           )}
           {install.provides.length > 0 && (
@@ -750,9 +758,9 @@ function InstalledCard({
       )}
       {install.pending && dismissedUpgrade !== install.pending.version && (
         <div className="tt-card tt-pad mt-4">
-          <h4 className="tt-h2">
+          <h3 className="tt-h2">
             Version {install.pending.version} is waiting for you
-          </h4>
+          </h3>
           <p className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
             It asks for more than {install.name} has now. Until you approve it,
             the plugin keeps running on {install.version} under the capabilities

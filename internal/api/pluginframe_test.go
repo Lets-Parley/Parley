@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -451,4 +454,36 @@ func TestEscapingAUIBundleLeavesARegexThatEndsInALessThanAlone(t *testing.T) {
 			t.Errorf("escapeForScript(%q) = %q, want %q", js, got, want)
 		}
 	}
+}
+
+func TestPluginFrameRateLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := chi.NewRouter()
+		new(app).mountPluginFrame(r)
+		check := func(peer string, i, want int) {
+			t.Helper()
+			req := httptest.NewRequest("GET", fmt.Sprintf("/plugin-ui/demo%d/1.0.0", i), nil)
+			req.RemoteAddr = peer
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != want {
+				t.Fatalf("frame %d from %s = %d, want %d", i, peer, w.Code, want)
+			}
+			if want == 429 && (w.Header().Get("Retry-After") == "" || w.Header().Get("Content-Security-Policy") != pluginFrameCSP) {
+				t.Fatalf("missing frame or retry headers: %v", w.Header())
+			}
+		}
+		for i := range 120 {
+			check("[2001:db8::1]:1000", i, 404)
+		}
+		check("[2001:db8::2]:2000", 120, 429)
+		check("192.0.2.1:1000", 120, 404)
+		for i := 2; i < 4096+120; i++ {
+			check(fmt.Sprintf("10.0.%d.%d:1000", i/256, i%256), i, 404)
+		}
+		check("192.0.2.2:1000", 0, 429)
+		check("192.0.2.1:1000", 0, 404)
+		time.Sleep(10 * time.Second)
+		check("[2001:db8::1]:1000", 121, 404)
+	})
 }

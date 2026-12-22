@@ -220,7 +220,7 @@ function SessionRoom({ id }: { id: string }) {
         <span ref={inviteActions} className="contents">
           <ActionMenu
             label="Invite"
-            triggerClassName={buttonQuiet + " inline-flex items-center gap-1.5"}
+            triggerClassName={buttonQuiet + " tt-room-invite inline-flex items-center gap-1.5"}
             trigger={<><TtIcon name="link" /><span>Invite</span></>}
           >
             {(close) => (
@@ -328,6 +328,7 @@ function SessionRoom({ id }: { id: string }) {
         }))}
         presence={env.presence}
         sessions={space.data?.sessions}
+        kindOptions={space.data?.kindOptions}
         activeSessionId={env.id}
         guestNote={
           guest && (
