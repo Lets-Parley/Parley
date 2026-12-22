@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { KindImage } from "./KindChip";
+import { Fragment, useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiError, api, errorText } from "../lib/api";
 import type { BundleRef, InstalledPlugin, PluginPreview } from "../lib/plugins";
@@ -113,7 +114,11 @@ export function ConsentDialog({
         {p && (
           <>
             {p.kinds.length > 0 && (
-              <p className="tt-sub mt-2">Provides: {p.kinds.map((k) => k.display).join(", ")}</p>
+              <p className="tt-sub mt-2">
+                Provides: {p.kinds.map((k, i) => (
+                  <Fragment key={k.kind}>{i > 0 && ", "}<KindImage png={k.icon_png} />{k.display}</Fragment>
+                ))}
+              </p>
             )}
             {p.grants.length === 0 ? (
               <p className="tt-sub mt-2">

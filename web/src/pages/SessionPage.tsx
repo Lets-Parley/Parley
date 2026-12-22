@@ -328,6 +328,7 @@ function SessionRoom({ id }: { id: string }) {
         }))}
         presence={env.presence}
         sessions={space.data?.sessions}
+        kindOptions={space.data?.kindOptions}
         activeSessionId={env.id}
         guestNote={
           guest && (

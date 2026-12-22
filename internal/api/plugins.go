@@ -666,7 +666,7 @@ func (a *app) choose(w http.ResponseWriter, r *http.Request, c pluginChoice) (pl
 		http.Error(w, `{"error":"the bundle's manifest is not a plugin package"}`, http.StatusBadRequest)
 		return pluginPackage{}, nil, false
 	}
-	if msg, ok := out.validate(); !ok {
+	if msg, ok := out.validate(b.KeyID != ""); !ok {
 		http.Error(w, `{"error":`+jsonString(msg)+`}`, http.StatusBadRequest)
 		return pluginPackage{}, nil, false
 	}
@@ -780,7 +780,7 @@ var pluginVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
 // validate screens the uploaded file. The shape mirrors the theme pack's, so
 // an operator's two tiers read as two versions of the same act.
-func (p pluginPackage) validate() (string, bool) {
+func (p pluginPackage) validate(signed bool) (string, bool) {
 	switch {
 	case p.Manifest != 1:
 		return "the manifest version must be 1", false
@@ -795,6 +795,20 @@ func (p pluginPackage) validate() (string, bool) {
 	}
 	if _, err := plugin.ParseSettingsSchema(p.Settings); err != nil {
 		return err.Error(), false
+	}
+	for i, k := range p.Kinds {
+		if k.IconPNG == "" {
+			continue
+		}
+		if !signed {
+			p.Kinds[i].IconPNG = ""
+			continue
+		}
+		icon, ok := kindIcon(k.IconPNG)
+		if !ok {
+			return "a plugin icon must be a base64 square PNG up to 128 pixels and 16 KiB", false
+		}
+		p.Kinds[i].IconPNG = icon
 	}
 	for _, s := range p.Slots {
 		if !allowedUISlots[s] {

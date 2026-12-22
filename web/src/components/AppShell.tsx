@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
-import { api, isLiveRoom, type Me, type OrgMembership, type Person, type SessionSummary } from "../lib/api";
+import { api, isLiveRoom, type Me, type OrgMembership, type Person, type SessionSummary, type SpaceView } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
 import { useDocumentTitle, useMediaQuery } from "../lib/ui";
@@ -15,7 +15,8 @@ import { Logo } from "./Brand";
 import { BackCrumb } from "./BackCrumb";
 import { OrgSwitcher } from "./OrgSwitcher";
 import { TtIcon } from "./TtIcon";
-import { KIND_ICON } from "../lib/kindIcon";
+import { KindImage } from "./KindChip";
+import { KIND_ICON, KindOptions } from "../lib/kindIcon";
 
 // Re-exported so pages that only want the mark can import it from Brand
 // without pulling this shell and its dependencies into their chunk.
@@ -213,6 +214,7 @@ type Props = {
   members?: Person[];
   presence?: string[];
   sessions?: SessionSummary[];
+  kindOptions?: SpaceView["kindOptions"];
   activeSessionId?: string;
   /**
    * A room rather than a space page: the table takes the width, so the space
@@ -273,6 +275,7 @@ export function AppShell({
   members,
   presence,
   sessions,
+  kindOptions,
   activeSessionId,
   room = false,
   canManage = false,
@@ -366,7 +369,7 @@ export function AppShell({
     : new URLSearchParams(search).get("state") === "history";
   const roomRow = (s: SessionSummary) => (
     <Link key={s.id} to={`/session/${s.id}`} data-nav-row="" aria-current={s.id === activeSessionId ? "page" : undefined}>
-      <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />
+      <KindImage kind={s.kind}><TtIcon name={KIND_ICON[s.kind] ?? "catalog"} /></KindImage>
       <span>{s.title}</span>
       {isLive(s) && (
         <>
@@ -383,7 +386,7 @@ export function AppShell({
       { id: "admin" as const, to: adminPath(orgSlug), label: "Admin" },
     ] : []),
   ];
-  return (
+  const shell = (
     <div
       data-world="tabletop"
       data-shell=""
@@ -586,6 +589,7 @@ export function AppShell({
       )}
     </div>
   );
+  return <KindOptions.Provider value={kindOptions}>{shell}</KindOptions.Provider>;
 }
 
 

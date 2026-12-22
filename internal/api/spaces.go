@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/lets-parley/parley/internal/httprequest"
+	"github.com/lets-parley/parley/internal/plugin/bundle"
 	"github.com/lets-parley/parley/internal/store"
 )
 
@@ -327,7 +328,13 @@ func (a *app) handleGetSpace(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
 				return
 			}
-			kindOpts, err := a.sessions.OfferableKindOptions(r.Context(), org.ID)
+			var trusted []string
+			if a.bundles != nil {
+				for _, key := range a.bundles.Trusted {
+					trusted = append(trusted, bundle.KeyID(key))
+				}
+			}
+			kindOpts, err := a.sessions.OfferableKindOptions(r.Context(), org.ID, trusted...)
 			if err != nil {
 				http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
 				return

@@ -199,24 +199,27 @@ func (s *Sessions) OfferableKinds(ctx context.Context, orgID string) ([]string, 
 
 // KindOption is one offerable kind as the create dialog shows it. Plugin is
 // true for a kind an install provides, which the browser has no room of its
-// own for and offers by its display name alone.
+// own for.
 type KindOption struct {
+	IconPNG string `json:"icon_png,omitempty"`
 	Kind    string `json:"kind"`
 	Display string `json:"display"`
 	Plugin  bool   `json:"plugin"`
 }
 
-// OfferableKindOptions is OfferableKinds with each kind's display name.
-func (s *Sessions) OfferableKindOptions(ctx context.Context, orgID string) ([]KindOption, error) {
+// OfferableKindOptions is OfferableKinds with labels and icons from trusted signers.
+func (s *Sessions) OfferableKindOptions(ctx context.Context, orgID string, trustedKeyIDs ...string) ([]KindOption, error) {
 	// A kind whose install is switched off stops being offered at once: the
 	// row survives a disable, because a disable is reversible, so it is the
 	// install's own enabled flag that decides.
 	rows, err := s.Pool.Query(ctx, `
-		select k.kind, k.display, k.org_id is not null from session_kinds k
+		select k.kind, k.display, k.org_id is not null,
+		       case when p.bundle_key_id = any($2::text[]) then k.icon_png else '' end
+		from session_kinds k
 		left join plugin_installs p on p.name = k.provider and p.org_id = k.org_id
 		where k.retired_at is null
 		  and (k.org_id is null or (k.org_id = $1 and p.enabled))
-		order by k.kind`, orgID)
+		order by k.kind`, orgID, trustedKeyIDs)
 	if err != nil {
 		return nil, fmt.Errorf("listing offerable session kinds: %w", err)
 	}
@@ -224,7 +227,7 @@ func (s *Sessions) OfferableKindOptions(ctx context.Context, orgID string) ([]Ki
 	out := []KindOption{}
 	for rows.Next() {
 		var o KindOption
-		if err := rows.Scan(&o.Kind, &o.Display, &o.Plugin); err != nil {
+		if err := rows.Scan(&o.Kind, &o.Display, &o.Plugin, &o.IconPNG); err != nil {
 			return nil, fmt.Errorf("scanning an offerable session kind: %w", err)
 		}
 		out = append(out, o)
