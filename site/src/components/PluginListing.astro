@@ -16,7 +16,7 @@ if (slug && selected.length !== 1) throw new Error(`Expected one listing for ${s
   const { name, version, kinds, capabilities } = manifest;
   const title = kinds.find(item => item.kind === name)?.display;
   if (!title || !version) throw new Error(`Incomplete plugin manifest for ${name}`);
-  const byline = `${origin} · ${publisher} · v${version}`;
+  const byline = `${origin} · ${publisher} · Source v${version}`;
   const id = `${name}@${version}`;
   return slug ? (
     <div data-plugin={id}>

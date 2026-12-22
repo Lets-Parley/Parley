@@ -6,7 +6,7 @@ export const listings = [{
   manifest,
   publisher: "Parley",
   origin: "Official",
-  availability: "Available from source",
+  availability: "Signed bundle 0.1.0 available",
   summary: "Let the group rank topics, time each discussion and leave with a recap of decisions and assigned actions.",
   preview: { light, dark, alt: "A five-minute discussion on handoffs with a ranked agenda, a decision and an action assigned to Gus." },
 }];
