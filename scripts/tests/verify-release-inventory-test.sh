@@ -47,7 +47,7 @@ jq -n --arg digest "sha256:${archive_digest%% *}" \
   '{layers:[{mediaType:"application/vnd.cncf.helm.chart.content.v1.tar+gzip",digest:$digest}]}' >"$tmp/chart.json"
 for suffix in '' '-fips'; do
   for source in '' '-source'; do
-    printf '%s\n' '{"spdxVersion":"SPDX-2.3","packages":[{}]}' >"$tmp/assets/parley-$tag$suffix$source.spdx.json"
+    printf '{"spdxVersion":"SPDX-2.3","packages":[{"name":"parley%s%s"}]}\n' "$suffix" "$source" >"$tmp/assets/parley-$tag$suffix$source.spdx.json"
     printf '%s\n' '{"bomFormat":"CycloneDX","components":[{}]}' >"$tmp/assets/parley-$tag$suffix$source.cdx.json"
   done
   cp "$tmp/standard" "$tmp/assets/parley-$tag$suffix.sigstore.json"
@@ -153,6 +153,14 @@ expect_failure() {
   fi
 }
 
+for variant in "" "-fips"; do
+  hash=$(cd "$tmp/assets" && sha256sum "parley-$tag$variant"{,-source}.{spdx,cdx}.json | sha256sum)
+  if [ -z "$variant" ]; then
+    export EXPECTED_SBOM_SHA256=${hash%% *}
+  else
+    export EXPECTED_FIPS_SBOM_SHA256=${hash%% *}
+  fi
+done
 metadata
 run || { cat "$tmp/errors" >&2; exit 1; }
 grep -qF "Verified inventory for" "$tmp/report"
@@ -163,6 +171,13 @@ key=parley-plugin-signing.pub
 cmp "$tmp/verified/$plugin" "$tmp/assets/$plugin"
 cmp "$tmp/verified/$key" "$tmp/assets/$key"
 mv "$tmp/verified" "$tmp/signed"
+sbom="$tmp/assets/parley-$tag.spdx.json"
+cp "$sbom" "$tmp/original"
+cp "$tmp/assets/parley-$tag-fips.spdx.json" "$sbom"
+metadata
+expect_failure "SBOM differs"
+mv "$tmp/original" "$sbom"
+metadata
 EXPECTED_PLUGIN="$plugin" EXPECTED_PLUGIN_SHA256="$standard" expect_failure "plugin differs from the signing job"
 EXPECTED_PLUGIN="lean-coffee-$version-UNSIGNED.parley" EXPECTED_PLUGIN_SHA256="$(sha256sum "$tmp/assets/$plugin" | cut -d" " -f1)" expect_failure "plugin differs from the signing job"
 FIXTURE_BAD_SIGNATURE=yes expect_failure 'signature rejected'
