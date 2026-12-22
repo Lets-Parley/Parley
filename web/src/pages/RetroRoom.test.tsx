@@ -759,3 +759,142 @@ it("keeps a rescued draft and the linked notes readable after the end", () => {
   rerender(room({ actionItems }, { endedAt: "now" }));
   expect(screen.getByText("From 2 notes").closest("details")!.textContent).toContain("Fewer meetings");
 });
+
+const moveDown = (text: string) =>
+  fireEvent.keyDown(screen.getByText(text).closest("article")!.querySelector("[aria-label='Move note']")!, { altKey: true, key: "ArrowDown" });
+
+it("keeps saying why a move was refused while the next one is sent", async () => {
+  const fetch = vi.fn(async (_url: string, _init: { body: string }) => Response.json({}));
+  fetch.mockResolvedValueOnce(Response.json({ error: "gone" }, { status: 404 }));
+  vi.stubGlobal("fetch", fetch);
+  render(room({ cards: [...state.cards, { ...card, id: "c4", text: "Shorter standups" }] }));
+  moveDown("More reviews");
+  moveDown("Fewer meetings");
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  await act(async () => {});
+  expect(screen.getByText("That was already removed or moved by someone else.")).toBeTruthy();
+});
+
+it("gives up on a move that never answers, and groups only after it", async () => {
+  vi.useFakeTimers();
+  try {
+    const { fetch } = slow();
+    render(room());
+    moveDown("More reviews");
+    choose("Note options", "Select for grouping", 0);
+    choose("Note options", "Select for grouping", 1);
+    fireEvent.change(screen.getByLabelText("Group name"), { target: { value: "Time" } });
+    fireEvent.submit(screen.getByLabelText("Group name").closest("form")!);
+    await act(() => vi.advanceTimersByTimeAsync(19_000));
+    expect(sent(fetch as unknown as ReturnType<typeof accept>).map(([name]) => name)).toEqual(["move-card"]);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(sent(fetch as unknown as ReturnType<typeof accept>).map(([name]) => name)).toEqual(["move-card", "group-cards"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("posts a held note once authors are hidden again", async () => {
+  const fetch = accept();
+  const { rerender } = render(room({}, {}, { status: "reconnecting" }));
+  write("Said in confidence");
+  rerender(room({ revealed: true }));
+  await screen.findByText("Send with my name");
+  rerender(room());
+  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Said in confidence" }]]));
+});
+
+it("undoes a stack for a note that was alone in its group", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+    url.endsWith("group-cards") ? Response.json({ error: "full" }, { status: 409 }) : Response.json({})));
+  const { name } = await stackAcross({
+    cards: [{ ...card, groupId: "g1" }, state.cards[1], { ...card, id: "c3", text: "Pairing", columnId: "two" }],
+    groups: [{ id: "g1", title: "Alone", columnId: "one" }],
+  });
+  fireEvent.submit(name.closest("form")!);
+  await screen.findByText("The board is full: 40 groups.");
+  await waitFor(() => expect(name.readOnly).toBe(false));
+  press("Undo");
+  // The server removed the group with its last note, so there is none to return to.
+  await waitFor(() => expect(JSON.parse(vi.mocked(globalThis.fetch).mock.calls.at(-1)![1]!.body as string))
+    .toEqual({ cardId: "c1", columnId: "one", groupId: null }));
+});
+
+it("changes nothing when a note is let go on its own tab, or after leaving another", async () => {
+  const fetch = accept();
+  render(room());
+  const tab = (id: string) => document.querySelector(`.retro-tab-lane[data-pane='${id}']`)!;
+  let over = tab("one");
+  let restore = hold(0, () => over, 20);
+  await act(() => new Promise(done => setTimeout(done, 50)));
+  fireEvent.pointerUp(window, { clientX: 400, clientY: 20 });
+  restore();
+  over = tab("two");
+  restore = hold(0, () => over, 20);
+  await waitFor(() => expect(screen.getByText("More reviews", { selector: "article:not(.retro-carried) *" }).closest("[data-lane]")!.getAttribute("data-lane")).toBe("two"));
+  over = document.body;
+  fireEvent.pointerMove(window, { clientX: 400, clientY: 60 });
+  await act(() => new Promise(done => setTimeout(done, 50)));
+  fireEvent.pointerUp(window, { clientX: 400, clientY: 60 });
+  restore();
+  await act(async () => {});
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("does not swallow the next click when Escape ended a drag whose release was lost", () => {
+  render(room());
+  const grip = screen.getAllByRole("button", { name: "Move note" })[0];
+  const restore = hold(0, () => grip, 60);
+  fireEvent.keyDown(window, { key: "Escape" });
+  restore();
+  fireEvent.pointerDown(grip, { button: 0 });
+  fireEvent.pointerUp(grip);
+  fireEvent.click(grip);
+  expect(screen.getByRole("menuitem", { name: "Move down" })).toBeTruthy();
+});
+
+it("offers no link to someone else's note after a refused save", async () => {
+  const { fetch, answer } = slow();
+  const { rerender } = render(room());
+  write("Same words");
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  rerender(room({ cards: [...state.cards, { ...card, id: "c7", text: "Same words" }] }));
+  expect(screen.getByText("Show note")).toBeTruthy();
+  await act(async () => answer(0, Response.json({ error: "full" }, { status: 409 })));
+  expect(screen.queryByText("Show note")).toBeNull();
+});
+
+it("runs the room: stages, authors, timer, order, action items and follow-ups", async () => {
+  const fetch = accept();
+  const last = async (name: string, body: object) => {
+    await waitFor(() => expect(sent(fetch).at(-1)).toEqual([name, body]));
+  };
+  const actionItems = [{ id: "a9", text: "Pair more", owner: "", done: false, sourceIds: ["c1"] }];
+  const { rerender } = render(room({ revealed: true, actionItems }));
+  press(/Group$/);
+  await last("set-stage", { stage: 1 });
+  press("Hide authors");
+  await last("conceal", {});
+  press("Start timer");
+  press("5 minutes");
+  await last("timer", { op: "start", durationMs: 300000 });
+  choose("Sort Improve", "Rank for everyone");
+  press("Rank for everyone");
+  await last("order-by-votes", { columnId: "one" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pair more" }));
+  await last("set-action-done", { actionId: "a9", done: true });
+  const owner = screen.getByLabelText("Owner of Pair more");
+  fireEvent.change(owner, { target: { value: "Alex" } });
+  fireEvent.blur(owner);
+  await last("set-owner", { actionId: "a9", owner: "Alex" });
+  press("Carry forward");
+  await last("set-follow-up", { actionId: "a1", status: "carry" });
+  choose("Options for Pair more", "Delete action");
+  press("Delete item");
+  await last("delete-action", { actionId: "a9" });
+  rerender(room({ timer: { rev: 1, mode: "running", remainingMs: 60000 } }));
+  press("Pause timer");
+  await last("timer", { op: "pause" });
+  choose("Timer options", "Clear timer");
+  await last("timer", { op: "clear" });
+});

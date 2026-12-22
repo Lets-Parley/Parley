@@ -128,11 +128,13 @@ export function useBoardDrag(options: Options) {
     const tab = hit?.closest<HTMLElement>("[data-pane]")?.dataset.pane;
     if (tab) {
       if (dwell(h, tab, TAB_DWELL_MS)) show(tab);
-      // Let go here and it lands at the end of that lane.
-      return set(hit!.closest(".retro-tab-lane") ? { piece: h.piece, to: { columnId: tab, groupId: null } } : { piece: h.piece });
+      const home = [...view.cards, ...view.groups].find(i => i.id === h.piece.id)?.columnId;
+      // Let go here and it lands at the end of that lane. Its own tab changes nothing.
+      return set(hit!.closest(".retro-tab-lane") && tab !== home ? { piece: h.piece, to: { columnId: tab, groupId: null } } : { piece: h.piece });
     }
     const lane = hit?.closest<HTMLElement>("[data-lane]");
-    if (!lane) return set({ ...now, onto: undefined });
+    // A tab's offer ends when the pointer leaves it.
+    if (!lane) return set(h.over && h.over.id === now.to?.columnId ? { piece: h.piece } : { ...now, onto: undefined });
     const columnId = lane.dataset.lane!;
     const flat = sorted(columnId);
     const groupEl = hit!.closest<HTMLElement>("[data-group]");
@@ -226,10 +228,13 @@ export function useBoardDrag(options: Options) {
     // The press that ended a drag is not a click on what it started from.
     const swallow = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
     window.addEventListener("click", swallow, { capture: true, once: true });
-    const end = () => setTimeout(() => window.removeEventListener("click", swallow, { capture: true }));
-    // After Escape the button is still down, and its click is yet to come.
-    if (pressed) window.addEventListener("pointerup", end, { once: true });
-    else end();
+    const drain = () => window.removeEventListener("click", swallow, { capture: true });
+    const end = () => setTimeout(drain);
+    if (!pressed) return void end();
+    // After Escape the button is still down, and its click is yet to come,
+    // unless the release was lost and this is already the next press.
+    window.addEventListener("pointerup", end, { once: true });
+    window.addEventListener("pointerdown", drain, { once: true, capture: true });
   }
 
   function start(e: ReactPointerEvent<HTMLElement>, piece: Piece) {

@@ -45,13 +45,13 @@
 [data-world="tabletop"] .retro-stages > li.tt-btn { cursor: default; transform: none; }
 .retro-clock > span:first-child { display: inline-block; }
 .retro-clock [role="timer"] { font: 700 1.625rem/2rem var(--tt-font-mono); font-variant-numeric: tabular-nums; }
-.retro-clock [role="status"]:empty { display: none; }
+.retro-clock [role="status"]:empty { position: absolute; }
 .retro-clock[data-up] { color: var(--tt-stop); font-weight: 650; }
 .retro-minutes { display: flex; align-items: center; gap: var(--tt-s2); padding: var(--tt-s2) 12px; }
 .retro-minutes label { display: flex; align-items: center; gap: var(--tt-s2); }
 .retro-minutes .tt-input { width: 5rem; }
 .retro-bar > [role="alert"] { color: var(--tt-stop); font-weight: 600; }
-.retro-bar > [role="alert"]:empty { display: none; }
+.retro-bar > [role="alert"]:empty { position: absolute; }
 
 .retro-body {
   flex: 1;
@@ -149,7 +149,7 @@
 .retro-stamps[data-full] { height: 84px; }
 .retro-stamp { position: absolute; display: block; width: 44px; height: 44px; padding: 4px; border: 0; border-radius: var(--tt-r-control); background: none; touch-action: none; cursor: grab; }
 .retro-stamp svg { width: 36px; height: 36px; filter: drop-shadow(0 1px 1px rgb(20 23 31 / .35)); }
-.retro-stamp:focus-visible, .retro-stamp[data-picked] { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--tt-card-ink); }
+.retro-stamp:focus-visible, .retro-stamp[aria-pressed="true"] { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--tt-card-ink); }
 .retro-stamp:disabled { cursor: default; }
 .retro-tray { display: grid; grid-template-columns: repeat(4, 48px); gap: 2px; padding: var(--tt-s1); }
 .retro-tray > button { display: grid; place-items: center; height: 48px; padding: 0; border: 0; background: none; }

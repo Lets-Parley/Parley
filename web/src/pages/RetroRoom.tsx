@@ -51,6 +51,11 @@ const PROMPTS: Record<string, string> = {
 const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(i => i !== id) : [...ids, id];
 /** Long enough for a slow connection. After it, a write has no known outcome. */
 const PATIENCE_MS = 20000;
+/** An action that fails, instead of waiting forever for a server that does not answer. */
+const attempt = (id: string, name: string, body: object) => Promise.race([
+  action(id, name, body),
+  new Promise<never>((_, reject) => setTimeout(reject, PATIENCE_MS, new NetworkError())),
+]);
 const NO_STAMPS: Stamp[] = [];
 const NO_IDS: string[] = [];
 
@@ -88,27 +93,35 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
     return () => { available.current = false; };
   }, [live]);
 
-  const send = useCallback(async (name: string, body: object = {}) => {
+  const layout = useRef<Promise<unknown>>(Promise.resolve());
+  const send = useCallback((name: string, body: object = {}): Promise<boolean> => {
     if (!available.current) {
       report("You are offline. Try again once the room reconnects.");
-      return false;
+      return Promise.resolve(false);
     }
     report("");
-    try {
+    const run = async () => {
       try {
-        await action(env.id, name, body);
+        try {
+          await attempt(env.id, name, body);
+        } catch (err) {
+          const transient = err instanceof NetworkError || err instanceof ApiError && (err.status === 429 || err.status >= 500);
+          if (name !== "vote" || !transient) throw err;
+          await new Promise(resolve => setTimeout(resolve, 600));
+          if (!available.current) return false;
+          await attempt(env.id, name, body);
+        }
+        return true;
       } catch (err) {
-        const transient = err instanceof NetworkError || err instanceof ApiError && (err.status === 429 || err.status >= 500);
-        if (name !== "vote" || !transient) throw err;
-        await new Promise(resolve => setTimeout(resolve, 600));
-        if (!available.current) return false;
-        await action(env.id, name, body);
+        report(err instanceof ApiError && refusal(name, err.status, err.message) || errorText(err));
+        return false;
       }
-      return true;
-    } catch (err) {
-      report(err instanceof ApiError && refusal(name, err.status, err.message) || errorText(err));
-      return false;
-    }
+    };
+    if (!["move-card", "move-group", "group-cards"].includes(name)) return run();
+    // In the order they were made: the last one decides where a note ends up.
+    const sent = layout.current.then(run);
+    layout.current = sent;
+    return sent;
   }, [env.id]);
 
   // Votes show once the server has them.
@@ -153,15 +166,12 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
   }
   // One write at a time, including across lanes. A failed note stays recoverable.
   useEffect(() => {
-    const next = queue.find(i => i.phase === "waiting");
+    const next = queue.find(i => i.phase === "waiting" || i.phase === "held" && !state.revealed);
     if (!live || !next || queue.some(i => i.phase === "sending")) return;
     // It was written in confidence and would now appear with a name on it.
     if (next.hidden && state.revealed) return mark(next.id, "held");
     mark(next.id, "sending");
-    void Promise.race([
-      action(env.id, "add-card", { columnId: next.columnId, text: next.text }),
-      new Promise((_, reject) => setTimeout(reject, PATIENCE_MS, new NetworkError())),
-    ]).then(() => {
+    void attempt(env.id, "add-card", { columnId: next.columnId, text: next.text }).then(() => {
       if (line.current.find(i => i.id === next.id)?.cardId) return discard(next.id);
       mark(next.id, "sent");
       // The board normally shows it first. This covers a note that was removed at once.
@@ -171,7 +181,10 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
       if (refused) report(refusal("add-card", err.status, err.message) ?? errorText(err));
       // Then the note that looked like this one was someone else's.
       const cardId = line.current.find(i => i.id === next.id)?.cardId;
-      if (cardId) setMemory(m => ({ ...m, mine: Object.fromEntries(Object.entries(m.mine).filter(([id]) => id !== cardId)) }));
+      if (cardId) {
+        setMemory(m => ({ ...m, mine: Object.fromEntries(Object.entries(m.mine).filter(([id]) => id !== cardId)) }));
+        setArrived({});
+      }
       setQueue(q => q.map(i => i.id === next.id ? { ...i, cardId: undefined, phase: refused ? "refused" : "unknown" } : i));
     });
   }, [env.id, live, queue, state.revealed]);
@@ -222,7 +235,6 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
     };
   }, [state, pending, stack]);
 
-  const moves = useRef<Promise<unknown>>(Promise.resolve());
   function moveTo(to: Move) {
     const at = to.kind === "card" ? base.cards.find(c => c.id === to.id) : base.groups.find(g => g.id === to.id);
     if (!at || landed(base, to)) return;
@@ -238,12 +250,9 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
     const move: Pending = { ...to, key: ++sequence.current };
     const drop = () => setPending(all => all.filter(m => m.key !== move.key));
     setPending(all => [...all, move]);
-    // In the order they were made: the last one decides where it ends up.
-    const sent = moves.current.then(() => to.kind === "card"
+    void (to.kind === "card"
       ? send("move-card", { cardId: to.id, columnId, groupId, beforeId })
-      : send("move-group", { groupId: to.id, columnId, beforeId }));
-    moves.current = sent;
-    void sent.then(ok => {
+      : send("move-group", { groupId: to.id, columnId, beforeId })).then(ok => {
       if (!ok) return drop();
       setPending(all => all.map(m => m.key === move.key ? { ...m, acked: true } : m));
       setTimeout(drop, 2000);
@@ -264,7 +273,7 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
     if (card.columnId !== onto.columnId) {
       const peers = card.groupId ? state.cards.filter(c => c.groupId === card.groupId) : laneItems(state, card.columnId);
       if (!await send("move-card", { cardId: card.id, columnId: onto.columnId, groupId: null })) return false;
-      cameFrom.current = { columnId: card.columnId, groupId: card.groupId, beforeId: peers[peers.findIndex(c => c.id === card.id) + 1]?.id };
+      cameFrom.current = { columnId: card.columnId, groupId: peers.length > 1 ? card.groupId : null, beforeId: peers[peers.findIndex(c => c.id === card.id) + 1]?.id };
     }
     const ok = await send("group-cards", { cardIds: [onto.id, card.id], title });
     if (ok) cameFrom.current = null;
@@ -800,7 +809,7 @@ function ActionItem({ item, state, report }: { item: Item; state: RetroState; re
     {!open && from.length > 1 ? <details>
       <summary>From {from.length} notes</summary>
       <ul>{from.map((label, i) => <li key={i} dir="auto">{label}</li>)}</ul>
-    </details> : from.length > 0 && !linking && <small className="retro-from" title={from.join("\n")}>From “{from[0]}”{from.length > 1 && ` and ${from.length - 1} more`}</small>}
+    </details> : from.length > 0 && !linking && <small className={open ? "retro-from" : undefined} title={from.join("\n")}>From “{from[0]}”{from.length > 1 && ` and ${from.length - 1} more`}</small>}
     {linking && open && <Sources state={state} ids={item.sourceIds} close={unlink} change={sourceId => {
       if (!item.sourceIds.includes(sourceId) && item.sourceIds.length >= MAX_SOURCES) return report(`An action item links to ${MAX_SOURCES} notes at most.`);
       void send("link-action", { actionId, sourceId, linked: !item.sourceIds.includes(sourceId) });

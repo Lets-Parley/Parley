@@ -274,7 +274,7 @@ function PlacedSticker({ stamp: s, area, picked, disabled, choose, change, remov
     to(at.x + dx / box.width, at.y + dy / box.height);
   }
   return <button type="button" data-stamp={s.id} data-retro-focus={`stamp-${s.id}`} className="retro-stamp" title={stickerName(s.kind)} aria-label={stickerName(s.kind)}
-    data-picked={picked || undefined} disabled={disabled}
+    aria-pressed={picked} disabled={disabled}
     style={{ left: at.x * 100 + "%", top: at.y * 100 + "%", transform: `translate(-50%, -50%) rotate(${s.rot}deg)` }}
     onFocus={choose} onClick={choose} onKeyDown={keys}
     onPointerDown={e => {
