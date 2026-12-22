@@ -371,10 +371,9 @@ func (s *Store) ApproveUpgrade(ctx context.Context, installID string) error {
 				return err
 			}
 		}
-		// NULL: the upgrade declared no kinds, so the current ones stay. A
-		// declared set, even an empty one, is applied — and syncKinds'
-		// seedKinds re-checks ownership here, so a name another org took
-		// while this waited is ErrKindTaken and the whole approval rolls back.
+		// SQL NULL preserves existing kinds for legacy or manifest-free upgrades.
+		// Catalog bundles that omit kinds stage an empty array to retire them.
+		// syncKinds rechecks ownership so a newly taken name aborts approval.
 		if staged != nil {
 			var kinds []KindDef
 			if err := json.Unmarshal(staged, &kinds); err != nil {

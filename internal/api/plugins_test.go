@@ -659,31 +659,56 @@ func TestUpgradePackageDeclaringKindsPersistsThem(t *testing.T) {
 
 func TestUpgradePackageWithEmptyKindsRetiresTheOldOnes(t *testing.T) {
 	srv, pool, plugins, admin, _ := pluginServer(t)
-	name := newPluginName(t)
-	kind := fmt.Sprintf("board-%d", time.Now().UnixNano())
-	v1 := pluginPkgWith(name, "1.0.0", []plugin.KindDef{{
-		Kind: kind, Display: "Board",
-		Actions: []plugin.ActionDef{{Name: "add-card", Verb: "POST"}},
-	}})
-	resp, body := doJSON(t, srv, "POST", pluginsPath,
-		`{"grantsAccepted":true,`+choice(t, pool, v1)+`}`, admin)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("install = %d: %v", resp.StatusCode, body)
-	}
-	id, _ := body["id"].(string)
+	for _, tc := range []struct {
+		label string
+		kinds []plugin.KindDef
+		widen bool
+	}{
+		{"empty", []plugin.KindDef{}, false},
+		{"omitted", nil, false},
+		{"omitted pending approval", nil, true},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			name := newPluginName(t)
+			kind := fmt.Sprintf("board-%d", time.Now().UnixNano())
+			v1 := pluginPkgWith(name, "1.0.0", []plugin.KindDef{{
+				Kind: kind, Display: "Board",
+				Actions: []plugin.ActionDef{{Name: "add-card", Verb: "POST"}},
+			}})
+			resp, body := doJSON(t, srv, "POST", pluginsPath,
+				`{"grantsAccepted":true,`+choice(t, pool, v1)+`}`, admin)
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("install = %d: %v", resp.StatusCode, body)
+			}
+			id, _ := body["id"].(string)
 
-	v2 := pluginPkgWith(name, "2.0.0", []plugin.KindDef{})
-	resp, body = doJSON(t, srv, "POST", pluginsPath,
-		`{"grantsAccepted":true,`+choice(t, pool, v2)+`}`, admin)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("upgrade = %d: %v", resp.StatusCode, body)
-	}
-	got, err := plugins.ProvidedKinds(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 0 {
-		t.Fatalf("after an empty-kinds upgrade ProvidedKinds = %#v, want none", got)
+			v2 := pluginPkgWith(name, "2.0.0", tc.kinds)
+			if tc.widen {
+				v2 = pluginPkg(name, "2.0.0", map[string]string{"capability": "log"})
+			}
+			resp, body = doJSON(t, srv, "POST", pluginsPath,
+				`{"grantsAccepted":true,`+choice(t, pool, v2)+`}`, admin)
+			if tc.widen {
+				if resp.StatusCode != http.StatusAccepted {
+					t.Fatalf("widening upgrade = %d: %v", resp.StatusCode, body)
+				}
+				got, err := plugins.ProvidedKinds(t.Context(), id)
+				if err != nil || len(got) != 1 || got[0].Kind != kind {
+					t.Fatalf("pending upgrade kinds = %#v, %v", got, err)
+				}
+				resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+id+"/upgrade", `{"approve":true}`, admin)
+			}
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("upgrade = %d: %v", resp.StatusCode, body)
+			}
+			got, err := plugins.ProvidedKinds(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("after an empty-kinds upgrade ProvidedKinds = %#v, want none", got)
+			}
+		})
 	}
 }
 
