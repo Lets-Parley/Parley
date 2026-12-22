@@ -178,7 +178,10 @@ For releases that run the inventory verifier, open the final
 both image digests, the chart OCI and archive digests, the downloaded deployment and SBOM
 assets and the verified image provenance. Releases with a plugin bundle also
 record its version and signing result. The release publication receipt records registry availability.
-Use the inventory job to confirm the additional checks.
+The inventory job compares the filenames and hashes of all eight downloaded
+SBOMs with the standard and FIPS build jobs. Standalone verification checks
+release metadata alone for these hashes unless you supply both build outputs
+as `EXPECTED_SBOM_SHA256` and `EXPECTED_FIPS_SBOM_SHA256`.
 
 From a clean machine, start with the release commit recorded by the project and
 the repository's independently reviewed [security policy](https://github.com/Lets-Parley/Parley/security/policy).
