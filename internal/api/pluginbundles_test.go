@@ -105,6 +105,9 @@ func TestPinnedUIKeepsItsSigner(t *testing.T) {
 		if resp, body := get(t, f.srv, url+p.Bundle); resp.StatusCode != 200 || !strings.Contains(body, "//original-ui") {
 			t.Fatalf("frame %d %s", resp.StatusCode, body)
 		}
+		if resp, _ := get(t, f.srv, "/plugin-ui/"+name+"/2.0.0?bundle="+p.Bundle); resp.StatusCode != 404 {
+			t.Fatalf("wrong version returned %d", resp.StatusCode)
+		}
 		if resp, _ := get(t, f.srv, url+p.Bundle+"bad"); resp.StatusCode != 404 {
 			t.Fatalf("wrong signer returned %d", resp.StatusCode)
 		}

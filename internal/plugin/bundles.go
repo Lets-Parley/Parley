@@ -140,10 +140,7 @@ func (s *BundleStore) UIBundle(ctx context.Context, name, version, pin string) (
 	if err != nil {
 		return nil, err
 	}
-	if n, v, err := manifestNameVersion(b.Manifest); err != nil || n != name || v != version {
-		return nil, ErrBundleUntrusted
-	}
-	return b, nil
+	return checkBundleIdentity(b, name, version)
 }
 
 // verified is the bundle a found row names, only if its archive verifies
@@ -183,6 +180,10 @@ func (s *BundleStore) verified(ctx context.Context, r resolution, name, version 
 		}
 		s.mu.Unlock()
 	}
+	return checkBundleIdentity(b, name, version)
+}
+
+func checkBundleIdentity(b *bundle.Bundle, name, version string) (*bundle.Bundle, error) {
 	if n, v, err := manifestNameVersion(b.Manifest); err != nil || n != name || v != version {
 		return nil, fmt.Errorf("%s %s: the stored bundle's manifest names another plugin: %w", name, version, ErrBundleUntrusted)
 	}
