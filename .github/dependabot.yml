@@ -77,7 +77,7 @@ updates:
     ignore:
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
-      # docker-compose.ci.yml pulls the same image from public.ecr.aws, where
+      # docker-compose.ci.yml pulls the same image from Parley's GHCR mirror, where
       # Dependabot names it by its full path.
-      - dependency-name: docker/library/postgres
+      - dependency-name: lets-parley/mirror/postgres
         update-types: ["version-update:semver-major"]

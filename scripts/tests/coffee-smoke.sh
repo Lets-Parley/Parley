@@ -4,12 +4,13 @@ export COFFEE_IMAGE=${1:?image required} POSTGRES_PASSWORD=smoke
 export BASE_URL=http://127.0.0.1:8080
 export COMPOSE_PROJECT_NAME="coffee-$$"
 overlay=$(mktemp)
-export COMPOSE_FILE="docker-compose.yml:$overlay"
+export COMPOSE_FILE="docker-compose.yml:docker-compose.ci.yml:$overlay"
 trap 'docker compose down -v >/dev/null; rm -f "$overlay"' EXIT
 cat >"$overlay" <<'YAML'
 services:
   app:
     image: ${COFFEE_IMAGE}
+    pull_policy: missing
     mem_limit: 1g
     pids_limit: 128
     environment:
