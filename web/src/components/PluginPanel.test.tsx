@@ -132,7 +132,7 @@ describe("PluginPanel", () => {
     const room = screen.getAllByTitle("retro plugin panel").at(-1)!;
     expect(room.className.split(/\s+/)).not.toContain("h-64");
     expect(room.className.split(/\s+/)).toContain("h-full");
-    expect(screen.getByLabelText(/retro room/i).className).toContain("h-[calc(100dvh-3.5rem)]");
+    expect(screen.getByLabelText(/retro room/i).dataset.pluginSlot).toBe("room");
   });
 
   it("marks the frame inert while a host modal is open, and clears it after", () => {

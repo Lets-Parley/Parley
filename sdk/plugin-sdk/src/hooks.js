@@ -13,7 +13,7 @@ export function generateGuestHookTypes(abi) {
   }
   lines.push("export interface GuestHooks {");
   for (const hook of abi.hooks || []) {
-    lines.push(`  ${hook.export}: ${hook.typeName};`);
+    lines.push(`  ${hook.export}${hook.optional ? "?" : ""}: ${hook.typeName};`);
   }
   lines.push("}", "");
   return lines.join("\n");

@@ -89,7 +89,7 @@ async function manage(name?: string) {
 
 beforeEach(() => {
   calls.length = 0;
-  settingsReply = () => undefined;
+  settingsReply = () => ({ schema: null, values: {}, secrets: {} });
   localStorage.clear();
   registry = { hostRunning: true, secretsAvailable: true, installs: [] };
   catalog = {
@@ -304,7 +304,7 @@ describe("health", () => {
           health: {
             state: "degraded",
             reason: "it failed repeatedly, so calls to it are being refused",
-            lastError: "dial tcp: connection refused",
+            lastError: "coffee 1.0: the stored bundle for this name and version is not trusted by this instance",
           },
         },
       ],
@@ -314,7 +314,7 @@ describe("health", () => {
     const card = await screen.findByRole("dialog", { name: /reporter/i });
     expect(within(card).getByText("Degraded")).toBeTruthy();
     expect(within(card).getByText(/failed repeatedly/)).toBeTruthy();
-    expect(within(card).getByText(/dial tcp: connection refused/)).toBeTruthy();
+    expect(within(card).getByText(/coffee 1.0: the stored bundle for this name and version is not trusted by this server/)).toBeTruthy();
   });
 
   it("does not call an install healthy when no host is running to have observed it", async () => {
@@ -358,7 +358,7 @@ describe("health", () => {
         },
       ],
     };
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       mockImplementationOnce: (f: unknown) => void;
     };
     render();
@@ -368,7 +368,7 @@ describe("health", () => {
     // The irreversibility is stated before the second click, not after it.
     expect(screen.getByText(/cannot be recovered/i)).toBeTruthy();
 
-    api.mockImplementationOnce(async () => {
+    mockApi.mockImplementationOnce(async () => {
       throw new (await import("../lib/api")).ApiError(
         409,
         "this plugin cannot be uninstalled while sessions of the kinds it provides still exist: Retrospective (3). Delete or export those rooms first.",
@@ -434,7 +434,7 @@ describe("health", () => {
     expect(screen.getByRole("button", { name: /uninstall…/i })).toBeTruthy();
   });
 
-  it("says whether an install is enabled, and opens a short grant list", async () => {
+  it("says whether an install is enabled, and shows every grant inline", async () => {
     const mk = (id: string, enabled: boolean, n: number) => ({
       id, name: id, version: "1.0.0", enabled, provides: [], health: { state: "healthy" as const, reason: "" },
       grants: Array.from({ length: n }, (_, i) => ({ capability: `cap${i}`, scope: "", permits: `permits ${id} ${i}` })),
@@ -446,13 +446,13 @@ describe("health", () => {
     // One status each: health when on, Disabled when off.
     expect(within(small).getByText("Running")).toBeTruthy();
     expect(within(small).queryByText("Enabled")).toBeNull();
-    expect(small.querySelector("details")?.open).toBe(true);
+    expect(within(small).getByText("permits small 2").closest("details")).toBeNull();
     await userEvent.click(within(small).getByRole("button", { name: /close/i }));
     await manage("large");
     const large = await screen.findByRole("dialog", { name: /large/ });
     expect(within(large).getByText("Disabled")).toBeTruthy();
     expect(within(large).queryByText("Running")).toBeNull();
-    expect(large.querySelector("details")?.open).toBe(false);
+    expect(within(large).getByText("permits large 3").closest("details")).toBeNull();
   });
 
   it("tells an operator switch-off from the breaker giving up, in the table and on the card", async () => {
@@ -562,7 +562,7 @@ describe("themes", () => {
   it("shows exactly one reset while a pack is applied, drawn in literal colors a hostile pack cannot hide", async () => {
     store(failing);
     render();
-    expect(await screen.findByText("Murk 1.0.0 is applied in this browser.")).toBeTruthy();
+    expect(await screen.findByText("Murk 1.0.0 is saved in this browser.")).toBeTruthy();
     // getByRole throws on a second match, so this is also the "only one" check.
     const reset = screen.getByRole("button", { name: /reset/i });
     for (const el of [reset, reset.parentElement!]) {
@@ -587,6 +587,34 @@ describe("themes", () => {
     expect(screen.getByRole("link", { name: "theme packs guide" }).getAttribute("href")).toBe(
       "https://www.letsparley.io/features/themes/#theme-packs",
     );
+  });
+
+  it("keeps the preview when canceled and ignores a slower earlier pick", async () => {
+    renderPanel();
+    const user = userEvent.setup();
+    const input = await screen.findByLabelText(/Theme pack file/);
+    const slow = new File([], "slow.json", { type: "application/json" });
+    let finish!: (value: string) => void;
+    const text = new Promise<string>((resolve) => { finish = resolve; });
+    vi.spyOn(slow, "text").mockReturnValue(text);
+    await user.upload(input, slow);
+    await choose(beacon);
+    await act(async () => finish(JSON.stringify(failing)));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await user.click(input);
+    input.dispatchEvent(new Event("cancel"));
+    expect(screen.getByText("Beacon")).toBeTruthy();
+  });
+
+  it("reports a blocked stylesheet without claiming the saved pack is applied", async () => {
+    const sheet = vi.spyOn(HTMLStyleElement.prototype, "sheet", "get").mockReturnValue(null);
+    onTestFinished(() => sheet.mockRestore());
+    renderPanel();
+    await choose(beacon);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Apply in this browser" }));
+    expect(said[0]).toMatch(/browser blocked/i);
+    expect(screen.queryByText(/is applied in this browser/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
   });
 
   it("keeps the chosen file's name on the input, and reads the same file again when it is picked again", async () => {
@@ -620,9 +648,9 @@ describe("themes", () => {
     render();
     const reset = await screen.findByRole("button", { name: "Reset" });
     const described = () => document.getElementById(reset.getAttribute("aria-describedby")!)?.textContent;
-    expect(described()).toBe("Murk 1.0.0 is applied in this browser.");
+    expect(described()).toBe("Murk 1.0.0 is saved in this browser.");
     await act(async () => document.documentElement.setAttribute("data-theme", "dark"));
-    expect(described()).toBe("Murk 1.0.0 is applied in this browser. It has no dark colors, so it is not showing now.");
+    expect(described()).toBe("Murk 1.0.0 is saved in this browser. It has no dark colors, so it is not showing now.");
   });
 
   it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {
@@ -635,7 +663,7 @@ describe("themes", () => {
     expect(screen.getByRole("alert").textContent).toMatch(
       /^Some colors in this pack are too close together in \d+ places\. Text, borders or focus rings there may be hard to see\.$/,
     );
-    expect(screen.getByText("Light mode, body text: 1.0:1, needs 4.5:1 (ink on ground)")).toBeTruthy();
+    expect(screen.getByText("(ink on ground)").parentElement?.textContent).toBe("Light mode, body text: 1.0:1, needs 4.5:1 (ink on ground)");
 
     await user.click(screen.getByRole("checkbox", { name: /apply it anyway/i }));
     expect((apply as HTMLButtonElement).disabled).toBe(false);
@@ -654,7 +682,7 @@ describe("themes", () => {
     const light = { ...beacon.modes.light, "dim-ink": "#777777", "dim-bg": "#FFFFFF" };
     await choose({ ...beacon, modes: { light } });
     expect((await screen.findByRole("alert")).textContent).toContain("too close together in 1 place. Text");
-    expect(screen.getByText("Light mode, offline initials: 4.4:1, needs 4.5:1 (dim-ink on dim-bg)")).toBeTruthy();
+    expect(screen.getByText("(dim-ink on dim-bg)").parentElement?.textContent).toBe("Light mode, offline initials: 4.4:1, needs 4.5:1 (dim-ink on dim-bg)");
   });
 
   it("does not claim a pack is applied when it has no colors for the mode on screen", async () => {
@@ -676,6 +704,7 @@ describe("themes", () => {
     );
     await choose({ ...failing, modes: { light: {} } });
     expect(await screen.findByText("This file isn't a theme pack Parley can use. Ask its author to fix these:")).toBeTruthy();
+    expect(screen.getAllByText(/is missing/)).toHaveLength(6);
     // 33 missing tokens: six listed, the rest counted.
     expect(await screen.findByText("And 27 more.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Apply in this browser" })).toBeNull();
@@ -870,13 +899,13 @@ describe("installing by digest", () => {
   });
 
   it("says so when the catalog cannot be read", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation();
+    const original = mockApi.getMockImplementation();
     const real = registry;
-    api.mockImplementation(async (method: string, path: string) => {
+    mockApi.mockImplementation(async (method: string, path: string) => {
       if (path === "/api/catalog") throw new ApiError(500, "could not load the catalog");
       return method === "GET" ? real : undefined;
     });
@@ -885,18 +914,18 @@ describe("installing by digest", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Install" }));
       expect((await screen.findByRole("alert")).textContent).toContain("could not load the catalog");
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 
 
   it("shows the catalog loading", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation();
-    api.mockImplementation(async (method: string, path: string) =>
+    const original = mockApi.getMockImplementation();
+    mockApi.mockImplementation(async (method: string, path: string) =>
       path === "/api/catalog" ? new Promise(() => {}) : method === "GET" ? registry : undefined,
     );
     try {
@@ -904,19 +933,19 @@ describe("installing by digest", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Install" }));
       expect(await screen.findByText("Reading the catalog…")).toBeTruthy();
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 
   it("never lets a late preview overwrite a newer pick", async () => {
     catalog.plugins[0].versions.push({ version: "2.0.0", digest: "d2", key_id: "k1", grants: [logGrant] });
     let answerOld: (p: PluginPreview) => void = () => {};
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation();
-    api.mockImplementation(async (method: string, path: string, body?: { digest?: string }) => {
+    const original = mockApi.getMockImplementation();
+    mockApi.mockImplementation(async (method: string, path: string, body?: { digest?: string }) => {
       if (path === "/api/catalog") return catalog;
       if (path.endsWith("/preview"))
         return body?.digest === "d1"
@@ -935,7 +964,7 @@ describe("installing by digest", () => {
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByText(/Can send anything it holds/)).toBeNull();
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 
@@ -1086,12 +1115,12 @@ describe("installing by digest", () => {
   });
 
   it("puts a refused install's error beside its action, not above the title", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation() as (...a: unknown[]) => unknown;
-    api.mockImplementation(async (method: string, path: string, body?: unknown) => {
+    const original = mockApi.getMockImplementation() as (...a: unknown[]) => unknown;
+    mockApi.mockImplementation(async (method: string, path: string, body?: unknown) => {
       if (method === "POST" && path === "/api/orgs/acme/admin/plugins") throw new ApiError(409, "the server said no");
       return original(method, path, body);
     });
@@ -1108,7 +1137,7 @@ describe("installing by digest", () => {
       expect(title.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(action.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 
@@ -1122,8 +1151,8 @@ describe("installing by digest", () => {
     render();
     const user = userEvent.setup();
     // The signing key is on the chip itself, not only in a tooltip.
-    expect((await chip("reporter 1.0.0, running, signed by key k1")).textContent).toContain("Signed by key k1");
-    await user.click(await chip("reporter 1.0.0, running, signed by key k1"));
+    expect((await chip("reporter 1.0.0, running, signed by key k1, bundle d1")).textContent).toContain("Signed by key k1");
+    await user.click(await chip("reporter 1.0.0, running, signed by key k1, bundle d1"));
     expect(await screen.findByRole("dialog", { name: "reporter 1.0.0" })).toBeTruthy();
   });
 
@@ -1162,12 +1191,12 @@ describe("installing by digest", () => {
   });
 
   it("says a move waiting on approval is waiting, and on what", async () => {
-    const api = (await import("../lib/api")).api as unknown as {
+    const mockApi = (await import("../lib/api")).api as unknown as {
       getMockImplementation: () => unknown;
       mockImplementation: (f: unknown) => void;
     };
-    const original = api.getMockImplementation() as (...a: unknown[]) => unknown;
-    api.mockImplementation(async (method: string, path: string, body?: unknown) => {
+    const original = mockApi.getMockImplementation() as (...a: unknown[]) => unknown;
+    mockApi.mockImplementation(async (method: string, path: string, body?: unknown) => {
       if (method === "POST" && path === "/api/orgs/acme/admin/plugins")
         return { id: "p1", pending: { version: "1.0.0", grants: [fetchGrant], added: [fetchGrant], removed: [] } };
       return original(method, path, body);
@@ -1180,7 +1209,7 @@ describe("installing by digest", () => {
       await user.click(screen.getByRole("button", { name: "Install reporter 1.0.0" }));
       expect(await screen.findByText("Waiting for approval: fetch *.example.com")).toBeTruthy();
     } finally {
-      api.mockImplementation(original);
+      mockApi.mockImplementation(original);
     }
   });
 });
@@ -1225,17 +1254,34 @@ describe("plugin settings", () => {
     render();
     await manage();
     const user = userEvent.setup();
-    await user.click(await screen.findByText("Settings"));
     await screen.findByLabelText("Channel");
     return user;
   }
+
+  it("replaces the schema and draft when a different bundle takes over the open install", async () => {
+    const install = registry.installs[0];
+    registry.installs = [{ ...install, bundle: { digest: "first", key_id: "key" } }];
+    const { queryClient } = render();
+    await manage();
+    await userEvent.type(await screen.findByLabelText("Channel"), "-draft");
+    await userEvent.type(screen.getByLabelText(/API token/), "replacement");
+
+    settingsReply = () => ({
+      ...settings,
+      schema: { properties: { channel: { type: "string", title: "Destination" }, token: settings.schema!.properties!.token } },
+      values: { channel: "#new" },
+    });
+    registry = { ...registry, installs: [{ ...install, bundle: { digest: "second", key_id: "key" } }] };
+    await queryClient.invalidateQueries({ queryKey: ["plugins", "acme"] });
+    expect((await screen.findByLabelText<HTMLInputElement>("Destination")).value).toBe("#new");
+    expect(screen.getByLabelText<HTMLInputElement>(/API token/).value).toBe("");
+  });
 
   it("refreshes pristine settings before saving an unrelated change", async () => {
     let latest = settings;
     settingsReply = () => latest;
     const { queryClient } = render();
     await manage();
-    await userEvent.click(await screen.findByText("Settings"));
     await screen.findByLabelText("Channel");
 
     latest = { ...settings, values: { channel: "#remote", mode: "fast" } };
@@ -1257,7 +1303,6 @@ describe("plugin settings", () => {
     };
     const { queryClient } = render();
     await manage();
-    await userEvent.click(await screen.findByText("Settings"));
     await userEvent.clear(await screen.findByLabelText("Channel"));
     await userEvent.type(screen.getByLabelText("Channel"), "#draft");
     await userEvent.type(screen.getByLabelText(/API token/), "replacement");
@@ -1285,15 +1330,6 @@ describe("plugin settings", () => {
     await queryClient.refetchQueries({ queryKey: ["plugin-settings"] });
     await waitFor(() => expect((screen.getByLabelText("Channel") as HTMLInputElement).value).toBe("#after-save"));
     expect((screen.getByLabelText(/API token/) as HTMLInputElement).value).toBe("");
-  });
-
-  it("retains an unsaved settings draft when its disclosure closes", async () => {
-    const user = await open();
-    await user.clear(screen.getByLabelText("Channel"));
-    await user.type(screen.getByLabelText("Channel"), "#draft");
-    await user.click(screen.getByText("Settings"));
-    await user.click(screen.getByText("Settings"));
-    expect((await screen.findByLabelText("Channel") as HTMLInputElement).value).toBe("#draft");
   });
 
   it("builds the form from the schema, and says whether a secret is set without showing it", async () => {
@@ -1328,11 +1364,20 @@ describe("plugin settings", () => {
     expect((put![2] as Record<string, unknown>).token).toBeNull();
   });
 
-  it("reads nothing until the panel is opened", async () => {
+  it("loads settings only when managing the install and shows fields inline", async () => {
     render();
-    await manage();
-    await screen.findByText("Settings");
+    await screen.findByText("reporter");
     expect(calls.some(([, p]) => p.endsWith("/settings"))).toBe(false);
+    await manage();
+    expect((await screen.findByLabelText("Channel")).closest("details")).toBeNull();
+  });
+
+  it.each([null, { properties: {} }])("hides an empty settings schema (%j)", async (schema) => {
+    settingsReply = () => ({ schema, values: {}, secrets: {} });
+    const { queryClient } = render();
+    await manage();
+    await waitFor(() => expect(queryClient.getQueriesData({ queryKey: ["plugin-settings"] })[0]?.[1]).toBeTruthy());
+    expect(screen.queryByText("Settings")).toBeNull();
   });
 
   it("saves, says so as a status, and reads the settings back", async () => {

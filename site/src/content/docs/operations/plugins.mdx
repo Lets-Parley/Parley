@@ -5,7 +5,7 @@ description: Trusting a publisher, filling the catalog, installing per org, rota
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["web/src/components/ConsentDialog.tsx", "cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
+<VerifiedStamp version="unreleased" source={["web/src/components/ConsentDialog.tsx", "internal/api/pluginframe.go", "internal/api/pluginpanels.go", "cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
 
 This is the operator's side of the plugin system: who is trusted, where bundles
 live, who may install them, and what to do when a key changes. The bundle format
@@ -212,11 +212,19 @@ legacy and unsigned. They keep working, and moving off them is a few steps:
 6. **Remove the loose files** once no install shows that status. An install that
    has ever been pinned never runs a loose file again, and a loose file is read
    only when no bundle at all is stored for that name and version.
+   The public frame URL has no org. Once any org pins a plugin, loose UI
+   for that name disappears from all orgs’ panel lists and the frame
+   refuses it, even for a different version.
 
 A catalog bundle is the only way to install or upgrade from now on; there is no
-upload of a bare `package.json`. Keeping `PLUGIN_DIR` set is harmless: it is only
-a place to import `.parley` files from. It is no longer needed to run the plugin
-host, which runs either way.
+upload of a bare `package.json`. Once you finish migrating, unset `PLUGIN_DIR`
+unless you still need boot imports. A configured directory can also supply
+legacy unsigned files, including loose UI scripts on the public frame route.
+
+The plugin host starts and registers `GET /plugin-ui/<name>/<version>` even
+with no installs and no directory. A missing UI yields 404 on lookup. When
+you enable an install, the host loads or compiles the module before switching
+it on. A failed compile leaves a disabled install off.
 
 ## Known limits
 

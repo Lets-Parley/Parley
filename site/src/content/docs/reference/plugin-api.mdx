@@ -5,7 +5,7 @@ description: "Every contract a plugin has with Parley: the hooks the host calls,
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["sdk/abi/v1.json", "internal/plugin/hostfn.go", "internal/plugin/kinds.go", "internal/plugin/host.go", "internal/plugin/fetch.go", "internal/plugin/bus.go", "internal/plugin/outbox.go", "internal/plugin/grants.go", "internal/api/pluginsessions.go", "internal/api/dispatch.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/plugins.go", "internal/session/registry.go", "web/src/lib/pluginBridge.ts", "web/src/lib/api.ts", "web/src/components/PluginPanel.tsx", "web/src/lib/theme.ts", "sdk/plugin-sdk/src/host.js", "sdk/plugin-ui/parley.css"]} />
+<VerifiedStamp version="unreleased" source={["sdk/abi/v1.json", "internal/plugin/hostfn.go", "internal/plugin/csv.go", "internal/plugin/kinds.go", "internal/plugin/host.go", "internal/plugin/fetch.go", "internal/plugin/bus.go", "internal/plugin/outbox.go", "internal/plugin/grants.go", "internal/api/pluginsessions.go", "internal/api/dispatch.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/plugins.go", "internal/api/pluginicon.go", "internal/session/registry.go", "web/src/lib/pluginBridge.ts", "web/src/lib/api.ts", "web/src/components/PluginPanel.tsx", "web/src/lib/theme.ts", "sdk/plugin-sdk/src/host.js", "sdk/plugin-ui/parley.css"]} />
 
 This page is the lookup table for plugin authors: what Parley hands your code,
 what your code may ask of Parley, and the exact shape of each. For a guided
@@ -42,6 +42,7 @@ PDK that is `Host.inputString()` and `Host.outputString()`.
 | --- | --- | --- | --- |
 | `on_session_state` | A room of your kind needs its state: on load and after every change | Synchronous | No |
 | `on_session_action` | A participant runs one of your kind's actions | Synchronous | No |
+| `export_csv` | A member downloads a CSV for your kind | Synchronous | No |
 | `on_event` | An event you hold an `events` grant for was published | Asynchronous | Yes |
 | `on_job` | A job you enqueued is due | Asynchronous | Yes |
 
@@ -100,7 +101,7 @@ over HTTP and WebSocket. With the grant, a separate call receives the history
 context and may return `{ format: "space-member-state-v1", spaceMemberState }`.
 The member projection must be a JSON object. The host discards other replies
 from that call and serves the ordinary projection. CSV exports require space
-membership and use the member projection when available. The host does not
+membership. The default CSV uses the member projection when available. The host does not
 copy plugin storage.
 
 ### `on_session_action`
@@ -219,6 +220,23 @@ broadcasts are built and sent one at a time, so the last frame a client gets
 is the newest state, and broadcasts that pile up behind one another share a
 state build, so a burst of actions costs fewer state builds than actions.
 Every other replica builds the state once more for its own clients.
+
+### `export_csv`
+
+Optionally export this function to choose the columns and rows for your kinds.
+The input is `{ kind, state }`, where `state` is the ordinary room projection
+without the separate history response. Parley refuses all host functions
+during this call, even those the install holds grants for.
+
+Return a JSON array of rows with the header first, for example
+`[["Topic","Votes"],["Planning","3"]]`. Use the same number of strings in
+every row. The reply may contain 1 to 4,096 rows including the header,
+1 to 64 columns and up to 16 KiB per string, with a maximum JSON size of
+1 MiB. The host applies [formula protection](/reference/csv-format/#formula-injection)
+to every cell, including headers, before writing the CSV.
+
+A timeout or invalid reply fails the download. Omit the hook to keep the
+[default export](/reference/csv-format/#plugin-provided-kinds).
 
 ### `on_event`
 
@@ -716,6 +734,10 @@ Rules for `kinds`:
 
 - `kind` and each action `name` are 1 to 64 characters of `a-z`, `0-9` and dashes, starting and ending with a letter or digit.
 - `display` is 1 to 64 characters.
+- `icon_png` is optional. Supply a square PNG, 1–128 pixels per side, as
+  standard base64 with no data URL prefix. The PNG must fit within 16 KiB
+  both before and after the host decodes and re-encodes it. The host ignores
+  icons in unsigned bundles even when `PLUGIN_ALLOW_UNSIGNED=true`.
 - `verb` is `POST`, `PUT`, `PATCH` or `DELETE`.
 - `facilitatorOnly` defaults to `false`.
 - A kind name is unique across the whole instance. Installing a plugin whose kind another org or the core already owns is refused.

@@ -217,8 +217,9 @@ link and type a name.
 
 ## What Parley doesn't do
 
-- **No metrics, tracing or access log.** JSON logs to stdout are all it emits;
-  probe `/readyz` and take request metrics from your reverse proxy.
+- **Metrics are opt-in** ([`METRICS_ENABLED`](/operations/observability/), off by
+  default). The `/metrics` endpoint is unauthenticated; keep it off public
+  ingress. No tracing, no access log. JSON logs to stdout; probe `/readyz`.
   `LOG_LEVEL=debug` adds one line per request with the resolved client address
   and forwarding chain, for diagnosing a proxy — it is not an access log and is
   not retained. Releases *do* ship an SPDX SBOM and digest-bound build

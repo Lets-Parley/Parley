@@ -422,12 +422,14 @@ jobs:
         run: scripts/tests/dockerfile-fips-test.sh
       - name: Test image pin checker
         run: scripts/tests/check-image-pins-test.sh
+      - name: Test image mirror script
+        run: scripts/tests/mirror-images-test.sh
       - name: Test screenshot freshness checker
         run: scripts/tests/check-screenshot-freshness-test.sh
       - name: Test Meet add-on setup script
         run: scripts/tests/meet-setup-test.sh
       - name: Check pinned image digests still resolve
-        run: scripts/check-image-pins.sh .github/workflows/*.yml
+        run: scripts/check-image-pins.sh .github/workflows/*.yml .github/mirror/Dockerfile
 
   # A ceremony delivered as a plugin is the plugin system's whole claim, and it
   # is the one claim nobody was checking. This leg checks it: a pull request that

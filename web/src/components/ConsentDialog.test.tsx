@@ -33,10 +33,11 @@ const box = () => screen.getByRole("checkbox", { name: /I grant it/ }) as HTMLIn
 describe("ConsentDialog", () => {
   // A display name is the author's own text and is not unique; consent names the plugin id.
   it("names the plugin by its id and version, whatever its kind is called", async () => {
-    preview = { ...preview, name: "retro", version: "1.2.0", kinds: [{ kind: "retro", display: "Planning poker" }] };
+    preview = { ...preview, name: "retro", version: "1.2.0", kinds: [{ kind: "retro", display: "Planning poker", icon_png: "aWNvbg==" }] };
     renderApp(dialog("acme"));
     const d = await screen.findByRole("dialog", { name: "Install retro 1.2.0?" });
     expect(within(d).getByRole("heading").textContent).toContain("retro 1.2.0");
+    expect(d.querySelector('img[src="data:image/png;base64,aWNvbg=="]')?.getAttribute("alt")).toBe("");
     expect(within(d).getByText("Provides: Planning poker")).toBeTruthy();
     expect(within(d).getByRole("button", { name: "Install retro 1.2.0" })).toBeTruthy();
   });

@@ -623,6 +623,15 @@ mutate "the closed set of verbs an action may answer" \
     'TestAManifestDeclaringAKindTheHostWillNotHonorIsRefusedAtInstall' \
     kinds.go 'if !actionVerbs[a.Verb] {' 'if false {'
 
+mutate "CSV hook has no host access" 'TestGuestCSVNoHostAccess' hostfn.go 'if info.exporting {' 'if false {'
+mutate "CSV ordinary projection" 'TestGuestCSV$' csv.go 'state = projected.Public' 'state = projected.Member'
+mutate "CSV formula sanitization" 'TestGuestCSV$' csv.go 'session.SanitizeCell(s)' 's'
+mutate "CSV output bytes" 'TestGuestCSVLimits' csv.go 'len(out) > 1<<20' 'false'
+mutate "CSV row limit" 'TestGuestCSVLimits' csv.go 'len(rows) > 4096' 'false'
+mutate "CSV column limit" 'TestGuestCSVLimits' csv.go 'len(rows[0]) > 64' 'false'
+mutate "CSV cell limit" 'TestGuestCSVLimits' csv.go 'len(s) > 16384' 'false'
+mutate "CSV rectangular output" 'TestGuestCSVLimits' csv.go 'len(row) != len(rows[0])' 'false'
+
 # The .parley bundle's refusals. Each is the whole of the check it names:
 # nothing downstream re-validates a bundle Verify returned.
 target internal/plugin/bundle
@@ -713,6 +722,23 @@ mutate "the unknown-length body peek" \
 				r.ContentLength = 0' '			if true {
 				r.ContentLength = 0'
 
+mutate "kind artwork from a currently trusted signer" \
+    'TestSignedKindIcon' \
+    ../store/sessions.go 'p.bundle_key_id = any($2::text[])' 'p.bundle_key_id = any($2::text[]) or true'
+
+mutate "kind artwork size before decoding" \
+    'TestSignedKindIcon' \
+    pluginicon.go 'len(encoded) > base64.StdEncoding.EncodedLen(limit)' 'false' \
+    pluginicon.go 'err != nil || len(data) > limit' 'err != nil'
+
+mutate "signed kind artwork" \
+    'TestSignedKindIcon' \
+    plugins.go 'if !signed {' 'if false {'
+
+mutate "bounded square PNG dimensions" \
+    'TestSignedKindIcon' \
+    pluginicon.go 'err != nil || cfg.Width != cfg.Height || cfg.Width > 128' 'err != nil || cfg.Width < 0'
+
 mutate "the framed document's connect-src 'none'" \
     'TestThePluginFrameIsNotDeniedByXFrameOptions' \
     pluginframe.go "connect-src 'none'; " "connect-src *; "
@@ -763,6 +789,10 @@ target internal/api
 mutate "the screen on a design token's value" \
     'TestTheFrameBootstrapScreensATokenValueAndNotOnlyItsName' \
     pluginframe_bootstrap.js 'if (COLOR.test(value)) { root.style.setProperty("--color-" + key, value); }' 'root.style.setProperty("--color-" + key, value);'
+
+mutate "the public frame request limit before store lookup" \
+    'TestPluginFrameRateLimit' \
+    pluginframe.go 'if counts[key] >= 120 {' 'if false {'
 
 mutate "the public frame bundle path screen before store lookup" \
     'TestThePluginFrameRejectsInvalidBundleNamesBeforeTheStore' \
@@ -1118,12 +1148,7 @@ mutate "the verifier matching the handoff's challenge" \
 # plugin kind is put on every space's dialog.
 mutate "offered kind options scoped to the org's enabled installs" \
     'TestAKindOwnedByAnotherOrgCannotBeCreated' \
-    sessions.go 'select k.kind, k.display, k.org_id is not null from session_kinds k
-		left join plugin_installs p on p.name = k.provider and p.org_id = k.org_id
-		where k.retired_at is null
-		  and (k.org_id is null or (k.org_id = $1 and p.enabled))' 'select k.kind, k.display, k.org_id is not null from session_kinds k
-		left join plugin_installs p on p.name = k.provider and p.org_id = k.org_id
-		where k.retired_at is null and $1::uuid is not null'
+    sessions.go 'and (k.org_id is null or (k.org_id = $1 and p.enabled))' 'and $1::uuid is not null'
 
 # The last wire, and the one no handler test can see. Every guard above is
 # broken inside a package whose own tests construct the app directly — which is

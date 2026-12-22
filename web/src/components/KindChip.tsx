@@ -1,6 +1,20 @@
 import { TtIcon } from "./TtIcon";
-import type { CSSProperties } from "react";
+import { useContext, type CSSProperties, type ReactNode } from "react";
 import { kindLabel } from "../lib/kinds";
+import { KindOptions } from "../lib/kindIcon";
+
+export function KindImage({ kind, png, size = 18, children }: {
+  kind?: string;
+  png?: string;
+  size?: number;
+  children?: ReactNode;
+}) {
+  const options = useContext(KindOptions);
+  const icon = png ?? options?.find((o) => o.plugin && o.kind === kind)?.icon_png;
+  return icon
+    ? <img src={`data:image/png;base64,${icon}`} alt="" width={size} height={size} className="inline-block shrink-0 align-middle" />
+    : children ?? null;
+}
 
 /*
  * How a session kind names itself: a small object taken from its own room,
@@ -30,8 +44,7 @@ export function KindChip({ kind, display, label = true, size = "md" }: Props) {
     ) : kind === "core.retro" ? (
       <TtIcon name="k-retro" size={size === "lg" ? 20 : 16} />
     ) : size === "lg" ? (
-      // The picker offers plugin kinds too; they get one neutral piece.
-      <Piece />
+      <KindImage kind={kind} size={40}><Piece /></KindImage>
     ) : null;
 
   if (!object) {

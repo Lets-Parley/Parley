@@ -30,7 +30,7 @@ func Kind() session.Kind {
 		Name:      Name,
 		State:     state,
 		NewConfig: func() any { return &struct{}{} },
-		CSV:       exportCSV,
+		CSV:       func(_ context.Context, env session.Envelope) ([][]string, error) { return exportCSV(env) },
 		Actions:   actions,
 	}
 }

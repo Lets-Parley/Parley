@@ -58,6 +58,7 @@ type ActionDef struct {
 
 // KindDef is one session kind a plugin provides.
 type KindDef struct {
+	IconPNG string      `json:"icon_png,omitempty"`
 	Kind    string      `json:"kind"`
 	Display string      `json:"display"`
 	Actions []ActionDef `json:"actions"`
@@ -153,13 +154,13 @@ func seedKinds(ctx context.Context, tx pgx.Tx, orgID, provider string, kinds []K
 			return fmt.Errorf("recording the actions of %q: %w", k.Kind, err)
 		}
 		tag, err := tx.Exec(ctx, `
-			insert into session_kinds (kind, provider, display, org_id, actions)
-			values ($1, $2, $3, $4, $5)
+			insert into session_kinds (kind, provider, display, org_id, actions, icon_png)
+			values ($1, $2, $3, $4, $5, $6)
 			on conflict (kind) do update
-			set display = excluded.display, actions = excluded.actions, retired_at = null
+			set display = excluded.display, actions = excluded.actions, icon_png = excluded.icon_png, retired_at = null
 			where session_kinds.provider = excluded.provider
 			  and session_kinds.org_id is not distinct from excluded.org_id`,
-			k.Kind, provider, k.Display, orgID, actions)
+			k.Kind, provider, k.Display, orgID, actions, k.IconPNG)
 		if err != nil {
 			return fmt.Errorf("recording the session kind %q: %w", k.Kind, err)
 		}
@@ -364,7 +365,9 @@ func (h *Host) PluginKind(st State, def KindDef) session.Kind {
 			return h.kindState(ctx, in.ID, def.Kind, sess)
 		},
 		// The envelope State is already the guest's client-safe projection.
-		CSV:     exportCSV,
+		CSV: func(ctx context.Context, env session.Envelope) ([][]string, error) {
+			return h.exportCSV(ctx, installID, env)
+		},
 		Actions: map[string]session.Action{},
 	}
 	for _, a := range def.Actions {

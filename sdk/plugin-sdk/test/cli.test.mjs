@@ -28,12 +28,13 @@ test("scaffold writes a manifest at protocol 1 and verify accepts it", () => {
     const pkg = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     assert.equal(pkg.manifest, 1);
     assert.equal(pkg.kind, "plugin");
-    // The host draws the card around a panel, so the starter UI pads the page and adds no card of its own.
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "slots.json"), "utf8")), ["room"]);
     const ui = readFileSync(join(dir, "ui.js"), "utf8");
     assert.match(ui, /document\.body\.style\.padding = "20px";/);
     assert.doesNotMatch(ui, /parley-panel/);
     const built = run("build", dir);
     assert.equal(built.status, 0, built.stderr + built.stdout);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "dist", "example-0.1.0.slots.json"), "utf8")), ["room"]);
     const verified = run("verify", dir);
     assert.equal(verified.status, 0, verified.stderr + verified.stdout);
   } finally {
@@ -187,4 +188,22 @@ test("dev refuses an explicit --key that does not exist instead of creating it",
   assert.notEqual(r.code, 0);
   assert.match(r.out, /missing\.key/);
   assert.equal(r.hits, 0);
+});
+
+test("pack warns only when a ceremony omits slots.json", () => {
+  const dir = mkdtempSync(join(tmpdir(), "parley-plugin-"));
+  try {
+    assert.equal(run("scaffold", dir).status, 0);
+    writeFileSync(join(dir, "plugin.wasm"), "guest");
+    rmSync(join(dir, "slots.json"), { force: true });
+    const missing = run("pack", dir);
+    assert.equal(missing.status, 0, missing.stderr);
+    assert.match(missing.stderr, /slots.json.*panel.*room/);
+    writeFileSync(join(dir, "slots.json"), '["room"]');
+    const declared = run("pack", dir);
+    assert.equal(declared.status, 0, declared.stderr);
+    assert.equal(declared.stderr, "");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
