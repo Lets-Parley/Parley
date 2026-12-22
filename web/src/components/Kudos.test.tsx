@@ -736,12 +736,12 @@ describe("Kudos letter", () => {
       expect(slide).toBeTruthy();
       const [first, push] = slide!.frames;
       // From rest: an ease-in whose opening slope is zero, never full speed on frame one.
-      expect(first.easing).toBe("cubic-bezier(0.333, 0, 0.667, 0.333)");
+      expect(first.easing).toBe("cubic-bezier(.3333,0,.6667,.3333)");
       // Hand-written: the push lasts 80-100ms of the slide, then friction.
       const pushMs = (push.offset as number) * (slide!.options.duration as number);
       expect(pushMs).toBeGreaterThanOrEqual(80);
       expect(pushMs).toBeLessThanOrEqual(100);
-      expect(push.easing).toBe("cubic-bezier(0.333, 0.667, 0.667, 1)");
+      expect(push.easing).toBe("cubic-bezier(.3333,.6667,.6667,1)");
     } finally {
       rects.restore();
       anim.restore();
@@ -1092,7 +1092,7 @@ describe("Kudos letter", () => {
       const last = off!.frames[off!.frames.length - 1].transform as string;
       expect(Number(/translateY\((-?[\d.]+)px\)/.exec(last)![1])).toBeGreaterThanOrEqual(90);
       // Pushed from rest, then friction, like every other part of the move.
-      expect(off!.frames[0].easing).toBe("cubic-bezier(0.333, 0, 0.667, 0.333)");
+      expect(off!.frames[0].easing).toBe("cubic-bezier(.3333,0,.6667,.3333)");
       // Clipped by the letter, so it goes out of the slot rather than over the wall.
       expect(getComputedStyle(off!.el.parentElement!).overflow).toMatch(/clip|hidden/);
     } finally {

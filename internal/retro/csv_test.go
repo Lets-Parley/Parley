@@ -33,7 +33,7 @@ func TestCSVUsesProjectedRetro(t *testing.T) {
 		st := b.Project(now, true, map[string]string{"user": "@Alice"}, []board.FollowUp{{ID: "a1", Text: "=prior", Owner: "+Bob"}})
 		st.CreatedAt = now
 		env.State = st
-		rows, err := Kind().CSV(env)
+		rows, err := Kind().CSV(t.Context(), env)
 		if err != nil {
 			t.Fatal(err)
 		}

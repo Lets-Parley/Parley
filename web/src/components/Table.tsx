@@ -527,7 +527,7 @@ export function Table({
       for (const b of bodies) {
         // Half pixels: the friction snap already ends the motion, and this
         // keeps any sub-pixel residue off the screen.
-        b.el.style.top = `${Math.round(b.s.y * 2) / 2}px`;
+        b.el.style.transform = `translateY(${Math.round(b.s.y * 2) / 2}px)`;
         b.el.style.setProperty("--dent", String(b.s.y / b.top));
       }
       if (bodies.every((b) => sinkAtRest(b.s))) {
@@ -539,11 +539,11 @@ export function Table({
     clock.raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(clock.raf);
-      // At rest React has already committed the final `top`; only an
+      // At rest React has already committed the final offset; only an
       // interrupted fall is wiped.
       if (!clock.done)
         for (const b of bodies) {
-          b.el.style.top = "";
+          b.el.style.transform = "";
           b.el.style.removeProperty("--dent");
         }
     };
@@ -1060,8 +1060,9 @@ export function Table({
                   state={[p.userId === meId && "you", p.guest && "guest", isAway && "away"].filter(Boolean).join(" · ") || undefined}
                   avatarStyle={fiveStyle}
                 >
-                {/* Sinks by `top`, never a transform: this is the flip's
-                    perspective container. Absent before a story is dealt:
+                {/* Sinks by a translate, composited: `top` would lay out every
+                    frame. A perspective container stays flat, so the flip is
+                    unchanged. Absent before a story is dealt:
                     an empty card would say a round is open. */}
                 {hasRound && (
                 <div
@@ -1075,7 +1076,7 @@ export function Table({
                   style={
                     {
                       perspective: "600px",
-                      top: sink === "rest" ? depths.get(p.userId) || undefined : undefined,
+                      transform: sink === "rest" && depths.get(p.userId) ? `translateY(${Math.round(depths.get(p.userId)!)}px)` : undefined,
                       "--dent": sink === "rest" ? (depths.get(p.userId) ?? 0) / maxSink(felt) : undefined,
                     } as CSSProperties
                   }

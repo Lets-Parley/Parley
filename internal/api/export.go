@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/csv"
+	"errors"
 	"net/http"
 
 	"github.com/lets-parley/parley/internal/session"
@@ -14,9 +15,13 @@ func (a *app) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"could not load session"}`, http.StatusInternalServerError)
 		return
 	}
-	rows, err := a.kinds.CSVRows(env)
-	if err != nil {
+	rows, err := a.kinds.CSVRows(r.Context(), env)
+	if errors.Is(err, session.ErrNoCSV) {
 		http.Error(w, `{"error":"this session kind has no export"}`, http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not export session")
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")

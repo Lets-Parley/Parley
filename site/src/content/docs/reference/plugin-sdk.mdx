@@ -5,7 +5,7 @@ description: Publishing a plugin with @parley/plugin-sdk, optional UI classes, t
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/settings.js", "sdk/plugin-ui/parley.css", "internal/api/plugindev.go", "internal/api/plugins.go", "internal/plugin/describe.go", "internal/plugin/grants.go"]} />
+<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/settings.js", "sdk/plugin-ui/parley.css", "internal/api/plugindev.go", "internal/api/plugins.go", "internal/api/pluginicon.go", "internal/plugin/describe.go", "internal/plugin/grants.go"]} />
 
 `@parley/plugin-sdk` is the guest library: capability-aware methods that fail
 fast in the guest when a grant is missing, then still call the Extism bridge,
@@ -76,6 +76,17 @@ keep working. `parley-plugin build` writes `<name>-<version>.slots.json`
 beside the UI bundle. Installing through the operator API still requires `grantsAccepted:
 true`. Consent sentences are not written in the frontend; they come from
 `internal/plugin/describe.go`, next to the guards that enforce them.
+
+### Session kind icons
+
+To include an icon, put its base64 PNG in the kind’s `icon_png` field in
+`manifest.json`. Follow the [size and format limits](/reference/plugin-api/#manifest)
+and sign the bundle. The SDK packs the manifest bytes directly, so changing
+the icon changes the bundle digest. No separate image file goes in the archive.
+
+Admins can preview the artwork before installing. Parley offers it with the
+enabled kind in the installing organization. Omit the field to keep the
+existing fallback.
 
 ## What each grant actually permits
 

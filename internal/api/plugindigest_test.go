@@ -181,6 +181,17 @@ func TestAPinnedInstallGetsNoLooseUI(t *testing.T) {
 	if names := readPanels(t, srv, newPokerSession(t, srv, dana), dana); contains(names, name) {
 		t.Fatalf("a pinned install was listed from a loose ui.js: %v", names)
 	}
+
+	other := newOrg(t, pool, "other-"+randomSlugSuffix(t))
+	installPluginInOrg(t, pool, other, name, true)
+	a := app{pool: pool, bundles: &plugin.BundleStore{Pool: pool, Dir: dir}}
+	panels, err := a.pluginPanels(t.Context(), other, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(panels) != 0 {
+		t.Fatalf("another org listed loose UI the public frame refuses: %v", panels)
+	}
 }
 
 // Re-pinning to another bundle of the same version goes through the rollback
@@ -205,5 +216,18 @@ func TestRepinningToAnotherBundleOfTheSameVersion(t *testing.T) {
 	pinned, _ := view["bundle"].(map[string]any)
 	if code != http.StatusOK || pinned["key_id"] == "" || pinned["key_id"] == nil {
 		t.Fatalf("re-pin = %d %v", code, view)
+	}
+
+	target := fmt.Sprintf(`{"digest":%q,"key_id":""}`, unsigned.Digest)
+	f.bundle.AllowUnsigned = false
+	if code, _ := f.post(t, "/"+id+"/rollback", target); code != http.StatusNotFound {
+		t.Fatalf("unsigned re-pin with unsigned bundles disabled = %d, want 404", code)
+	}
+	f.bundle.AllowUnsigned = true
+	if code, _ := f.post(t, "/"+id+"/rollback", target); code != http.StatusOK {
+		t.Fatalf("unsigned re-pin = %d", code)
+	}
+	if detail := assertAudited(t, f.pool, "plugin.rollback", f.id); !strings.Contains(detail, "signed to unsigned") {
+		t.Fatalf("missing trust change in %q", detail)
 	}
 }

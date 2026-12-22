@@ -156,6 +156,7 @@ describe("CatalogPage", () => {
     );
     renderApp(<CatalogPage />);
     expect(await screen.findByText(/Installing needs org admin rights\. Ask an admin of Acme to install from here\./)).toBeTruthy();
+    expect(screen.queryAllByRole("link", { name: "Catalog" })).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^(Install|Upgrade) / })).toBeNull();
   });
 
@@ -511,6 +512,9 @@ describe("CatalogPage", () => {
 
 describe("navigation", () => {
   it("offers a way back home, so the catalog is not a dead end", async () => {
+    vi.stubGlobal("fetch", async (path: string) => new Response(JSON.stringify(
+      path === "/api/orgs" ? [{ slug: "acme", role: "admin" }] : catalog,
+    )));
     renderApp(<CatalogPage />);
     await screen.findByRole("heading", { level: 1, name: "Catalog" });
     expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
@@ -519,6 +523,6 @@ describe("navigation", () => {
     // The rail and the phone tab bar both name the page you are on.
     const mains = screen.getAllByRole("navigation", { name: "Main" });
     expect(mains.map((n) => n.hasAttribute("data-tabbar"))).toEqual([false, true]);
-    for (const n of mains) expect(within(n).getByRole("link", { name: "Catalog" }).getAttribute("aria-current")).toBe("page");
+    for (const n of mains) expect((await within(n).findByRole("link", { name: "Catalog" })).getAttribute("aria-current")).toBe("page");
   });
 });

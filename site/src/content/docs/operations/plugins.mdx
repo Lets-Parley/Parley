@@ -5,7 +5,7 @@ description: Trusting a publisher, filling the catalog, installing per org, rota
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/db/migrations/0078_catalog_removal.sql", "cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0078_catalog_removal.sql", "web/src/components/ConsentDialog.tsx", "internal/api/pluginframe.go", "internal/api/pluginpanels.go", "cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
 
 This is the operator's side of the plugin system: who is trusted, where bundles
 live, who may install them, and what to do when a key changes. The bundle format
@@ -134,12 +134,13 @@ move is refused with 409 naming the fields.
 A name and version holds one signed bundle. An unsigned bundle is stored only
 when nothing holds that name and version, but a signed one is still accepted
 after it, so one version can have both. Moving an install to another bundle of
-the **same version** re-pins it; the dialog calls this **Switch bundle**. The one case that matters: moving a running
-signed install onto the unsigned bundle of the same version, which is possible
-only with `PLUGIN_ALLOW_UNSIGNED=true`. It lowers
-the trust the install runs under and today has no extra warning
-([#737](https://github.com/Lets-Parley/Parley/issues/737)). Leave
-`PLUGIN_ALLOW_UNSIGNED` off and that move is not available.
+the **same version** re-pins it; the dialog calls this **Switch bundle**.
+
+Moving from a signed bundle to an unsigned one requires
+`PLUGIN_ALLOW_UNSIGNED=true`. Parley warns the admin before confirmation
+because it cannot verify the publisher of the replacement. The org audit
+detail records the change as **signed to unsigned**. Leave
+`PLUGIN_ALLOW_UNSIGNED` off to prevent the move.
 
 Removing a kind in an upgrade or rollback leaves its existing rooms in place but
 degraded; the room shows the "kind unavailable" state.
@@ -211,11 +212,19 @@ legacy and unsigned. They keep working, and moving off them is a few steps:
 6. **Remove the loose files** once no install shows that status. An install that
    has ever been pinned never runs a loose file again, and a loose file is read
    only when no bundle at all is stored for that name and version.
+   The public frame URL has no org. Once any org pins a plugin, loose UI
+   for that name disappears from all orgs’ panel lists and the frame
+   refuses it, even for a different version.
 
 A catalog bundle is the only way to install or upgrade from now on; there is no
-upload of a bare `package.json`. Keeping `PLUGIN_DIR` set is harmless: it is only
-a place to import `.parley` files from. It is no longer needed to run the plugin
-host, which runs either way.
+upload of a bare `package.json`. Once you finish migrating, unset `PLUGIN_DIR`
+unless you still need boot imports. A configured directory can also supply
+legacy unsigned files, including loose UI scripts on the public frame route.
+
+The plugin host starts and registers `GET /plugin-ui/<name>/<version>` even
+with no installs and no directory. A missing UI yields 404 on lookup. When
+you enable an install, the host loads or compiles the module before switching
+it on. A failed compile leaves a disabled install off.
 
 ## Remove an unused bundle
 
@@ -233,7 +242,6 @@ There is no automatic pruning.
 
 ## Known limits
 
-- **A trust-lowering re-pin has no warning**, as above.
 - **Revoking a key needs a restart of every replica.**
 - The catalog has one curator group, the admins of the default org. The public
   [plugin marketplace](/plugins/) supports discovery. Imports are manual.

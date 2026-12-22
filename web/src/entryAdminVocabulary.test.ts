@@ -31,7 +31,7 @@ const RETIRED = [
   /\bGo to (?!your spaces\b)/,
   /\b[Rr]oom codes?\b|\b[Pp]asscode [a-z]|["'`>]\s*Passcode\b(?!["'`\w(])/,
   /(?<![\w.])Protected(?! the space)\b/,
-  /\bRe-?pin(ned)?\b(?!")/i,
+  /\bRe-?pin(ned)?\b/i,
   /\bthis instance\b|\binstance admin/i,
   /is unset|runs from PLUGIN_DIR/,
   /Signed · key|Signed by \$\{/,
@@ -76,6 +76,7 @@ describe("the entry and admin views' words", () => {
       "No seat at the table",
       "<p>The table you were at last, in {org}</p>",
       '<span className="tt-badge">Passcode</span>',
+      'label="Repin"',
       "<button>Repin</button>",
     ];
     expect(evasions.map((line) => hits(line, RETIRED).length > 0)).toEqual(evasions.map(() => true));

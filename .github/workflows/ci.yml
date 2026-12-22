@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+        image: ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -100,7 +100,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+        image: ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -153,7 +153,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+        image: ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -206,7 +206,7 @@ jobs:
         shard: [0, 1, 2, 3]
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+        image: ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -422,12 +422,14 @@ jobs:
         run: scripts/tests/dockerfile-fips-test.sh
       - name: Test image pin checker
         run: scripts/tests/check-image-pins-test.sh
+      - name: Test image mirror script
+        run: scripts/tests/mirror-images-test.sh
       - name: Test screenshot freshness checker
         run: scripts/tests/check-screenshot-freshness-test.sh
       - name: Test Meet add-on setup script
         run: scripts/tests/meet-setup-test.sh
       - name: Check pinned image digests still resolve
-        run: scripts/check-image-pins.sh .github/workflows/*.yml
+        run: scripts/check-image-pins.sh .github/workflows/*.yml .github/mirror/Dockerfile
 
   # A ceremony delivered as a plugin is the plugin system's whole claim, and it
   # is the one claim nobody was checking. This leg checks it: a pull request that
@@ -599,7 +601,7 @@ jobs:
           docker network create parley-ci-fips
           docker run -d --name parley-ci-fips-db --network parley-ci-fips \
             -e POSTGRES_USER=parley -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=parley \
-            public.ecr.aws/docker/library/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+            ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
           for _ in $(seq 1 30); do
             docker exec parley-ci-fips-db pg_isready -U parley && break
             sleep 1
@@ -654,15 +656,15 @@ jobs:
       # cheaply: single-platform, loaded straight into the local daemon, and
       # checked with the binary's own `-version` flag so it needs no
       # database or running server.
-      # Builder images from a public ECR mirror, pinned to Docker Hub's digests: the
-      # runners' Docker Hub pulls are refused at times (v0.33.1). QEMU is set up
+      # Builder images from Parley's own GHCR mirror (.github/mirror), pinned to Docker
+      # Hub's digests: the runners' anonymous pulls elsewhere are refused at times. QEMU is set up
       # here only so the release's mirror `image:` input is exercised before a tag.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
-          image: public.ecr.aws/vend/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          image: ghcr.io/lets-parley/mirror/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=public.ecr.aws/vend/moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          driver-opts: image=ghcr.io/lets-parley/mirror/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - name: Build via build-push-action with the release build-arg
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

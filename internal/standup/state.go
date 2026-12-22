@@ -207,7 +207,7 @@ func Kind() session.Kind {
 		Name:      "standup",
 		State:     buildState,
 		NewConfig: func() any { return &Config{} },
-		CSV:       exportCSV,
+		CSV:       func(_ context.Context, env session.Envelope) ([][]string, error) { return exportCSV(env) },
 		Actions:   actions(),
 	}
 }

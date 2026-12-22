@@ -1,8 +1,9 @@
-import { useId, useState } from "react";
+import { KindImage } from "./KindChip";
+import { Fragment, useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiError, api, errorText } from "../lib/api";
 import type { BundleRef, InstalledPlugin, PluginPreview } from "../lib/plugins";
-import { direction, normalizePluginPreview, outcome } from "../lib/plugins";
+import { direction, normalizePluginPreview, outcome, trustWarning } from "../lib/plugins";
 import { pluginsApi } from "../lib/paths";
 import { GrantList } from "./GrantList";
 import { Modal, buttonPrimary, buttonQuiet } from "./Modal";
@@ -67,23 +68,24 @@ export function ConsentDialog({
   // install, is a re-pin: the rollback route moves to any trusted bundle.
   const move =
     move0 === "same" && current && (current.bundle?.digest !== bundle.digest || current.bundle?.key_id !== bundle.key_id)
-      ? "repin"
+      ? "switch"
       : move0;
   // The tick is for this org, this preview and this move: a refetch that turns
   // an install into an upgrade or a rollback unticks it too.
-  const seen = p ? `${org}\n${move}\n${JSON.stringify(p)}` : null;
+  const warning = trustWarning(current?.bundle, bundle);
+  const seen = p ? `${org}\n${move}\n${warning}\n${JSON.stringify(p)}` : null;
   const ack = seen !== null && ackFor === seen;
   const install = useMutation({
     // Going back is a rollback on the server too, never an install.
     mutationFn: () =>
-      (move === "rollback" || move === "repin") && current
+      (move === "rollback" || move === "switch") && current
         ? api<InstalledPlugin>("POST", `${base}/${current.id}/rollback`, bundle)
         : api<InstalledPlugin>("POST", base, { ...bundle, grantsAccepted: true }),
     onSuccess: (view) =>
       onDone(
         outcome(
           view,
-          move === "rollback" ? "Rolled back." : move === "repin" ? "Switched bundle." : move === "upgrade" ? "Upgraded." : "Installed.",
+          move === "rollback" ? "Rolled back." : move === "switch" ? "Switched bundle." : move === "upgrade" ? "Upgraded." : "Installed.",
         ),
       ),
   });
@@ -94,13 +96,13 @@ export function ConsentDialog({
       ? `Upgrade ${p.name} to ${p.version}?`
       : move === "rollback"
         ? `Roll ${p.name} back to ${p.version}?`
-        : move === "repin"
+        : move === "switch"
           ? `Switch ${p.name} ${p.version} to this bundle?`
           : move === "same"
             ? `${p.name} ${p.version}`
             : `Install ${p.name} ${p.version}?`;
   const action =
-    move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : move === "repin" ? "Switch bundle" : "Install";
+    move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : move === "switch" ? "Switch bundle" : "Install";
   return (
     <Modal title={title} onClose={onClose} width="30rem">
       <div data-consent="">
@@ -113,7 +115,11 @@ export function ConsentDialog({
         {p && (
           <>
             {p.kinds.length > 0 && (
-              <p className="tt-sub mt-2">Provides: {p.kinds.map((k) => k.display).join(", ")}</p>
+              <p className="tt-sub mt-2">
+                Provides: {p.kinds.map((k, i) => (
+                  <Fragment key={k.kind}>{i > 0 && ", "}<KindImage png={k.icon_png} />{k.display}</Fragment>
+                ))}
+              </p>
             )}
             {p.grants.length === 0 ? (
               <p className="tt-sub mt-2">
@@ -158,6 +164,7 @@ export function ConsentDialog({
                 Until you accept, {orgName} keeps running {current.version}.
               </p>
             )}
+            {warning && <p role="alert" className="tt-alert mt-3">{warning}</p>}
             {move === "same" ? (
               <p className="tt-sub mt-4">This version is already running.</p>
             ) : (
@@ -184,7 +191,7 @@ export function ConsentDialog({
               type="button"
               data-lead=""
               className={buttonPrimary + " inline-flex items-center gap-1.5"}
-              aria-label={!p ? undefined : move === "repin" ? `Switch ${p.name} ${p.version} to this bundle` : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${p.name} ${p.version}`}
+              aria-label={!p ? undefined : move === "switch" ? `Switch ${p.name} ${p.version} to this bundle` : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${p.name} ${p.version}`}
               disabled={!p || !ack || install.isPending}
               onClick={() => install.mutate()}
             >

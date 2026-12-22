@@ -88,8 +88,10 @@ export function parseThemePack(input: unknown): ParseResult {
 
   // Every other complaint about a version 1 pack follows from its version.
   if (input.manifest === 1) return { ok: false, errors: [VERSION_1] };
-  if (input.manifest !== 2) errors.push(`manifest must be 2, got ${JSON.stringify(input.manifest)}`);
-  if (input.kind !== "theme") errors.push(`kind must be "theme", got ${JSON.stringify(input.kind)}`);
+  if (input.manifest === undefined) errors.push("manifest is missing");
+  else if (input.manifest !== 2) errors.push(`manifest must be 2, got ${JSON.stringify(input.manifest)}`);
+  if (input.kind === undefined) errors.push("kind is missing");
+  else if (input.kind !== "theme") errors.push(`kind must be "theme", got ${JSON.stringify(input.kind)}`);
   if (typeof input.id !== "string" || !ID.test(input.id) || input.id.length > 64)
     errors.push("id must be lowercase dot- or hyphen-separated, 64 characters or fewer");
   if (typeof input.name !== "string" || input.name.trim() === "" || input.name.length > 60)
@@ -119,7 +121,8 @@ export function parseThemePack(input: unknown): ParseResult {
       }
       for (const token of THEME_TOKENS) {
         const value = palette[token];
-        if (typeof value !== "string" || !HEX.test(value))
+        if (value === undefined) errors.push(`${name}: ${token} is missing`);
+        else if (typeof value !== "string" || !HEX.test(value))
           errors.push(`${name}: ${token} must be a #rrggbb literal, got ${JSON.stringify(value)}`);
       }
       modes[name as ThemeMode] = palette as ThemePalette;
@@ -384,6 +387,10 @@ export function installedThemePack(): ThemePack | null {
   return pack;
 }
 
+export function themeColorsBlocked(): boolean {
+  return !!document.querySelector("style[data-theme-pack]") && !packRule(false);
+}
+
 function announce() {
   for (const l of listeners) l();
 }
@@ -406,6 +413,7 @@ export function installThemePack(pack: ThemePack, opts?: { acknowledgeContrast?:
     // Private mode: the theme applies for this session and does not persist.
   }
   cached = { raw: readRaw(), pack };
+  packRule(true);
   announce();
 }
 

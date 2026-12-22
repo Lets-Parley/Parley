@@ -20,8 +20,8 @@ make -C plugins/lean-coffee bundle KEY="$HOME/.config/parley/release.key"
 
 The first command exercises the meeting rules without compiling WebAssembly.
 The second builds and tests the package. The last signs
-`plugins/lean-coffee/dist/lean-coffee-0.1.0.parley`. Omit `KEY` to build an
-unsigned local artifact. Follow the [authoring guide](../../site/src/content/docs/reference/build-your-first-plugin.mdx)
+`plugins/lean-coffee/dist/lean-coffee-0.1.1.parley`. Omit `KEY` to build an
+unsigned local artifact. The host shows the cup icon only for a trusted signed bundle. Follow the [authoring guide](../../site/src/content/docs/reference/build-your-first-plugin.mdx)
 to generate a key, upload and install. Change the plugin name, kind and
 version when distributing your own fork. Kind names are unique across the
 instance.

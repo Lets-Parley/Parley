@@ -138,12 +138,14 @@ export function OrgDirectory() {
           </span>
           Spaces
         </Link>
-        <Link to={catalogPath}>
-          <span data-ic="">
-            <TtIcon name="catalog" />
-          </span>
-          Catalog
-        </Link>
+        {isAdmin && (
+          <Link to={catalogPath}>
+            <span data-ic="">
+              <TtIcon name="catalog" />
+            </span>
+            Catalog
+          </Link>
+        )}
         {isAdmin && (
           <Link to={adminPath(org)}>
             <span data-ic="">

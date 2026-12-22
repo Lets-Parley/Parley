@@ -1,7 +1,9 @@
 package plugin
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -73,4 +75,58 @@ func cellString(v any) string {
 		return fmt.Sprint(v)
 	}
 	return string(b)
+}
+
+const ExportCSV = "export_csv"
+
+var errNoGuestCSV = errors.New("plugin has no CSV hook")
+
+func (h *Host) exportCSV(ctx context.Context, installID string, env session.Envelope) ([][]string, error) {
+	if h.Bundles == nil {
+		return exportCSV(env)
+	}
+	state := env.State
+	if projected, ok := state.(spaceMemberState); ok {
+		state = projected.Public
+	}
+	input, err := json.Marshal(map[string]any{"kind": env.Kind, "state": state})
+	if err != nil {
+		return nil, fmt.Errorf("encoding CSV projection: %w", err)
+	}
+	out, err := h.Call(ctx, installID, ExportCSV, input, ModeSync)
+	if errors.Is(err, errNoGuestCSV) {
+		return exportCSV(env)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return guestRows(out)
+}
+
+func guestRows(out []byte) ([][]string, error) {
+	if len(out) > 1<<20 {
+		return nil, errors.New("plugin CSV exceeds 1 MiB")
+	}
+	var rows [][]any
+	if err := json.Unmarshal(out, &rows); err != nil {
+		return nil, fmt.Errorf("reading plugin CSV: %w", err)
+	}
+	if len(rows) == 0 || len(rows) > 4096 || len(rows[0]) == 0 || len(rows[0]) > 64 {
+		return nil, errors.New("invalid plugin CSV dimensions")
+	}
+	result := make([][]string, len(rows))
+	for i, row := range rows {
+		if len(row) != len(rows[0]) {
+			return nil, errors.New("uneven plugin CSV rows")
+		}
+		result[i] = make([]string, len(row))
+		for j, v := range row {
+			s, ok := v.(string)
+			if !ok || len(s) > 16384 {
+				return nil, errors.New("invalid plugin CSV cell")
+			}
+			result[i][j] = session.SanitizeCell(s)
+		}
+	}
+	return result, nil
 }

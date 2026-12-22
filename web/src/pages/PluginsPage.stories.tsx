@@ -13,9 +13,10 @@ function PackHost() {
   return null;
 }
 
-const providers: Decorator = (Story) => {
+const providers: Decorator = (Story, { parameters }) => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData(["plugins", "acme"], { hostRunning: true, installs: [], changes: [] });
+  qc.setQueryData(["plugins", "acme"], { hostRunning: true, installs: parameters.installs ?? [], changes: [] });
+  qc.setQueryData(["plugin-settings", "/api/orgs/acme/admin/plugins/reporter/settings", "1.0.0"], { schema: null, values: {}, secrets: {} });
   return (
     <QueryClientProvider client={qc}>
       <PackHost />
@@ -156,5 +157,23 @@ export const PackAppliedSystemDark: Story = {
   play: async ({ canvasElement }) => {
     document.documentElement.removeAttribute("data-theme");
     await applyAndReset(canvasElement, "dark", "#101216");
+  },
+};
+
+export const OpenPlugin: Story = {
+  parameters: {
+    installs: [{
+      id: "reporter", name: "reporter", version: "1.0.0", enabled: false, provides: [], grants: [],
+      health: { state: "disabled", reason: "" },
+      pending: { version: "1.1.0", added: [], removed: [], grants: [] },
+    }],
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const badge = page.getByText("Disabled");
+    await userEvent.click(page.getByRole("button", { name: "Manage reporter" }));
+    const dialog = await within(document.body).findByRole("dialog", { name: "reporter" });
+    await expect(getComputedStyle(badge).backgroundColor).not.toBe(getComputedStyle(badge.closest("td")!).backgroundColor);
+    await expect(within(dialog).getByRole("heading", { level: 3, name: /Version 1.1.0/ })).toBeVisible();
   },
 };

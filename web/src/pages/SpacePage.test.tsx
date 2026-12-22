@@ -859,7 +859,7 @@ describe("SpacePage create dialog", () => {
   it("offers a server-offered plugin kind by its display name and creates it with an empty config", async () => {
     space.kinds = ["acme.retro", "poker", "standup"];
     space.kindOptions = [
-      { kind: "acme.retro", display: "Retrospective", plugin: true },
+      { kind: "acme.retro", display: "Retrospective", plugin: true, icon_png: "aWNvbg==" },
       { kind: "poker", display: "Planning Poker", plugin: false },
       { kind: "standup", display: "Standup", plugin: false },
     ];
@@ -873,9 +873,13 @@ describe("SpacePage create dialog", () => {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       // The room names the plugin kind by its display name, not its id.
       const card = (await screen.findByText("Retro of record", { selector: "[data-live-title]" })).closest("li")!;
+      const icon = 'img[src="data:image/png;base64,aWNvbg=="]';
+      expect(card.querySelector(icon)?.getAttribute("alt")).toBe("");
+      expect(document.querySelector("[data-nav-row] " + icon)).toBeTruthy();
       expect(within(card).getAllByText(/^Retrospective \(plugin\) ·/)).not.toHaveLength(0);
       await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
+      expect(dialog.getByRole("radio", { name: "Retrospective (plugin)" }).closest("label")?.querySelector(icon)).toBeTruthy();
       await userEvent.click(dialog.getByRole("radio", { name: "Retrospective (plugin)" }));
       await userEvent.type(dialog.getByLabelText("Title"), "Sprint 12 retro");
       await userEvent.click(dialog.getByRole("button", { name: "Start room" }));

@@ -99,7 +99,7 @@ func (a *app) handleOrgPluginPanels(w http.ResponseWriter, r *http.Request) {
 func (a *app) pluginPanels(ctx context.Context, orgID, sessionID string) ([]panel, error) {
 	rows, err := a.pool.Query(ctx, `
 		select i.name, i.version, coalesce(array_agg(g.capability) filter (where g.capability is not null), '{}'),
-			bool_or(i.bundle_digest is not null)
+			exists (select 1 from plugin_installs pin where pin.name = i.name and pin.bundle_digest is not null)
 		from plugin_installs i
 		left join plugin_grants g on g.install_id = i.id
 			and (g.capability <> 'session:read' or g.scope = '' or g.scope = $2)
@@ -140,7 +140,7 @@ func (a *app) pluginPanels(ctx context.Context, orgID, sessionID string) ([]pane
 			}
 			p.Slots = declaredSlots(stored.Slots, stored.Slots != nil)
 		} else {
-			// A pinned install never takes UI from a loose file.
+			// The public frame has no org, so any pin on this name rules out loose UI.
 			if p.pinned || a.bundles.Dir == "" || !plugin.DirBundles(a.bundles.Dir).HasUI(p.Name, p.Version) {
 				continue
 			}

@@ -574,6 +574,7 @@ describe("the org admin link", () => {
     const { container } = show();
     const link = await screen.findByRole("link", { name: "Admin" });
     expect(link.getAttribute("href")).toBe("/o/acme/admin");
+    expect(screen.getByRole("link", { name: "Catalog" })).toBeTruthy();
     await expectNoViolations(container);
   });
 
@@ -584,6 +585,7 @@ describe("the org admin link", () => {
     await screen.findByText("Platform Team");
     await waitFor(() => expect(vi.mocked(api).mock.calls.map(([, p]) => p)).toContain("/api/orgs"));
     expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Catalog" })).toBeNull();
   });
 });
 

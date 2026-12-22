@@ -8,6 +8,11 @@ test("the distributed room has executable hooks, UI and host-enforced permission
   const manifest = JSON.parse(readFileSync("manifest.json"));
   const { entries } = readBundle(readFileSync(`dist/lean-coffee-${manifest.version}.parley`));
   assert.deepEqual(JSON.parse(entries["manifest.json"]), manifest);
+  const icon = Buffer.from(manifest.kinds[0].icon_png, "base64");
+  assert.ok(icon.length <= 16 * 1024);
+  assert.equal(icon.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.equal(icon.readUInt32BE(16), icon.readUInt32BE(20));
+  assert.ok(icon.readUInt32BE(16) <= 128);
   assert.deepEqual(JSON.parse(entries["slots.json"]), ["room"]);
   assert.deepEqual(entries["ui.js"], readFileSync("ui.js"));
   new Script(entries["ui.js"].toString());
