@@ -23,6 +23,11 @@ same pinned digest and signing key, even when another bundle has the same
 name and version. A missing slots file keeps the legacy panel. Invalid JSON
 or a non-array declaration mounts no slots. Nothing is fetched at run time.
 
+Grant lists show room access and actions first, followed by credentials and
+outbound transfers, local storage and logging, and background work. A paused
+panel uses its signed ceremony name when the bundle declares exactly one
+ceremony. Other panels fall back to the plugin slug.
+
 The org's **Plugins** page describes only that org's installs and grants. If
 the catalog or installed-plugin list cannot be loaded, **Try again** retries
 the request without changing any install or capability grant.

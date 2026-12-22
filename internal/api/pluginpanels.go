@@ -16,6 +16,7 @@ import (
 type panel struct {
 	Bundle  string   `json:"bundle,omitempty"`
 	Name    string   `json:"name"`
+	Display string   `json:"display,omitempty"`
 	Version string   `json:"version"`
 	Grants  []string `json:"grants"`
 	Slots   []string `json:"slots,omitempty"`
@@ -144,6 +145,13 @@ func (a *app) pluginPanels(ctx context.Context, orgID, sessionID string) ([]pane
 				continue
 			}
 			p.Slots = declaredSlots(stored.Slots, stored.Slots != nil)
+			// A single signed ceremony gives an unambiguous label for the install.
+			var pkg pluginPackage
+			if stored.KeyID != "" && json.Unmarshal(stored.Manifest, &pkg) == nil && len(pkg.Kinds) == 1 {
+				if display := pkg.Kinds[0].Display; len(display) <= 64 {
+					p.Display = display
+				}
+			}
 		} else {
 			// The public frame has no org, so any pin on this name rules out loose UI.
 			if p.pinned || a.bundles.Dir == "" || !plugin.DirBundles(a.bundles.Dir).HasUI(p.Name, p.Version) {

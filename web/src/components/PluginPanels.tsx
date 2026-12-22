@@ -23,6 +23,7 @@ export function PluginPanels({
         <PluginPanel
           key={p.name}
           name={p.name}
+          display={p.display}
           version={p.version}
           bundle={p.bundle}
           grants={p.grants}

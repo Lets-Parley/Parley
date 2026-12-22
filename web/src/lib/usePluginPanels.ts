@@ -3,7 +3,7 @@ import { api, type Envelope } from "./api";
 import { orgPluginPanelsApi } from "./paths";
 
 /** One installed plugin that ships UI, as the room's panel list reports it. */
-export type Panel = { name: string; version: string; bundle?: string; grants: string[]; slots?: string[] };
+export type Panel = { name: string; display?: string; version: string; bundle?: string; grants: string[]; slots?: string[] };
 
 export function usePluginPanels(slot: string, env?: Envelope, orgSlug?: string) {
   const provider = env?.plugin;

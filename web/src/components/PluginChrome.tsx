@@ -32,6 +32,7 @@ export function PluginChrome({
           key={p.name}
           slot={slot}
           name={p.name}
+          display={p.display}
           version={p.version}
           bundle={p.bundle}
           grants={p.grants}

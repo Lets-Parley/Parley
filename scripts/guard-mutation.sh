@@ -1143,6 +1143,10 @@ mutate "a frame uses its requested bundle pin" \
     'TestPinnedUIKeepsItsSigner' \
     pluginframe.go 'a.bundles.UIBundle(ctx, name, version, pin)' 'a.bundles.Stored(ctx, name, version)'
 
+mutate "only signed bundles supply a panel display name" \
+    'TestPinnedUIKeepsItsSigner' \
+    pluginpanels.go 'stored.KeyID != "" && json.Unmarshal(stored.Manifest, &pkg)' 'json.Unmarshal(stored.Manifest, &pkg)'
+
 mutate "a panel uses its installed bundle pin" \
     'TestPinnedUIKeepsItsSigner' \
     pluginpanels.go 'a.bundles.UIBundle(ctx, p.Name, p.Version, p.Bundle)' 'a.bundles.Stored(ctx, p.Name, p.Version)'

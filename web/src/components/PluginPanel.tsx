@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { safeDisplayName } from "../lib/displayName";
 import type { Envelope } from "../lib/api";
 import {
   CrashBreaker,
@@ -15,6 +16,7 @@ export type PluginSlot = "panel" | "room" | "toolbar" | "nav" | "export-menu";
 
 export type PluginPanelProps = {
   name: string;
+  display?: string;
   version: string;
   bundle?: string;
   /** What this install was granted. The bridge redacts against it. */
@@ -48,6 +50,7 @@ function breakerFor(name: string): CrashBreaker {
 
 export function PluginPanel({
   name,
+  display,
   version,
   bundle,
   grants,
@@ -64,6 +67,7 @@ export function PluginPanel({
   const [attempt, setAttempt] = useState(0);
   const trip = breaker ?? breakerFor(name);
   const tripped = trip.open();
+  const label = safeDisplayName(display ?? "").trim() || name;
   const room = slot === "room";
   const frameKey = JSON.stringify([name, version, bundle, grants, attempt]);
 
@@ -125,8 +129,8 @@ export function PluginPanel({
     const reason = tripped ? "paused after repeated failures" : "did not start";
     return (
       <section aria-label={ariaLabel(name, slot)} data-plugin-slot={slot} className={chromeClass(slot)}>
-        <button type="button" className={frameClass(slot)} aria-label={`Retry ${name}, ${reason}`}
-          title={`${name} ${reason}. Try again`} onClick={retry}>
+        <button type="button" className={frameClass(slot)} aria-label={`Retry ${label}, ${reason}`}
+          title={`${label} ${reason}. Try again`} onClick={retry}>
           ↻
         </button>
       </section>
@@ -135,7 +139,7 @@ export function PluginPanel({
 
   if (tripped) {
     return (
-      <Card title={`${name} is paused after repeated failures`}>
+      <Card title={`${label} is paused after repeated failures`}>
         <p>
           It stopped responding several times in a row, so the panel is not loading it again. Nothing else in
           this room is affected.
@@ -153,7 +157,7 @@ export function PluginPanel({
     >
       {slot === "panel" && <h2 className="text-sm font-semibold text-(color:--tt-ink-soft)">{name}</h2>}
       {failure === "handshake-timeout" && (
-        <Card title={`${name} did not start`}>
+        <Card title={`${label} did not start`}>
           <p>The panel loaded but the plugin never answered. It has not been given any data.</p>
           <RetryButton onClick={retry} />
         </Card>
