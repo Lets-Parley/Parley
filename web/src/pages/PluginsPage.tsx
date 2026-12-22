@@ -758,9 +758,9 @@ function InstalledCard({
       )}
       {install.pending && dismissedUpgrade !== install.pending.version && (
         <div className="tt-card tt-pad mt-4">
-          <h4 className="tt-h2">
+          <h3 className="tt-h2">
             Version {install.pending.version} is waiting for you
-          </h4>
+          </h3>
           <p className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
             It asks for more than {install.name} has now. Until you approve it,
             the plugin keeps running on {install.version} under the capabilities

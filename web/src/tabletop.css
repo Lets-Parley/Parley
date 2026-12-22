@@ -1801,6 +1801,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] .tt-table tbody tr:hover { background: color-mix(in oklab, var(--tt-sunken) 50%, transparent); }
 [data-world="tabletop"] .tt-table tr[data-dim] td { color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-table tr[aria-current="true"] td { background: var(--tt-sunken); }
+[data-world="tabletop"] .tt-table tr[aria-current="true"] .tt-badge:not(.tt-badge-go, .tt-badge-stop, .tt-badge-outline) { background: var(--tt-surface); }
 [data-world="tabletop"] .tt-table :is(th, td).tt-num { text-align: right; font-variant-numeric: tabular-nums; }
 [data-world="tabletop"] .tt-table :is(th, td).tt-act { width: 56px; text-align: right; }
 [data-world="tabletop"] .tt-table th.tt-fix { width: 150px; }
