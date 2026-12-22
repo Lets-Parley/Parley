@@ -110,14 +110,17 @@ An old browser tab must reload to submit the new request format. Finish the
 server rollout before enabling writes across replicas. Older servers still
 accept implicit batches and cannot validate the new approval format.
 
-The server processes up to two independent stories at once within a shared
-20-second budget. A 429 prevents the next pair from starting. Check both
-results in the current pair before retrying after the indicated delay.
+The server processes up to two independent stories per request at once within
+a shared 20-second budget. Each replica allows at most two Jira write lock
+holders across all requests. A story can wait for capacity within that budget.
+A 429 prevents the next pair from starting. Check both results in the current
+pair before retrying after the indicated delay.
 
 Within one organization, rooms on upgraded replicas coordinate through
-PostgreSQL on the Jira site, issue key and field. The writer holds the lock
-from before the first field read through local verification. A competing
-writer gets a retry result and must read Jira again on the next attempt.
+PostgreSQL on the Jira site, issue key and field. The writer reads the Jira
+field after acquiring the lock and holds it through local verification. If
+another writer still holds that lock when acquisition is attempted, the
+competing writer gets a retry result and reads Jira again on the next attempt.
 A moved key cannot authorize a write to the new key. Recheck the issue
 and its binding before retrying.
 

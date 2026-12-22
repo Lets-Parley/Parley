@@ -129,11 +129,14 @@ and accept their estimates again before writing them.
   instant between that check and the write can be overwritten. After writing,
   Parley reads the field back and shows the key written; if Jira did not keep
   the value, the story says what Jira holds.
-- **Simultaneous writes.** If another room in your organization is writing
-  the same issue and field on the same site, retry after it finishes. Check
-  the value in Jira first if the earlier request timed out. If Jira reports
-  a different issue key, verify the new key and update the story reference
-  before writing again.
+- **Simultaneous writes.** Each Parley replica can hold at most two Jira write
+  locks across all requests, so a story may wait for capacity within the time
+  limit. If a write in your organization still holds the lock for the same
+  site, issue and field when Parley tries to acquire it, Parley asks you to
+  retry. Once Parley acquires the lock, it reads the current value in Jira.
+  Check the value in Jira first if the earlier request timed out. If Jira
+  reports a different issue key, verify the new key and update the story
+  reference before writing again.
 - **Limits.** Each press sends up to 50 stories, processing up to two at a
   time within about 20 seconds. If Jira asks you to wait, the other story
   already in progress may still finish. Check both results and send remaining
