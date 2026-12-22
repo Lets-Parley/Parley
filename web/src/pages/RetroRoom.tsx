@@ -52,7 +52,7 @@ const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(i =>
 /** Long enough for a slow connection. After it, a write has no known outcome. */
 const PATIENCE_MS = 20000;
 /** An action that fails, instead of waiting forever for a server that does not answer. */
-const attempt = (id: string, name: string, body: object) => Promise.race([
+const attempt = (id: string, name: string, body: object): Promise<unknown> => Promise.race([
   action(id, name, body),
   new Promise<never>((_, reject) => setTimeout(reject, PATIENCE_MS, new NetworkError())),
 ]);
@@ -95,21 +95,22 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
 
   const layout = useRef<Promise<unknown>>(Promise.resolve());
   const send = useCallback((name: string, body: object = {}): Promise<boolean> => {
-    if (!available.current) {
-      report("You are offline. Try again once the room reconnects.");
-      return Promise.resolve(false);
-    }
+    const offline = () => {
+      if (!available.current) report("You are offline. Try again once the room reconnects.");
+      return !available.current;
+    };
+    if (offline()) return Promise.resolve(false);
     report("");
-    const run = async () => {
+    const run = async (post: typeof attempt) => {
       try {
         try {
-          await attempt(env.id, name, body);
+          await post(env.id, name, body);
         } catch (err) {
           const transient = err instanceof NetworkError || err instanceof ApiError && (err.status === 429 || err.status >= 500);
           if (name !== "vote" || !transient) throw err;
           await new Promise(resolve => setTimeout(resolve, 600));
           if (!available.current) return false;
-          await attempt(env.id, name, body);
+          await post(env.id, name, body);
         }
         return true;
       } catch (err) {
@@ -117,9 +118,9 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
         return false;
       }
     };
-    if (!["move-card", "move-group", "group-cards"].includes(name)) return run();
+    if (!["move-card", "move-group", "group-cards"].includes(name)) return run(action);
     // In the order they were made: the last one decides where a note ends up.
-    const sent = layout.current.then(run);
+    const sent = layout.current.then(() => !offline() && run(attempt));
     layout.current = sent;
     return sent;
   }, [env.id]);

@@ -898,3 +898,31 @@ it("runs the room: stages, authors, timer, order, action items and follow-ups", 
   choose("Timer options", "Clear timer");
   await last("timer", { op: "clear" });
 });
+
+it("does not send a queued move after the connection drops", async () => {
+  const { fetch, answer } = slow();
+  const cards = [...state.cards, { ...card, id: "c4", text: "Shorter standups" }];
+  const { rerender } = render(room({ cards }));
+  moveDown("More reviews");
+  moveDown("Fewer meetings");
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  rerender(room({ cards }, {}, { status: "reconnecting" }));
+  await act(async () => answer(0));
+  expect(await screen.findByText("You are offline. Try again once the room reconnects.")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("keeps waiting for a slow action item, so it is not added twice", async () => {
+  vi.useFakeTimers();
+  try {
+    slow();
+    render(room());
+    const field = screen.getByLabelText<HTMLInputElement>("Action item");
+    fireEvent.change(field, { target: { value: "Pair more" } });
+    fireEvent.submit(field.closest("form")!);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(field.readOnly).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
