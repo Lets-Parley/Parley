@@ -562,7 +562,7 @@ describe("themes", () => {
   it("shows exactly one reset while a pack is applied, drawn in literal colors a hostile pack cannot hide", async () => {
     store(failing);
     render();
-    expect(await screen.findByText("Murk 1.0.0 is applied in this browser.")).toBeTruthy();
+    expect(await screen.findByText("Murk 1.0.0 is saved in this browser.")).toBeTruthy();
     // getByRole throws on a second match, so this is also the "only one" check.
     const reset = screen.getByRole("button", { name: /reset/i });
     for (const el of [reset, reset.parentElement!]) {
@@ -587,6 +587,34 @@ describe("themes", () => {
     expect(screen.getByRole("link", { name: "theme packs guide" }).getAttribute("href")).toBe(
       "https://www.letsparley.io/features/themes/#theme-packs",
     );
+  });
+
+  it("keeps the preview when canceled and ignores a slower earlier pick", async () => {
+    renderPanel();
+    const user = userEvent.setup();
+    const input = await screen.findByLabelText(/Theme pack file/);
+    const slow = new File([], "slow.json", { type: "application/json" });
+    let finish!: (value: string) => void;
+    const text = new Promise<string>((resolve) => { finish = resolve; });
+    vi.spyOn(slow, "text").mockReturnValue(text);
+    await user.upload(input, slow);
+    await choose(beacon);
+    await act(async () => finish(JSON.stringify(failing)));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await user.click(input);
+    input.dispatchEvent(new Event("cancel"));
+    expect(screen.getByText("Beacon")).toBeTruthy();
+  });
+
+  it("reports a blocked stylesheet without claiming the saved pack is applied", async () => {
+    const sheet = vi.spyOn(HTMLStyleElement.prototype, "sheet", "get").mockReturnValue(null);
+    onTestFinished(() => sheet.mockRestore());
+    renderPanel();
+    await choose(beacon);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Apply in this browser" }));
+    expect(said[0]).toMatch(/browser blocked/i);
+    expect(screen.queryByText(/is applied in this browser/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
   });
 
   it("keeps the chosen file's name on the input, and reads the same file again when it is picked again", async () => {
@@ -620,9 +648,9 @@ describe("themes", () => {
     render();
     const reset = await screen.findByRole("button", { name: "Reset" });
     const described = () => document.getElementById(reset.getAttribute("aria-describedby")!)?.textContent;
-    expect(described()).toBe("Murk 1.0.0 is applied in this browser.");
+    expect(described()).toBe("Murk 1.0.0 is saved in this browser.");
     await act(async () => document.documentElement.setAttribute("data-theme", "dark"));
-    expect(described()).toBe("Murk 1.0.0 is applied in this browser. It has no dark colors, so it is not showing now.");
+    expect(described()).toBe("Murk 1.0.0 is saved in this browser. It has no dark colors, so it is not showing now.");
   });
 
   it("refuses a pack that fails the contrast gate until it is acknowledged", async () => {
@@ -635,7 +663,7 @@ describe("themes", () => {
     expect(screen.getByRole("alert").textContent).toMatch(
       /^Some colors in this pack are too close together in \d+ places\. Text, borders or focus rings there may be hard to see\.$/,
     );
-    expect(screen.getByText("Light mode, body text: 1.0:1, needs 4.5:1 (ink on ground)")).toBeTruthy();
+    expect(screen.getByText("(ink on ground)").parentElement?.textContent).toBe("Light mode, body text: 1.0:1, needs 4.5:1 (ink on ground)");
 
     await user.click(screen.getByRole("checkbox", { name: /apply it anyway/i }));
     expect((apply as HTMLButtonElement).disabled).toBe(false);
@@ -654,7 +682,7 @@ describe("themes", () => {
     const light = { ...beacon.modes.light, "dim-ink": "#777777", "dim-bg": "#FFFFFF" };
     await choose({ ...beacon, modes: { light } });
     expect((await screen.findByRole("alert")).textContent).toContain("too close together in 1 place. Text");
-    expect(screen.getByText("Light mode, offline initials: 4.4:1, needs 4.5:1 (dim-ink on dim-bg)")).toBeTruthy();
+    expect(screen.getByText("(dim-ink on dim-bg)").parentElement?.textContent).toBe("Light mode, offline initials: 4.4:1, needs 4.5:1 (dim-ink on dim-bg)");
   });
 
   it("does not claim a pack is applied when it has no colors for the mode on screen", async () => {
@@ -676,6 +704,7 @@ describe("themes", () => {
     );
     await choose({ ...failing, modes: { light: {} } });
     expect(await screen.findByText("This file isn't a theme pack Parley can use. Ask its author to fix these:")).toBeTruthy();
+    expect(screen.getAllByText(/is missing/)).toHaveLength(6);
     // 33 missing tokens: six listed, the rest counted.
     expect(await screen.findByText("And 27 more.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Apply in this browser" })).toBeNull();
