@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
@@ -66,9 +65,9 @@ func (e *enrollEnv) clearThrottle(t *testing.T) {
 // is in the one answer that made it, and in no other answer, log line or
 // audit row.
 func TestOrgInviteLifecycle(t *testing.T) {
-	var logs bytes.Buffer
+	logs := newLogCapture()
 	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
 	e := newEnrollEnv(t, true)
@@ -492,13 +491,95 @@ func TestRedeemLosesToAMemberRevoke(t *testing.T) {
 	}
 }
 
+// An admin who is being revoked cannot leave behind a link they made, to come
+// back by on a second account: whichever of the two writes gets in first, no
+// link of theirs works once both are done.
+func TestRevokedAdminLeavesNoOrgInviteBehind(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		existing, mintsFirst bool
+	}{
+		{"revoke first, over a live link", true, false},
+		{"revoke first, no link yet", false, false},
+		{"mint first, over a live link", true, true},
+		{"mint first, no link yet", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnrollEnv(t, true)
+			first := e.orgInvite(t)
+			x, xID := e.person(t, "Xavier")
+			if status, _ := e.redeem(t, first, false, x); status != http.StatusOK {
+				t.Fatalf("enroll = %d", status)
+			}
+			if _, err := e.pool.Exec(context.Background(), "update org_members set role = 'admin' where org_id = $1 and user_id = $2", e.orgID, xID); err != nil {
+				t.Fatal(err)
+			}
+			link := "/api/orgs/" + e.org + "/admin/invites/link"
+			if !tc.existing {
+				requestStatus(e.fed, "DELETE", link, "", e.admin)
+			}
+			revoked, made := make(chan int, 1), make(chan int, 1)
+			revoke := func() {
+				status, _ := requestStatus(e.fed, "DELETE", "/api/orgs/"+e.org+"/admin/members/"+xID, "", e.admin)
+				revoked <- status
+			}
+			mint := func() {
+				status, _ := requestStatus(e.fed, "POST", link, "{}", x)
+				made <- status
+			}
+			// Their membership row, held here, stops the first write part way.
+			release := e.hold(t, "select 1 from org_members where org_id = $1 and user_id = $2 for update", e.orgID, xID)
+			writes := []func(){revoke, mint}
+			want := http.StatusForbidden
+			if tc.mintsFirst {
+				writes = []func(){mint, revoke}
+				want = http.StatusCreated
+			}
+			for i, write := range writes {
+				go write()
+				waitForLockWaiters(t, e.pool, i+1)
+			}
+			release()
+			if status := <-revoked; status != http.StatusNoContent {
+				t.Errorf("revoke = %d, want 204", status)
+			}
+			if status := <-made; status != want {
+				t.Errorf("link by the admin being revoked = %d, want %d", status, want)
+			}
+			if n := e.count(t, "select count(*) from org_invites where org_id = $1", e.orgID); n != 0 {
+				t.Errorf("%d links outlived the revoke, want none", n)
+			}
+		})
+	}
+}
+
+// One person redeeming twice at once is a member both times, never refused.
+func TestDoubleRedeemIsNotRefused(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	token := e.orgInvite(t)
+	_, adaID := e.person(t, "Ada")
+	release := e.parkOnCap(t)
+	first := e.redeemAsync(t, token, adaID)
+	waitForLockWaiters(t, e.pool, 1)
+	second := e.redeemAsync(t, token, adaID)
+	waitForLockWaiters(t, e.pool, 2)
+	release()
+	if r := <-first; r.err != nil || r.out != store.EnrollJoined {
+		t.Fatalf("first = %v (%v), want joined", r.out, r.err)
+	}
+	if r := <-second; r.err != nil || r.out != store.EnrollAlreadyMember {
+		t.Fatalf("second = %v (%v), want already a member", r.out, r.err)
+	}
+}
+
 // A purge locks the org and cascades to its invite. A redeem must hold the org
 // before the invite, or the two deadlock.
 func TestRedeemAndPurgeDoNotDeadlock(t *testing.T) {
 	e := newEnrollEnv(t, true)
 	token := e.orgInvite(t)
 	_, adaID := e.person(t, "Ada")
-	release := e.parkOnCap(t)
+	// Held here, a redeem stops between its org lock and its invite lock.
+	release := e.hold(t, "select 1 from org_invites where org_id = $1 for update", e.orgID)
 	redeemed := e.redeemAsync(t, token, adaID)
 	waitForLockWaiters(t, e.pool, 1)
 	purged := make(chan int, 1)

@@ -906,6 +906,9 @@ func (s *Store) SetInvitesEnroll(ctx context.Context, scope Scope, on bool) erro
 // ErrInvitesOff means the org does not take invites, so a link could not work.
 var ErrInvitesOff = errors.New("this org does not take invites")
 
+// ErrNotAdmin means the actor stopped being an admin after the request began.
+var ErrNotAdmin = errors.New("not an org admin")
+
 // Invite reads the org's live invite link, or nil. The token is not kept, so
 // it cannot be here. The creator's name comes through org_members, as in
 // AuditLog: only somebody who was in this org is ever named.
@@ -951,6 +954,19 @@ func (s *Store) CreateInvite(ctx context.Context, scope Scope) (string, time.Tim
 			returning xmax <> 0, created_at`, scope.OrgID, hash, scope.ActorID).Scan(&rotated, &createdAt); err != nil {
 			return fmt.Errorf("creating the org invite: %w", err)
 		}
+		// The middleware read the actor's role before this transaction. Read it
+		// again under lock, or an admin being revoked could leave a link behind
+		// and come back by it on another account.
+		err := tx.QueryRow(ctx, `
+			select 1 from org_members
+			where org_id = $1 and user_id = $2 and role = 'admin' and revoked_at is null
+			for share`, scope.OrgID, scope.ActorID).Scan(new(int))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotAdmin
+		}
+		if err != nil {
+			return fmt.Errorf("locking the actor's membership: %w", err)
+		}
 		action := "org.invite.create"
 		if rotated {
 			action = "org.invite.rotate"
@@ -975,8 +991,11 @@ func (s *Store) RevokeInvite(ctx context.Context, scope Scope) error {
 }
 
 // dropInvite locks the org, deletes its invite and reports whether there was one.
+// The org lock conflicts with the share CreateInvite holds: without it a link
+// being made has no row here to delete or wait on, and would outlive the revoke
+// of the admin making it.
 func dropInvite(ctx context.Context, tx pgx.Tx, scope Scope) (bool, error) {
-	if _, err := tx.Exec(ctx, "select 1 from orgs where id = $1 for key share", scope.OrgID); err != nil {
+	if _, err := tx.Exec(ctx, "select 1 from orgs where id = $1 for no key update", scope.OrgID); err != nil {
 		return false, fmt.Errorf("locking the org: %w", err)
 	}
 	tag, err := tx.Exec(ctx, "delete from org_invites where org_id = $1", scope.OrgID)

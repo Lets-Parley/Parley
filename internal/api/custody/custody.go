@@ -520,6 +520,8 @@ func (h *Handlers) createInvite(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, ErrInvitesOff):
 		http.Error(w, `{"error":"this org does not take invites, so a link could not add anyone","code":"invites_off"}`, http.StatusConflict)
+	case errors.Is(err, ErrNotAdmin):
+		http.Error(w, `{"error":"only an org admin can do that"}`, http.StatusForbidden)
 	case err != nil:
 		slog.Error("could not create the org's invite link", "org", s.OrgSlug, "error", err)
 		http.Error(w, `{"error":"could not create this org's invite link"}`, http.StatusInternalServerError)

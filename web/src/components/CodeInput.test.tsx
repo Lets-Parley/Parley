@@ -190,6 +190,14 @@ describe("CodeInput", () => {
     expect(done).toHaveBeenCalledTimes(2);
   });
 
+  it("sends an org invite link to the browser instead of calling it codeless", () => {
+    const onComplete = vi.fn();
+    render(<CodeInput label="Join code" onComplete={onComplete} />);
+    paste("https://parley.example/invite#t=K7QM4PAC");
+    expect(screen.getByRole("alert").textContent).toBe("That's an invite to an org, not a join code. Open the link in your browser instead.");
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
   it("sends the same code again after a short paste emptied the tail", async () => {
     const done = vi.fn();
     render(<CodeInput label="Join code" onComplete={done} />);

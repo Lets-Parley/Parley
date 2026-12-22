@@ -476,6 +476,14 @@ function RetentionSetting({ org }: { org: string }) {
 
 type InviteLink = { createdAt: string; createdBy: string | null };
 
+/** The org's saved invite link: that there is one, and since when. Never the link. */
+function useInviteLink(org: string) {
+  return useQuery({
+    queryKey: ["admin", org, "invites", "link"],
+    queryFn: () => api<{ link: InviteLink | null }>("GET", `${adminApi(org)}/invites/link`),
+  });
+}
+
 /**
  * The org's one invite link. The server keeps only a hash, so the link itself
  * is readable once, here, right after it is made: it lives in this component's
@@ -489,19 +497,33 @@ function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
   const open = useAuthMode().data?.mode === "open";
   const url = `${adminApi(org)}/invites/link`;
   const key = ["admin", org, "invites", "link"];
-  const saved = useQuery({ queryKey: key, queryFn: () => api<{ link: InviteLink | null }>("GET", url) });
+  const saved = useInviteLink(org);
   const [minted, setMinted] = useState<{ token: string; createdAt: string } | null>(null);
   const [confirm, setConfirm] = useState<"" | "replace" | "revoke">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fieldId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const makeButton = useRef<HTMLButtonElement>(null);
+  const revoked = useRef(false);
   const link = saved.data?.link;
   // Another admin may have replaced the link since; then this one is dead.
   const fresh = minted && link?.createdAt === minted.createdAt ? orgInviteLink(minted.token) : "";
   const works = enrolls && !open;
+  const paused = !!link && !works;
 
+  // The button that revoked the link goes with it, so focus moves on.
+  useEffect(() => {
+    if (link || !revoked.current) return;
+    revoked.current = false;
+    (makeButton.current ?? heading.current)?.focus();
+  }, [link]);
+
+  // The buttons stay focusable while a write runs, so a failed one leaves
+  // focus on the button that asked for it.
   async function act(write: () => Promise<void>) {
     setConfirm("");
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -518,57 +540,63 @@ function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
       const made = await api<{ token: string; createdAt: string }>("POST", url);
       setMinted(made);
       qc.setQueryData(key, { link: { createdAt: made.createdAt, createdBy: me?.name ?? null } });
+      if (link) toast("Org invite link replaced. Copy the new one.");
     });
   const revoke = () =>
     act(async () => {
       await api("DELETE", url);
       setMinted(null);
+      revoked.current = true;
       qc.setQueryData(key, { link: null });
       toast("Org invite link revoked");
     });
 
   const made = link && `Made ${seenWhen(link.createdAt).replace(/^[TY]/, (c) => c.toLowerCase())}${link.createdBy ? ` by ${link.createdBy}` : ""}.`;
+  const about = "One link that adds people to this org without putting them in a space.";
+  const turnOn = "set “Invite links add people to” to “Their space and this org”";
+  let text = "";
+  if (open) text = "This server has no sign-in, so nobody can join an org by link.";
+  else if (saved.isPending) text = "Checking for a link…";
+  else if (paused) text = `This link is paused and adds nobody. To turn it back on, ${turnOn}. Revoke it to end it for good. ${made}`;
+  else if (link) text = `${made} Anyone signed in who opens it can join this org as a member. It has no expiry: it works until you replace or revoke it.${fresh ? "" : " It was shown once, when it was made. To share it again, replace it."}`;
+  else if (saved.data) text = works ? `${about} Anyone signed in who opens it can join as a member, until you replace or revoke it. You see the link once, when you make it.` : `${about} To make one, first ${turnOn}.`;
   return (
     <div data-org-invite="" className="mt-2 w-full border-t border-(--tt-line) pt-3">
-      <h3 className="text-sm font-semibold">Org invite link</h3>
-      <p className="mt-1 max-w-prose text-[13px] text-(color:--tt-ink-soft) text-pretty">
-        {open
-          ? "This server has no sign-in, so nobody can join an org by link."
-          : !works && link
-            ? `${made} It is paused: it adds nobody while invite links add people to their space only, and works again if you change that. Revoke it to end it for good.`
-            : !works
-              ? "One link that adds people to this org without putting them in a space. To make one, first set “Invite links add people to” to “Their space and this org”."
-              : link
-                ? `${made} Anyone signed in who opens it can join this org. It has no expiry: it works until you replace or revoke it.${fresh ? "" : " It was shown once, when it was made. To share it again, replace it."}`
-                : "One link that adds people to this org without putting them in a space. Anyone signed in who opens it can join, until you replace or revoke it."}
-      </p>
+      <div className="flex items-center gap-2">
+        <h3 ref={heading} tabIndex={-1} className="focus-target text-sm font-semibold outline-none">Org invite link</h3>
+        {paused && <span className="tt-badge">Paused</span>}
+      </div>
+      {text && <p className="mt-1 max-w-prose text-[13px] text-(color:--tt-ink-soft) text-pretty">{text}</p>}
       {fresh && works && (
         <div className="mt-3">
           <label htmlFor={fieldId} className={labelClass + " mt-0"}>New org invite link</label>
           <div className="flex flex-wrap items-center gap-2">
-            <input id={fieldId} className={`${field44} min-w-0 flex-1`} readOnly value={fresh} onFocus={(e) => e.currentTarget.select()} autoFocus />
-            <button type="button" data-lead="" className={`${TOUCH_HIT} ${buttonPrimary}`} onClick={() => void copy(fresh, "Org invite link copied", setError)}>
+            <input key={fresh} id={fieldId} className={`${field44} min-w-0 flex-1`} readOnly value={fresh} onFocus={(e) => e.currentTarget.select()} autoFocus aria-describedby={`${fieldId}-hint`} />
+            <button type="button" data-lead="" className={`${TOUCH_HIT} ${buttonPrimary}`} onClick={() => void copy(fresh, "Org invite link copied", setError).then((ok) => ok && setError(""))}>
               Copy link
             </button>
           </div>
-          <p className="mt-1 text-[13px] text-(color:--tt-ink-soft)">Copy it now. You won't see it again after you leave this page.</p>
+          <p id={`${fieldId}-hint`} className="mt-1 text-[13px] text-(color:--tt-ink-soft)">Copy it now. You won't see it again after you leave this page or switch Admin tabs.</p>
         </div>
       )}
       {saved.data && !open && (link || works) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {works && !link && (
-            <button type="button" className={`${TOUCH_HIT} ${buttonPrimary}`} disabled={busy} onClick={() => void make()}>Make an org invite link</button>
+            <button ref={makeButton} type="button" className={`${TOUCH_HIT} ${buttonPrimary}`} aria-disabled={busy} onClick={() => void make()}>Make an org invite link</button>
           )}
           {works && link && (
-            <button type="button" className={quiet} disabled={busy} onClick={() => setConfirm("replace")}>Replace link…</button>
+            <button type="button" className={quiet} aria-disabled={busy} onClick={() => setConfirm("replace")}>Replace link…</button>
           )}
           {link && (
-            <button type="button" className={quiet} disabled={busy} onClick={() => setConfirm("revoke")}>Revoke link…</button>
+            <button type="button" className={quiet} aria-disabled={busy} onClick={() => setConfirm("revoke")}>Revoke link…</button>
           )}
         </div>
       )}
       {(saved.error || error) && (
         <p role="alert" className="tt-alert mt-3">{error || errorText(saved.error)}</p>
+      )}
+      {saved.error && (
+        <button type="button" className={`${quiet} mt-3`} aria-disabled={saved.isFetching} onClick={() => void saved.refetch()}>Try again</button>
       )}
       {confirm && (
         <ConfirmDialog
@@ -577,10 +605,11 @@ function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
           onConfirm={() => void (confirm === "replace" ? make() : revoke())}
           onCancel={() => setConfirm("")}
         >
-          Every copy already sent stops working now.{" "}
-          {confirm === "replace"
-            ? "You get a new link to send instead."
-            : "Nobody can join this org by its link until you make a new one."}{" "}
+          {paused
+            ? "This link can't be turned back on."
+            : confirm === "replace"
+              ? "Every copy already sent stops working right away. You get a new link to send instead."
+              : "Every copy already sent stops working right away. Nobody can join this org by its link until you make a new one."}{" "}
           People who already joined stay.
         </ConfirmDialog>
       )}
@@ -869,6 +898,8 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
   const [confirm, setConfirm] = useState<"" | "admin" | "revoke">("");
   // In the panel, not the page toast: a modal dialog makes the page behind it inert.
   const [said, setSaid] = useState("");
+  // Null once it is known there is no link; undefined while it is not known.
+  const inviteLink = useInviteLink(org).data?.link;
   const url = `${adminApi(org)}/members/${encodeURIComponent(member.userId)}`;
   const act = useMutation({
     mutationFn: ({ method, path = "", body }: { method: string; path?: string; body?: unknown; done: string }) =>
@@ -1004,9 +1035,10 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
                 act.reset();
               }}
             >
-              Revoking removes {member.name} from every space in this org and closes their live sessions. It also
-              revokes the org invite link, if there is one, because they may still have it. Make a new link to go on
-              inviting people with it.
+              Revoking removes {member.name} from every space in this org and disconnects them from any open room.
+              Each of those spaces that uses a join code gets a new one, so links already sent for it stop working.
+              {inviteLink !== null &&
+                ` It also revokes the org invite link${inviteLink ? "" : ", if there is one"}, because they may still have it. Make a new link to go on inviting people with it.`}
               {!!stranded?.length && (
                 <p id="revoke-stranded" className="tt-alert mt-2">
                   {member.name} is still the only owner of {stranded.map(spaceName).join(", ")}. Delete{" "}

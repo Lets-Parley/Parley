@@ -174,7 +174,7 @@ func (a *app) handleRedeemOrgInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	key := throttleKey(r) + "|org-invite"
 	if !a.passcodeAttempts.take(r.Context(), key) {
-		http.Error(w, `{"error":"too many tries — wait a minute, then open the invite link again"}`, http.StatusTooManyRequests)
+		http.Error(w, `{"error":"Too many tries. Wait a minute, then try again."}`, http.StatusTooManyRequests)
 		return
 	}
 	hash, err := store.HashToken(body.Token)

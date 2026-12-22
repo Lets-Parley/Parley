@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import { ApiError, api } from "../lib/api";
+import { useAuthMode, useMe } from "../components/NameGate";
 import { OrgInvitePage } from "./OrgInvitePage";
 
 /**
@@ -136,8 +137,30 @@ describe("OrgInvitePage", () => {
     window.history.replaceState(null, "", "/invite");
     sessionStorage.setItem("parley:pending-org-invite", JSON.stringify({ token: "tok-old", at: Date.now() - 11 * 60 * 1000 }));
     render();
-    await screen.findByRole("heading", { name: "This invite link doesn't work" });
+    await screen.findByRole("heading", { name: "Open your invite link again" });
     expect(redeems).toEqual([]);
+  });
+
+  it("asks for the link again after a refresh, rather than calling it dead", async () => {
+    render();
+    await screen.findByRole("heading", { name: "Join Acme Corp?" });
+    cleanup();
+    render();
+    await screen.findByRole("heading", { name: "Open your invite link again" });
+    expect(screen.queryByText(/doesn't work/)).toBeNull();
+    expect(redeems).toHaveLength(1);
+  });
+
+  it("parks the invite when the app already knew nobody was signed in", async () => {
+    me = null;
+    const Home = () => {
+      const [me, mode] = [useMe(), useAuthMode()];
+      return me.isSuccess && mode.data ? <Link to="/invite">Open</Link> : null;
+    };
+    renderApp(<Routes><Route path="/" element={<Home />} /><Route path="/invite" element={<OrgInvitePage />} /></Routes>);
+    await userEvent.click(await screen.findByRole("link", { name: "Open" }));
+    await screen.findByRole("heading", { name: "Sign in to open your invite" });
+    expect(parked()).toContain("tok-abc");
   });
 
   it("shows one dead end, naming no org, on load and on a join that lost a race", async () => {

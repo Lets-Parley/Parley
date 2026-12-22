@@ -73,3 +73,16 @@ export const Dead: Story = {
   },
 };
 export const DeadPhoneDark: Story = { ...Dead, globals: { ...phone, theme: "dark" } };
+
+/** The page was refreshed, so it no longer holds the invite. */
+export const Missing: Story = { render: () => <EnrollDeadEnd kind="missing" /> };
+export const MissingPhoneDark: Story = { ...Missing, globals: { ...phone, theme: "dark" } };
+
+/** A long name with nowhere to break still stays inside the page. */
+export const LongOrgName: Story = {
+  args: { orgName: "Internationalplatformengineeringandinfrastructureorganizations64", spaceName: undefined },
+  globals: phone,
+  play: async () => {
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  },
+};

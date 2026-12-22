@@ -29,11 +29,10 @@ export function OrgInvitePage() {
       if (next) setToken(next);
     };
     clearLinkToken();
-    dropParkedOrgInvite();
     window.addEventListener("hashchange", take);
     return () => window.removeEventListener("hashchange", take);
   }, []);
-  return token ? <Invite key={token} token={token} /> : <EnrollDeadEnd kind="dead" />;
+  return token ? <Invite key={token} token={token} /> : <EnrollDeadEnd kind="missing" />;
 }
 
 function Invite({ token }: { token: string }) {
@@ -54,7 +53,8 @@ function Invite({ token }: { token: string }) {
 
   useEffect(() => {
     if (mustSignIn) parkOrgInvite(token);
-  }, [mustSignIn, token]);
+    else if (signedIn) dropParkedOrgInvite();
+  }, [mustSignIn, signedIn, token]);
 
   // Asks what the invite would do; the server joins nobody on a preview.
   useEffect(() => {
@@ -119,7 +119,7 @@ function Invite({ token }: { token: string }) {
   if (mustSignIn) {
     return (
       <NameGate
-        because="Sign in to open your invite. You'll be asked before you join anything."
+        signIn={{ title: "Sign in to open your invite", body: "You'll come straight back here, and you'll be asked before you join anything." }}
         onCancel={() => {
           dropParkedOrgInvite();
           void navigate("/");
