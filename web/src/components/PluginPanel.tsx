@@ -142,7 +142,8 @@ export function PluginPanel({
   return (
     <section
       aria-label={ariaLabel(name, slot)}
-      className={room ? "flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col" : chromeClass(slot)}
+      data-plugin-slot={slot}
+      className={room ? undefined : chromeClass(slot)}
     >
       {slot === "panel" && <h2 className="text-sm font-semibold text-(color:--tt-ink-soft)">{name}</h2>}
       {failure === "handshake-timeout" && (
