@@ -106,22 +106,26 @@ type jiraEnv struct {
 
 func newJiraEnv(t *testing.T) *jiraEnv {
 	t.Helper()
-	pool := testPool(t)
+	e := &jiraEnv{idp: newFakeIdP(t), calls: new(int), mu: &sync.Mutex{}, clock: new(time.Time), pool: testPool(t)}
+	*e.clock = time.Now()
+	e.srv = e.server(t)
+	return e
+}
+
+func (e *jiraEnv) server(t *testing.T) *httptest.Server {
+	t.Helper()
 	cipher, err := plugin.NewCipher("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &jiraEnv{idp: newFakeIdP(t), calls: new(int), mu: &sync.Mutex{}, clock: new(time.Time), pool: pool}
-	*e.clock = time.Now()
-	e.srv = testServerWith(t, pool, Options{
+	return testServerWith(t, e.pool, Options{
 		AllowedOrigin: "http://example.test",
 		AuthMode:      ModeOIDC,
 		OIDC:          auth.New(auth.Config{Issuer: e.idp.URL, ClientID: "parley-test", RedirectURL: "http://example.test/auth/callback"}),
-		Plugins:       &plugin.Store{Pool: pool, Cipher: cipher},
+		Plugins:       &plugin.Store{Pool: e.pool, Cipher: cipher},
 		JiraOAuth:     jira.Config{ClientID: "cid", ClientSecret: "cs", Fetch: fakeAtlassian(e.calls, e.mu)},
 		Now:           func() time.Time { return *e.clock },
 	})
-	return e
 }
 
 // member signs a fresh identity in and enrolls it in the default org.

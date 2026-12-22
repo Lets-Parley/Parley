@@ -189,7 +189,7 @@ type Host struct {
 	// slotWaiters are actions waiting for an in-flight slot, oldest first.
 	slotWaiters []*slotWaiter
 
-	roomLocks atomic.Int32 // connections parked on room locks
+	roomLocks atomic.Int32 // connections reserved for advisory-lock transactions
 
 	// compiles holds one mutex per install, so a module is compiled once
 	// however many first calls arrive together. Guarded by mu.

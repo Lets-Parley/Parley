@@ -23,7 +23,7 @@ grants write access on their own account. #768 records the v0.31.0 live check.
   prevents an equal value on a different field from bypassing confirmation.
   A case-only edit of a moved key keeps provenance (#1434).
 - [x] **P1 · Reconcile writes.** A retry reads Jira before writing. A match
-  skips the PUT without claiming the value. A 429 stops the batch and delays
+  skips the PUT without claiming the value. A 429 stops new work and delays
   retry when Jira supplies a delay. The UI drops stale results and offers a
   recheck for refusals and mismatches. [Room tests](../../web/src/pages/PokerRoom.test.tsx)
   cover 101 stories and partial completion.
@@ -38,10 +38,14 @@ grants write access on their own account. #768 records the v0.31.0 live check.
 
 ## Remaining actions
 
-- [ ] **P1 · #769.** Decide whether to serialize simultaneous submissions for
-  the same Jira destination across rooms. Two callers can both read the old
-  value before either writes. A Jira edit between the last GET and PUT can
-  also be overwritten. Record that risk in the pilot.
+- [x] **P1 · #769, simultaneous submissions.** Upgraded replicas coordinate
+  writes across rooms in one organization by site, issue key and field.
+  A busy destination requires a fresh read on retry. Independent stories
+  can run in pairs. See the [write contract](jira-writeback.md#manual-write-contract).
+- [ ] **P1 · #769, uncertain delivery.** Preserve unresolved attempts across
+  restarts and require reconciliation before a successor writes. Record the
+  risk of an in-flight request arriving late or an external edit occurring
+  between the last GET and PUT in the pilot.
 - [ ] **P1 · #766 and #773.** Retain redacted grant and scratch readback
   evidence, resolve the open scope question, and run a real-team pilot with
   revocation, lost responses and independent verification of Jira history.
@@ -52,9 +56,9 @@ grants write access on their own account. #768 records the v0.31.0 live check.
   update per returned issue. Measure database time for new and duplicate keys
   before changing concurrency.
 
-## Local timing sample
+## Local timing samples
 
-One run per combination, using PostgreSQL and an in-process Jira test double
+The sequential baseline used one run per combination, using PostgreSQL and an in-process Jira test double
 with a fixed delay on each issue request. The first press selected up to 50
 new numeric estimates. A successful write used two reads and one PUT. The
 101-story rooms produced the same first-batch counts as the 50-story rooms.
@@ -64,6 +68,15 @@ new numeric estimates. A successful write used two reads and one PUT. The
 | 100 ms | 0.32 s | 15.72 s | 50 | 150 | 0 / 0 |
 | 250 ms | 0.78 s | 20.01 s | 26 | 79 | 1 / 23 |
 | 500 ms | 1.53 s | 20.01 s | 13 | 40 | 1 / 36 |
+
+With two independent stories at a time, the same experiment produced the
+following first-batch results. The 101-story rooms again had the same counts.
+
+| Simulated delay per call | One story | First batch of 50 | Confirmed | Calls | Retry / deferred |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 ms | 0.33 s | 7.87 s | 50 | 150 | 0 / 0 |
+| 250 ms | 0.78 s | 19.13 s | 50 | 150 | 0 / 0 |
+| 500 ms | 1.53 s | 20.01 s | 26 | 80 | 2 / 22 |
 
 These samples illustrate the deadline. They do not estimate live Jira
 latency or production percentiles.
@@ -78,7 +91,7 @@ latency or production percentiles.
 | #774 | Roadmap, operator and evidence updates are in #1579. Check scope wording against #766 before closing. |
 | #765, #767, #771 | Keep parked together. Maintainers explicitly retained the service-account option on #765 and #767. Revisit setup guidance only if that path resumes. |
 | #769, #773 | Rewrite for manual per-user delivery. Use #769 for conflict and recovery tests. Keep #773 for a real-team pilot covering permissions, revocation, failure recovery and independent verification in Jira. One successful live write covers only part of that pilot. |
-| #1434, #1415 | Close after the ref and reconnect fixes merge. |
+| #1434, #1415 | Closed by #1579. |
 | #1364, #776, #775 | Separate enhancements for ticket detail snapshots, remote scope changes and estimate rationale. Resolve sharing and refresh rules before storing descriptions. Local review enforcement above can ship independently. |
 | #383, #385, #788, #798, #845, #846 | Related tracker, planning or site work. Exclude from the Jira completion count. |
 | #1187–#1190, #1405, #768 | Already closed as completed. |

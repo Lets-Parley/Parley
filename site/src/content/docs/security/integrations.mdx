@@ -5,7 +5,7 @@ description: Current outbound traffic and the security acceptance criteria for c
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp source={["cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go", "internal/jira/jira.go", "internal/jira/search.go", "internal/api/jira.go", "web/src/components/JiraImportDialog.tsx", "internal/api/custody/store.go", "internal/api/jira_estimate.go", "internal/api/jira_write.go", "internal/jira/write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
+<VerifiedStamp version="unreleased" source={["cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go", "internal/jira/jira.go", "internal/jira/search.go", "internal/api/jira.go", "web/src/components/JiraImportDialog.tsx", "internal/api/custody/store.go", "internal/api/jira_estimate.go", "internal/api/jira_write.go", "internal/api/jira_write_lock.go", "internal/jira/write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
 
 Meeting content, retrospectives, plans, identities, and imported issue or
 repository data can be sensitive. Self-hosting describes who runs Parley;
@@ -237,10 +237,14 @@ estimates to Jira. Evidence against the criteria above:
   the last value sent for that issue and field only after readback. When the
   number already matches, Parley skips the PUT and leaves the previous
   baseline intact (`TestJiraWriteBaselineBelongsToField`). A failed readback
-  can be retried (`TestJiraWriteReadbackError`). A 429 stops the run
-  (`TestJiraWriteRateLimitStops`); one request has a 20-second budget and 50
-  stories (`TestJiraWriteLimitAndDeadline`). A story from another room is
-  refused, and changing a story's ref to another key drops its provenance
+  can be retried (`TestJiraWriteReadbackError`). A 429 stops new pairs
+  (`TestJiraWriteBatchOverlapsAndStopsAtRateLimit`). Each request processes
+  at most two stories at once with a 20-second budget and a 50-story limit
+  (`TestJiraWriteLimitAndDeadline`). Rooms in the same organization coordinate
+  writes to the same site, issue key and field through PostgreSQL
+  (`TestJiraWriteConcurrentFacilitatorsReconcileLostResponse`). A story from
+  another room is refused. Changing a story's ref to another key drops its
+  provenance
   (`TestJiraWriteForeignStoryAndRefEdit`). Jira's bodies are never shown, logged or
   forwarded. `notifyUsers` is not sent, so the issue's watchers get Jira's
   usual email.
