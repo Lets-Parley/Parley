@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, rmSync, readFileSync, readdirSync, renameSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
@@ -87,9 +87,11 @@ function packArchive(root, seed) {
   const m = join(root, "manifest.json");
   const manifest = existsSync(m) ? readFileSync(m) : Buffer.from(JSON.stringify(pkg));
   const files = {};
-  for (const n of ["plugin.wasm", "ui.js", "slots.json"]) {
+  for (const n of ["plugin.wasm", "ui.js"]) {
     if (existsSync(join(root, n))) files[n] = readFileSync(join(root, n));
   }
+  const slots = readSlots(root, pkg);
+  if (slots) files["slots.json"] = slots;
   if (!files["plugin.wasm"]) throw new Error(`${join(root, "plugin.wasm")} is missing; build the guest first`);
   if (pkg.kinds?.length && !files["slots.json"]) {
     process.stderr.write('Warning: missing slots.json. The UI defaults to a panel in every room. Use ["room"] for a ceremony.\n');
@@ -178,16 +180,26 @@ function readPkg(root) {
   return JSON.parse(readFileSync(existsSync(m) ? m : join(root, "package.json"), "utf8"));
 }
 
+function readSlots(root, pkg) {
+  const path = join(root, "slots.json");
+  const payload = pkg.slots !== undefined
+    ? Buffer.from(JSON.stringify(pkg.slots) + "\n")
+    : existsSync(path) ? readFileSync(path) : undefined;
+  if (!payload) return;
+  const slots = JSON.parse(payload);
+  if (!Array.isArray(slots)) throw new Error("UI slots must be an array");
+  const allowed = new Set(["panel", "room", "toolbar", "nav", "export-menu"]);
+  for (const slot of slots) {
+    if (!allowed.has(slot)) throw new Error(`${slot} is not a UI slot; must be panel, room, toolbar, nav or export-menu`);
+  }
+  return payload;
+}
+
 function verify(root) {
   const pkg = readPkg(root);
 	if (pkg.manifest !== 1) throw new Error("the manifest version must be 1");
 	if (pkg.kind !== "plugin") throw new Error('the kind must be "plugin"');
-	const allowed = new Set(["panel", "room", "toolbar", "nav", "export-menu"]);
-	for (const slot of pkg.slots || []) {
-		if (!allowed.has(slot)) {
-			throw new Error(`${slot} is not a UI slot; must be panel, room, toolbar, nav or export-menu`);
-		}
-	}
+  const slots = readSlots(root, pkg);
   const names = readdirSync(root);
   if (names.some((n) => n.endsWith(".py"))) {
     throw new Error("Python is not an Extism guest PDK");
@@ -196,22 +208,21 @@ function verify(root) {
       !existsSync(join(root, "guest.rs")) && !existsSync(join(root, "guest.zig"))) {
     throw new Error("a guest source file is missing");
   }
+  return { pkg, slots };
 }
 
 function build(root) {
-  verify(root);
-  const pkg = readPkg(root);
+  const { pkg, slots } = verify(root);
+  const stem = `${pkg.name}-${pkg.version}`;
+  if (/[\\/]/.test(stem)) throw new Error("plugin name and version cannot contain path separators");
   const dist = join(root, "dist");
   mkdirSync(dist, { recursive: true });
-  const stem = `${pkg.name}-${pkg.version}`;
   if (existsSync(join(root, "ui.js"))) {
     writeFileSync(join(dist, stem + ".ui.js"), readFileSync(join(root, "ui.js")));
   }
-  if (Array.isArray(pkg.slots)) {
-    writeFileSync(join(dist, stem + ".slots.json"), JSON.stringify(pkg.slots) + "\n");
-  } else if (existsSync(join(root, "slots.json"))) {
-    writeFileSync(join(dist, stem + ".slots.json"), readFileSync(join(root, "slots.json")));
-  }
+  const path = join(dist, stem + ".slots.json");
+  if (slots) writeFileSync(path, slots);
+  else rmSync(path, { force: true });
 }
 
 async function dev(root) {

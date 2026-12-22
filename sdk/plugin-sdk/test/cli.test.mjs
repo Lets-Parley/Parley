@@ -1,3 +1,4 @@
+import { readBundle } from "../src/bundle.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -203,6 +204,55 @@ test("pack warns only when a ceremony omits slots.json", () => {
     const declared = run("pack", dir);
     assert.equal(declared.status, 0, declared.stderr);
     assert.equal(declared.stderr, "");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pack and build use the same validated UI slots", () => {
+  const dir = mkdtempSync(join(tmpdir(), "parley-plugin-"));
+  try {
+    assert.equal(run("scaffold", dir).status, 0);
+    writeFileSync(join(dir, "plugin.wasm"), "guest");
+    const manifest = join(dir, "manifest.json");
+    const pkg = JSON.parse(readFileSync(manifest));
+    pkg.slots = ["toolbar"];
+    writeFileSync(manifest, JSON.stringify(pkg));
+    const stem = join(dir, "dist", pkg.name + "-" + pkg.version);
+    for (const command of ["build", "pack"]) {
+      const result = run(command, dir);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const archive = readBundle(readFileSync(stem + ".parley"));
+    assert.deepEqual(JSON.parse(archive.entries["slots.json"]), pkg.slots);
+    assert.deepEqual(readFileSync(stem + ".slots.json"), archive.entries["slots.json"]);
+    delete pkg.slots;
+    writeFileSync(manifest, JSON.stringify(pkg));
+    for (const bad of ["{", "null", '"room"', '["bad"]']) {
+      writeFileSync(join(dir, "slots.json"), bad);
+      for (const command of ["build", "pack"]) {
+        assert.notEqual(run(command, dir).status, 0, command + " accepted " + bad);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("build keeps slot cleanup inside dist", () => {
+  const dir = mkdtempSync(join(tmpdir(), "parley-plugin-"));
+  try {
+    assert.equal(run("scaffold", dir).status, 0);
+    const manifest = join(dir, "manifest.json");
+    const pkg = JSON.parse(readFileSync(manifest));
+    rmSync(join(dir, "slots.json"));
+    const other = join(dir, "example-0.1.0.slots.json");
+    writeFileSync(other, "preserve");
+    for (const name of ["../example", "..\\example"]) {
+      writeFileSync(manifest, JSON.stringify({ ...pkg, name }));
+      assert.notEqual(run("build", dir).status, 0);
+      assert.equal(readFileSync(other, "utf8"), "preserve");
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -261,6 +261,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: ./node_modules/.bin/tsc --ignoreConfig --noEmit --module nodenext ../sdk/plugin-sdk/test/optional-hook.ts
       - run: node --test ../scripts/tests/check-changed-lint.test.mjs
       - name: Lint and check changed lines
         run: |
