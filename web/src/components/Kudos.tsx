@@ -21,7 +21,7 @@ import { safeDisplayName } from "../lib/displayName";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { useToast } from "../lib/ui";
 import { RailError, railHeading } from "./RailPanel";
-import { motionReduced } from "../lib/motion";
+import { FRICTION_EASE, KUDOS_FRICTION, PUSH_EASE, motionReduced } from "../lib/motion";
 
 /** Who a Thank pressed outside the wall is for. */
 export type ThankRequest = { userId: string };
@@ -38,18 +38,13 @@ const MAX_RUNES = 280;
 
 /**
  * Paper slid across a desk: pushed from rest, then slowed by friction alone.
- * The push is a constant acceleration, so position runs on t² — EASE_IN, whose
+ * The push is a constant acceleration, so position runs on t² — PUSH_EASE, whose
  * opening slope is zero, so nothing leaves at full speed on its first frame.
  * Friction is a constant deceleration, position on 1 - (1 - t)², and that
- * parabola is exactly FRICTION — the same drag note-set-down's settle is built on.
+ * parabola is exactly FRICTION_EASE — the same drag note-set-down's settle is built on.
  */
-const EASE_IN = "cubic-bezier(0.333, 0, 0.667, 0.333)";
-const FRICTION = "cubic-bezier(0.333, 0.667, 0.667, 1)";
 /** How long the push lasts. */
 const PUSH_MS = 90;
-/** The desk's friction, in px/s². The glide after the push takes about
-    sqrt(2d/a), so a longer trip takes longer but not proportionally. */
-const DECEL = 2400;
 
 /**
  * A slide of `px`: PUSH_MS of push, then friction. Both phases share one peak
@@ -59,15 +54,15 @@ const DECEL = 2400;
  */
 function slide(px: number): { duration: number; at: number } {
   const push = PUSH_MS / 1000;
-  const glide = Math.min(0.61, Math.max(0.15, (-push + Math.sqrt(push * push + (8 * Math.abs(px)) / DECEL)) / 2));
+  const glide = Math.min(0.61, Math.max(0.15, (-push + Math.sqrt(push * push + (8 * Math.abs(px)) / KUDOS_FRICTION)) / 2));
   return { duration: Math.round((push + glide) * 1000), at: push / (push + glide) };
 }
 
 /** Keyframes for a move under slide(): `frame(f)` is the state f of the way there. */
 function slideFrames(at: number, frame: (f: number) => Keyframe): Keyframe[] {
   return [
-    { ...frame(0), offset: 0, easing: EASE_IN },
-    { ...frame(at), offset: at, easing: FRICTION },
+    { ...frame(0), offset: 0, easing: PUSH_EASE },
+    { ...frame(at), offset: at, easing: FRICTION_EASE },
     { ...frame(1), offset: 1 },
   ];
 }
@@ -445,7 +440,7 @@ export function Kudos({
         // What the last letter leaves behind — its label, its wash, the
         // pressed button — goes quickly, before the gap has closed over it.
         for (const el of root.querySelectorAll<HTMLElement>("[data-letter-leaves]")) {
-          el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: PILL_MS, easing: FRICTION, fill: "forwards" });
+          el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: PILL_MS, easing: FRICTION_EASE, fill: "forwards" });
         }
       }
     } else if (last) {

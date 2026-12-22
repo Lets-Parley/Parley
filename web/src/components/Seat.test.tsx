@@ -242,13 +242,17 @@ describe("reaction stage", () => {
     vi.spyOn(performance, "now").mockImplementation(() => t);
     const buzz = vi.fn();
     Object.defineProperty(navigator, "vibrate", { value: buzz, configurable: true });
+    // The loop stops while the disc sleeps; its hold's timer wakes it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { rerender } = render(<Room reactions={[]} />);
     rerender(<Room reactions={[r("a", "kyle", "carrie")]} />);
     let fell = false;
-    for (let i = 0; i < 900 && q.length; i++) {
+    for (let i = 0; i < 900 && (q.length || document.querySelector('[data-reaction="a"]')); i++) {
+      if (!q.length) { t += 1000; act(() => void vi.advanceTimersByTime(1000)); }
       t += 16; act(() => q.splice(0).forEach((cb) => cb(t)));
       fell ||= !!document.querySelector('[data-reaction-stage="back"] [data-reaction="a"]');
     }
+    vi.useRealTimers();
     expect(fell).toBe(true);
     expect(buzz).toHaveBeenCalledTimes(1);
     Reflect.deleteProperty(navigator, "vibrate");
