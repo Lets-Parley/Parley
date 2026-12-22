@@ -1,8 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { action, api, type Envelope } from "../lib/api";
-import { orgPluginPanelsApi } from "../lib/paths";
+import { action, type Envelope } from "../lib/api";
 import { PluginPanel, type PluginSlot } from "./PluginPanel";
-import { type Panel, panelHasSlot } from "./PluginPanels";
+import { usePluginPanels } from "../lib/usePluginPanels";
 
 /**
  * Plugin UI in host chrome — toolbar, space/org nav, or the export cluster.
@@ -25,18 +23,7 @@ export function PluginChrome({
   orgSlug?: string;
   modalOpen?: boolean;
 }) {
-  const sessionId = env?.id;
-  const { data } = useQuery({
-    queryKey: sessionId ? ["plugin-panels", sessionId] : ["plugin-panels-org", orgSlug],
-    queryFn: () =>
-      sessionId
-        ? api<Panel[]>("GET", `/api/sessions/${encodeURIComponent(sessionId)}/plugins/panels`)
-        : api<Panel[]>("GET", orgPluginPanelsApi(orgSlug ?? "")),
-    enabled: Boolean(sessionId || orgSlug),
-    staleTime: Infinity,
-    retry: false,
-  });
-  const items = (data ?? []).filter((p) => panelHasSlot(p, slot));
+  const items = usePluginPanels(slot, env, orgSlug);
   if (!items.length) return null;
   return (
     <>
@@ -46,6 +33,7 @@ export function PluginChrome({
           slot={slot}
           name={p.name}
           version={p.version}
+          bundle={p.bundle}
           grants={p.grants}
           env={env}
           selfId={selfId}

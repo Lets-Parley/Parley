@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,7 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/lets-parley/parley/internal/plugin"
+	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/store"
 )
 
@@ -245,12 +249,17 @@ func TestPluginPanelsCarryDeclaredChromeSlots(t *testing.T) {
 	writePluginUI(t, dir, "toolbar-only", "1.0.0", []string{"toolbar"})
 	writePluginUI(t, dir, "silent", "1.0.0", []string{})
 	writePluginUI(t, dir, "legacy", "1.0.0", nil)
+	writePluginUI(t, dir, "broken", "1.0.0", nil)
+	if err := os.WriteFile(filepath.Join(dir, "broken-1.0.0.slots.json"), []byte("["), 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	pool := testPool(t)
 	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin, PluginDir: dir})
 	installPlugin(t, pool, "toolbar-only", true)
 	installPlugin(t, pool, "silent", true)
 	installPlugin(t, pool, "legacy", true)
+	installPlugin(t, pool, "broken", true)
 
 	dana := signup(t, srv, "Dana")
 	createSpace(t, srv, "Alpha Squad", dana)
@@ -259,6 +268,9 @@ func TestPluginPanelsCarryDeclaredChromeSlots(t *testing.T) {
 	rows := readPanelRows(t, srv, sess, dana)
 	if got := slotsOf(t, rows, "toolbar-only"); !equalStrings(got, []string{"toolbar"}) {
 		t.Fatalf("toolbar-only slots = %v, want [toolbar]", got)
+	}
+	if contains(readPanels(t, srv, sess, dana), "broken") {
+		t.Fatal("malformed slots exposed a panel")
 	}
 	if contains(readPanels(t, srv, sess, dana), "silent") {
 		t.Fatalf("a plugin that declared no slots was listed: %v", rows)
@@ -481,5 +493,26 @@ func TestAScopedSessionReadGrantIsListedOnlyInItsRoom(t *testing.T) {
 		if got := grants(room, "open"); got != "session:read" {
 			t.Fatalf("an unscoped grant in %s is %q, want session:read", room, got)
 		}
+	}
+}
+
+func TestLivePluginFailureNeverRestoresSnapshotGrants(t *testing.T) {
+	pool := testPool(t)
+	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin})
+	dana := signup(t, srv, "Dana")
+	createSpace(t, srv, "Alpha Squad", dana)
+	id := newPokerSession(t, srv, dana)
+	r := session.NewRegistry()
+	unavailable := errors.New("live grants unavailable")
+	if err := r.Register(session.Kind{
+		Name:       "poker",
+		State:      func(context.Context, *pgxpool.Pool, store.Session) (any, error) { return nil, nil },
+		Plugin:     &session.PluginUI{Name: "retro", Grants: []string{"session:read"}},
+		LivePlugin: func(context.Context, string) (*session.PluginUI, error) { return nil, unavailable },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if env, err := r.BuildEnvelope(t.Context(), pool, &store.Presence{Pool: pool}, &store.Sessions{Pool: pool}, id); !errors.Is(err, unavailable) || env.Plugin != nil {
+		t.Fatalf("stale plugin %v, error %v", env.Plugin, err)
 	}
 }

@@ -100,11 +100,12 @@ func TestSignedKindIcon(t *testing.T) {
 	trusted = bundle.KeyID(f.bundle.Trusted[0])
 	check("00000000-0000-4000-8000-000000000001", "absent")
 	v2 := choice(2, "", f.priv)
-	if code, _ := f.post(t, "", `{"grantsAccepted":true,`+v2+"}"); code != 202 {
+	code, view = f.post(t, "", `{"grantsAccepted":true,`+v2+"}")
+	if code != 202 {
 		t.Fatalf("pending %d", code)
 	}
 	check(org, valid)
-	if code, _ := f.post(t, "/"+id+"/upgrade", `{"approve":true}`); code != 200 {
+	if code, _ := f.post(t, "/"+id+"/upgrade", approveBody(view)); code != 200 {
 		t.Fatalf("approval %d", code)
 	}
 	check(org, "")

@@ -27,7 +27,7 @@ fi
 # The guards no longer all live in one package: the plugin sandbox has a
 # frontend half now, so a tree here is either a Go package or the web app, and
 # `target` switches which one the mutations below are aimed at.
-TREES=(internal/plugin internal/plugin/bundle internal/api internal/api/custody internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication)
+TREES=(internal/session internal/plugin internal/plugin/bundle internal/api internal/api/custody internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication)
 BACKUP=$(mktemp -d)
 BINS=$(mktemp -d)
 LOG=$(mktemp)
@@ -279,6 +279,10 @@ mutate() {
         echo "caught:   $name — '$tests' went red with the guard broken."
     fi
 }
+
+mutate "the validated install is still current under lock" \
+    'TestStaleUpgradeCannotRestoreGrantsOrApproveAReplacement' \
+    grants.go 'if version != current.rowVersion {' 'if false {'
 
 mutate "the loose plugin bundle path screen" \
     'TestDirBundlesRefusesANameThatClimbsOutOfTheDirectory' \
@@ -883,7 +887,7 @@ mutate "the closed patch document" \
 mutate "the kinds a package declares reaching the install and the upgrade" \
     'TestInstallPackageDeclaringAKindPersistsIt|TestUpgradePackageDeclaringKindsPersistsThem' \
     plugins.go 'QuotaBytes: pkg.quota(), Kinds: pkg.Kinds,' 'QuotaBytes: pkg.quota(),' \
-    plugins.go 'current.Install.ID, pkg.Version, grants, pkg.Kinds' 'current.Install.ID, pkg.Version, grants, nil'
+    plugins.go 'current, pkg.Version, grants, pkg.Kinds' 'current, pkg.Version, grants, nil'
 
 target web/src web
 
@@ -907,9 +911,17 @@ mutate "the busy reason for a server that could not take the request" \
     'src/lib/pluginBridge.test.ts::tells the frame an action was refused with a code, never the server'"'"'s own words' \
     lib/pluginBridge.ts '  503: "busy",' ''
 
+mutate "a grant change replacing the plugin bridge" \
+    'src/components/PluginPanel.test.tsx::keeps rebuilt frames inert' \
+    components/PluginPanel.tsx '[name, version, bundle, grants, attempt]' '[name, version, bundle, attempt]'
+
+mutate "provider changes refreshing nested and toolbar panels" \
+    'src/components/PluginPanels.test.tsx::refreshes toolbar and nested frames' \
+    lib/usePluginPanels.ts '...(provider ? [provider] : [])' '...[]'
+
 mutate "inerting a plugin frame under a modal" \
     'src/components/PluginPanel.test.tsx::marks the frame inert while a host modal is open' \
-    components/PluginPanel.tsx 'el.toggleAttribute("inert", modalOpen);' 'el.toggleAttribute("inert", false);'
+    components/PluginPanel.tsx 'inert={modalOpen}' 'inert={modalOpen && false}'
 
 mutate "a plugin move named by its direction" \
     'src/pages/PluginsPage.test.tsx::labels a newer entry in the history as an upgrade, not a rollback' \
@@ -1020,6 +1032,18 @@ mutate "the settings view never carrying a secret's value" \
 			out.Values[name] = v
 		}'
 
+mutate "approval matches the reviewed request" \
+    'TestApproveRefusesAnUnscopedEventsGrant' \
+    plugins.go 'if body.Revision == "" || body.Revision != approvalRevision(state, pending) {' 'if body.Revision == "" {'
+
+mutate "settings writes binding to the reviewed bundle" \
+    'TestStaleSecretDraftNeverBecomesPlainText' \
+    pluginsettings.go 'if revision == "" || revision != schema.Revision() {' 'if revision == "" {'
+
+mutate "settings writes checking the pin under lock" \
+    'TestStaleSecretDraftNeverBecomesPlainText' \
+    ../plugin/settings.go 'bundle_key_id = $4`,' 'bundle_key_id <> $4`,'
+
 mutate "the settings PUT body cap" \
     'TestTheSettingsBodyIsCapped' \
     pluginsettings.go 'const maxSettingsBody = 16 << 10' 'const maxSettingsBody = 64 << 10'
@@ -1106,6 +1130,22 @@ mutate "sign out never falling back to the cookie beside a bearer" \
 mutate "a rollback only onto the same plugin" \
     'TestRollbackMovesToAnyTrustedVersionOfTheSamePlugin' \
     plugins.go '	if pkg.Name != state.Install.Name {' '	if false {'
+
+mutate "live plugin metadata errors never falling back to stale grants" \
+    'TestLivePluginFailureNeverRestoresSnapshotGrants' \
+    ../session/registry.go 'if k.LivePlugin == nil {' 'if true {'
+
+mutate "malformed slot declarations never defaulting to panel" \
+    'TestPluginPanelsCarryDeclaredChromeSlots' \
+    pluginpanels.go 'if err := json.Unmarshal(body, &raw); err != nil {' 'if err := json.Unmarshal(body, &raw); err != nil { return []string{"panel"}'
+
+mutate "a frame uses its requested bundle pin" \
+    'TestPinnedUIKeepsItsSigner' \
+    pluginframe.go 'a.bundles.UIBundle(ctx, name, version, pin)' 'a.bundles.Stored(ctx, name, version)'
+
+mutate "a panel uses its installed bundle pin" \
+    'TestPinnedUIKeepsItsSigner' \
+    pluginpanels.go 'a.bundles.UIBundle(ctx, p.Name, p.Version, p.Bundle)' 'a.bundles.Stored(ctx, p.Name, p.Version)'
 
 mutate "no loose frame UI for a pinned plugin name" \
     'TestAPinnedInstallGetsNoLooseUI' \

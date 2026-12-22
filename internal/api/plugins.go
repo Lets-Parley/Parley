@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,11 +106,12 @@ type installView struct {
 // Removed is what it would give up. The plugin keeps running on Current until
 // somebody approves.
 type pendingView struct {
-	Bundle  *plugin.BundleRef `json:"bundle,omitempty"`
-	Version string            `json:"version"`
-	Grants  []describedGrant  `json:"grants"`
-	Added   []describedGrant  `json:"added"`
-	Removed []describedGrant  `json:"removed"`
+	Revision string            `json:"revision"`
+	Bundle   *plugin.BundleRef `json:"bundle,omitempty"`
+	Version  string            `json:"version"`
+	Grants   []describedGrant  `json:"grants"`
+	Added    []describedGrant  `json:"added"`
+	Removed  []describedGrant  `json:"removed"`
 }
 
 // previewResponse is what the consent screen renders before anything is
@@ -260,11 +262,12 @@ func (a *app) installView(ctx context.Context, adm *plugin.Admin, id string) (in
 	if ok {
 		added, removed := diffGrants(state.Grants, pending.Grants)
 		out.Pending = &pendingView{
-			Bundle:  pending.Bundle,
-			Version: pending.Version,
-			Grants:  plugin.DescribeAll(sortGrants(pending.Grants)),
-			Added:   plugin.DescribeAll(added),
-			Removed: plugin.DescribeAll(removed),
+			Revision: approvalRevision(state, pending),
+			Bundle:   pending.Bundle,
+			Version:  pending.Version,
+			Grants:   plugin.DescribeAll(sortGrants(pending.Grants)),
+			Added:    plugin.DescribeAll(added),
+			Removed:  plugin.DescribeAll(removed),
 		}
 	}
 	return out, nil
@@ -372,7 +375,7 @@ func (a *app) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	if !a.settingsFit(w, r, adm, current.Install.ID, pkg) {
 		return
 	}
-	err = adm.UpgradeTo(r.Context(), current.Install.ID, pkg.Version, grants, pkg.Kinds, pin)
+	err = adm.UpgradeTo(r.Context(), current, pkg.Version, grants, pkg.Kinds, pin)
 	switch {
 	case errors.Is(err, plugin.ErrUpgradePending):
 		// The install keeps its old version and its old grants. This is the
@@ -400,13 +403,22 @@ func (a *app) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
+func approvalRevision(state plugin.State, pending plugin.PendingUpgrade) string {
+	data, err := json.Marshal([]any{state.Install.ID, state.Install.Version, state.Install.PinnedTo, sortGrants(state.Grants), pending})
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
 func (a *app) handleApproveUpgrade(w http.ResponseWriter, r *http.Request) {
 	if !a.requirePluginStore(w) {
 		return
 	}
 	id := chi.URLParam(r, "id")
 	var body struct {
-		Approve bool `json:"approve"`
+		Approve  bool   `json:"approve"`
+		Revision string `json:"revision"`
 	}
 	if err := decodeOptional(w, r, &body); err != nil {
 		http.Error(w, `{"error":"that is not a decision"}`, http.StatusBadRequest)
@@ -436,6 +448,10 @@ func (a *app) handleApproveUpgrade(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"there is no upgrade waiting on this plugin"}`, http.StatusNotFound)
 		return
 	}
+	if body.Revision == "" || body.Revision != approvalRevision(state, pending) {
+		writeError(w, http.StatusConflict, plugin.ErrStaleUpgrade.Error())
+		return
+	}
 	// Settings saved while the upgrade waited are checked against the schema
 	// it brings, the same as at the request.
 	if pending.Bundle != nil {
@@ -444,7 +460,7 @@ func (a *app) handleApproveUpgrade(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := adm.ApproveUpgrade(r.Context(), id); err != nil {
+	if err := adm.ApproveUpgrade(r.Context(), state); err != nil {
 		a.pluginError(w, err, "could not approve that upgrade")
 		return
 	}
@@ -505,7 +521,7 @@ func (a *app) handleRollbackPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	detail := fmt.Sprintf("%s from %s (%s) to %s (%s)", pkg.Name, state.Install.Version, from, pkg.Version, pin)
 	code, action := http.StatusOK, "plugin.rollback"
-	err = adm.UpgradeTo(r.Context(), id, pkg.Version, pkg.grants(), pkg.Kinds, pin)
+	err = adm.UpgradeTo(r.Context(), state, pkg.Version, pkg.grants(), pkg.Kinds, pin)
 	switch {
 	case errors.Is(err, plugin.ErrUpgradePending):
 		code, action = http.StatusAccepted, "plugin.rollback_requested"
@@ -703,6 +719,10 @@ func versionLess(a, b string) bool {
 // already taken, a settings schema outside the accepted subset — as a 400 the
 // operator can act on, rather than flattening it into "something went wrong".
 func (a *app) pluginError(w http.ResponseWriter, err error, fallback string) {
+	if errors.Is(err, plugin.ErrStaleUpgrade) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if errors.Is(err, plugin.ErrNoSecretKey) || errors.Is(err, plugin.ErrAllowPattern) || errors.Is(err, plugin.ErrEventsScope) || errors.Is(err, plugin.ErrBadKindDef) || errors.Is(err, plugin.ErrKindTaken) || errors.Is(err, plugin.ErrBadSettingsSchema) {
 		http.Error(w, `{"error":`+jsonString(err.Error())+`}`, http.StatusBadRequest)
 		return

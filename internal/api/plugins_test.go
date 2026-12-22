@@ -257,7 +257,7 @@ func TestInstallUpgradeApproveDisableUninstallAreAudited(t *testing.T) {
 		t.Fatalf("an unspoken approval moved the plugin to %s", state.Install.Version)
 	}
 
-	resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+id+"/upgrade", `{"approve":true}`, admin)
+	resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+id+"/upgrade", approveBody(body), admin)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("approve = %d: %v", resp.StatusCode, body)
 	}
@@ -696,7 +696,7 @@ func TestUpgradePackageWithEmptyKindsRetiresTheOldOnes(t *testing.T) {
 				if err != nil || len(got) != 1 || got[0].Kind != kind {
 					t.Fatalf("pending upgrade kinds = %#v, %v", got, err)
 				}
-				resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+id+"/upgrade", `{"approve":true}`, admin)
+				resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+id+"/upgrade", approveBody(body), admin)
 			}
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("upgrade = %d: %v", resp.StatusCode, body)
@@ -995,11 +995,25 @@ func TestApproveRefusesAnUnscopedEventsGrant(t *testing.T) {
 		`insert into plugin_pending_grants (install_id, capability, scope) values ($1, 'events', '')`, id); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+id+"/upgrade", `{"approve":true}`, admin)
+	if got, err := requestStatus(srv, "POST", pluginsPath+"/"+id+"/upgrade", approveBody(body), admin); err != nil || got != http.StatusConflict {
+		t.Fatalf("approval after pending grant replacement = %d (%v), want 409", got, err)
+	}
+	_, list := doJSON(t, srv, "GET", pluginsPath, "", admin)
+	for _, raw := range list["installs"].([]any) {
+		if view := raw.(map[string]any); view["id"] == id {
+			body = view
+			break
+		}
+	}
+	resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+id+"/upgrade", approveBody(body), admin)
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(fmt.Sprint(body["error"]), "must name the event") {
 		t.Fatalf("approve with an unscoped events grant = %d: %v, want 400 naming the event", resp.StatusCode, body)
 	}
 	if state, err := plugins.State(ctx, id); err != nil || state.Install.Version != "1.0.0" {
 		t.Fatalf("a refused approval left the install at %+v (%v)", state, err)
 	}
+}
+
+func approveBody(view map[string]any) string {
+	return fmt.Sprintf(`{"approve":true,"revision":%q}`, view["pending"].(map[string]any)["revision"])
 }

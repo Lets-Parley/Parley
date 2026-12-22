@@ -68,3 +68,47 @@ func TestAStoredBundleIsServedOverTheDirectory(t *testing.T) {
 		t.Fatalf("panels: want %s with the stored slots [\"room\"], got %s", want, got.String())
 	}
 }
+
+func TestPinnedUIKeepsItsSigner(t *testing.T) {
+	f := digestServer(t)
+	f.bundle.AllowUnsigned = true
+	name := newPluginName(t)
+	data, err := bundle.Pack(map[string][]byte{
+		"plugin.wasm": []byte("\x00asm"),
+		"ui.js":       []byte("//original-ui"),
+		"slots.json":  []byte(`["toolbar"]`),
+	}, []byte(fmt.Sprintf(`{"manifest":1,"kind":"plugin","name":%q,"version":"1.0.0","capabilities":[]}`, name)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := f.bundle.Insert(t.Context(), data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, view := f.post(t, "", fmt.Sprintf(`{"grantsAccepted":true,"digest":%q,"key_id":""}`, b.Digest)); code != http.StatusCreated {
+		t.Fatalf("install %d %v", code, view)
+	}
+	f.store(t, name, "1.0.0", "[]")
+	a := &app{pool: f.pool, bundles: f.bundle}
+	panels, err := a.pluginPanels(t.Context(), defaultOrgID(t, f.pool), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range panels {
+		if p.Name != name {
+			continue
+		}
+		if p.Bundle != b.Digest+"/" || !containsSlot(p.Slots, "toolbar") {
+			t.Fatalf("wrong panel %+v", p)
+		}
+		url := "/plugin-ui/" + name + "/1.0.0?bundle="
+		if resp, body := get(t, f.srv, url+p.Bundle); resp.StatusCode != 200 || !strings.Contains(body, "//original-ui") {
+			t.Fatalf("frame %d %s", resp.StatusCode, body)
+		}
+		if resp, _ := get(t, f.srv, url+p.Bundle+"bad"); resp.StatusCode != 404 {
+			t.Fatalf("wrong signer returned %d", resp.StatusCode)
+		}
+		return
+	}
+	t.Fatalf("missing panel for %s", name)
+}

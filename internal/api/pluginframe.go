@@ -108,7 +108,7 @@ func (a *app) handlePluginFrame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, version := chi.URLParam(r, "name"), chi.URLParam(r, "version")
-	ui, err := a.pluginUI(r.Context(), name, version)
+	ui, err := a.pluginUI(r.Context(), name, version, r.URL.Query().Get("bundle"))
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -129,13 +129,13 @@ func (a *app) handlePluginFrame(w http.ResponseWriter, r *http.Request) {
 // pluginUI is a stored bundle's ui.js, else the legacy loose file in the
 // plugin directory. Any stored row for the name and version — trusted or not,
 // with a ui.js or not — decides; it never falls through to a file.
-func (a *app) pluginUI(ctx context.Context, name, version string) ([]byte, error) {
+func (a *app) pluginUI(ctx context.Context, name, version, pin string) ([]byte, error) {
 	// The route is public: refuse an unusable name before it reaches the
 	// store or a log line.
 	if _, err := plugin.LooseBundleStem(name, version); err != nil {
 		return nil, err
 	}
-	stored, err := a.bundles.Stored(ctx, name, version)
+	stored, err := a.bundles.UIBundle(ctx, name, version, pin)
 	if err != nil {
 		return nil, err
 	}

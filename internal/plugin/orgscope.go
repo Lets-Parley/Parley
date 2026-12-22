@@ -138,11 +138,11 @@ func (a *Admin) Pending(ctx context.Context, installID string) (PendingUpgrade, 
 
 // ApproveUpgrade puts a wider grant set into force for one of this org's
 // installs.
-func (a *Admin) ApproveUpgrade(ctx context.Context, installID string) error {
-	if err := a.own(ctx, installID); err != nil {
+func (a *Admin) ApproveUpgrade(ctx context.Context, current State) error {
+	if err := a.own(ctx, current.Install.ID); err != nil {
 		return err
 	}
-	return a.s.ApproveUpgrade(ctx, installID)
+	return a.s.approveUpgrade(ctx, current)
 }
 
 // SetEnabled turns one of this org's installs on or off.

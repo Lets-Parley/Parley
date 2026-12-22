@@ -542,7 +542,7 @@ export type Envelope = {
    * that is currently offered; the room frames `/plugin-ui/{name}/{version}`
    * from it. Absent for poker and standup.
    */
-  plugin?: { name: string; version: string; grants: string[] };
+  plugin?: { name: string; version: string; bundle?: string; grants: string[] };
 };
 
 /**

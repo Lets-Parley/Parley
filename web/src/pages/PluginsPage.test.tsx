@@ -233,6 +233,7 @@ describe("an upgrade asking for wider capabilities", () => {
           provides: [],
           health: { state: "healthy", reason: "" },
           pending: {
+            revision: "reviewed",
             version: "2.0.0",
             grants: [logGrant, fetchGrant],
             added: [fetchGrant],
@@ -273,7 +274,7 @@ describe("an upgrade asking for wider capabilities", () => {
     await user.click(approve);
     const call = calls.find(([, p]) => p === "/api/orgs/acme/admin/plugins/p1/upgrade");
     expect(call).toBeTruthy();
-    expect((call![2] as { approve: boolean }).approve).toBe(true);
+    expect(call![2]).toEqual({ approve: true, revision: "reviewed" });
   });
 
   it("dismisses the upgrade details for this visit without claiming to reject it", async () => {
@@ -494,7 +495,7 @@ describe("health", () => {
         {
           id: "p1", name: "retro", version: "1.0.0", enabled: true, grants: [], provides: [],
           health: { state: "healthy", reason: "" },
-          pending: { version: "1.1.0", grants: [fetchGrant], added: [fetchGrant], removed: [] },
+          pending: { revision: "reviewed", version: "1.1.0", grants: [fetchGrant], added: [fetchGrant], removed: [] },
         },
       ],
     };
@@ -514,7 +515,7 @@ describe("health", () => {
         {
           id: "p1", name: "retro", version: "1.0.0", enabled: true, grants: [], provides: [],
           health: { state: "healthy" as const, reason: "" },
-          pending: { version: "1.1.0", grants: added, added, removed: [] },
+          pending: { revision: String(added.length), version: "1.1.0", grants: added, added, removed: [] },
         },
       ],
     });
@@ -864,6 +865,8 @@ describe("installing by digest", () => {
         bundle: { digest: "d2abcdef0123456789", key_id: "k1" }, inCatalog: true,
         history: [
           { digest: "d2abcdef0123456789", key_id: "k1", version: "2.0.0" },
+          { digest: "d2abcdef0123456789", key_id: "", version: "2.0.0" },
+          { digest: "d1", key_id: "", version: "1.0.0" },
           { digest: "d1", key_id: "k1", version: "1.0.0" },
         ],
       },
@@ -879,8 +882,8 @@ describe("installing by digest", () => {
     await user.click(within(screen.getByRole("dialog", { name: "legacy" })).getByRole("button", { name: /close/i }));
     await manage("reporter");
     expect(await screen.findByText(/d2abcdef0123/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Roll back to 2.0.0" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Roll back to 1.0.0" }));
+    expect(screen.getByRole("button", { name: /2.0.0.*unsigned/ })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Roll back to 1.0.0.*k1/ }));
     expect(calls.some(([, p]) => p.endsWith("/rollback"))).toBe(false);
     // The one confirm dialog: focus on the safe choice, red on the action.
     let dialog = screen.getByRole("dialog", { name: "Move reporter to 1.0.0?" });
@@ -889,7 +892,7 @@ describe("installing by digest", () => {
     expect(within(dialog).getByRole("button", { name: "Confirm rollback to 1.0.0" }).classList.contains("tt-btn-danger")).toBe(true);
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog", { name: "Move reporter to 1.0.0?" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Roll back to 1.0.0" }));
+    await user.click(screen.getByRole("button", { name: /Roll back to 1.0.0.*k1/ }));
     await expectNoViolations(container);
     dialog = screen.getByRole("dialog", { name: "Move reporter to 1.0.0?" });
     await user.click(within(dialog).getByRole("button", { name: "Confirm rollback to 1.0.0" }));
@@ -982,7 +985,7 @@ describe("installing by digest", () => {
     render();
     await manage();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Upgrade to 0.1.1" }));
+    await user.click(await screen.findByRole("button", { name: /Upgrade to 0.1.1.*k1/ }));
     expect(screen.queryByRole("button", { name: /Roll back/ })).toBeNull();
     // An upgrade is not destruction: no stop fill (A26).
     expect(screen.getByRole("button", { name: "Confirm upgrade to 0.1.1" }).classList.contains("tt-btn-danger")).toBe(false);
@@ -1198,7 +1201,7 @@ describe("installing by digest", () => {
     const original = mockApi.getMockImplementation() as (...a: unknown[]) => unknown;
     mockApi.mockImplementation(async (method: string, path: string, body?: unknown) => {
       if (method === "POST" && path === "/api/orgs/acme/admin/plugins")
-        return { id: "p1", pending: { version: "1.0.0", grants: [fetchGrant], added: [fetchGrant], removed: [] } };
+        return { id: "p1", pending: { revision: "reviewed", version: "1.0.0", grants: [fetchGrant], added: [fetchGrant], removed: [] } };
       return original(method, path, body);
     });
     try {
@@ -1216,6 +1219,7 @@ describe("installing by digest", () => {
 
 describe("plugin settings", () => {
   const settings: PluginSettings = {
+    revision: "v1",
     schema: {
       properties: {
         channel: { type: "string", title: "Channel", description: "Where reports go." },
@@ -1275,6 +1279,18 @@ describe("plugin settings", () => {
     await queryClient.invalidateQueries({ queryKey: ["plugins", "acme"] });
     expect((await screen.findByLabelText<HTMLInputElement>("Destination")).value).toBe("#new");
     expect(screen.getByLabelText<HTMLInputElement>(/API token/).value).toBe("");
+  });
+
+  it("drops a password draft if a refresh changes the field to plain text", async () => {
+    const { queryClient } = render();
+    await manage();
+    await userEvent.type(await screen.findByLabelText(/API token/), "private");
+    settingsReply = () => ({
+      ...settings, revision: "v2",
+      schema: { properties: { token: { type: "string", title: "Public token" } } },
+    });
+    await queryClient.refetchQueries({ queryKey: ["plugin-settings"] });
+    expect((await screen.findByLabelText<HTMLInputElement>("Public token")).value).toBe("");
   });
 
   it("refreshes pristine settings before saving an unrelated change", async () => {

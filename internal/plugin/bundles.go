@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,6 +124,26 @@ func (s *BundleStore) Stored(ctx context.Context, name, version string) (*bundle
 		return nil, err
 	}
 	return s.verified(ctx, r, name, version)
+}
+
+// UIBundle resolves the same pin as the WASM host. Only unpinned installs
+// use name and version alone.
+func (s *BundleStore) UIBundle(ctx context.Context, name, version, pin string) (*bundle.Bundle, error) {
+	if pin == "" {
+		return s.Stored(ctx, name, version)
+	}
+	digest, key, ok := strings.Cut(pin, "/")
+	if !ok || digest == "" {
+		return nil, ErrBundleUntrusted
+	}
+	b, err := s.Pinned(ctx, BundleRef{Digest: digest, KeyID: key})
+	if err != nil {
+		return nil, err
+	}
+	if n, v, err := manifestNameVersion(b.Manifest); err != nil || n != name || v != version {
+		return nil, ErrBundleUntrusted
+	}
+	return b, nil
 }
 
 // verified is the bundle a found row names, only if its archive verifies

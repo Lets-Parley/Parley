@@ -521,8 +521,11 @@ export function createPluginBridge(opts: PluginBridgeOptions): PluginBridge {
  * this instance that is allowed to be framed — see internal/api/pluginframe.go.
  * A full room says so, and gets the page color instead of a card's.
  */
-export function pluginFramePath(name: string, version: string, room = false): string {
-  return `/plugin-ui/${encodeURIComponent(name)}/${encodeURIComponent(version)}${room ? "?slot=room" : ""}`;
+export function pluginFramePath(name: string, version: string, room = false, bundle?: string): string {
+  const query = new URLSearchParams();
+  if (room) query.set("slot", "room");
+  if (bundle) query.set("bundle", bundle);
+  return `/plugin-ui/${encodeURIComponent(name)}/${encodeURIComponent(version)}${query.size ? `?${query}` : ""}`;
 }
 
 /**

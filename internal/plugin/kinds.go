@@ -688,7 +688,12 @@ func pluginUI(st State, sessionID string) *session.PluginUI {
 	if !st.Allows(CapabilitySessionRead, sessionID) {
 		grants = slices.DeleteFunc(grants, func(c string) bool { return c == CapabilitySessionRead })
 	}
+	var pin string
+	if st.Install.Bundle != nil {
+		pin = st.Install.Bundle.String()
+	}
 	return &session.PluginUI{
+		Bundle:  pin,
 		Name:    st.Install.Name,
 		Version: st.Install.Version,
 		Grants:  grants,
