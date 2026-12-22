@@ -999,6 +999,14 @@ mutate "the handshake timeout" \
 # holder could already enter, never a new key.
 target internal/api
 
+mutate "catalog removal requires a curator" \
+    'TestCatalogRemoval' \
+    router.go 'r.With(a.requireInstanceOperator).Delete("/catalog/bundles"' 'r.Delete("/catalog/bundles"'
+
+mutate "legacy installs block removal" \
+    'TestCatalogRemoval' \
+    catalog.go 'if inUseByVersion {' 'if inUseByVersion && false {'
+
 mutate "the catalog curator role check" \
     'TestOnlyADefaultOrgAdminCanUploadABundle' \
     catalog.go 'return org, role == store.OrgRoleAdmin, nil' 'return org, role != "", nil'
@@ -1212,18 +1220,15 @@ mutate "a warm host re-checking trust on every call" \
 
 mutate "an unsigned bundle never stored beside a signed one" \
     'TestTwoHostsOnOneDatabaseRunTheStoredBundle' \
-    bundles.go "where \$2::text <> '' or not exists" "where true or not exists"
+    bundles.go "where not exists (select 1 from plugin_bundles where name" "where true or not exists (select 1 from plugin_bundles where name"
 
 mutate "a stored bundle's own manifest naming the plugin asked for" \
     'TestARelabeledRowIsRefused' \
     bundles.go 'err != nil || n != name || v != version {' 'err != nil || n+v == "" {'
 
-mutate "an unknown name never cached" \
-    'TestUnknownNamesLeaveNoCacheOrWarningBehind' \
-    bundles.go '	if !r.found {
-		return r, nil
-	}
-	s.mu.Lock()' '	s.mu.Lock()'
+mutate "removed bundles never fall back to loose files" \
+    'TestRemovedBundleIsNotResolved' \
+    bundles.go 'if removed {' 'if removed && false {'
 
 mutate "Runtime.Close waiting for its workers" \
     'TestCloseWaitsForTheWorkers' \
@@ -1249,7 +1254,7 @@ mutate "recording every pin in the install's history" \
 
 mutate "the boot pin matching only trusted bundles" \
     'TestPinInstallsSkipsAnUntrustedBundle' \
-    pin.go 'where b.key_id = any($1) and (' 'where (b.key_id = any($1) or true) and ('
+    pin.go 'and b.key_id = any($1) and (' 'and (b.key_id = any($1) or true) and ('
 
 mutate "approving an upgrade applying its staged pin" \
     'TestApprovingAnUpgradeAppliesAndRecordsItsPin' \

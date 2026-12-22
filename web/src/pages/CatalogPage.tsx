@@ -1,7 +1,7 @@
 import { useDocumentTitle, useToast } from "../lib/ui";
 import { useId, useRef, useState, type DragEvent } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, errorText, NetworkError, type OrgMembership } from "../lib/api";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, apiNoContent, ApiError, errorText, NetworkError, type OrgMembership } from "../lib/api";
 import type { Catalog, CatalogVersion, DescribedGrant, InstalledPlugin } from "../lib/plugins";
 import { direction } from "../lib/plugins";
 import { catalogApi, pluginsApi, pluginsPath } from "../lib/paths";
@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { Modal, buttonPrimary, buttonQuiet } from "../components/Modal";
 import { GrantList } from "../components/GrantList";
 import { AdminFrame } from "../components/AdminFrame";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ConsentDialog } from "../components/ConsentDialog";
 import { TtIcon } from "../components/TtIcon";
 
@@ -246,7 +247,7 @@ export function CatalogPage() {
         <div className="tt-grid" aria-label={`Available plugins (${shown.length})`} role="list">
           {shown.map((p) => (
             <div role="listitem" key={p.name} className="flex">
-              <PluginCard name={p.name} versions={p.versions} adminOrgs={installable} installsIn={installsIn} settled={settled} />
+              <PluginCard name={p.name} versions={p.versions} adminOrgs={installable} installsIn={installsIn} settled={settled} canUpload={!!catalog.data?.can_upload} />
             </div>
           ))}
         </div>
@@ -413,12 +414,14 @@ function PluginCard({
   adminOrgs,
   installsIn,
   settled,
+  canUpload,
 }: {
   name: string;
   versions: CatalogVersion[];
   adminOrgs: OrgMembership[];
   installsIn: Record<string, InstalledPlugin[]>;
   settled: boolean;
+  canUpload: boolean;
 }) {
   const headId = useId();
   const [open, setOpen] = useState<"details" | "install" | null>(null);
@@ -477,14 +480,48 @@ function PluginCard({
           </button>
         )}
       </div>
-      {open === "details" && <Details name={title === name ? name : `${title} (${name})`} sorted={sorted} onClose={() => setOpen(null)} />}
+      {open === "details" && <Details canUpload={canUpload} name={title === name ? name : `${title} (${name})`} sorted={sorted} onClose={() => setOpen(null)} />}
       {open === "install" && <Install name={name} title={title} sorted={sorted} adminOrgs={adminOrgs} installsIn={installsIn} onClose={() => setOpen(null)} />}
     </section>
   );
 }
 
 /** Every version, what it changes, its signer and digest, and what the latest may do. */
-function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersion[]; onClose: () => void }) {
+function Details({ name, sorted, canUpload, onClose }: {
+  name: string;
+  sorted: CatalogVersion[];
+  canUpload: boolean;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [selected, setSelected] = useState<CatalogVersion | null>(null);
+  const remove = useMutation({
+    mutationFn: ({ digest, key_id }: CatalogVersion) => apiNoContent("DELETE", `${catalogApi}/bundles`, { digest, key_id }),
+    onSuccess: (_, version) => {
+      onClose();
+      toast(`Removed ${name} ${version.version} from the catalog.`);
+      void qc.invalidateQueries({ queryKey: ["catalog"] });
+    },
+  });
+  if (canUpload && selected) return (
+    <ConfirmDialog
+      title={`Remove ${name} ${selected.version}?`}
+      action={remove.isPending ? "Removing…" : "Remove bundle"}
+      blocked={remove.isPending}
+      onCancel={() => {
+        if (remove.isPending) return;
+        remove.reset();
+        setSelected(null);
+      }}
+      onConfirm={() => remove.mutate(selected)}
+    >
+      <p>This permanently removes the bundle for every org. You cannot upload it again. Installed, pending and rollback versions are protected.</p>
+      <p className="mt-3 break-all">{selected.key_id ? `Signing key ${selected.key_id}` : "Unsigned"}</p>
+      <p className="break-all">Digest {selected.digest}</p>
+      {remove.isError && <p role="alert" className="tt-alert mt-3">{errorText(remove.error)}</p>}
+    </ConfirmDialog>
+  );
   const latest = sorted[0];
   return (
     <Modal title={name} onClose={onClose} width="40rem">
@@ -500,6 +537,7 @@ function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersi
               <th scope="col">Signer</th>
               <th scope="col">Digest</th>
               <th scope="col" className="tt-hide-sm">Published</th>
+              {canUpload && <th scope="col">Action</th>}
             </tr>
           </thead>
           <tbody>
@@ -524,6 +562,14 @@ function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersi
                     </details>
                   </td>
                   <td className="tt-hide-sm tt-sub tabular-nums">{v.published_at ? new Date(v.published_at).toLocaleDateString() : ""}</td>
+                  {canUpload && (
+                    <td>
+                      <button type="button" className={buttonQuiet} onClick={() => setSelected(v)}
+                        aria-label={`Remove ${v.version} · ${signer(v.key_id)} · ${shortDigest(v.digest)}`}>
+                        Remove
+                      </button>
+                    </td>
+                  )}
                 </tr>
               );
             })}

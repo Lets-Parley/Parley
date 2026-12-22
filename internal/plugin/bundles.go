@@ -33,9 +33,7 @@ var (
 	ErrBundleUntrusted = errors.New("the stored bundle for this name and version is not trusted by this instance")
 )
 
-// DefaultResolveTTL is how long a pod reuses which row answers a name and
-// version before asking the table again. It also spaces out the warning a
-// loose-file read logs.
+// DefaultResolveTTL spaces out warnings for loose-file reads.
 const DefaultResolveTTL = 5 * time.Second
 
 // maxVerifiedBundles bounds the per-pod cache of verified bundles.
@@ -52,8 +50,7 @@ const maxVerifiedBundles = 64
 // when no row exists for that name and version are the loose files in Dir
 // read, with a warning each time: they are unsigned and legacy.
 //
-// Which row answers is cached for ResolveTTL, so a row stored by another pod
-// is picked up within that bound. Trust is re-checked on every resolve.
+// Recheck the row before using cached bytes so removal applies across replicas.
 // Verified bundles are cached by digest and key id, least recently used out
 // past maxVerifiedBundles; their bytes never change.
 //
@@ -69,17 +66,15 @@ type BundleStore struct {
 	// ResolveTTL overrides DefaultResolveTTL.
 	ResolveTTL time.Duration
 
-	mu       sync.Mutex
-	cache    map[string]*bundle.Bundle
-	lru      []string // cache keys, least recently used first
-	resolved map[string]resolution
-	warned   map[string]time.Time
+	mu     sync.Mutex
+	cache  map[string]*bundle.Bundle
+	lru    []string // cache keys, least recently used first
+	warned map[string]time.Time
 }
 
 type resolution struct {
 	digest, keyID string
 	found         bool
-	at            time.Time
 }
 
 func (s *BundleStore) trusts(keyID string) bool {
@@ -97,18 +92,12 @@ func (s *BundleStore) ttl() time.Duration {
 }
 
 func (s *BundleStore) row(ctx context.Context, name, version string) (resolution, error) {
-	nv := name + "\x00" + version
-	s.mu.Lock()
-	r, ok := s.resolved[nv]
-	s.mu.Unlock()
-	if ok && time.Since(r.at) < s.ttl() {
-		return r, nil
-	}
-	r = resolution{at: time.Now()}
+	var r resolution
+	var removed bool
 	err := s.Pool.QueryRow(ctx, `
-		select digest, key_id from plugin_bundles
+		select digest, key_id, removed_at is not null from plugin_bundles
 		where name = $1 and version = $2
-		order by key_id = '' limit 1`, name, version).Scan(&r.digest, &r.keyID)
+		order by key_id = '' limit 1`, name, version).Scan(&r.digest, &r.keyID, &removed)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -116,18 +105,9 @@ func (s *BundleStore) row(ctx context.Context, name, version string) (resolution
 	default:
 		r.found = true
 	}
-	// Only a found row is remembered: a name that exists nowhere is attacker
-	// choosable on the public frame route, and caching it would grow without
-	// bound.
-	if !r.found {
-		return r, nil
+	if removed {
+		return resolution{}, ErrBundleUntrusted
 	}
-	s.mu.Lock()
-	if s.resolved == nil {
-		s.resolved = map[string]resolution{}
-	}
-	s.resolved[nv] = r
-	s.mu.Unlock()
 	return r, nil
 }
 
@@ -302,7 +282,8 @@ func (s *BundleStore) Add(ctx context.Context, archive []byte, uploadedBy *strin
 	tag, err := s.Pool.Exec(ctx, `
 		insert into plugin_bundles (digest, key_id, name, version, archive, manifest, wasm, ui, slots, uploaded_by)
 		select $1, $2::text, $3::text, $4::text, $5::bytea, $6::jsonb, $7::bytea, $8::bytea, $9::bytea, $10::uuid
-		where $2::text <> '' or not exists (select 1 from plugin_bundles where name = $3::text and version = $4::text)
+		where not exists (select 1 from plugin_bundles where name = $3::text and version = $4::text
+            and ($2::text = '' or removed_at is not null))
 		on conflict do nothing`,
 		b.Digest, b.KeyID, m.Name, m.Version, archive, string(b.Manifest), b.Wasm, b.UI, b.Slots, uploadedBy)
 	if err != nil {

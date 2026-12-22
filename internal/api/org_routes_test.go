@@ -339,9 +339,10 @@ var routeScoping = map[string]string{
 	"GET /api/spaces":  "non-slug",
 	"POST /api/spaces": "non-slug",
 	// Instance-wide: the catalog belongs to no one org.
-	"GET /api/catalog":          "non-slug",
-	"POST /api/catalog/bundles": "non-slug",
-	"GET /api/catalog/loaded":   "non-slug",
+	"GET /api/catalog":            "non-slug",
+	"DELETE /api/catalog/bundles": "non-slug",
+	"POST /api/catalog/bundles":   "non-slug",
+	"GET /api/catalog/loaded":     "non-slug",
 
 	// Every space route hangs off an org.
 	"GET /api/orgs/{org}/spaces":                               "org-scoped",

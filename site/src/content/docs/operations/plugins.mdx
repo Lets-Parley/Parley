@@ -5,7 +5,7 @@ description: Trusting a publisher, filling the catalog, installing per org, rota
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["web/src/components/ConsentDialog.tsx", "internal/api/pluginframe.go", "internal/api/pluginpanels.go", "cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0078_catalog_removal.sql", "web/src/components/ConsentDialog.tsx", "internal/api/pluginframe.go", "internal/api/pluginpanels.go", "cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
 
 This is the operator's side of the plugin system: who is trusted, where bundles
 live, who may install them, and what to do when a key changes. The bundle format
@@ -226,12 +226,22 @@ with no installs and no directory. A missing UI yields 404 on lookup. When
 you enable an install, the host loads or compiles the module before switching
 it on. A failed compile leaves a disabled install off.
 
+## Remove an unused bundle
+
+A default-org admin can remove an unused bundle from the catalog. Confirm the
+digest and signing key before removing it. This erases the bundle contents and
+reserves the version permanently. Loose files cannot replace it. Remove the
+corresponding file from `PLUGIN_DIR` to avoid refused imports on restart.
+Finish rolling upgrades before removing bundles. If the same version has both a signed
+and an unsigned bundle, remove the unsigned one first to prevent a downgrade.
+
+Any install using or awaiting the version in any org blocks removal, even
+when disabled. Every rollback reference is protected. The refusal does not
+identify the org. Successful removals appear in the default org audit log.
+There is no automatic pruning.
+
 ## Known limits
 
-- **No garbage collection of stored bundles.** Bundles are append-only, and the
-  database holds every one you have ever uploaded. Retention and a way to delete
-  an unreferenced one are not built
-  ([#737](https://github.com/Lets-Parley/Parley/issues/737)).
 - **Revoking a key needs a restart of every replica.**
 - The catalog has one curator group, the admins of the default org. The public
   [plugin marketplace](/plugins/) supports discovery. Imports are manual.

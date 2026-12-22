@@ -10,6 +10,9 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/lets-parley/parley/internal/plugin"
 	"github.com/lets-parley/parley/internal/plugin/bundle"
 	"github.com/lets-parley/parley/internal/store"
@@ -145,6 +148,7 @@ func (a *app) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	view := catalogView{CanUpload: curator, Plugins: []catalogPlugin{}}
 	rows, err := a.pool.Query(r.Context(), `
 		select name, version, digest, key_id, manifest, uploaded_at from plugin_bundles
+        where removed_at is null
 		order by name, uploaded_at desc, key_id desc`)
 	if err != nil {
 		http.Error(w, `{"error":"could not load the catalog"}`, http.StatusInternalServerError)
@@ -260,4 +264,65 @@ func (a *app) handleLoadedBundles(w http.ResponseWriter, _ *http.Request) {
 	}
 	sort.Strings(loaded)
 	writeJSON(w, http.StatusOK, map[string]any{"loaded": loaded})
+}
+
+func (a *app) handleRemoveBundle(w http.ResponseWriter, r *http.Request) {
+	var choice struct {
+		Digest string  `json:"digest"`
+		KeyID  *string `json:"key_id"`
+	}
+	if err := decodeOptional(w, r, &choice); err != nil || choice.Digest == "" || choice.KeyID == nil {
+		writeError(w, http.StatusBadRequest, "provide the bundle digest and key id")
+		return
+	}
+	inUse := errors.New("bundle is still referenced")
+	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
+		ctx := r.Context()
+		// Legacy installs have no digest FK. Serialize their writes with the reference check.
+		if _, err := tx.Exec(ctx, "lock table plugin_installs in share mode"); err != nil {
+			return err
+		}
+		var name, version string
+		err := tx.QueryRow(ctx, `select name, version from plugin_bundles
+			where digest = $1 and key_id = $2 and removed_at is null for update`, choice.Digest, *choice.KeyID).Scan(&name, &version)
+		if err != nil {
+			return err
+		}
+		var inUseByVersion bool
+		if err := tx.QueryRow(ctx, `select exists (
+			select 1 from plugin_installs where name = $1 and (version = $2 or pending_version = $2)
+		) or exists (
+			select 1 from plugin_bundles where name = $1 and version = $2
+			and $3::text <> '' and key_id = '' and removed_at is null
+		)`, name, version, *choice.KeyID).Scan(&inUseByVersion); err != nil {
+			return err
+		}
+		if inUseByVersion {
+			return inUse
+		}
+		// Changing the primary key makes the active, pending and history FKs
+		// veto removal, including a concurrent pin of the original digest.
+		_, err = tx.Exec(ctx, `update plugin_bundles set removed_at = now(), digest = 'removed:' || digest,
+			archive = ''::bytea, manifest = '{}', wasm = ''::bytea, ui = null, slots = null
+			where digest = $1 and key_id = $2`, choice.Digest, *choice.KeyID)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+				return inUse
+			}
+			return err
+		}
+		return a.auditPluginTx(ctx, tx, r, "plugin.catalog.remove", name+" "+version+" "+choice.Digest+"/"+*choice.KeyID)
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, http.StatusNotFound, "no such bundle")
+	case errors.Is(err, inUse):
+		writeError(w, http.StatusConflict, "this version has an install, rollback history or an unsigned bundle to remove first")
+	case err != nil:
+		slog.Error("removing catalog bundle", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not remove the bundle")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
