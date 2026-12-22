@@ -15,6 +15,8 @@ import (
 
 var (
 	ErrWriteChanged = errors.New("jira write no longer authorized")
+	// ErrWriteUncertain means Jira gave no definitive result for a PUT attempt.
+	ErrWriteUncertain = errors.New("jira write result uncertain")
 	// ErrWriteIssueMoved reports that the number read resolved a different Jira key.
 	ErrWriteIssueMoved = errors.New("jira issue key changed")
 	// ErrFieldRejected is Jira's 400 to a field read or write: the field is
@@ -157,6 +159,9 @@ func (s *Store) jira(ctx context.Context, orgID, userID, cloudID, method, path s
 		resp, err := s.fetch(ctx, plugin.FetchRequest{Method: method, URL: "https://api.atlassian.com/ex/jira/" + cloudID + path,
 			Headers: headers, Body: body, NoRedirect: true})
 		if err != nil {
+			if method == http.MethodPut {
+				return nil, fmt.Errorf("%w: %w: atlassian request failed", ErrUpstream, ErrWriteUncertain)
+			}
 			return nil, fmt.Errorf("%w: atlassian request failed", ErrUpstream)
 		}
 		switch resp.Status {
@@ -181,6 +186,9 @@ func (s *Store) jira(ctx context.Context, orgID, userID, cloudID, method, path s
 		case http.StatusTooManyRequests:
 			return nil, rateLimited(resp)
 		default:
+			if method == http.MethodPut {
+				return nil, fmt.Errorf("%w: %w: jira answered %d", ErrUpstream, ErrWriteUncertain, resp.Status)
+			}
 			return nil, fmt.Errorf("%w: jira answered %d", ErrUpstream, resp.Status)
 		}
 	}

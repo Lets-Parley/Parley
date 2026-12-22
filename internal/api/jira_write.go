@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/hmac"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -28,6 +30,7 @@ type jiraWriteResult struct {
 	Reason     string   `json:"reason,omitempty"`
 	Ref        string   `json:"ref,omitempty"`
 	RetryAfter *int     `json:"retryAfter,omitempty"`
+	ReviewID   string   `json:"reviewId,omitempty"`
 }
 
 // JiraWriteDeadline bounds one write request under the server's 30s write
@@ -49,6 +52,21 @@ type jiraWriteReplacement struct {
 	Current *float64 `json:"current"`
 }
 
+type jiraWriteReview struct {
+	jiraWriteTarget
+	ID       string          `json:"reviewId"`
+	Current  json.RawMessage `json:"current"`
+	observed *float64
+}
+
+func (r *jiraWriteReview) valid() bool {
+	return r.complete() && r.ID != "" && json.Unmarshal(r.Current, &r.observed) == nil
+}
+
+func sameJiraNumber(a, b *float64) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
 type jiraWriteItem struct {
 	StoryID         string                `json:"storyId"`
 	Ref             *string               `json:"ref"`
@@ -58,6 +76,7 @@ type jiraWriteItem struct {
 	Confirm         *jiraWriteTarget      `json:"confirm"`
 	Replace         *jiraWriteReplacement `json:"replace"`
 	Retry           *jiraWriteTarget      `json:"retry"`
+	Review          *jiraWriteReview      `json:"review"`
 }
 
 type jiraWriteStory struct {
@@ -95,8 +114,9 @@ func (a *app) handleJiraWrite(w http.ResponseWriter, r *http.Request) {
 		if duplicate || item.StoryID == "" || item.Ref == nil || item.Estimate == "" ||
 			(item.Confirm != nil && (item.Replace != nil || item.Retry != nil || !item.Confirm.complete())) ||
 			(item.Replace != nil && (item.Retry != nil || item.Replace.Current == nil || !item.Replace.complete())) ||
-			(item.Retry != nil && !item.Retry.complete()) {
-			writeError(w, http.StatusBadRequest, "each item needs a unique storyId, ref, estimate, and at most one complete confirmation, replacement, or retry")
+			(item.Retry != nil && !item.Retry.complete()) ||
+			(item.Review != nil && (item.Confirm != nil || item.Replace != nil || item.Retry != nil || !item.Review.valid())) {
+			writeError(w, http.StatusBadRequest, "each item needs a unique storyId, ref, estimate, and at most one complete confirmation, replacement, retry, or review")
 			return
 		}
 		items[item.StoryID] = item
@@ -150,7 +170,7 @@ func (a *app) handleJiraWrite(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(ctx, JiraWriteDeadline)
 	defer cancel()
 	write := func(story selectedStory) jiraWriteResult {
-		return a.writeOne(ctx, orgID, p.UserID, sess.ID, target, items[story.ID])
+		return a.writeOne(ctx, orgID, p.UserID, sess.ID, st.GrantGeneration, target, items[story.ID])
 	}
 
 	var retryAfter *int
@@ -202,7 +222,9 @@ const jiraWriteGuard = `s.id::text = $1 and s.session_id = $2 and s.ref = $3 and
 	and sp.jira_cloud_id = $10 and sp.jira_estimate_field = $11
 	and se.facilitator_id = $12 and ` + jiraWriteMembership
 
-func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, target jiraWriteTarget, item jiraWriteItem) jiraWriteResult {
+const jiraWriteGrant = `c.org_id = $9 and c.user_id = $12 and c.cloud_id = $10 and not c.needs_reconnect and c.grant_generation = $13`
+
+func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID, grantID string, target jiraWriteTarget, item jiraWriteItem) jiraWriteResult {
 	out := func(outcome, reason string) jiraWriteResult {
 		return jiraWriteResult{StoryID: item.StoryID, Outcome: outcome, Reason: reason, Key: target.Key, Site: target.Site, Field: target.Field}
 	}
@@ -210,21 +232,29 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, tar
 	if item.Retry != nil && (item.Retry.Site != target.Site || item.Retry.Field != target.Field) {
 		return changed()
 	}
+	if item.Review != nil && (item.Review.Site != target.Site || item.Review.Field != target.Field) {
+		return changed()
+	}
 	var s jiraWriteStory
 	var needsReview bool
-	err := a.pool.QueryRow(ctx, `select s.jira_cloud_id, s.jira_key, `+jiraWriteReviewNeeded+`
+	var scopes []string
+	err := a.pool.QueryRow(ctx, `select s.jira_cloud_id, s.jira_key, c.scopes, `+jiraWriteReviewNeeded+`
 		from stories s join sessions se on se.id = s.session_id join spaces sp on sp.id = se.space_id
+		join jira_user_connections c on c.org_id = sp.org_id and c.user_id = se.facilitator_id
 		where s.id::text = $1 and s.session_id = $2 and s.removed_at is null and s.ref = $3 and s.estimate = $4
 		and s.content_revision = $5 and s.scope_revision = $6
 		and sp.org_id = $7 and sp.jira_cloud_id = $8 and sp.jira_estimate_field = $9
-		and se.facilitator_id = $10 and `+jiraWriteMembership,
-		item.StoryID, sessionID, *item.Ref, item.Estimate, item.ContentRevision, item.ScopeRevision, orgID, target.Site, target.Field, userID).
-		Scan(&s.cloudID, &s.key, &needsReview)
+		and se.facilitator_id = $10 and `+jiraWriteMembership+`
+		and c.cloud_id = $8 and not c.needs_reconnect and c.grant_generation = $11`,
+		item.StoryID, sessionID, *item.Ref, item.Estimate, item.ContentRevision, item.ScopeRevision, orgID, target.Site, target.Field, userID, grantID).
+		Scan(&s.cloudID, &s.key, &scopes, &needsReview)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return changed()
 	case err != nil:
 		return out("try_again", "")
+	case !jira.WriteCapable(scopes):
+		return changed()
 	case needsReview:
 		return out("refused", "the estimate needs review")
 	}
@@ -233,7 +263,7 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, tar
 		return out("refused", "not a number")
 	}
 
-	guard := []any{item.StoryID, sessionID, *item.Ref, item.Estimate, item.ContentRevision, item.ScopeRevision, s.cloudID, s.key, orgID, target.Site, target.Field, userID}
+	guard := []any{item.StoryID, sessionID, *item.Ref, item.Estimate, item.ContentRevision, item.ScopeRevision, s.cloudID, s.key, orgID, target.Site, target.Field, userID, grantID}
 	if s.cloudID != nil && *s.cloudID != target.Site {
 		return out("refused", "imported from a different Jira site")
 	}
@@ -258,6 +288,9 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, tar
 	if item.Retry != nil && *item.Retry != target {
 		return changed()
 	}
+	if item.Review != nil && item.Review.jiraWriteTarget != target {
+		return changed()
+	}
 	if legacy && (item.Confirm == nil || *item.Confirm != target) {
 		r := out("needs_confirm", "")
 		r.Summary, r.Ref = jiraTitle(summary, target.Key), *item.Ref
@@ -272,9 +305,9 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, tar
 	}
 	defer finish()
 	if legacy {
-		tag, err := a.pool.Exec(ctx, `update stories s set jira_cloud_id = $10, jira_key = $13,
+		tag, err := a.pool.Exec(ctx, `update stories s set jira_cloud_id = $10, jira_key = $14,
 			jira_last_sent = null, jira_write_baseline = null
-			from sessions se, spaces sp where `+jiraWriteGuard, append(guard, target.Key)...)
+			from sessions se, spaces sp, jira_user_connections c where `+jiraWriteGuard+` and `+jiraWriteGrant, append(guard, target.Key)...)
 		if err != nil {
 			return out("try_again", "")
 		}
@@ -287,64 +320,133 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, tar
 	var lastSent *float64
 	err = tx.QueryRow(ctx, `select case when
 		s.jira_write_baseline = jsonb_build_array(s.jira_cloud_id, s.jira_key, sp.jira_estimate_field, s.jira_last_sent)
-		then s.jira_last_sent end
-		from stories s, sessions se, spaces sp where `+jiraWriteGuard, guard...).Scan(&lastSent)
+		then s.jira_last_sent end, c.scopes
+		from stories s, sessions se, spaces sp, jira_user_connections c where `+jiraWriteGuard+` and `+jiraWriteGrant,
+		guard...).Scan(&lastSent, &scopes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return changed()
 	}
 	if err != nil {
 		return out("try_again", "")
 	}
-
-	cur, err := a.jira.ReadNumber(ctx, orgID, userID, target.Site, target.Key, target.Field)
-	if err != nil {
-		return jiraWriteFailed(item.StoryID, target, err)
+	if !jira.WriteCapable(scopes) {
+		return changed()
 	}
+
 	var checkErr error
 	current := func() bool {
-		var ok bool
-		checkErr = tx.QueryRow(ctx, `select exists (select 1 from stories s, sessions se, spaces sp where `+jiraWriteGuard+`)`, guard...).Scan(&ok)
-		return checkErr == nil && ok
+		var scopes []string
+		checkErr = tx.QueryRow(ctx, `select c.scopes from stories s, sessions se, spaces sp, jira_user_connections c
+			where `+jiraWriteGuard+` and `+jiraWriteGrant, guard...).Scan(&scopes)
+		return checkErr == nil && jira.WriteCapable(scopes)
 	}
 	denied := func() jiraWriteResult {
-		if checkErr != nil {
+		if checkErr != nil && !errors.Is(checkErr, pgx.ErrNoRows) {
 			return out("try_again", "")
 		}
 		return changed()
+	}
+	dest := []any{orgID, target.Site, target.Key, target.Field}
+	pending, err := loadJiraWriteAttempt(ctx, tx, dest)
+	if err != nil {
+		return out("try_again", "")
+	}
+	cur, err := a.jira.ReadNumber(ctx, orgID, userID, target.Site, target.Key, target.Field)
+	if err != nil {
+		return jiraWriteFailed(item.StoryID, target, err)
 	}
 	// Check before disclosing the read result, then again after any token refresh.
 	if !current() {
 		return denied()
 	}
-	sameTarget := item.Replace == nil || item.Replace.jiraWriteTarget == target
-	if cur == nil && item.Replace != nil {
-		return out("refused", "the Jira destination or value changed; recheck the issue")
-	}
-	if cur != nil {
-		if sameTarget && *cur == v {
-			return out("matched", "")
+	if pending.id != "" {
+		reconcile := func() jiraWriteResult {
+			if err := finishJiraWriteAttempt(ctx, tx, dest, pending.id, jiraWriteAttempt{}); err != nil || tx.Commit(ctx) != nil {
+				return out("try_again", "")
+			}
+			if *cur == v {
+				return out("matched", "")
+			}
+			return out("refused", "Recheck the Jira issue before writing.")
 		}
-		approved := lastSent != nil && *cur == *lastSent
-		if item.Replace != nil {
-			approved = sameTarget && *item.Replace.Current == *cur
+		if !pending.requiresReview && cur != nil && *cur == pending.desired {
+			return reconcile()
 		}
-		if !approved {
-			r := out("conflict", "")
-			r.Current = cur
+		reviewID := pending.reviewID(guard, cur)
+		if reviewID == "" {
+			return out("try_again", "")
+		}
+		if item.Review == nil || !sameJiraNumber(item.Review.observed, cur) || !hmac.Equal([]byte(item.Review.ID), []byte(reviewID)) {
+			r := out("uncertain", "")
+			r.Current, r.ReviewID = cur, reviewID
 			return r
+		}
+		if cur != nil && *cur == v {
+			return reconcile()
+		}
+	} else {
+		if item.Review != nil {
+			return out("refused", "the Jira write review changed; recheck the issue")
+		}
+		sameTarget := item.Replace == nil || item.Replace.jiraWriteTarget == target
+		if cur == nil && item.Replace != nil {
+			return out("refused", "the Jira destination or value changed; recheck the issue")
+		}
+		if cur != nil {
+			if sameTarget && *cur == v {
+				return out("matched", "")
+			}
+			approved := lastSent != nil && *cur == *lastSent
+			if item.Replace != nil {
+				approved = sameTarget && *item.Replace.Current == *cur
+			}
+			if !approved {
+				r := out("conflict", "")
+				r.Current = cur
+				return r
+			}
 		}
 	}
 
+	var attemptID string
+	var needsFreshReview bool
+	beforePut := func() bool {
+		if !current() {
+			return false
+		}
+		if attemptID != "" {
+			// A refreshed request needs a fresh review of an unresolved write.
+			needsFreshReview = item.Review != nil
+			return !needsFreshReview
+		}
+		attemptID, checkErr = a.startJiraWriteAttempt(ctx, dest, pending.id, v)
+		return checkErr == nil && current()
+	}
 	// Jira applies its usual watcher notification policy.
-	if err := a.jira.WriteNumber(ctx, orgID, userID, target.Site, target.Key, target.Field, v, current); err != nil {
+	if err := a.jira.WriteNumber(ctx, orgID, userID, target.Site, target.Key, target.Field, v, beforePut); err != nil {
+		uncertain := errors.Is(err, jira.ErrWriteUncertain)
+		if attemptID != "" && !uncertain {
+			if err := finishJiraWriteAttempt(ctx, tx, dest, attemptID, pending); err != nil || tx.Commit(ctx) != nil {
+				return out("try_again", "Parley could not record the Jira write result. Recheck the issue.")
+			}
+		}
 		if errors.Is(err, jira.ErrWriteChanged) {
+			if needsFreshReview {
+				return out("refused", "Jira refreshed the connection; recheck the issue")
+			}
 			return denied()
 		}
 		r := jiraWriteFailed(item.StoryID, target, err)
-		if r.Outcome == "try_again" && r.RetryAfter == nil {
+		if uncertain {
 			r.Reason = "Jira may have kept the value. Recheck before writing again."
 		}
 		return r
+	}
+	verificationDenied := func() jiraWriteResult {
+		return out("try_again", "Jira may have kept the value. The story, Jira destination, or access changed.")
+	}
+	if !current() {
+		return verificationDenied()
 	}
 	back, err := a.jira.ReadNumber(ctx, orgID, userID, target.Site, target.Key, target.Field)
 	if err != nil {
@@ -357,16 +459,22 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, tar
 		}
 		return r
 	}
+	if !current() {
+		return verificationDenied()
+	}
 	if back == nil || *back != v {
 		r := out("not_applied", "Jira did not keep the value")
 		r.Current = back
 		return r
 	}
-	tag, err := tx.Exec(ctx, `update stories s set jira_last_sent = $13,
-		jira_write_baseline = jsonb_build_array(s.jira_cloud_id, s.jira_key, sp.jira_estimate_field, $13::double precision)
-		from sessions se, spaces sp where `+jiraWriteGuard, append(guard, v)...)
+	tag, err := tx.Exec(ctx, `update stories s set jira_last_sent = $14,
+		jira_write_baseline = jsonb_build_array(s.jira_cloud_id, s.jira_key, sp.jira_estimate_field, $14::double precision)
+		from sessions se, spaces sp, jira_user_connections c where `+jiraWriteGuard+` and `+jiraWriteGrant, append(guard, v)...)
 	if err == nil && tag.RowsAffected() == 1 {
-		err = tx.Commit(ctx)
+		err = finishJiraWriteAttempt(ctx, tx, dest, attemptID, jiraWriteAttempt{})
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
 	}
 	if err != nil {
 		slog.Error("jira write: last sent value not stored", "story_id", item.StoryID, "error", err)

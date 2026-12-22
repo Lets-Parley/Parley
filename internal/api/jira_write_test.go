@@ -22,6 +22,7 @@ import (
 var fakeJira = struct {
 	sync.Mutex
 	values        map[string]float64
+	nextPutStatus map[string]int
 	moved         map[string]string
 	puts          []string
 	onCall        func(plugin.FetchRequest, string)
@@ -62,6 +63,10 @@ func fakeJiraField(r plugin.FetchRequest, key string) (*plugin.FetchResponse, er
 	}
 	if r.Method == "PUT" {
 		fakeJira.puts = append(fakeJira.puts, r.URL+" "+string(r.Body))
+		if status := fakeJira.nextPutStatus[key]; status != 0 {
+			delete(fakeJira.nextPutStatus, key)
+			return &plugin.FetchResponse{Status: status, Body: []byte("UPSTREAM-SECRET")}, nil
+		}
 		if key == "REFRESH-1" && len(fakeJira.puts) == 1 {
 			return &plugin.FetchResponse{Status: http.StatusUnauthorized}, nil
 		}
@@ -101,6 +106,7 @@ func (e *jiraEnv) writeRoom(t *testing.T) (ada, bob *http.Cookie, sessionID stri
 	fakeJira.values, fakeJira.puts, fakeJira.onCall = map[string]float64{}, nil, nil
 	fakeJira.flakyReadback = false
 	fakeJira.moved = map[string]string{}
+	fakeJira.nextPutStatus = map[string]int{}
 	fakeJira.Unlock()
 	return ada, bob, sessionID
 }
@@ -202,6 +208,12 @@ func setJira(key string, v float64) {
 	fakeJira.Lock()
 	defer fakeJira.Unlock()
 	fakeJira.values[key] = v
+}
+
+func rejectNextJiraPut(key string, status int) {
+	fakeJira.Lock()
+	defer fakeJira.Unlock()
+	fakeJira.nextPutStatus[key] = status
 }
 
 func onJiraFieldCall(t *testing.T, f func(plugin.FetchRequest, string)) {
@@ -858,6 +870,7 @@ func TestJiraWriteAuthorityChangeDuringRead(t *testing.T) {
 		{"org membership", `update org_members om set revoked_at = now()
 			from sessions se join spaces sp on sp.id = se.space_id
 			where se.id = $1 and om.org_id = sp.org_id and om.user_id = se.facilitator_id`},
+		{"Jira grant", rotateRoomJiraGrant},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newJiraEnv(t)

@@ -145,6 +145,14 @@ export const Conflict: Story = {
 };
 export const ConflictNarrow: Story = { ...Conflict, globals: phone };
 export const ConflictDark: Story = { ...Conflict, globals: dark };
+export const ReviewUncertain: Story = {
+  parameters: { result: { outcome: "uncertain", reviewId: "review-one", key: "PLAT-415", site: "cloud-1", field: "customfield_1" } },
+  play: async (ctx) => {
+    await outcome("Review required")!(ctx as never);
+    const page = within(ctx.canvasElement);
+    await expect(page.getByRole("button", { name: "Write 8 after review" })).toHaveAccessibleDescription(/earlier write may still arrive/);
+  },
+};
 export const NeedsConfirm: Story = {
   parameters: { result: { outcome: "needs_confirm", key: "PLAT-412", site: "cloud-1", field: "customfield_1", summary: "Rate-limit the join endpoint" } },
   play: async (ctx) => {
