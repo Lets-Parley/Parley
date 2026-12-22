@@ -15,6 +15,7 @@ for (const slug of pages) {
   assert.equal(manifest.name, slug);
   assert.ok(listing.includes(`<strong>${manifest.version}</strong>`), `Update version history for ${slug}`);
   for (const page of [gallery, listing]) {
+    assert.ok(page.includes(`Source v${manifest.version}`));
     assert.ok(page.includes(`data-plugin="${slug}@${manifest.version}"`), `Missing listing for ${slug}`);
   }
   const codes = Array.from(listing.matchAll(/<code\b[^>]*>([^<]+)<\/code>/g), match => match[1]);
@@ -27,4 +28,14 @@ for (const slug of pages) {
   assert.ok(pin && listing.includes(`/tree/${pin}/plugins/${slug}`), `Match source and instructions for ${slug}`);
   assert.doesNotMatch(listing, /href="\/catalog\/?"/);
 }
+const coffee = html("plugins/lean-coffee/");
+const assets = "https://github.com/Lets-Parley/Parley/releases/download/v0.36.1/";
+for (const page of [gallery, coffee]) {
+  assert.ok(page.includes("Signed bundle 0.1.0"), "Identify the published version separately from source");
+}
+for (const file of ["lean-coffee-0.1.0.parley", "parley-plugin-signing.pub"]) {
+  assert.ok(coffee.includes(`href="${assets}${file}"`), `Missing verified release asset ${file}`);
+}
+assert.ok(coffee.includes("/operations/plugins/#trust-a-publisher"));
+assert.ok(coffee.includes("/operations/plugins/#lean-coffee"));
 console.log(`Plugin gallery checked ${pages.length} listing(s)`);
