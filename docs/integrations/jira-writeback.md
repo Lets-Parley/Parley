@@ -124,9 +124,32 @@ competing writer gets a retry result and reads Jira again on the next attempt.
 A moved key cannot authorize a write to the new key. Recheck the issue
 and its binding before retrying.
 
-The lock ends with the database transaction. It cannot recall an in-flight
-request after a timeout or crash. Another organization and direct Jira
-edits also fall outside this coordination.
+Before dispatch, Parley commits a separate recovery record for the destination.
+It survives a rollback of the lock transaction, a server restart and a lost
+HTTP response. Finish upgrading all replicas and reload open tabs before
+resuming writes. Older servers do not check these records. Migration 0080
+cannot reconstruct attempts made before the upgrade.
+
+On the next authorized attempt Parley reads the field again. If Jira holds
+the expected number, Parley can reconcile the attempt without claiming
+credit for the edit. Otherwise the facilitator must review the live value,
+even when the field is empty. A normal retry or replacement cannot approve
+an unresolved attempt. The review names the site, field, issue key, observed
+number or explicit null, and the review identifier. Each review is bound to
+the submitted story, revisions, estimate, facilitator and Jira grant. If the
+observation or approval changes, recheck before proceeding.
+
+A reconnect invalidates the remaining batch. A token refresh for the same
+grant can continue ordinary writes. If Jira rejects a reviewed write with
+a 401, the facilitator must recheck before sending it again. When Jira
+definitively rejects a successor, the earlier unresolved attempt still
+requires review. If that successor is itself interrupted, a matching value
+alone cannot prove the earlier request has finished. Explicitly confirming
+a match clears the warning without another PUT or a new verified baseline.
+
+A review permits a new write. It cannot recall a request still in transit.
+A late arrival could overwrite the new value. Another organization and
+direct Jira edits also fall outside this coordination.
 
 Confirmation names the site, field and resolved key. Replacement also names
 the value the facilitator saw. If Jira already holds the requested number,

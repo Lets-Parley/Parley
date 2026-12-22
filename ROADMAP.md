@@ -70,8 +70,9 @@ Export lands first and on its own — it is half the work and most of the trust.
 
 Facilitators can import Jira issues and write saved estimates to a number
 field using their own connection. Saving in Parley and writing to Jira are
-separate actions. The next step is to make conflicts and retries clear, even
-when a batch stops halfway through.
+separate actions. When a write is interrupted, Parley checks Jira again
+before attempting another edit. The next step is a team pilot covering
+lost responses, access changes and verification in Jira history.
 
 GitHub publication already creates issues from approved splits. Updating
 existing GitHub issues is a separate proposal.
