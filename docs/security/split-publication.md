@@ -16,8 +16,7 @@ The fingerprint binds org/space/room/principal, parent and child content/scope,
 accepted values, complete graph, deck, destination/type/parent/field, connection
 generation, mapping and capability. Changed input requires new review. A newer
 review supersedes prior dispatch; old receipts remain issuer-bound and readable with current local authority. Review does not
-save or change a Poker estimate and is separate from #768's estimate-save task.
-#768/#769/#772 remain open; their Jira surfaces are not claimed implemented.
+save or change a Poker estimate and is separate from [manual Jira estimate writes](../integrations/jira-writeback.md).
 
 Every service entry point checks the owning org, space, Poker room, current
 facilitator, live room and org membership, and absence of a signed-link identity.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, api, errorText, type Story } from "../lib/api";
@@ -9,16 +9,19 @@ import { TtIcon } from "./TtIcon";
 
 export type JiraWriteResult = {
   storyId: string;
-  outcome: "written" | "replaced" | "conflict" | "needs_confirm" | "refused" | "try_again" | "not_applied" | "later";
+  outcome: "written" | "replaced" | "matched" | "conflict" | "needs_confirm" | "refused" | "try_again" | "not_applied" | "later";
   current?: number;
   key?: string;
   summary?: string;
   reason?: string;
-  ref?: string;
+  site?: string;
+  field?: string;
+  retryAfter?: number;
 };
-type Body = { storyIds?: string[]; all?: true; replace?: string[]; confirm?: { storyId: string; key: string }[] };
-/** A result is kept with the estimate it answered: a new estimate clears it. */
-type Shown = { r: JiraWriteResult; estimate: string | null };
+type Target = { key: string; site: string; field: string };
+type Approval = { confirm?: Target; replace?: Target & { current: number } };
+type Shown = { r: JiraWriteResult; scope: { key: string } };
+const batchSize = 50;
 
 // Every button here is quiet: the room keeps its one lead.
 const quiet = "tt-btn tt-btn-quiet tt-btn-sm touch-hit";
@@ -38,7 +41,7 @@ const link = "underline underline-offset-2";
  * a closed disclosure until opened. The server checks every gate; this only
  * shows what it answered, per story.
  */
-export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionId: string; orgSlug?: string; spaceSlug?: string; stories: Story[] }) {
+export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = false }: { sessionId: string; orgSlug?: string; spaceSlug?: string; stories: Story[]; paused?: boolean }) {
   const jira = useQuery({
     queryKey: ["jira", orgSlug],
     queryFn: () => api<JiraStatus>("GET", `/api/orgs/${encodeURIComponent(orgSlug!)}/jira/connection`),
@@ -48,13 +51,40 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
   const [results, setResults] = useState<Record<string, Shown>>({});
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const [retryUntil, setRetryUntil] = useState(0);
+  useEffect(() => {
+    if (!retryUntil) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function resume() {
+      const delay = retryUntil - Date.now();
+      if (delay <= 0) setRetryUntil(0);
+      else timer = setTimeout(resume, Math.min(delay, 2_147_483_647));
+    }
+    resume();
+    return () => clearTimeout(timer);
+  }, [retryUntil]);
   const [setup, setSetup] = useState<ReactNode>(null);
   const [said, setSaid] = useState("");
   const [focusId, setFocusId] = useState<string | null>(null);
   useEffect(() => {
     if (focusId) document.getElementById(`jira-result-${focusId}`)?.focus();
   }, [focusId, results]);
-  const saved = stories.filter((s) => s.ref && isSettledStory(s));
+  const saved = stories.filter((s) => s.ref && !s.removedAt && isSettledStory(s));
+  const writable = saved.filter((s) => numeric(s.estimate));
+  const scopeKey = (s: Story) => JSON.stringify([sessionId, orgSlug, jira.data?.cloudId, s.ref, s.estimate, s.contentRevision, s.scopeRevision]);
+  const live = useRef(new Map<string, Shown["scope"]>());
+  useLayoutEffect(() => {
+    // Keep identity for an unchanged row, even if another row was edited.
+    live.current = new Map(writable.map((s) => {
+      const key = scopeKey(s);
+      const prior = live.current.get(s.id);
+      return [s.id, prior?.key === key ? prior : { key }];
+    }));
+  });
+  const blocked = busy || paused || retryUntil > 0;
+  const blockedReason = paused ? "Reconnecting…" : retryUntil > 0 ? "Jira asked Parley to wait before trying again." : "";
+  const reasonId = `jira-write-wait-${sessionId}`;
+  const controlState = { "aria-disabled": blocked || undefined, "aria-describedby": blockedReason ? reasonId : undefined };
   if (!jira.data || saved.length === 0) return null;
   if (!jira.data.connected) {
     return (
@@ -64,20 +94,33 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
     );
   }
 
-  async function send(body: Body, focus?: string) {
-    // A ref, not state: a double click lands before the re-render.
-    if (sending.current) return;
+  async function send(rows: Story[], focus: string, approval?: Approval) {
+    if (sending.current || paused || retryUntil > Date.now()) return;
+    const requested = new Map(rows.map((s) => [s.id, live.current.get(s.id)]));
+    const items = rows.map((s) => ({
+      storyId: s.id, ref: s.ref, estimate: s.estimate,
+      contentRevision: s.contentRevision ?? 0, scopeRevision: s.scopeRevision ?? 0, ...approval,
+    }));
     sending.current = true;
     setBusy(true);
     setSetup(null);
     setSaid("Writing…");
     try {
-      const r = await api<{ results: JiraWriteResult[] }>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/jira/write`, body);
-      const est = new Map(stories.map((s) => [s.id, s.estimate]));
-      setResults((prev) => ({ ...prev, ...Object.fromEntries(r.results.map((x) => [x.storyId, { r: x, estimate: est.get(x.storyId) ?? null }])) }));
-      const done = r.results.filter((x) => x.outcome === "written" || x.outcome === "replaced").length;
-      setSaid(`${done} of ${r.results.length} written to Jira`);
-      setFocusId(focus ?? null);
+      const response = await api<{ results: JiraWriteResult[] }>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/jira/write`, { items });
+      let wait = 0;
+      const accepted = new Map<string, Shown>();
+      for (const r of response.results) {
+        if (r.outcome === "try_again") wait = Math.max(wait, r.retryAfter ?? 0);
+        const scope = requested.get(r.storyId);
+        if (scope && scope === live.current.get(r.storyId)) accepted.set(r.storyId, { r, scope });
+      }
+      if (wait > 0) setRetryUntil(Date.now() + wait * 1000);
+      setResults((prev) => ({ ...prev, ...Object.fromEntries(accepted) }));
+      const answered = [...accepted.values()];
+      const written = answered.filter(({ r }) => r.outcome === "written" || r.outcome === "replaced").length;
+      const matched = answered.filter(({ r }) => r.outcome === "matched").length;
+      setSaid(answered.length ? `${written} of ${answered.length} written to Jira${matched ? `, ${matched} already matched` : ""}` : "");
+      setFocusId(accepted.has(focus) ? focus : null);
     } catch (e) {
       setSetup(setupText(e));
       setSaid("");
@@ -97,18 +140,19 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
     return errorText(e);
   }
 
-  const shown = (s: Story) => (results[s.id] && results[s.id].estimate === s.estimate ? results[s.id].r : undefined);
-  const done = (r?: JiraWriteResult) => r?.outcome === "written" || r?.outcome === "replaced";
-  // A card like ? has no number for Jira's field, so it is never offered.
-  const writable = saved.filter((s) => numeric(s.estimate));
-  // Rows the batch still covers: never sent, or sent and told to come back.
-  // A conflict or a confirm waits on its own row's button.
+  const shown = (s: Story) => {
+    const result = results[s.id];
+    return result?.scope === live.current.get(s.id) && result?.scope.key === scopeKey(s) ? result.r : undefined;
+  };
   const pending = writable.filter((s) => {
     const o = shown(s)?.outcome;
     return o === undefined || o === "later" || o === "try_again";
   });
-  const written = writable.filter((s) => done(shown(s))).length;
-  const untouched = pending.length === writable.length && saved.every((s) => !shown(s));
+  const batch = pending.slice(0, batchSize);
+  const written = writable.filter((s) => {
+    const outcome = shown(s)?.outcome;
+    return outcome === "written" || outcome === "replaced";
+  }).length;
   const many = writable.length > 1;
   const tally = written === 0 ? "" : written === writable.length ? "All written" : `${written} of ${writable.length} written`;
 
@@ -123,7 +167,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
     if (!numeric(s.estimate)) return <span className={mute}>Not a number</span>;
     if (!r || r.outcome === "later") {
       return many ? (
-        <button {...line} className={quiet} aria-label={`Write ${s.estimate} to ${s.ref}`} aria-disabled={busy || undefined} onClick={() => void send({ storyIds: [s.id] }, s.id)}>
+        <button {...line} className={quiet} aria-label={`Write ${s.estimate} to ${s.ref}`} {...controlState} onClick={() => void send([s], s.id)}>
           Write
         </button>
       ) : null;
@@ -134,8 +178,10 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
         return mark("check", r.key && r.key !== s.ref ? `Written to ${r.key}` : "Written", ok);
       case "replaced":
         return mark("check", r.key && r.key !== s.ref ? `Replaced in ${r.key}` : "Replaced", ok);
+      case "matched":
+        return mark("check", r.key && r.key !== s.ref ? `Already matches in ${r.key}` : "Already matches", ok);
       case "conflict":
-        return mark("alert", `Jira has ${r.current}`, warn);
+        return mark("alert", `Jira has ${r.current}${r.key && r.key !== s.ref ? ` in ${r.key}` : ""}`, warn);
       // A word, not nothing: focus lands here after the batch.
       case "needs_confirm":
         return <span className={mute}>Confirm</span>;
@@ -150,29 +196,47 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
 
   /** A second line, only for a row that needs a decision. */
   function followUp(s: Story, r: JiraWriteResult | undefined) {
+    const target = r?.key && r.site && r.field ? { key: r.key, site: r.site, field: r.field } : undefined;
+    const destination = target && (
+      <p className={mute + " break-all"}>{jira.data?.cloudId === target.site ? jira.data.siteName || target.site : target.site} · {target.field}</p>
+    );
+    const current = r?.current;
     switch (r?.outcome) {
       case "conflict":
-        return (
-          <button {...line} className={quiet + " self-start"} aria-disabled={busy || undefined} onClick={() => void send({ storyIds: [s.id], replace: [s.id] }, s.id)}>
-            Replace with {s.estimate}
-          </button>
+        return target && current !== undefined && (
+          <>
+            {destination}
+            <button {...line} className={quiet + " self-start"} {...controlState} onClick={() => void send([s], s.id, { replace: { ...target, current } })}>
+              Replace with {s.estimate}
+            </button>
+          </>
         );
       case "needs_confirm":
         // A story from before Parley kept its issue: show the issue, then ask.
         return (
           <>
             <p className="text-[13px] text-(color:--tt-ink)">{r.summary}</p>
-            <button {...line} className={quiet + " self-start"} aria-disabled={busy || undefined} onClick={() => void send({ storyIds: [s.id], confirm: [{ storyId: s.id, key: r.ref ?? s.ref }] }, s.id)}>
-              Write {s.estimate} to {r.key}
-            </button>
+            {destination}
+            {target && (
+              <button {...line} className={quiet + " self-start"} {...controlState} onClick={() => void send([s], s.id, { confirm: target })}>
+                Write {s.estimate} to {r.key}
+              </button>
+            )}
           </>
         );
       // A lone story retries from the batch button: no second button for it.
       case "try_again":
         return !many ? null : (
-          <button {...line} className={quiet + " gap-1.5 self-start"} aria-disabled={busy || undefined} onClick={() => void send({ storyIds: [s.id] }, s.id)}>
+          <button {...line} className={quiet + " gap-1.5 self-start"} {...controlState} onClick={() => void send([s], s.id)}>
             <TtIcon name="refresh" size={16} />
             Try again
+          </button>
+        );
+      case "refused":
+      case "not_applied":
+        return (
+          <button {...line} className={quiet + " self-start"} {...controlState} onClick={() => void send([s], s.id)}>
+            Recheck and write
           </button>
         );
       default:
@@ -190,6 +254,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
       </summary>
       <div className="mt-2 flex flex-col gap-3 px-1.5 pb-1">
         <p role="status" aria-live="polite" className="sr-only">{said}</p>
+        {blockedReason && <p id={reasonId} role="status" className={note}>{blockedReason}</p>}
         {setup && (
           <p role="alert" className={note + " flex gap-1.5"}>
             <span className="shrink-0 text-(color:--tt-stop)"><TtIcon name="alert" size={16} /></span>
@@ -215,8 +280,8 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories }: { sessionI
         {/* One row left with its own button needs no second one. */}
         {(pending.length > 1 || (pending.length === 1 && !many)) && (
           // Focus lands on the first row's result, not on body, when this button goes.
-          <button {...line} className={quiet + " w-full justify-center"} aria-disabled={busy || undefined} onClick={() => void send(untouched ? { all: true } : { storyIds: pending.map((s) => s.id) }, pending[0].id)}>
-            {busy ? "Writing…" : !many ? `Write ${pending[0].ref}` : pending.length === writable.length ? `Write all ${pending.length}` : `Write the other ${pending.length}`}
+          <button {...line} className={quiet + " w-full justify-center"} {...controlState} onClick={() => void send(batch, batch[0].id)}>
+            {busy ? "Writing…" : !many ? `Write ${batch[0].ref}` : pending.length > batchSize ? `Write next ${batchSize}` : pending.length === writable.length ? `Write all ${pending.length}` : `Write the other ${pending.length}`}
           </button>
         )}
       </div>

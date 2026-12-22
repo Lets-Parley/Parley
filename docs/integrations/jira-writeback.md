@@ -8,12 +8,9 @@ connection"; phase 2 is [#768](https://github.com/Lets-Parley/Parley/issues/768)
 
 Write a saved poker estimate back to Jira with the facilitator's own
 per-user OAuth 2.0 (3LO) connection from #1187, asking for the granular scope
-`write:issue:jira` on top of `read:jira-work offline_access`. Phase 1 ships
-dark: the grant is representable (`jira_user_connections.scopes`,
-`grant_generation`), the consent tier rides in the sealed flow cookie, and
-`internal/jira` gains `WriteNumber`, `ReadNumber` and `NumberFields`. Nothing in
-production calls them, every consent still asks for the read tier, and there
-is no profile button.
+`write:issue:jira` on top of `read:jira-work offline_access`. The profile offers
+**Allow writing estimates** separately from the initial read grant. The
+sealed flow cookie records the requested tier.
 
 ## Scope evidence
 
@@ -27,9 +24,9 @@ From Atlassian's Jira Cloud platform REST v3 OpenAPI document
 | `GET /rest/api/3/field` | `read:jira-work` | five `read:*:jira` scopes (Beta) |
 
 The reads use the classic `read:jira-work` the connection already holds. The
-write tier asks for `read:jira-work write:issue:jira offline_access`. Whether
-Atlassian grants a classic and a granular scope in one consent is not yet
-verified; that is the maintainer's manual check (below).
+write tier asks for `read:jira-work write:issue:jira offline_access`. The maintainer reported
+successful consent and a live write in [#766](https://github.com/Lets-Parley/Parley/issues/766).
+The remaining evidence is listed below.
 
 ## What `write:issue:jira` unlocks
 
@@ -77,17 +74,16 @@ this work, not closed.
 ## Why not `internal/poker/publication`
 
 The publication engine is a preview, approve and run unit for creating work
-items. #391 keeps Jira on Save: one number on one existing issue, written as the
-saver. Phase 2 queues one row per story on save instead of a publication run.
+items. A Jira write updates one field on an existing issue when the
+facilitator explicitly submits a saved estimate. There is no background queue.
 
 ## Grant identity and revocation
 
 `generation` rotates on every refresh, so it cannot name a grant.
 `grant_generation` changes only on connect or reconnect; a disconnect deletes
-the row. Phase 2 stamps queued writes with it and drops any that no longer
-match. Stored scopes are a hint read from token responses (a refresh that
+the row. Stored scopes are a hint read from token responses (a refresh that
 omits `scope` keeps them); Atlassian enforces the real grant on every call, so
-phase 2 treats a 403 as authoritative over `WriteCapable`. Revoking upstream
+Parley treats a 403 as authoritative over `WriteCapable`. Revoking upstream
 is seen at the next refresh: an access token already
 fetched stays usable until it expires, up to about an hour. A 401 forces one
 refresh and one retry; only `invalid_grant` marks the connection for reconnect.
@@ -99,30 +95,31 @@ compare-and-set (#769), editmeta pre-checks, display-name receipts, Data Center.
 
 ## Pending manual check (maintainer)
 
-Add `write:issue:jira` to the Atlassian app; consent once with
-`read:jira-work write:issue:jira offline_access` (Profile → Jira → **Allow
-writing estimates**); record the redacted token
-response's `scope` string; write and read back one number on a scratch issue;
-try a bulk delete
-(`POST /rest/api/3/bulk/issues/delete`) against a scratch issue and record
-whether it is refused.
-#766 closes only after this.
+The v0.31.0 check in [#766](https://github.com/Lets-Parley/Parley/issues/766)
+covered field selection, confirmation of a legacy story in an ended room,
+and the resulting value in Jira. Retain the redacted scope string and scratch
+issue readback as evidence. The extent of bulk-delete access remains
+unverified. Keep #766 open pending that check.
 
-## Phase 2 status
+## Manual write contract
 
-Shipped as a manual write (#768, plan section 13, PR B): the facilitator
-presses **Write to Jira** for one story or every saved estimate, in a live or
-ended room (`POST /api/sessions/{id}/jira/write`, `internal/api/jira_write.go`).
-It is synchronous and sequential, at most 50 stories and 20 seconds per
-request (the rest answer `later`), and a 429 stops it with `try_again` for the
-rest. Each story answers `written`,
-`replaced`, `conflict` (with Jira's current value), `needs_confirm` (key and
-summary of a legacy story), `refused` (with a reason), `try_again`, or
-`not_applied` when the readback differs. `stories.jira_last_sent` (migration
-0073) holds the last value Jira was read back holding, so only a value set in
-Jira asks before it is replaced. The check is a read just before the write;
-Jira has no compare-and-set (#769 is parked), so a change in that instant can
-be overwritten. There is no queue and no write on save; `grant_generation` stamping
-and auto-on-save stay with PR C. The live check above is still manual.
+A facilitator selects up to 50 saved estimates in a live or ended room.
+`POST /api/sessions/{id}/jira/write` takes an `items` array. Each item names
+the story ID, reference, saved estimate, content revision and scope revision.
+An old browser tab must reload to submit the new request format. Finish the
+server rollout before enabling writes across replicas. Older servers still
+accept implicit batches and cannot validate the new approval format. The server processes the selection sequentially for up to
+20 seconds. Unreached stories can be sent on the next press. A 429 stops the
+batch and passes the retry delay back to the facilitator.
+
+Confirmation names the site, field and resolved key. Replacement also names
+the value the facilitator saw. If Jira already holds the requested number,
+`matched` avoids a PUT and leaves ownership unchanged. Only a successful
+readback records a new baseline for that issue and field. Pre-upgrade values
+without a known field cannot authorize an overwrite. The baseline records the
+site, key, field and verified number together so a legacy server updating
+only the number cannot transfer approval to another value. A failed readback leaves
+delivery uncertain. Retrying reads Jira again before any write. A concurrent
+edit in the gap between the final read and PUT can still be overwritten.
 
 A writer must match the space's saved `jira_cloud_id` against the site chosen on their own connection before writing; a mismatch is refused, never sent.

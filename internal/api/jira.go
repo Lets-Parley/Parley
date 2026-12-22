@@ -222,6 +222,8 @@ func writeJiraError(w http.ResponseWriter, err error) {
 		http.Error(w, `{"error":"Jira is busy, try again shortly"}`, http.StatusTooManyRequests)
 	case errors.Is(err, jira.ErrAccessChanged):
 		http.Error(w, `{"error":"Your Jira access to that site changed — reconnect","reconnect":true,"accessChanged":true}`, http.StatusConflict)
+	case errors.Is(err, jira.ErrSiteChanged):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Your Jira site changed. Search again.", "siteChanged": true})
 	case errors.Is(err, jira.ErrTimeout):
 		http.Error(w, `{"error":"Jira took too long to answer. Nothing was imported; try fewer issues."}`, http.StatusGatewayTimeout)
 	case errors.Is(err, jira.ErrBadQuery):
@@ -241,6 +243,7 @@ func (a *app) handleJiraSearch(w http.ResponseWriter, r *http.Request) {
 		JQL           string   `json:"jql"`
 		Keys          []string `json:"keys"`
 		NextPageToken string   `json:"nextPageToken"`
+		SiteBinding   string   `json:"siteBinding"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
@@ -248,7 +251,7 @@ func (a *app) handleJiraSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	p, _ := PrincipalFrom(r.Context())
 	var issues []jira.Issue
-	var next string
+	var next, binding string
 	var err error
 	switch {
 	case len(body.Keys) > 0:
@@ -256,9 +259,13 @@ func (a *app) handleJiraSearch(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		issues, err = a.jira.Fetch(r.Context(), orgID, p.UserID, keys)
+		issues, binding, err = a.jira.Fetch(r.Context(), orgID, p.UserID, keys, "")
 	case body.JQL != "" && len(body.JQL) <= 1024:
-		issues, next, err = a.jira.Search(r.Context(), orgID, p.UserID, body.JQL, body.NextPageToken)
+		if body.NextPageToken != "" && body.SiteBinding == "" {
+			writeError(w, http.StatusBadRequest, "search again before loading more issues")
+			return
+		}
+		issues, next, binding, err = a.jira.Search(r.Context(), orgID, p.UserID, body.JQL, body.NextPageToken, body.SiteBinding)
 	default:
 		http.Error(w, `{"error":"give a JQL query of at most 1 KB, or issue keys"}`, http.StatusBadRequest)
 		return
@@ -267,7 +274,7 @@ func (a *app) handleJiraSearch(w http.ResponseWriter, r *http.Request) {
 		writeJiraError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"issues": issues, "nextPageToken": next, "missing": missingKeys(body.Keys, issues)})
+	writeJSON(w, http.StatusOK, map[string]any{"issues": issues, "nextPageToken": next, "siteBinding": binding, "missing": missingKeys(body.Keys, issues)})
 }
 
 // missingKeys is what was asked for and not returned: absent, or hidden from
@@ -326,15 +333,16 @@ func jiraTitle(summary, key string) string {
 	return t
 }
 
-// handleJiraImport adds the chosen issues to the queue as stored copies. Only
-// keys are taken from the client; titles come from Jira, read again here.
+// handleJiraImport copies the selected issues after re-reading their titles
+// on the site that the facilitator searched.
 func (a *app) handleJiraImport(w http.ResponseWriter, r *http.Request) {
 	orgID, ok := a.jiraRoomOrg(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
-		Keys []string `json:"keys"`
+		Keys        []string `json:"keys"`
+		SiteBinding string   `json:"siteBinding"`
 	}
 	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
 		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
@@ -344,8 +352,12 @@ func (a *app) handleJiraImport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if body.SiteBinding == "" {
+		writeError(w, http.StatusBadRequest, "search jira again before importing")
+		return
+	}
 	p, _ := PrincipalFrom(r.Context())
-	issues, err := a.jira.Fetch(r.Context(), orgID, p.UserID, keys)
+	issues, _, err := a.jira.Fetch(r.Context(), orgID, p.UserID, keys, body.SiteBinding)
 	if err != nil {
 		writeJiraError(w, err)
 		return

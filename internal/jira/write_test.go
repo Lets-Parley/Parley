@@ -128,7 +128,7 @@ func TestReconsentKeepsChosenSite(t *testing.T) {
 	if _, _, scopes, cloudID := grant(t, s, orgID, userID); cloudID == nil || *cloudID != site2 || !WriteCapable(scopes) {
 		t.Fatalf("after upgrade: cloud %v scopes %v", cloudID, scopes)
 	}
-	if _, _, err := s.Search(ctx, orgID, userID, "project = X", ""); err != nil {
+	if _, _, _, err := s.Search(ctx, orgID, userID, "project = X", "", ""); err != nil {
 		t.Fatalf("import after upgrade: %v", err)
 	}
 	// The chosen site gone from the new grant: back to choosing.

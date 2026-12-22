@@ -5,7 +5,7 @@ description: Register an Atlassian app so people can connect their own Jira Clou
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx", "internal/api/jira_estimate.go", "web/src/components/JiraEstimateField.tsx", "internal/api/jira_write.go", "web/src/components/JiraWrite.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/jira.go", "internal/api/router.go", "internal/jira/jira.go", "web/src/components/JiraConnection.tsx", "web/src/pages/ProfilePage.tsx", "internal/jira/search.go", "web/src/components/JiraImportDialog.tsx", "internal/api/jira_estimate.go", "web/src/components/JiraEstimateField.tsx", "internal/api/jira_write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
 
 Each person connects their own Jira Cloud account, once per organization, from
 **Profile → Jira**. A facilitator who is connected can then choose **Import
@@ -73,6 +73,9 @@ on their profile. It sends them back to Atlassian to consent to
 says they allowed it, and **Reconnect Jira** asks for the same grant again. If the person declines, or consent
 fails, their existing connection stays as it was.
 
+If you switch Jira sites after searching, search again before importing.
+During a room reconnect, keep the dialog open to retain your selection.
+
 ## Where imported stories came from
 
 An imported story records the Jira site (its cloud id) of the importer's
@@ -94,9 +97,13 @@ can see or change it; with no Jira connection there is nothing to pick.
 
 ## Writing estimates to Jira
 
+After an upgrade, refresh older room tabs before importing or writing. On a
+multi-replica deployment, finish updating every replica before resuming writes.
+
 The facilitator opens **Write to Jira** in the story queue of a live room, or
-on the summary of an ended room, and writes one story or every saved estimate
-at once. Nothing is written on save; each write is a press of the button.
+on the summary of an ended room, and writes one story or a batch of up to 50.
+Saving an estimate in Parley leaves Jira unchanged. Review changed stories
+and accept their estimates again before writing them.
 
 - **What is written.** The story's saved estimate, as a number, into the
   space's chosen field on that story's Jira issue (½ is written as 0.5). A
@@ -115,14 +122,17 @@ at once. Nothing is written on save; each write is a press of the button.
   story's reference to a different key drops what it recorded.
 - **Conflicts.** Parley checks Jira's value just before writing. If it holds
   a different number that Parley did not send, Parley asks "Replace Jira's 5
-  with 8?" first. Jira has no compare-and-set, so a change made in Jira in the
+  with 8?" first. Approval applies only to the issue, field and value you
+  reviewed. If the requested number is already there, Parley skips the edit.
+  After changing fields, expect a new prompt before replacing an existing
+  number. Jira has no compare-and-set, so a change made in Jira in the
   instant between that check and the write can be overwritten. After writing,
   Parley reads the field back and shows the key written; if Jira did not keep
   the value, the story says what Jira holds.
 - **Limits.** At most 50 stories per press, one at a time, within about 20
-  seconds. Stories past either limit are shown as not written yet, with
-  **Write the rest**. If Jira rate limits a write, that story and the rest are
-  marked to try again.
+  seconds. Send any remaining stories in the next batch. If Jira asks you to
+  wait, retry when the button becomes available. If a response was lost, trying again
+  checks Jira before sending another edit.
 - **Watchers are notified.** Parley does not turn off Jira's notifications,
   so each write emails the issue's watchers as Jira normally does for an
   edit by the facilitator.

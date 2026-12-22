@@ -49,9 +49,9 @@ function jiraError(e: unknown): string {
 
 /**
  * Searches the facilitator's own Jira and copies the chosen issues into the
- * queue. The server re-reads every chosen key; only keys leave this dialog.
+ * queue. The server re-reads the keys on the site used for the selection.
  */
-export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId: string; onClose: () => void; onImported?: (text: string) => void }) {
+export function JiraImportDialog({ sessionId, onClose, onImported, paused = false }: { sessionId: string; onClose: () => void; onImported?: (text: string) => void; paused?: boolean }) {
   const base = `/api/sessions/${encodeURIComponent(sessionId)}/jira`;
   const id = useId();
   const [text, setText] = useState("");
@@ -59,10 +59,12 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
   const [issues, setIssues] = useState<Issue[] | null>(null);
   const [notFound, setNotFound] = useState<string[]>([]);
   const [next, setNext] = useState("");
+  const [siteBinding, setSiteBinding] = useState("");
   const [chosen, setChosen] = useState<Map<string, string>>(new Map());
   const [searching, setSearching] = useState(false);
   const [importing, setImporting] = useState(false);
   const busy = searching || importing;
+  const blocked = busy || paused;
   const [error, setError] = useState<{ text: string; reconnect: boolean } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   // Stories the room can still take, from a limit refusal: Import waits until the choice fits.
@@ -71,9 +73,15 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
   // Newest search wins: each request takes a number, and an older one's answer is dropped.
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // A 429 stops live search until the next submit.
-  const paused = useRef(false);
+  const holdLiveSearch = useRef(false);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (paused) {
+      clearTimeout(timer.current);
+      seq.current++;
+      setSearching(false);
+    }
+  }, [paused]);
 
   async function run(kind: "search" | "import", fn: () => Promise<void>, stale = () => false) {
     (kind === "search" ? setSearching : setImporting)(true);
@@ -82,8 +90,17 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
       await fn();
     } catch (e) {
       if (stale()) return;
-      if (e instanceof ApiError && e.status === 429) paused.current = true;
-      setError({ text: jiraError(e), reconnect: needsReconnect(e) });
+      const reconnect = needsReconnect(e);
+      if (reconnect || (e instanceof ApiError && (e.body as { siteChanged?: boolean } | undefined)?.siteChanged)) {
+        clearTimeout(timer.current);
+        holdLiveSearch.current = true;
+        setSiteBinding("");
+        setIssues(null);
+        setNext("");
+        setChosen(new Map());
+      }
+      if (e instanceof ApiError && e.status === 429) holdLiveSearch.current = true;
+      setError({ text: jiraError(e), reconnect });
       const f = e instanceof ApiError && e.status === 409 ? (e.body as { fit?: number } | undefined)?.fit : undefined;
       if (typeof f === "number") setFit(f);
     } finally {
@@ -93,16 +110,22 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
 
   // Load more reuses the query that produced the page token, not the box.
   const search = (q: Query, more: boolean, live = false) => {
+    if (paused) return;
     const n = ++seq.current;
     const stale = () => n !== seq.current;
     return run("search", async () => {
-    const r = await api<{ issues: Issue[]; nextPageToken: string; missing?: string[] }>("POST", `${base}/search`, { ...q, nextPageToken: more ? next : "" });
-    if (stale()) return;
-    setQuery(q);
-    setIssues((prev) => (more && prev ? [...prev, ...r.issues] : r.issues));
-    setNotFound(r.missing ?? []);
-    if (!more && !live) setChosen(new Map());
-    setNext(r.nextPageToken);
+      const r = await api<{ issues: Issue[]; nextPageToken: string; siteBinding: string; missing?: string[] }>("POST", `${base}/search`, {
+        ...q,
+        nextPageToken: more ? next : "",
+        ...(more && { siteBinding }),
+      });
+      if (stale()) return;
+      setQuery(q);
+      setIssues((prev) => (more && prev ? [...prev, ...r.issues] : r.issues));
+      setNotFound(r.missing ?? []);
+      if (siteBinding !== r.siteBinding || (!more && !live)) setChosen(new Map());
+      setSiteBinding(r.siteBinding);
+      setNext(r.nextPageToken);
     }, stale);
   };
 
@@ -110,17 +133,18 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
     setText(value);
     clearTimeout(timer.current);
     const q = queryOf(value);
-    if (!paused.current && !importing && q && isLive(value)) timer.current = setTimeout(() => void search(q, false, true), PAUSE_MS);
+    if (!paused && !holdLiveSearch.current && !importing && q && isLive(value)) timer.current = setTimeout(() => void search(q, false, true), PAUSE_MS);
   }
 
   const importChosen = () => {
+    if (blocked || !siteBinding) return;
     clearTimeout(timer.current);
     return run("import", async () => {
-    const raw = await api<Partial<Result> & { imported: number }>("POST", `${base}/import`, { keys: [...chosen.keys()] });
-    const r: Result = { imported: raw.imported, skipped: raw.skipped ?? [], missing: raw.missing ?? [] };
-    onImported?.(`Imported ${r.imported} ${r.imported === 1 ? "story" : "stories"}.`);
-    if (r.skipped.length === 0 && r.missing.length === 0) onClose();
-    else setResult(r);
+      const raw = await api<Partial<Result> & { imported: number }>("POST", `${base}/import`, { keys: [...chosen.keys()], siteBinding });
+      const r: Result = { imported: raw.imported, skipped: raw.skipped ?? [], missing: raw.missing ?? [] };
+      onImported?.(`Imported ${r.imported} ${r.imported === 1 ? "story" : "stories"}.`);
+      if (r.skipped.length === 0 && r.missing.length === 0) onClose();
+      else setResult(r);
     });
   };
 
@@ -156,7 +180,7 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
     const capped = atCap && !chosen.has(i.key);
     return (
       <label key={i.key} className={"flex min-h-[44px] items-center gap-2 text-[13px]" + (capped ? " opacity-60" : "")}>
-        <input type="checkbox" className="tt-check" checked={chosen.has(i.key)} disabled={capped || importing} onChange={() => toggle(i)} />
+        <input type="checkbox" className="tt-check" checked={chosen.has(i.key)} disabled={capped || paused || importing} onChange={() => toggle(i)} />
         <span className="font-mono text-[12px] text-(color:--tt-ink-mute)">{i.key}</span>
         <span className="min-w-0 flex-1 truncate" title={i.summary}>{i.summary}</span>
       </label>
@@ -187,17 +211,18 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           clearTimeout(timer.current);
-          paused.current = false;
+          if (blocked) return;
+          holdLiveSearch.current = false;
           const q = queryOf(text);
           if (q && !importing) void search(q, false);
         }}
       >
         <div className="tt-field">
           <label htmlFor={`${id}-q`}>Find issues</label>
-          <input id={`${id}-q`} className={inputClass} value={text} maxLength={1024} disabled={importing} aria-describedby={`${id}-qh`} onChange={(e) => onType(e.target.value)} placeholder="Search issues, or PLAT-412" data-autofocus autoFocus />
+          <input id={`${id}-q`} className={inputClass} value={text} maxLength={1024} disabled={paused || importing} aria-describedby={`${id}-qh`} onChange={(e) => onType(e.target.value)} placeholder="Search issues, or PLAT-412" data-autofocus autoFocus />
           <span id={`${id}-qh`} className="tt-hint">Type words or issue keys to search. For JQL, press Enter.</span>
         </div>
-        <button type="submit" className={buttonQuiet + " self-start"} disabled={busy || !queryOf(text)}>
+        <button type="submit" className={buttonQuiet + " self-start"} disabled={blocked || !queryOf(text)}>
           {searching ? "Searching…" : "Search"}
         </button>
       </form>
@@ -207,25 +232,26 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
           {notFound.length > 0 && `. Not found: ${notFound.join(", ")}`}
         </p>
       )}
-      {((issues && issues.length > 0) || chosen.size > 0) && (
+      {((issues && issues.length > 0) || chosen.size > 0 || next) && (
         <>
           <fieldset className="mt-2 flex max-h-64 flex-col gap-1 overflow-y-auto" aria-describedby={`${id}-sel`}>
             <legend className="sr-only">Issues to import</legend>
             {issues && issues.length > 1 && (
               <label className="flex min-h-[44px] items-center gap-2 border-b border-(--tt-line) text-[13px] font-semibold">
-                <input ref={all} type="checkbox" className="tt-check" checked={allShown} disabled={importing} aria-disabled={allFull || undefined} aria-describedby={`${id}-sel`} onChange={toggleAll} />
+                <input ref={all} type="checkbox" className="tt-check" checked={allShown} disabled={paused || importing} aria-disabled={allFull || undefined} aria-describedby={`${id}-sel`} onChange={toggleAll} />
                 Select all
               </label>
             )}
             {[...chosen].filter(([k]) => !shown.has(k)).map(([key, summary]) => row({ key, summary }))}
             {(issues ?? []).map(row)}
-            {next && query && <button type="button" className={buttonQuiet + " self-start"} disabled={busy} onClick={() => void search(query, true)}>Load more</button>}
+            {next && query && <button type="button" className={buttonQuiet + " self-start"} disabled={blocked} onClick={() => void search(query, true)}>Load more</button>}
           </fieldset>
           <p id={`${id}-sel`} className={hint + " mt-2"}>
             {chosen.size} selected (max {MAX}){atCap && ". Import these, then search again for more."}{over > 0 && `. Unselect ${over} to continue.`}
           </p>
         </>
       )}
+      {paused && <p role="status" className="tt-hint mt-3">Waiting for the room to reconnect.</p>}
       {error && (
         <p role="alert" className="tt-alert mt-3">
           {error.text}
@@ -237,7 +263,7 @@ export function JiraImportDialog({ sessionId, onClose, onImported }: { sessionId
       </p>
       <div data-dialog-foot="" className="mt-3 flex justify-end gap-2.5">
         <button type="button" className={buttonQuiet} disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="button" data-lead="" className={buttonPrimary} disabled={busy || chosen.size === 0 || over > 0} onClick={() => void importChosen()}>
+        <button type="button" data-lead="" className={buttonPrimary} disabled={blocked || !siteBinding || chosen.size === 0 || over > 0} onClick={() => void importChosen()}>
           {importing ? "Importing…" : chosen.size ? `Import ${chosen.size}` : "Import"}
         </button>
       </div>
