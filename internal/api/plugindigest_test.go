@@ -181,6 +181,17 @@ func TestAPinnedInstallGetsNoLooseUI(t *testing.T) {
 	if names := readPanels(t, srv, newPokerSession(t, srv, dana), dana); contains(names, name) {
 		t.Fatalf("a pinned install was listed from a loose ui.js: %v", names)
 	}
+
+	other := newOrg(t, pool, "other-"+randomSlugSuffix(t))
+	installPluginInOrg(t, pool, other, name, true)
+	a := app{pool: pool, bundles: &plugin.BundleStore{Pool: pool, Dir: dir}}
+	panels, err := a.pluginPanels(t.Context(), other, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(panels) != 0 {
+		t.Fatalf("another org listed loose UI the public frame refuses: %v", panels)
+	}
 }
 
 // Re-pinning to another bundle of the same version goes through the rollback
