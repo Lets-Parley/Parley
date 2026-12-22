@@ -22,7 +22,9 @@ for (const slug of pages) {
     assert.ok(codes.includes(capability), `Missing ${capability}`);
     if (scope) assert.ok(codes.includes(scope), `Missing scope ${scope}`);
   }
-  assert.ok(listing.includes(`/tree/main/plugins/${slug}`));
+  assert.ok(listing.includes(`${manifest.version} source ZIP`), `Update source download for ${slug}`);
+  const pin = listing.match(/archive\/([0-9a-f]{40})\.zip/)?.[1];
+  assert.ok(pin && listing.includes(`/tree/${pin}/plugins/${slug}`), `Match source and instructions for ${slug}`);
   assert.doesNotMatch(listing, /href="\/catalog\/?"/);
 }
 console.log(`Plugin gallery checked ${pages.length} listing(s)`);
