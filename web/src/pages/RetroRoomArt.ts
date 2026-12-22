@@ -7,8 +7,8 @@ export const MEANINGS = [
   ["blocker", "Blocker"],
   ["laugh", "Made me laugh"],
 ];
-// Vinyl, in a 40-unit box: the outline, which is drawn four times (edge,
-// paper, ink line, color), then pairs of a detail's type and its path.
+// Vinyl, in a 40-unit box: the outline, which is drawn twice (paper
+// edge, then color with an ink line), then pairs of a detail's type and its path.
 // s is an ink stroke, f an ink fill, p a paper stroke, q a paper fill.
 export const VINYL: Record<string, string[]> = {
   "me-too": ["M14 12h12a8 8 0 0 1 0 16H14a8 8 0 0 1 0-16z", "q", "M11.5 18.6h3.2v-3.2h2.8v3.2h3.2v2.8h-3.2v3.2h-2.8v-3.2h-3.2zM25.2 14.6h3v10.8h-3v-7.2l-2 1.2-1.4-2.4z"],
