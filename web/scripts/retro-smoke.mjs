@@ -90,6 +90,7 @@ try {
   await button(lead, "Reveal to everyone").click();
   await note(member, topic).getByText("Gus").waitFor();
   // The phone shows one lane at a time, and followed the note it moved.
+  await guest.getByRole("group", { name: "Show" }).getByRole("button", { name: "To improve", pressed: true }).waitFor();
   await guest.getByRole("group", { name: "Show" }).getByRole("button", { name: "Went well" }).tap();
   await note(guest, "Pairing").getByText("Mo", { exact: true }).waitFor();
   await guest.getByRole("group", { name: "Show" }).getByRole("button", { name: "To improve" }).tap();
@@ -102,7 +103,7 @@ try {
   await button(note(member, topic), "Vote up").click();
   await button(note(guest, topic), "Vote up").getByText("1", { exact: true }).waitFor();
   await Promise.all([member.waitForEvent("websocket"), member.evaluate(() => window.disconnectRoom())]);
-  await composer(member).waitFor();
+  await member.locator("button[aria-label='Vote up']:enabled").first().waitFor();
   await button(note(guest, topic), "Vote up").tap();
   await button(note(member, topic), "Vote up").getByText("2", { exact: true }).waitFor();
 

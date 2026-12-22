@@ -38,6 +38,10 @@ it("knows a move has landed whatever happened in other lanes", () => {
   expect(landed(board, move)).toBe(false);
   const after = applyMove(board, move);
   expect(landed({ ...after, cards: [card("9", "b"), ...after.cards] }, move)).toBe(true);
+  // At the end of its lane, with another lane's note after it in the full list.
+  const toEnd = { kind: "card" as const, id: "1", to: { columnId: "a" } };
+  const ended = applyMove(board, toEnd);
+  expect(landed({ ...ended, cards: [...ended.cards, card("9", "b")] }, toEnd)).toBe(true);
 });
 
 it("lists the best supported notes that have no action", () => {

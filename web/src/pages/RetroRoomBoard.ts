@@ -16,7 +16,7 @@ export type Board = {
   link: (id: string) => void;
   confirm: (question: Question) => void;
   grab: (e: PointerEvent<HTMLElement>, piece: Piece) => void;
-  /** Name the open stack, or put the note back with null. False when it still needs a name. */
+  /** Name the open stack, or put the note back with null. False when the save failed. */
   nameStack: (title: string | null) => Promise<boolean>;
   /** What is typed for it, which outlives the form: the note under it may change lanes. */
   stackTitleRef: { current?: string };

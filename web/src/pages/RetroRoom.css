@@ -65,8 +65,8 @@
 }
 
 /* The table. */
-[data-world="tabletop"] .retro-felt { display: flex; flex-direction: column; padding: var(--tt-s4) var(--tt-s5) var(--tt-s6); }
-.retro-seats { --tt-throw-cap: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--tt-s3) var(--tt-s5); padding: 40px 0 var(--tt-s2); }
+[data-world="tabletop"] .retro-felt { --tt-throw-cap: 1; display: flex; flex-direction: column; padding: var(--tt-s4) var(--tt-s5) var(--tt-s6); }
+.retro-seats { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--tt-s3) var(--tt-s5); padding: 40px 0 var(--tt-s2); }
 .retro-seats [data-seat-state]:empty { display: none; }
 .retro-seats [data-seat-name-text] { display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 .retro-lanes { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--tt-s5); }
@@ -146,7 +146,7 @@
 
 /* Stickers. */
 .retro-stamps { position: relative; height: 48px; margin-inline: 20px; }
-.retro-stamps[data-rows] { height: 84px; }
+.retro-stamps[data-full] { height: 84px; }
 .retro-stamp { position: absolute; display: block; width: 44px; height: 44px; padding: 4px; border: 0; border-radius: var(--tt-r-control); background: none; touch-action: none; cursor: grab; }
 .retro-stamp svg { width: 36px; height: 36px; filter: drop-shadow(0 1px 1px rgb(20 23 31 / .35)); }
 .retro-stamp:focus-visible, .retro-stamp[data-picked] { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--tt-card-ink); }
@@ -223,6 +223,9 @@
 .retro-items > li > :not(label, button, [data-menu]) { grid-column: 1 / -1; margin-left: 28px; }
 .retro-items > li[data-done] > label > span { color: var(--tt-ink-mute); text-decoration: line-through; }
 .retro-items small { color: var(--tt-ink-soft); }
+.retro-items details { color: var(--tt-ink-soft); font: 500 var(--tt-t-small) var(--tt-font-sans); }
+.retro-items summary { cursor: pointer; }
+.retro-items details li { padding-top: var(--tt-s1); }
 .retro-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .retro-owned { display: flex; align-items: center; gap: var(--tt-s2); color: var(--tt-ink-soft); font: 500 var(--tt-t-small) var(--tt-font-sans); }
 [data-world="tabletop"] .retro-owner { flex: 1; height: 32px; padding-inline: 10px; }

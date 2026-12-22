@@ -128,7 +128,8 @@ export function useBoardDrag(options: Options) {
     const tab = hit?.closest<HTMLElement>("[data-pane]")?.dataset.pane;
     if (tab) {
       if (dwell(h, tab, TAB_DWELL_MS)) show(tab);
-      return;
+      // Let go here and it lands at the end of that lane.
+      return set(hit!.closest(".retro-tab-lane") ? { piece: h.piece, to: { columnId: tab, groupId: null } } : { piece: h.piece });
     }
     const lane = hit?.closest<HTMLElement>("[data-lane]");
     if (!lane) return set({ ...now, onto: undefined });
@@ -207,7 +208,7 @@ export function useBoardDrag(options: Options) {
     });
   }
 
-  function finish(commit: boolean) {
+  function finish(commit: boolean, pressed = false) {
     const h = held.current;
     const now = state.current;
     held.current = null;
@@ -225,7 +226,10 @@ export function useBoardDrag(options: Options) {
     // The press that ended a drag is not a click on what it started from.
     const swallow = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
     window.addEventListener("click", swallow, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }));
+    const end = () => setTimeout(() => window.removeEventListener("click", swallow, { capture: true }));
+    // After Escape the button is still down, and its click is yet to come.
+    if (pressed) window.addEventListener("pointerup", end, { once: true });
+    else end();
   }
 
   function start(e: ReactPointerEvent<HTMLElement>, piece: Piece) {
@@ -257,7 +261,7 @@ export function useBoardDrag(options: Options) {
       if (ev.key !== "Escape" || !h.clone) return;
       ev.preventDefault();
       ev.stopPropagation();
-      finish(false);
+      finish(false, true);
     };
     const blur = () => finish(false);
     window.addEventListener("pointermove", move);

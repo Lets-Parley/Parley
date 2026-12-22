@@ -19,7 +19,7 @@ import {
 import { useBoardDrag } from "./RetroRoomDrag";
 import {
   applyMove, clean, landed, laneItems, MAX_SOURCES, rank, refusal, STAGES, topItems, UNNAMED,
-  type Column, type FollowUp, type Item, type LaneItem, type Move, type RetroState, type Stamp, type Timer,
+  type Column, type FollowUp, type Item, type Destination, type LaneItem, type Move, type RetroState, type Stamp, type Timer,
 } from "./RetroRoomModel";
 import { BoardMotion, press } from "./RetroRoomMotion";
 import { MoveMenu, Note } from "./RetroRoomNote";
@@ -27,7 +27,9 @@ import "./RetroRoom.css";
 
 /** A note on its way to the board. It stays in the lane until the board shows the real one. */
 type Queued = {
-  id: number; text: string; columnId: string; phase: "waiting" | "sending" | "sent" | "refused" | "unknown";
+  id: number; text: string; columnId: string; phase: "waiting" | "sending" | "sent" | "refused" | "unknown" | "held";
+  /** Written while authors were hidden. */
+  hidden: boolean;
   /** The note on the board that looks like this one, until the server has answered. */
   cardId?: string;
 };
@@ -104,7 +106,7 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
       }
       return true;
     } catch (err) {
-      report(err instanceof ApiError && refusal(name, err.status) || errorText(err));
+      report(err instanceof ApiError && refusal(name, err.status, err.message) || errorText(err));
       return false;
     }
   }, [env.id]);
@@ -137,10 +139,11 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
   const discard = (id: number) => setQueue(q => q.filter(i => i.id !== id));
   function enqueue(columnId: string, written: string) {
     const text = clean(written);
-    if (text) setQueue(q => [...q, { id: ++sequence.current, columnId, text, phase: "waiting" }]);
+    if (text) setQueue(q => [...q, { id: ++sequence.current, columnId, text, phase: "waiting", hidden: !state.revealed }]);
   }
   function retry(item: Queued) {
     report("");
+    if (item.phase === "held") return setQueue(q => q.map(i => i.id === item.id ? { ...i, hidden: false, phase: "waiting" } : i));
     if (item.phase !== "unknown") return mark(item.id, "waiting");
     confirm({
       title: "Send this note again?", label: "Send another copy", danger: false,
@@ -152,6 +155,8 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
   useEffect(() => {
     const next = queue.find(i => i.phase === "waiting");
     if (!live || !next || queue.some(i => i.phase === "sending")) return;
+    // It was written in confidence and would now appear with a name on it.
+    if (next.hidden && state.revealed) return mark(next.id, "held");
     mark(next.id, "sending");
     void Promise.race([
       action(env.id, "add-card", { columnId: next.columnId, text: next.text }),
@@ -163,13 +168,13 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
       setTimeout(() => discard(next.id), PATIENCE_MS);
     }, (err: unknown) => {
       const refused = err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408;
-      if (refused) report(refusal("add-card", err.status) ?? errorText(err));
+      if (refused) report(refusal("add-card", err.status, err.message) ?? errorText(err));
       // Then the note that looked like this one was someone else's.
       const cardId = line.current.find(i => i.id === next.id)?.cardId;
       if (cardId) setMemory(m => ({ ...m, mine: Object.fromEntries(Object.entries(m.mine).filter(([id]) => id !== cardId)) }));
       setQueue(q => q.map(i => i.id === next.id ? { ...i, cardId: undefined, phase: refused ? "refused" : "unknown" } : i));
     });
-  }, [env.id, live, queue]);
+  }, [env.id, live, queue, state.revealed]);
 
   // Moves and stacks show at once and give way to the board when it agrees.
   const [pending, setPending] = useState<Pending[]>([]);
@@ -217,6 +222,7 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
     };
   }, [state, pending, stack]);
 
+  const moves = useRef<Promise<unknown>>(Promise.resolve());
   function moveTo(to: Move) {
     const at = to.kind === "card" ? base.cards.find(c => c.id === to.id) : base.groups.find(g => g.id === to.id);
     if (!at || landed(base, to)) return;
@@ -232,24 +238,36 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
     const move: Pending = { ...to, key: ++sequence.current };
     const drop = () => setPending(all => all.filter(m => m.key !== move.key));
     setPending(all => [...all, move]);
-    void (to.kind === "card"
+    // In the order they were made: the last one decides where it ends up.
+    const sent = moves.current.then(() => to.kind === "card"
       ? send("move-card", { cardId: to.id, columnId, groupId, beforeId })
-      : send("move-group", { groupId: to.id, columnId, beforeId })).then(ok => {
+      : send("move-group", { groupId: to.id, columnId, beforeId }));
+    moves.current = sent;
+    void sent.then(ok => {
       if (!ok) return drop();
       setPending(all => all.map(m => m.key === move.key ? { ...m, acked: true } : m));
       setTimeout(drop, 2000);
     });
   }
 
+  /** Where a stacked note was, once it has changed lanes and is not grouped yet. */
+  const cameFrom = useRef<Destination | null>(null);
   async function nameStack(title: string | null) {
     if (!stack) return true;
+    const back = cameFrom.current;
     if (title === null) {
       setStack(null);
-      return true;
+      cameFrom.current = null;
+      return !back || await send("move-card", { cardId: stack.cardId, ...back });
     }
     const [card, onto] = [stack.cardId, stack.onto].map(id => state.cards.find(c => c.id === id)!);
-    const ok = (card.columnId === onto.columnId || await send("move-card", { cardId: card.id, columnId: onto.columnId, groupId: null }))
-      && await send("group-cards", { cardIds: [onto.id, card.id], title });
+    if (card.columnId !== onto.columnId) {
+      const peers = card.groupId ? state.cards.filter(c => c.groupId === card.groupId) : laneItems(state, card.columnId);
+      if (!await send("move-card", { cardId: card.id, columnId: onto.columnId, groupId: null })) return false;
+      cameFrom.current = { columnId: card.columnId, groupId: card.groupId, beforeId: peers[peers.findIndex(c => c.id === card.id) + 1]?.id };
+    }
+    const ok = await send("group-cards", { cardIds: [onto.id, card.id], title });
+    if (ok) cameFrom.current = null;
     if (ok) setTimeout(() => setStack(now => now === stack ? null : now), 2000);
     return ok;
   }
@@ -271,6 +289,7 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
     drop: moveTo, link, show: setPane,
     stack(cardId, onto) {
       stackTitleRef.current = undefined;
+      cameFrom.current = null;
       setStack({ cardId, onto });
     },
     lost: () => report("Someone removed what you were holding."),
@@ -356,7 +375,7 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
     people={env.participants.map(p => safeDisplayName(p.name))} report={report} />;
 
   return <BoardContext.Provider value={board}><RoomContext.Provider value={room}>
-    <div className="retro" ref={root} tabIndex={-1} aria-label="Retrospective board" role="region" data-stage={state.stage} data-open={open || undefined} data-dragging={drag ? "" : undefined}
+    <div className="retro" ref={root} tabIndex={-1} aria-label="Retrospective board" role="region" data-open={open || undefined} data-dragging={drag ? "" : undefined}
       onFocusCapture={e => {
         if (e.target !== root.current) focused.current = (e.target as HTMLElement).closest<HTMLElement>("[data-retro-focus]");
       }}>
@@ -390,10 +409,11 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
                   <small role="status">{
                     i.phase === "unknown" ? "Not confirmed. Check the board before you send it again."
                     : i.phase === "refused" ? "Not saved"
-                    : i.phase === "waiting" && !open ? "Not saved. The retro ended first."
+                    : (i.phase === "waiting" || i.phase === "held") && !open ? "Not saved. The retro ended first."
+                    : i.phase === "held" ? "Not sent. Authors are visible now, so it would show your name."
                     : live || i.phase !== "waiting" ? "Saving…" : "Waiting to reconnect…"}</small>
-                  {(i.phase === "refused" || i.phase === "unknown" || i.phase === "waiting" && !open) && <div className="retro-row">
-                    {open && <button type="button" className={buttonQuiet} onClick={() => retry(i)}>Send again</button>}
+                  {(i.phase === "refused" || i.phase === "unknown" || i.phase === "held" || i.phase === "waiting" && !open) && <div className="retro-row">
+                    {open && <button type="button" className={buttonQuiet} onClick={() => retry(i)}>{i.phase === "held" ? "Send with my name" : "Send again"}</button>}
                     <button type="button" className={buttonQuiet} onClick={() => discard(i.id)}>Discard</button>
                   </div>}
                 </div>)}
@@ -405,17 +425,17 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
           {state.stage === 3 ? [actions, followUps] : [followUps, actions]}
         </aside>
       </div>
-      {open && (rescued || selected.length > 0) && <div className="retro-dock" data-show={pane === "actions" ? "actions" : undefined}>
+      {(rescued || open && selected.length > 0) && <div className="retro-dock" data-show={pane === "actions" ? "actions" : undefined}>
         {rescued && <section className="retro-panel">
           <h2>That note was removed. Your draft is still here.</h2>
-          <textarea className="tt-input" data-retro-focus={`edit-${draft.cardId}`} aria-label="Recovered note" value={draft.text} maxLength={500}
+          <textarea className="tt-input" data-retro-focus={`edit-${draft.cardId}`} aria-label="Recovered note" value={draft.text} maxLength={500} readOnly={!open}
             onChange={e => edit({ ...draft, text: e.target.value })} />
           <div className="retro-row">
-            <button type="button" className={buttonPrimary} disabled={!draft.text.trim()} onClick={() => { enqueue(draft.columnId, draft.text.trim()); edit(null); }}>Post as new note</button>
+            {open && <button type="button" className={buttonPrimary} disabled={!draft.text.trim()} onClick={() => { enqueue(draft.columnId, draft.text); edit(null); }}>Post as new note</button>}
             <button type="button" className={buttonQuiet} onClick={() => edit(null)}>Discard draft</button>
           </div>
         </section>}
-        {selected.length > 0 && <Grouping selected={selected} state={state} clear={() => setSelected([])} />}
+        {open && selected.length > 0 && <Grouping selected={selected} state={state} clear={() => setSelected([])} />}
       </div>}
     </div>
     {open && question && <ConfirmDialog title={question.title} action={question.label} danger={question.danger}
@@ -628,7 +648,7 @@ function NameStack({ first }: { first: LaneItem["cards"][number] }) {
   // Only this screen has the stack until it is saved, so leaving it saves it.
   // Focus goes on to the first note's grip.
   return <form className="retro-row" data-retro-focus={`move-${first.id}`} onSubmit={e => { e.preventDefault(); save(); }}
-    onBlur={e => { if (live && document.hasFocus() && !e.currentTarget.contains(e.relatedTarget)) save(); }} onKeyDown={e => { if (e.key === "Escape") void nameStack(null); }}>
+    onBlur={e => { if (live && document.hasFocus() && !e.currentTarget.contains(e.relatedTarget)) save(); }} onKeyDown={e => { if (e.key === "Escape" && !sent) void nameStack(null); }}>
     <input ref={field} className="tt-input" aria-label="Name this group" maxLength={80} value={title} readOnly={sent} onChange={e => setTitle(stackTitleRef.current = e.target.value)} />
     <button className={buttonPrimary} disabled={!live || sent}>Save</button>
     <button type="button" className="tt-btn" disabled={sent} onPointerDown={e => e.preventDefault()} onClick={() => void nameStack(null)}>Undo</button>
@@ -777,7 +797,10 @@ function ActionItem({ item, state, report }: { item: Item; state: RetroState; re
         if (e.key === "Enter") save();
         if (e.key === "Escape") assign(undefined);
       }} /></div> : <small>{item.owner ? `Owner: ${item.owner}` : "Unassigned"}</small>}
-    {from.length > 0 && !linking && <small className="retro-from" title={from.join("\n")}>From “{from[0]}”{from.length > 1 && ` and ${from.length - 1} more`}</small>}
+    {!open && from.length > 1 ? <details>
+      <summary>From {from.length} notes</summary>
+      <ul>{from.map((label, i) => <li key={i} dir="auto">{label}</li>)}</ul>
+    </details> : from.length > 0 && !linking && <small className="retro-from" title={from.join("\n")}>From “{from[0]}”{from.length > 1 && ` and ${from.length - 1} more`}</small>}
     {linking && open && <Sources state={state} ids={item.sourceIds} close={unlink} change={sourceId => {
       if (!item.sourceIds.includes(sourceId) && item.sourceIds.length >= MAX_SOURCES) return report(`An action item links to ${MAX_SOURCES} notes at most.`);
       void send("link-action", { actionId, sourceId, linked: !item.sourceIds.includes(sourceId) });

@@ -79,11 +79,13 @@ export function topItems(board: RetroState, count = 3) {
     .map(i => ({ id: i.id, score: i.up - i.down, text: board.groups.find(g => g.id === i.id)?.title ?? i.cards[0].text }));
 }
 
-/** What a refusal means here. The server answers every limit with one sentence. */
 /** The words as the server keeps them, so a note can be told by its text when it comes back. */
 export const clean = (text: string) => [...text].filter(c => c === "\t" || c === "\n" || c >= " " && c !== "\x7f").join("").trim();
 
-export function refusal(action: string, status: number): string | undefined {
+/** What a refusal means here. The server answers every limit with one sentence. */
+export function refusal(action: string, status: number, said = ""): string | undefined {
+  // A full board answers with the same status.
+  if (status === 409 && /ended/.test(said)) return "The retro has ended.";
   if (status === 404) return "That was already removed or moved by someone else.";
   if (status === 403) {
     if (action === "edit-card" || action === "delete-card") return "Only the person who wrote a note can change it.";

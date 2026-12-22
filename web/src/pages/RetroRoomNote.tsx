@@ -3,6 +3,7 @@ import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import { buttonPrimary, buttonQuiet } from "../components/Modal";
 import { TableIcon } from "../components/TableIcon";
 import { TtIcon } from "../components/TtIcon";
+import { useCopy } from "../lib/ui";
 import { MEANINGS, stickerName } from "./RetroRoomArt";
 import { useBoard, useRoom, type Draft, type Vote } from "./RetroRoomBoard";
 import { UNNAMED, type Card, type Destination, type Group, type Stamp } from "./RetroRoomModel";
@@ -91,6 +92,7 @@ const sameProps = (a: NoteProps, b: NoteProps) =>
 export const Note = memo(function Note({ card, order, stamps, mine, vote, draft, busy, selected, selecting, lifted, target }: NoteProps) {
   const board = useBoard();
   const { open, live, lead, stage, revealed, me } = useRoom();
+  const copy = useCopy();
   const cardId = card.id;
   const textId = useId();
   const tallyId = useId();
@@ -152,6 +154,7 @@ export const Note = memo(function Note({ card, order, stamps, mine, vote, draft,
             <button type="button" className={menuItem} onClick={() => { close(); board.link(cardId); }}>Add action</button>
             <button type="button" className={menuItem} onClick={() => { close(); board.select(cardId); }}>{selected ? "Remove from selection" : "Select for grouping"}</button>
             {selected && <button type="button" className={menuItem} onClick={() => { close(); document.getElementById("retro-group-name")?.focus(); }}>Name the group</button>}
+            <button type="button" className={menuItem} onClick={() => { close(); void copy(card.text, "Note copied"); }}>Copy text</button>
             {own !== false && <button type="button" className={menuItem} disabled={busy || !live}
               onClick={() => { close(); board.edit({ cardId, columnId: card.columnId, text: card.text }); }}>{own ? "Edit note" : "Edit if it’s yours"}</button>}
             {(own !== false || lead) && <button type="button" className={menuItem + " tt-menu-item-danger"} disabled={!live} onClick={() => { close(); remove(); }}>{own || lead ? "Delete note" : "Delete if it’s yours"}</button>}
@@ -220,7 +223,7 @@ function Stamps({ stamps }: { stamps: Stamp[] }) {
     void (lead ? board.send("moderate-stamp", { stampId: s.id, remove: true }) : board.send("remove-stamp", { stampId: s.id }));
   return <div className="retro-stuck" onKeyDown={e => { if (e.key === "Escape") choose(undefined); }}
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) choose(undefined); }}>
-    <div className="retro-stamps" data-rows={stamps.length > 6 ? 2 : undefined} ref={area}>
+    <div className="retro-stamps" data-full={stamps.length > 6 || undefined} ref={area}>
       {stamps.map(s => <PlacedSticker key={s.id} stamp={s} area={area} picked={picked === s} disabled={!live}
         choose={() => choose(s.id)} change={change} remove={remove} />)}
     </div>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RetroRoom } from "./RetroRoom";
 import type { Envelope } from "../lib/api";
@@ -243,7 +243,8 @@ it("scrolls the room pane when dragging near its edge", async () => {
     fireEvent.pointerDown(handle, { button: 0, clientX: 50, clientY: 250 });
     fireEvent.pointerMove(window, { clientX: 50, clientY: 390 });
     await waitFor(() => expect(pane.scrollBy).toHaveBeenCalled());
-    expect(vi.mocked(pane.scrollBy).mock.calls[0][1]).toBeGreaterThan(0);
+    // 54px into the 64px edge: 3 + 54 / 4.
+    expect(pane.scrollBy).toHaveBeenCalledWith(0, 16.5);
     // A hand is never still: it keeps scrolling in the frames that also move.
     vi.mocked(pane.scrollBy).mockClear();
     for (let i = 0; i < 6; i++) {
@@ -251,6 +252,9 @@ it("scrolls the room pane when dragging near its edge", async () => {
       await new Promise(requestAnimationFrame);
     }
     expect(vi.mocked(pane.scrollBy).mock.calls.length).toBeGreaterThan(3);
+    // Past the top edge it goes up, no faster than 18.
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 60 });
+    await waitFor(() => expect(pane.scrollBy).toHaveBeenCalledWith(0, -18));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(document.querySelector(".retro-carried")).toBeNull();
   } finally {
@@ -298,6 +302,7 @@ it("shows a move at once and takes it back when the server refuses", async () =>
   const lane = () => screen.getByText("More reviews").closest("section")!.getAttribute("aria-label");
   choose("Move note", "Move to Keep");
   expect(lane()).toBe("Keep");
+  await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
   resolve(Response.json({ error: "no such retrospective item" }, { status: 404 }));
   expect((await screen.findByText("That was already removed or moved by someone else."))).toBeTruthy();
   expect(lane()).toBe("Improve");
@@ -319,8 +324,8 @@ it("names the notes it sent as yours, and lets you try the rest: they may be you
     press("Note options", at);
     return names;
   };
-  expect(items(0)).toEqual(["Add action", "Select for grouping", "Edit note", "Delete note"]);
-  expect(items(1)).toEqual(["Add action", "Select for grouping", "Edit if it’s yours", "Delete if it’s yours"]);
+  expect(items(0)).toEqual(["Add action", "Select for grouping", "Copy text", "Edit note", "Delete note"]);
+  expect(items(1)).toEqual(["Add action", "Select for grouping", "Copy text", "Edit if it’s yours", "Delete if it’s yours"]);
 });
 
 it("keeps your votes marked after a reload", async () => {
@@ -412,15 +417,13 @@ it("says a waiting note was not saved once the retro ends", () => {
   expect(screen.queryByText("Too late")).toBeNull();
 });
 
-it("lets a member remove a sticker the server has rounded", async () => {
+it("lets a member remove a sticker they placed", async () => {
   const fetch = accept();
   const member = { facilitatorId: "other" };
   const { rerender } = render(room({}, member));
   choose("Stickers", "Add Great idea sticker");
   await waitFor(() => expect(fetch).toHaveBeenCalled());
-  const { cardId, kind, x, y, rot } = sent(fetch)[0][1];
-  const round = (n: number) => Math.round(n * 1000) / 1000;
-  rerender(room({ stamps: [{ id: "s9", cardId, kind, x: round(x), y: round(y), rot }] }, member));
+  rerender(room({ stamps: [{ id: "s9", ...sent(fetch)[0][1] }] }, member));
   fireEvent.click(screen.getByRole("button", { name: "Great idea" }));
   press("Remove sticker");
   await waitFor(() => expect(sent(fetch).at(-1)).toEqual(["remove-stamp", { stampId: "s9" }]));
@@ -470,6 +473,10 @@ it("keeps a stack's name when the server refuses the group", async () => {
   await screen.findByText("The board is full: 40 groups.");
   expect(screen.getByLabelText<HTMLInputElement>("Name this group").value).toBe("Teamwork");
   await waitFor(() => expect(name.readOnly).toBe(false));
+  // It had changed lanes by then: Undo sends it back above the note it came from.
+  press("Undo");
+  await waitFor(() => expect(JSON.parse(vi.mocked(globalThis.fetch).mock.calls.at(-1)![1]!.body as string))
+    .toEqual({ cardId: "c1", columnId: "one", groupId: null, beforeId: "c2" }));
 });
 
 it("saves a stack under its suggested name when you leave it", async () => {
@@ -515,4 +522,240 @@ it("keeps a typed stack name when the note under it changes lanes", async () => 
   fireEvent.change(name, { target: { value: "Typed carefully" } });
   rerender(room({ cards: cards.map(c => c.id === "c3" ? { ...c, columnId: "one" } : c) }));
   expect(screen.getByLabelText<HTMLInputElement>("Name this group").value).toBe("Typed carefully");
+});
+
+it("holds a note written in confidence when authors were revealed before it was sent", async () => {
+  const fetch = accept();
+  const { rerender } = render(room({}, {}, { status: "reconnecting" }));
+  write("Said in confidence");
+  rerender(room({ revealed: true }));
+  await screen.findByText("Not sent. Authors are visible now, so it would show your name.");
+  expect(fetch).not.toHaveBeenCalled();
+  press("Send with my name");
+  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Said in confidence" }]]));
+});
+
+it("reorders from the keyboard and from the menu", async () => {
+  const fetch = accept();
+  render(room());
+  fireEvent.keyDown(screen.getAllByRole("button", { name: "Move note" })[1], { altKey: true, key: "ArrowUp" });
+  await waitFor(() => expect(sent(fetch)).toEqual([["move-card", { cardId: "c2", columnId: "one", groupId: null, beforeId: "c1" }]]));
+  expect(screen.getAllByRole("article")[0].textContent).toContain("Fewer meetings");
+  choose("Move note", "Move down");
+  await waitFor(() => expect(sent(fetch)[1]).toEqual(["move-card", { cardId: "c2", columnId: "one", groupId: null }]));
+});
+
+/** Pick up the note at `from` and hold it over `over`. */
+function hold(from: number, over: () => Element, clientY: number) {
+  const restore = dragging(over);
+  fireEvent.pointerDown(screen.getAllByRole("article")[from], { button: 0, pointerType: "mouse", clientX: 50, clientY: 50 });
+  fireEvent.pointerMove(window, { clientX: 400, clientY });
+  return restore;
+}
+
+it("drops a note above the one whose top edge it is over", async () => {
+  const fetch = accept();
+  render(room());
+  const target = screen.getAllByRole("article")[0];
+  target.getBoundingClientRect = () => new DOMRect(300, 100, 200, 100);
+  const restore = hold(1, () => target, 110);
+  try { fireEvent.pointerUp(window, { clientX: 400, clientY: 110 }); } finally { restore(); }
+  await waitFor(() => expect(sent(fetch)).toEqual([["move-card", { cardId: "c2", columnId: "one", groupId: null, beforeId: "c1" }]]));
+  expect(document.querySelector(".retro-carried")).toBeNull();
+});
+
+it("starts an action item from a note dropped on the list", () => {
+  accept();
+  render(room());
+  const restore = hold(0, () => document.querySelector("[data-action-drop]")!, 110);
+  try { fireEvent.pointerUp(window, { clientX: 400, clientY: 110 }); } finally { restore(); }
+  expect(screen.getByRole("list", { name: "Linked notes" }).textContent).toBe("More reviews");
+  expect(document.activeElement).toBe(screen.getByLabelText("Action item"));
+});
+
+it("says so when someone removes the note in your hand", async () => {
+  const { rerender } = render(room());
+  const restore = hold(0, () => document.body, 110);
+  try {
+    expect(document.querySelector(".retro-carried")).toBeTruthy();
+    rerender(room({ cards: [state.cards[1]] }));
+    await screen.findByText("Someone removed what you were holding.");
+    expect(document.querySelector(".retro-carried")).toBeNull();
+  } finally {
+    restore();
+  }
+});
+
+it("moves a whole group", async () => {
+  const fetch = accept();
+  render(room({ groups: [{ id: "g1", title: "Pace", columnId: "one" }], cards: state.cards.map(c => ({ ...c, groupId: "g1" })) }));
+  choose("Group options", "Move to Keep");
+  await waitFor(() => expect(sent(fetch)).toEqual([["move-group", { groupId: "g1", columnId: "two" }]]));
+});
+
+it("puts a stacked note back on Undo without telling anyone", async () => {
+  const fetch = accept();
+  await stackAcross();
+  press("Undo");
+  expect(screen.queryByLabelText("Name this group")).toBeNull();
+  expect(screen.getByText("More reviews").closest("section")!.getAttribute("aria-label")).toBe("Improve");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("moderates notes and stickers as facilitator", async () => {
+  const fetch = accept();
+  render(room({ stamps: [stamp] }));
+  fireEvent.click(screen.getByRole("button", { name: "Great idea" }));
+  press("Remove sticker");
+  await waitFor(() => expect(sent(fetch)).toEqual([["moderate-stamp", { stampId: "s1", remove: true }]]));
+  choose("Note options", "Delete note");
+  press("Delete note");
+  await waitFor(() => expect(sent(fetch)[1]).toEqual(["moderate-card", { cardId: "c1" }]));
+});
+
+it("slides notes that someone else reorders, and only places them under reduced motion", () => {
+  // Rows 100px apart, in document order.
+  const top = (el: Element) => [...document.querySelectorAll("[data-card]")].indexOf(el) * 100;
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) { return top(this); });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return new DOMRect(0, top(this), 200, 80); });
+  const animate = vi.fn<(frames: Keyframe[]) => object>(() => ({ finished: new Promise(() => {}), cancel() {} }));
+  HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate;
+  const swapped = { cards: state.cards.toReversed() };
+  try {
+    const { rerender, unmount } = render(room());
+    rerender(room(swapped));
+    const starts = JSON.stringify(animate.mock.calls.map(([frames]) => frames[0]));
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(starts).toContain("-100px");
+    expect(starts).toContain("100px");
+    unmount();
+    animate.mockClear();
+    vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: media.includes("reduce"), addEventListener() {}, removeEventListener() {} }));
+    render(room()).rerender(room(swapped));
+    expect(animate).not.toHaveBeenCalled();
+  } finally {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+  }
+});
+
+/** A server that answers when told to. */
+function slow() {
+  const answers: ((r: Response) => void)[] = [];
+  const fetch = vi.fn((_url: string, _init: { body: string }) => new Promise<Response>(done => { answers.push(done); }));
+  vi.stubGlobal("fetch", fetch);
+  return { fetch, answer: (i: number, r = Response.json({})) => answers[i](r) };
+}
+
+it("does not pretend to undo a stack that is being saved", async () => {
+  const { fetch } = slow();
+  const { name } = await stackAcross();
+  fireEvent.submit(name.closest("form")!);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  fireEvent.keyDown(name, { key: "Escape" });
+  expect(screen.getByLabelText("Name this group")).toBeTruthy();
+});
+
+it("sends moves in the order they were made", async () => {
+  const { fetch, answer } = slow();
+  render(room({ cards: [...state.cards, { ...card, id: "c4", text: "Shorter standups" }] }));
+  const grip = () => screen.getByText("More reviews").closest("article")!.querySelector("[aria-label='Move note']")!;
+  fireEvent.keyDown(grip(), { altKey: true, key: "ArrowDown" });
+  fireEvent.keyDown(grip(), { altKey: true, key: "ArrowDown" });
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  answer(0);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(sent(fetch as unknown as ReturnType<typeof accept>).map(([, body]) => body.beforeId)).toEqual(["c4", undefined]);
+});
+
+it("says the retro ended, not that the board is full", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "this session has ended" }, { status: 409 })));
+  render(room());
+  write("Just too late");
+  await screen.findByText("The retro has ended.");
+  expect(screen.getByText("Not saved")).toBeTruthy();
+});
+
+it("gives up waiting for a save that never answers, and lets the next note go", async () => {
+  vi.useFakeTimers();
+  try {
+    const { fetch } = slow();
+    render(room());
+    write("First");
+    write("Second");
+    await act(() => vi.advanceTimersByTimeAsync(19_000));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(screen.getByText("Send again")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("lets go of a claimed note once its save succeeds", async () => {
+  const { fetch, answer } = slow();
+  const { rerender } = render(room());
+  write("Seen early");
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  const cards = [...state.cards, { ...card, id: "c7", text: "Seen early" }];
+  rerender(room({ cards }));
+  await act(async () => answer(0));
+  rerender(room({ cards: state.cards }));
+  expect(screen.queryByText("Seen early")).toBeNull();
+});
+
+it("ends a drag with the retro, and ignores another finger", async () => {
+  const fetch = accept();
+  const { rerender } = render(room());
+  const target = screen.getAllByRole("article")[0];
+  target.getBoundingClientRect = () => new DOMRect(300, 100, 200, 100);
+  const restore = hold(1, () => target, 110);
+  try {
+    fireEvent(window, Object.assign(new MouseEvent("pointerup"), { pointerId: 99 }));
+    expect(document.querySelector(".retro-carried")).toBeTruthy();
+    rerender(room({}, { endedAt: "now" }));
+    expect(document.querySelector(".retro-carried")).toBeNull();
+    fireEvent.pointerUp(window, { clientX: 400, clientY: 110 });
+  } finally {
+    restore();
+  }
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("moves a note dropped on another lane's tab", async () => {
+  const fetch = accept();
+  render(room());
+  const tab = document.querySelector(".retro-tab-lane[data-pane='two']")!;
+  const restore = hold(0, () => tab, 20);
+  try { fireEvent.pointerUp(window, { clientX: 400, clientY: 20 }); } finally { restore(); }
+  await waitFor(() => expect(sent(fetch)).toEqual([["move-card", { cardId: "c1", columnId: "two", groupId: null }]]));
+});
+
+it("does not open the menu when a drag is dropped with Escape over the grip", async () => {
+  render(room());
+  const grip = screen.getAllByRole("button", { name: "Move note" })[0];
+  const restore = hold(0, () => grip, 60);
+  try {
+    fireEvent.keyDown(window, { key: "Escape" });
+    // The button is still held for a while.
+    await act(() => new Promise(done => setTimeout(done, 20)));
+    fireEvent.pointerUp(window);
+    fireEvent.click(grip);
+  } finally {
+    restore();
+  }
+  expect(screen.queryByRole("menuitem", { name: "Move down" })).toBeNull();
+});
+
+it("keeps a rescued draft and the linked notes readable after the end", () => {
+  const actionItems = [{ id: "a9", text: "Pair more", owner: "", done: false, sourceIds: ["c1", "c2"] }];
+  const { rerender } = render(room());
+  choose("Note options", "Edit if it’s yours");
+  fireEvent.change(screen.getByLabelText("Edit note"), { target: { value: "Precious words" } });
+  rerender(room({ cards: [] }));
+  rerender(room({ cards: [] }, { endedAt: "now" }));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Recovered note").value).toBe("Precious words");
+  expect(screen.queryByText("Post as new note")).toBeNull();
+  rerender(room({ actionItems }, { endedAt: "now" }));
+  expect(screen.getByText("From 2 notes").closest("details")!.textContent).toContain("Fewer meetings");
 });
