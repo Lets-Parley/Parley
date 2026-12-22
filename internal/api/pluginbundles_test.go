@@ -36,7 +36,7 @@ func TestAStoredBundleIsServedOverTheDirectory(t *testing.T) {
 		"plugin.wasm": []byte("\x00asm"),
 		"ui.js":       []byte("//from-table"),
 		"slots.json":  []byte(`["room"]`),
-	}, []byte(fmt.Sprintf(`{"name":%q,"version":"1.0.0"}`, name)), priv)
+	}, []byte(fmt.Sprintf(`{"name":%q,"version":"1.0.0","kinds":[{"kind":"retro","display":"Team Retro"}]}`, name)), priv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,9 +64,42 @@ func TestAStoredBundleIsServedOverTheDirectory(t *testing.T) {
 	defer presp.Body.Close()
 	var got bytes.Buffer
 	got.ReadFrom(presp.Body)
+	if !strings.Contains(got.String(), `"display":"Team Retro"`) {
+		t.Fatalf("missing signed ceremony name: %s", got.String())
+	}
 	if want := fmt.Sprintf(`"name":%q`, name); !strings.Contains(got.String(), want) || !strings.Contains(got.String(), `"slots":["room"]`) {
 		t.Fatalf("panels: want %s with the stored slots [\"room\"], got %s", want, got.String())
 	}
+}
+
+func TestMultiKindPanelUsesThePluginSlug(t *testing.T) {
+	f := digestServer(t)
+	name := newPluginName(t)
+	data, err := bundle.Pack(map[string][]byte{
+		"plugin.wasm": []byte("\x00asm"),
+		"ui.js":       []byte("//multi"),
+	}, []byte(fmt.Sprintf(`{"name":%q,"version":"1.0.0","kinds":[{"kind":"notes","display":"Notes"},{"kind":"poll","display":"Poll"}]}`, name)), f.priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.bundle.Insert(t.Context(), data, nil); err != nil {
+		t.Fatal(err)
+	}
+	installPlugin(t, f.pool, name, true)
+	a := &app{pool: f.pool, bundles: f.bundle}
+	panels, err := a.pluginPanels(t.Context(), defaultOrgID(t, f.pool), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range panels {
+		if p.Name == name {
+			if p.Display != "" {
+				t.Fatalf("ambiguous ceremony label %q", p.Display)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing panel for %s", name)
 }
 
 func TestPinnedUIKeepsItsSigner(t *testing.T) {
@@ -77,7 +110,7 @@ func TestPinnedUIKeepsItsSigner(t *testing.T) {
 		"plugin.wasm": []byte("\x00asm"),
 		"ui.js":       []byte("//original-ui"),
 		"slots.json":  []byte(`["toolbar"]`),
-	}, []byte(fmt.Sprintf(`{"manifest":1,"kind":"plugin","name":%q,"version":"1.0.0","capabilities":[]}`, name)), nil)
+	}, []byte(fmt.Sprintf(`{"manifest":1,"kind":"plugin","name":%q,"version":"1.0.0","capabilities":[],"kinds":[{"kind":%q,"display":"Unsigned"}]}`, name, name)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +131,7 @@ func TestPinnedUIKeepsItsSigner(t *testing.T) {
 		if p.Name != name {
 			continue
 		}
-		if p.Bundle != b.Digest+"/" || !containsSlot(p.Slots, "toolbar") {
+		if p.Display != "" || p.Bundle != b.Digest+"/" || !containsSlot(p.Slots, "toolbar") {
 			t.Fatalf("wrong panel %+v", p)
 		}
 		url := "/plugin-ui/" + name + "/1.0.0?bundle="

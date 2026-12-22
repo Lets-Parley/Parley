@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -66,9 +68,9 @@ func Describe(g Grant) DescribedGrant {
 		}
 	case CapabilitySecrets:
 		if g.Scope == "" {
-			out.Permits = "Can store and read back every secret on this server — API tokens, passwords — encrypted on this server. Combined with any outbound access below, it can send them."
+			out.Permits = "Can store and read back every secret on this server — API tokens, passwords — encrypted on this server. Combined with outbound access, it can send them."
 		} else {
-			out.Permits = fmt.Sprintf("Can store and read back the secret %q, encrypted on this server. Combined with any outbound access below, it can send it.", g.Scope)
+			out.Permits = fmt.Sprintf("Can store and read back the secret %q, encrypted on this server. Combined with outbound access, it can send it.", g.Scope)
 		}
 	case CapabilityLog:
 		out.Permits = "Can write lines into this server's log, where they sit alongside Parley's own."
@@ -110,12 +112,18 @@ func Describe(g Grant) DescribedGrant {
 	return out
 }
 
-// DescribeAll describes a grant set in the order it was given.
+// DescribeAll groups room activity, credentials and outbound transfers,
+// then local storage and background tasks. Scope order stays stable.
 func DescribeAll(grants []Grant) []DescribedGrant {
 	out := make([]DescribedGrant, 0, len(grants))
 	for _, g := range grants {
 		out = append(out, Describe(g))
 	}
+	order := []string{CapabilitySessionRead, CapabilitySessionHistory, CapabilitySessionAct, CapabilitySessionPatch,
+		CapabilitySecrets, CapabilityFetch, CapabilityKV, CapabilityLog, CapabilityEvents, CapabilityEmit, CapabilityJobs}
+	sort.SliceStable(out, func(i, j int) bool {
+		return slices.Index(order, out[i].Capability) < slices.Index(order, out[j].Capability)
+	})
 	return out
 }
 
