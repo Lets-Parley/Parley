@@ -1,6 +1,8 @@
 package session
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -8,14 +10,16 @@ import (
 // CSVFunc renders a session's export rows from its WIRE envelope — never from
 // raw storage — so anything redacted from the envelope is structurally absent
 // from the export too.
-type CSVFunc func(env Envelope) ([][]string, error)
+type CSVFunc func(ctx context.Context, env Envelope) ([][]string, error)
 
-func (r *Registry) CSVRows(env Envelope) ([][]string, error) {
+var ErrNoCSV = errors.New("no export for session kind")
+
+func (r *Registry) CSVRows(ctx context.Context, env Envelope) ([][]string, error) {
 	k, ok := r.read()[env.Kind]
 	if !ok || k.CSV == nil {
-		return nil, fmt.Errorf("no export for session kind %q", env.Kind)
+		return nil, fmt.Errorf("%w %q", ErrNoCSV, env.Kind)
 	}
-	return k.CSV(env)
+	return k.CSV(ctx, env)
 }
 
 // SanitizeCell neutralizes spreadsheet formula injection: a cell starting with

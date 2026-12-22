@@ -69,6 +69,13 @@
       "output": "unknown"
     },
     {
+      "export": "export_csv",
+      "optional": true,
+      "typeName": "ExportCSV",
+      "input": "{ kind: string; state: unknown }",
+      "output": "string[][]"
+    },
+    {
       "export": "on_event",
       "typeName": "OnEvent",
       "input": "{ topic: string; payload?: unknown }",

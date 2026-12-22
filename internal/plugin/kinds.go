@@ -365,7 +365,9 @@ func (h *Host) PluginKind(st State, def KindDef) session.Kind {
 			return h.kindState(ctx, in.ID, def.Kind, sess)
 		},
 		// The envelope State is already the guest's client-safe projection.
-		CSV:     exportCSV,
+		CSV: func(ctx context.Context, env session.Envelope) ([][]string, error) {
+			return h.exportCSV(ctx, installID, env)
+		},
 		Actions: map[string]session.Action{},
 	}
 	for _, a := range def.Actions {

@@ -623,6 +623,15 @@ mutate "the closed set of verbs an action may answer" \
     'TestAManifestDeclaringAKindTheHostWillNotHonorIsRefusedAtInstall' \
     kinds.go 'if !actionVerbs[a.Verb] {' 'if false {'
 
+mutate "CSV hook has no host access" 'TestGuestCSVNoHostAccess' hostfn.go 'if info.exporting {' 'if false {'
+mutate "CSV ordinary projection" 'TestGuestCSV$' csv.go 'state = projected.Public' 'state = projected.Member'
+mutate "CSV formula sanitization" 'TestGuestCSV$' csv.go 'session.SanitizeCell(s)' 's'
+mutate "CSV output bytes" 'TestGuestCSVLimits' csv.go 'len(out) > 1<<20' 'false'
+mutate "CSV row limit" 'TestGuestCSVLimits' csv.go 'len(rows) > 4096' 'false'
+mutate "CSV column limit" 'TestGuestCSVLimits' csv.go 'len(rows[0]) > 64' 'false'
+mutate "CSV cell limit" 'TestGuestCSVLimits' csv.go 'len(s) > 16384' 'false'
+mutate "CSV rectangular output" 'TestGuestCSVLimits' csv.go 'len(row) != len(rows[0])' 'false'
+
 # The .parley bundle's refusals. Each is the whole of the check it names:
 # nothing downstream re-validates a bundle Verify returned.
 target internal/plugin/bundle

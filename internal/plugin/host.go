@@ -533,7 +533,10 @@ func (h *Host) call(ctx context.Context, installID, fn string, input []byte, mod
 	started := h.clock()
 	out, err := h.invoke(ctx, entry.compiled, fn, input, info)
 	elapsed := h.clock().Sub(started)
-	// An action is the one export a room participant calls at will.
+	if errors.Is(err, errNoGuestCSV) {
+		return nil, err
+	}
+
 	action := fn == ExportSessionAction
 	if err == nil && action {
 		// A refusal is the guest working, so it reaches record as a success;
@@ -547,7 +550,7 @@ func (h *Host) call(ctx context.Context, installID, fn string, input []byte, mod
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
 		free = true
 	}
-	h.record(ctx, installID, state.Install.Name, err, action, free)
+	h.record(ctx, installID, state.Install.Name, err, action || fn == ExportCSV, free)
 	return out, err
 }
 
@@ -557,6 +560,7 @@ func (h *Host) call(ctx context.Context, installID, fn string, input []byte, mod
 func (h *Host) invoke(ctx context.Context, compiled *extism.CompiledPlugin, fn string, input []byte, info *callInfo) (out []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, h.cfg.CallTimeout)
 	defer cancel()
+	info.exporting = fn == ExportCSV
 	ctx = context.WithValue(ctx, callKey{}, info)
 
 	defer func() {
@@ -575,6 +579,9 @@ func (h *Host) invoke(ctx context.Context, compiled *extism.CompiledPlugin, fn s
 	}
 	defer func() { _ = instance.CloseWithContext(context.WithoutCancel(ctx)) }()
 
+	if info.exporting && !instance.FunctionExists(fn) {
+		return nil, errNoGuestCSV
+	}
 	_, output, err := instance.CallWithContext(ctx, fn, input)
 	if err != nil {
 		// A guest that ran to its end and reported an error left that error
