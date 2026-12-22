@@ -334,3 +334,34 @@ export const RailChipLongName390Box: Story = {
   },
 };
 export const RailChipLongName390BoxDark: Story = { ...RailChipLongName390Box, globals: { viewport: { value: "phone", isRotated: false }, theme: "dark" } };
+
+export const PluginRoom: Story = {
+  ...Phone,
+  args: {
+    room: true,
+    status: "live",
+    actions: <>
+      <section data-plugin-slot="toolbar" className="w-12 shrink-0">A</section>
+      <section data-plugin-slot="toolbar" className="w-12 shrink-0">B</section>
+      <div data-room-tools="" className="flex items-center gap-1">
+        <button className="tt-btn tt-room-invite" aria-label="Invite">+<span>Invite</span></button>
+        <button className="tt-btn tt-btn-icon" aria-label="Room options">…</button>
+      </div>
+    </>,
+    children: <>
+      <div className="tt-throw-strip">People</div>
+      <section data-plugin-slot="room" aria-label="Coffee room">
+        <button className="mt-auto">Vote</button>
+      </section>
+    </>,
+  },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title.clientHeight).toBeLessThanOrEqual(28);
+    await expect(title.clientWidth).toBeGreaterThanOrEqual(70);
+    const tabs = page.getByRole("navigation", { name: "Main" }).getBoundingClientRect();
+    const vote = page.getByRole("button", { name: "Vote" }).getBoundingClientRect();
+    await expect(vote.bottom).toBeCloseTo(tabs.top, 0);
+  },
+};

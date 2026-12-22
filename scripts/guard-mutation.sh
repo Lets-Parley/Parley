@@ -764,6 +764,10 @@ mutate "the screen on a design token's value" \
     'TestTheFrameBootstrapScreensATokenValueAndNotOnlyItsName' \
     pluginframe_bootstrap.js 'if (COLOR.test(value)) { root.style.setProperty("--color-" + key, value); }' 'root.style.setProperty("--color-" + key, value);'
 
+mutate "the public frame request limit before store lookup" \
+    'TestPluginFrameRateLimit' \
+    pluginframe.go 'if counts[key] >= 120 {' 'if false {'
+
 mutate "the public frame bundle path screen before store lookup" \
     'TestThePluginFrameRejectsInvalidBundleNamesBeforeTheStore' \
     pluginframe.go 'if _, err := plugin.LooseBundleStem(name, version); err != nil {' 'if _, err := plugin.LooseBundleStem(name, version); err != nil && false {'

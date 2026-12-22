@@ -41,6 +41,9 @@ export const SNAPPY_IMPACT_SQUASH = 0.4;
 /** Whatever is struck flinches twice the emote throws' squash (`squashFor`) for the same closing speed. */
 export const SNAPPY_FLINCH = 2;
 
+/** The kudos desk's friction on a note slid across it, px/s². */
+export const KUDOS_FRICTION = 2400;
+
 export const GRAVITY = WORLD_G * CLOSED_FORM_PX_PER_M;
 export const VOTE_BARS_GRAVITY = WORLD_G * VOTE_BARS_PX_PER_M;
 export const CONFETTI_GRAVITY = WORLD_G * CONFETTI_PX_PER_M;

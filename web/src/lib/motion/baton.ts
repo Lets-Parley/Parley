@@ -3,7 +3,7 @@
  * curve is simulated to rest here and played back with `easing: "linear"`, so
  * a frame list is the whole motion and can be checked arithmetically.
  */
-import { sampleSpring } from "./spring";
+import { eulerStep, sampleSpring } from "./spring";
 import { flinchFor } from "./impact";
 import { SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, TABLE_RESTITUTION, VOTE_BARS_GRAVITY } from "./world";
 import { GRAVITY, deformAlong, projectileAt, solveThrow, stretchAlong, type Vec } from "./physics";
@@ -70,6 +70,8 @@ export function springKick(stiffness = 420, damping = 16): number[] {
  * quadratic ease-out, which is this bezier.
  */
 export const FRICTION_EASE = "cubic-bezier(.3333,.6667,.6667,1)";
+/** A push from rest under constant acceleration: position on t², the quadratic ease-in. */
+export const PUSH_EASE = "cubic-bezier(.3333,0,.6667,.3333)";
 export function slideMs(d: number, mu: number): number {
   return d > 0 ? Math.sqrt((2 * d) / mu) * 1000 : 0;
 }
@@ -100,8 +102,7 @@ export function fallFrames(h: number, g = VOTE_BARS_GRAVITY, e = TABLE_RESTITUTI
   let v = 0;
   for (let i = 0; i < 240; i++) {
     ys.push(y);
-    v += g * DT;
-    y += v * DT;
+    [y, v] = eulerStep(y, v, g, DT);
     if (y >= 0) {
       y = 0;
       v = -v * e;
@@ -112,23 +113,19 @@ export function fallFrames(h: number, g = VOTE_BARS_GRAVITY, e = TABLE_RESTITUTI
   return ys;
 }
 
+/** The vote bars' rise: stiffness 260 /s², damping 26 /s. */
+export const RISE_SPRING = { stiffness: 260, damping: 26 };
+/** No bar rises faster than this, px/s, so tall bars arrive after short ones. */
+export const RISE_MAX_SPEED = 520;
+
 /**
  * A bar rising toward `h` on a spring with a speed limit, so tall bars arrive
  * after short ones. Returns the scale per frame, ending at exactly 1.
  */
 export function riseFrames(h: number): number[] {
   if (!(h > 0)) return [1];
-  let x = 0;
-  let v = 0;
-  const out = [0];
-  for (let i = 0; i < 180; i++) {
-    v = Math.min(520, v + (260 * (h - x) - 26 * v) * DT);
-    x += v * DT;
-    out.push(x / h);
-    if (Math.abs(h - x) < 0.3 && Math.abs(v) < 4) break;
-  }
-  out.push(1);
-  return out;
+  const d = sampleSpring({ ...RISE_SPRING, from: -h, velocity: 0, dt: DT, substeps: 1, eps: { x: 0.3, v: 4 }, cap: 180, keepSettled: true, maxVelocity: RISE_MAX_SPEED });
+  return d.map((x) => 1 + x / h);
 }
 
 export const FRAME_MS = DT * 1000;

@@ -5,7 +5,7 @@ description: "From an empty directory to an installed plugin: scaffold, implemen
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/settings.js", "web/src/lib/pluginBridge.ts", "sdk/plugin-sdk/extism.mk", "plugins/hello/", "plugins/settings-demo/", "plugins/lean-coffee/", "internal/api/catalog.go"]} />
+<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/settings.js", "web/src/lib/pluginBridge.ts", "sdk/plugin-sdk/extism.mk", "plugins/hello/", "plugins/settings-demo/", "plugins/lean-coffee/", "internal/api/catalog.go", "internal/api/pluginpanels.go"]} />
 
 This runbook takes a plugin from an empty directory to an install running in
 an org. Every command is the `parley-plugin` CLI from `sdk/plugin-sdk`; run it
@@ -27,11 +27,17 @@ admin of the **default** org, which is who may upload to the plugin catalog.
 node sdk/plugin-sdk/src/cli.js scaffold ./my-plugin
 ```
 
-This writes `manifest.json`, a JavaScript guest (`guest.js`, `guest.d.ts`) and
+This writes `manifest.json`, `slots.json`, a JavaScript guest (`guest.js`, `guest.d.ts`) and
 `ui.js`. The manifest names the plugin, its `major.minor.patch` version, the
 capabilities it asks for, and the session kinds it provides. Ask for nothing
 you do not use: every capability is shown to the admin who installs it, in
 words that come from the server, before anything runs.
+
+The scaffold sets `slots.json` to `["room"]` so the ceremony fills its own room.
+Without this file, the host defaults to a side panel in every room in the
+organization. That panel receives no session state in other plugins’ rooms
+or built-in rooms. If your plugin provides a session kind and omits the file,
+`pack` warns and still writes the bundle.
 
 ## 2. Implement
 
