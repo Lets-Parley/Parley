@@ -79,6 +79,14 @@ jq -e --arg name "$plugin" --arg signing "$signing" --arg key "$key" '
 
 "${download[@]}" >&2
 (cd "$tmp/assets" && sha256sum --strict -c "$tmp/checksums") >&2
+if [[ -n ${EXPECTED_SBOM_SHA256:-} || -n ${EXPECTED_FIPS_SBOM_SHA256:-} ]]; then
+  for suffix in '' '-fips'; do
+    expected=${EXPECTED_SBOM_SHA256:-}
+    if [[ -n "$suffix" ]]; then expected=${EXPECTED_FIPS_SBOM_SHA256:-}; fi
+    hash=$(cd "$tmp/assets" && sha256sum "parley-$tag$suffix"{,-source}.{spdx,cdx}.json | sha256sum)
+    [[ "${hash%% *}" == "$expected" ]] || fail "parley-$tag$suffix SBOM differs from the producing job"
+  done
+fi
 if [[ -n ${EXPECTED_PLUGIN:-} || -n ${EXPECTED_PLUGIN_SHA256:-} ]]; then
   archive_hash=$(sha256sum "$tmp/assets/$plugin")
   [[ "$plugin" == "${EXPECTED_PLUGIN:-}" && "${archive_hash%% *}" == "${EXPECTED_PLUGIN_SHA256:-}" ]] ||
