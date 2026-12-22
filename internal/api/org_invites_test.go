@@ -5,7 +5,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lets-parley/parley/internal/store"
 )
@@ -491,10 +494,9 @@ func TestRedeemLosesToAMemberRevoke(t *testing.T) {
 	}
 }
 
-// An admin who is being revoked cannot leave behind a link they made, to come
-// back by on a second account: whichever of the two writes gets in first, no
-// link of theirs works once both are done.
-func TestRevokedAdminLeavesNoOrgInviteBehind(t *testing.T) {
+// Making a link and revoking its maker take turns: whichever starts first, the
+// org has no link once both are done.
+func TestCreateInviteAndMemberRevokeTakeTurns(t *testing.T) {
 	for _, tc := range []struct {
 		name                 string
 		existing, mintsFirst bool
@@ -544,10 +546,129 @@ func TestRevokedAdminLeavesNoOrgInviteBehind(t *testing.T) {
 				t.Errorf("revoke = %d, want 204", status)
 			}
 			if status := <-made; status != want {
-				t.Errorf("link by the admin being revoked = %d, want %d", status, want)
+				t.Errorf("create = %d, want %d", status, want)
 			}
 			if n := e.count(t, "select count(*) from org_invites where org_id = $1", e.orgID); n != 0 {
-				t.Errorf("%d links outlived the revoke, want none", n)
+				t.Errorf("%d links once both are done, want none", n)
+			}
+		})
+	}
+}
+
+// CreateInvite reads the actor's role under lock, in the same transaction as
+// the write, so a demotion that commits after the middleware's check counts.
+func TestCreateInviteReadsTheRoleUnderLock(t *testing.T) {
+	e := newEnrollEnv(t, true)
+	x, xID := e.person(t, "Xavier")
+	if _, err := e.pool.Exec(context.Background(), "insert into org_members (org_id, user_id, role) values ($1, $2, 'admin')", e.orgID, xID); err != nil {
+		t.Fatal(err)
+	}
+	commit := e.hold(t, "update org_members set role = 'member' where org_id = $1 and user_id = $2", e.orgID, xID)
+	made := make(chan int, 1)
+	go func() {
+		status, _ := requestStatus(e.fed, "POST", "/api/orgs/"+e.org+"/admin/invites/link", "{}", x)
+		made <- status
+	}()
+	waitForLockWaiters(t, e.pool, 1)
+	commit()
+	if status := <-made; status != http.StatusForbidden {
+		t.Errorf("create = %d, want 403", status)
+	}
+	if n := e.count(t, "select count(*) from org_invites where org_id = $1", e.orgID); n != 0 {
+		t.Errorf("%d links, want none", n)
+	}
+}
+
+// Creates and redeems queue on the org row with a member revoke, so a steady
+// stream of either does not hold the revoke up.
+func TestMemberRevokeGetsItsTurn(t *testing.T) {
+	for _, name := range []string{"creates", "redeems"} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnrollEnv(t, true)
+			hash := mustHash(t, e.orgInvite(t))
+			_, xID := e.person(t, "Xavier")
+			if _, err := e.pool.Exec(context.Background(), "insert into org_members (org_id, user_id, role) values ($1, $2, 'member')", e.orgID, xID); err != nil {
+				t.Fatal(err)
+			}
+			work := func() {
+				_, _, _ = (&store.Orgs{Pool: e.pool}).RedeemInvite(context.Background(), hash, xID, enrollCapLimit, enrollCapWindow)
+			}
+			if name == "creates" {
+				work = func() { requestStatus(e.fed, "POST", "/api/orgs/"+e.org+"/admin/invites/link", "{}", e.admin) }
+			}
+			var stop atomic.Bool
+			var ran atomic.Int64
+			var wg sync.WaitGroup
+			for range 8 {
+				wg.Go(func() {
+					for !stop.Load() {
+						work()
+						ran.Add(1)
+					}
+				})
+			}
+			defer wg.Wait()
+			defer stop.Store(true)
+			for ran.Load() < 40 {
+				time.Sleep(time.Millisecond)
+			}
+			revoked := make(chan int, 1)
+			go func() {
+				status, _ := requestStatus(e.fed, "DELETE", "/api/orgs/"+e.org+"/admin/members/"+xID, "", e.admin)
+				revoked <- status
+			}()
+			select {
+			case status := <-revoked:
+				if status != http.StatusNoContent {
+					t.Fatalf("revoke = %d, want 204", status)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("the revoke was still waiting after 5s")
+				stop.Store(true)
+				<-revoked
+			}
+		})
+	}
+}
+
+// Someone enrolled by another invite since the first read is already a member,
+// not refused, and the hourly cap is not charged for them.
+func TestEnrollLosingToAnotherEnrollIsAlreadyAMember(t *testing.T) {
+	for _, via := range []string{"space", "org"} {
+		t.Run(via, func(t *testing.T) {
+			ctx := context.Background()
+			e := newEnrollEnv(t, true)
+			token := e.orgInvite(t)
+			_, adaID := e.person(t, "Ada")
+			commit := e.hold(t, "insert into org_members (org_id, user_id, role) values ($1, $2, 'member')", e.orgID, adaID)
+			var done chan redeemResult
+			if via == "org" {
+				done = e.redeemAsync(t, token, adaID)
+			} else {
+				spaces := &store.Spaces{Pool: e.pool}
+				target, err := spaces.EnrollTargetBySlugs(ctx, e.org, e.slug)
+				if err != nil {
+					t.Fatal(err)
+				}
+				done = make(chan redeemResult, 1)
+				go func() {
+					out, err := spaces.Enroll(ctx, store.EnrollInput{
+						Target: target, UserID: adaID, CodeEnrolls: true, OrgEnrolls: true,
+						CapLimit: enrollCapLimit, CapWindow: enrollCapWindow,
+					})
+					done <- redeemResult{out, err}
+				}()
+			}
+			waitForLockWaiters(t, e.pool, 1)
+			commit()
+			if r := <-done; r.err != nil || r.out != store.EnrollAlreadyMember {
+				t.Fatalf("enroll = %v (%v), want already a member", r.out, r.err)
+			}
+			if got, want := e.seated(t, adaID), via == "space"; got != want {
+				t.Errorf("seated = %v, want %v", got, want)
+			}
+			if n := e.count(t, "select coalesce(sum(attempts), 0) from passcode_attempts where client_digest = $1", store.EnrollCapDigest(e.orgID)); n != 0 {
+				t.Errorf("cap charged %d, want 0", n)
 			}
 		})
 	}

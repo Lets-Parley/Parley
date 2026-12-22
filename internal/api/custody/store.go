@@ -931,14 +931,15 @@ func (s *Store) Invite(ctx context.Context, orgID string) (*InviteLink, error) {
 
 // CreateInvite makes the org's invite link, replacing any there was, and
 // returns its token: the only time it is readable. Locks the org, then the
-// invite (see the lock-order comment on store.Spaces.SetPasscodeAsOwner).
+// invite (see the lock-order comment on store.Spaces.SetPasscodeAsOwner). The
+// org lock is not a share: new sharers would overtake a waiting dropInvite.
 func (s *Store) CreateInvite(ctx context.Context, scope Scope) (string, time.Time, error) {
 	plain, hash := s.NewInviteToken()
 	var createdAt time.Time
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var enrolls bool
 		if err := tx.QueryRow(ctx,
-			"select (claim_value is null and slug <> 'default') or invites_enroll from orgs where id = $1 for share",
+			"select (claim_value is null and slug <> 'default') or invites_enroll from orgs where id = $1 for no key update",
 			scope.OrgID).Scan(&enrolls); err != nil {
 			return fmt.Errorf("reading invite settings: %w", err)
 		}
@@ -954,9 +955,7 @@ func (s *Store) CreateInvite(ctx context.Context, scope Scope) (string, time.Tim
 			returning xmax <> 0, created_at`, scope.OrgID, hash, scope.ActorID).Scan(&rotated, &createdAt); err != nil {
 			return fmt.Errorf("creating the org invite: %w", err)
 		}
-		// The middleware read the actor's role before this transaction. Read it
-		// again under lock, or an admin being revoked could leave a link behind
-		// and come back by it on another account.
+		// Reads the actor's role under lock, in the same transaction as the write.
 		err := tx.QueryRow(ctx, `
 			select 1 from org_members
 			where org_id = $1 and user_id = $2 and role = 'admin' and revoked_at is null
@@ -991,9 +990,8 @@ func (s *Store) RevokeInvite(ctx context.Context, scope Scope) error {
 }
 
 // dropInvite locks the org, deletes its invite and reports whether there was one.
-// The org lock conflicts with the share CreateInvite holds: without it a link
-// being made has no row here to delete or wait on, and would outlive the revoke
-// of the admin making it.
+// The org lock is the one CreateInvite takes: a link still being made has no
+// row here to delete or wait on.
 func dropInvite(ctx context.Context, tx pgx.Tx, scope Scope) (bool, error) {
 	if _, err := tx.Exec(ctx, "select 1 from orgs where id = $1 for no key update", scope.OrgID); err != nil {
 		return false, fmt.Errorf("locking the org: %w", err)

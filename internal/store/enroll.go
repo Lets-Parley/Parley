@@ -157,6 +157,9 @@ func (s *Spaces) Enroll(ctx context.Context, in EnrollInput) (EnrollOutcome, err
 		if err := seat(ctx, tx, t, in.UserID); err != nil {
 			return err
 		}
+		if out == EnrollAlreadyMember {
+			return nil
+		}
 		if _, err := tx.Exec(ctx, `
 			insert into org_audit_log (org_id, org_slug, space_id, space_slug, actor_id, action, detail)
 			values ($1, $2, $3, $4, $5, 'member.enroll', $6)`,
@@ -192,8 +195,9 @@ func lockOrgMember(ctx context.Context, tx pgx.Tx, orgID, userID string) (member
 }
 
 // enrollOrgMember charges the org's hourly cap and inserts the membership, for
-// a space invite and an org invite alike. Any outcome but EnrollJoined comes
-// with errRollback, so only an enrollment that commits is ever charged.
+// a space invite and an org invite alike. Someone enrolled by another invite in
+// the meantime is EnrollAlreadyMember, with the charge given back. A refusal
+// comes with errRollback, so only an enrollment that commits is ever charged.
 func enrollOrgMember(ctx context.Context, tx pgx.Tx, orgID, userID string, capLimit int, capWindow time.Duration) (EnrollOutcome, error) {
 	var charged int
 	err := tx.QueryRow(ctx, `
@@ -222,7 +226,17 @@ func enrollOrgMember(ctx context.Context, tx pgx.Tx, orgID, userID string, capLi
 	}
 	if tag.RowsAffected() != 1 {
 		// A link guest, or a row that appeared since lockOrgMember.
-		return EnrollRefused, errRollback
+		member, revoked, err := lockOrgMember(ctx, tx, orgID, userID)
+		if err != nil {
+			return EnrollRefused, err
+		}
+		if !member || revoked {
+			return EnrollRefused, errRollback
+		}
+		if _, err := tx.Exec(ctx, "update passcode_attempts set attempts = attempts - 1 where client_digest = $1", EnrollCapDigest(orgID)); err != nil {
+			return EnrollRefused, fmt.Errorf("returning the enrollment cap charge: %w", err)
+		}
+		return EnrollAlreadyMember, nil
 	}
 	return EnrollJoined, nil
 }

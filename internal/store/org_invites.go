@@ -45,10 +45,11 @@ func (o *Orgs) CheckInvite(ctx context.Context, tokenHash []byte, userID string)
 // RedeemInvite makes a person a member of the org whose live invite carries
 // the token, under the same rules and the same hourly cap as Spaces.Enroll.
 //
-// Lock order: orgs (for share), then org_invites, then org_members. The org
+// Lock order: orgs (for no key update), then org_invites, then org_members. The org
 // comes first because a purge locks it and cascades to the other two, and the
-// member insert needs a key share on it. The share lock also holds the
-// invites_enroll switch still. The invite row is locked for the whole
+// member insert needs a key share on it. The org lock also holds the
+// invites_enroll switch still, and is not a share: new sharers would overtake a
+// waiting revoke. The invite row is locked for the whole
 // transaction, so a rotate or revoke either lands first, and the token is
 // gone, or waits until this enrollment has committed.
 func (o *Orgs) RedeemInvite(ctx context.Context, tokenHash []byte, userID string, capLimit int, capWindow time.Duration) (Org, EnrollOutcome, error) {
@@ -59,7 +60,7 @@ func (o *Orgs) RedeemInvite(ctx context.Context, tokenHash []byte, userID string
 		err := tx.QueryRow(ctx, `
 			select id, slug, name, (claim_value is null and slug <> 'default') or invites_enroll
 			from orgs where id = (select org_id from org_invites where token_hash = $1)
-			for share`, tokenHash).Scan(&org.ID, &org.Slug, &org.Name, &enrolls)
+			for no key update`, tokenHash).Scan(&org.ID, &org.Slug, &org.Name, &enrolls)
 		if err == nil {
 			err = tx.QueryRow(ctx,
 				"select 1 from org_invites where org_id = $1 and token_hash = $2 for update",
@@ -83,7 +84,7 @@ func (o *Orgs) RedeemInvite(ctx context.Context, tokenHash []byte, userID string
 			out = EnrollRefused
 			return nil
 		}
-		if out, err = enrollOrgMember(ctx, tx, org.ID, userID, capLimit, capWindow); err != nil {
+		if out, err = enrollOrgMember(ctx, tx, org.ID, userID, capLimit, capWindow); err != nil || out == EnrollAlreadyMember {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `

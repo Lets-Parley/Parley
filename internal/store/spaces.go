@@ -248,10 +248,10 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 //     then org_members, then members. Its org_members and members inserts take
 //     key share on orgs, users and spaces; the space is already held and a
 //     purge reaches orgs only after the spaces it must first lock.
-//   - Orgs.RedeemInvite touches no space: it locks the org (share), then its
-//     org invite, then org_members. custody CreateInvite locks the org (share),
-//     then the invite, then the actor's org_members row (share); RevokeInvite
-//     locks the org (no key update), then the invite. A purge locks
+//   - Orgs.RedeemInvite touches no space: it locks the org (no key update), then
+//     its org invite, then org_members. custody CreateInvite locks the org (no
+//     key update), then the invite, then the actor's org_members row (share);
+//     RevokeInvite locks the org (no key update), then the invite. A purge locks
 //     the org after its spaces and cascades to the invite and org_members.
 //   - Spaces.Join locks the space, then org_members, then members.
 //   - CreateInviteHandle takes share on the space, then inserts a handle.
