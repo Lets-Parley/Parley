@@ -91,18 +91,18 @@ test("pack refuses a name the format does not define", () => {
 test("cli keygen, pack --key and sign reproduce the golden vector", () => {
   const dir = mkdtempSync(join(tmpdir(), "parley-pack-"));
   try {
-    for (const n of ["manifest.json", "plugin.wasm", "ui.js", "slots.json"]) copyFileSync(join(vectors, "input", n), join(dir, n));
+    for (const n of ["manifest.json", "plugin.wasm"]) copyFileSync(join(vectors, "large", "input", n), join(dir, n));
     const key = join(vectors, "TEST-ONLY-signing.key");
     const out = join(dir, "out.parley");
     let r = spawnSync(process.execPath, [cli, "pack", dir, "--key", key, "--out", out], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
-    assert.ok(readFileSync(out).equals(readFileSync(join(vectors, "expected.parley"))));
+    assert.ok(readFileSync(out).equals(readFileSync(join(vectors, "large", "expected.parley"))));
     const unsigned = join(dir, "u.parley");
     r = spawnSync(process.execPath, [cli, "pack", dir, "--out", unsigned], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     r = spawnSync(process.execPath, [cli, "sign", unsigned, "--key", key], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
-    assert.ok(readFileSync(unsigned).equals(readFileSync(join(vectors, "expected.parley"))));
+    assert.ok(readFileSync(unsigned).equals(readFileSync(join(vectors, "large", "expected.parley"))));
     r = spawnSync(process.execPath, [cli, "keygen", join(dir, "dev")], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /[0-9a-f]{16}/);
