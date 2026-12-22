@@ -28,6 +28,7 @@ export type PluginHealth = {
 
 /** An upgrade waiting on an operator, as a diff against the grants in force. */
 export type PendingUpgrade = {
+  bundle?: BundleRef;
   version: string;
   grants: DescribedGrant[];
   added: DescribedGrant[];
@@ -53,6 +54,12 @@ export type InstalledPlugin = {
 
 /** A stored bundle an install names, by the digest and key id the catalog lists. */
 export type BundleRef = { digest: string; key_id: string };
+
+export function trustWarning(from: BundleRef | null | undefined, to: BundleRef | undefined): string {
+  return from?.key_id && to?.key_id === ""
+    ? "This will replace a signed bundle with an unsigned bundle. Parley cannot verify its publisher."
+    : "";
+}
 
 export type CatalogVersion = BundleRef & {
   version: string;

@@ -10,7 +10,7 @@ import type {
   PluginRegistry,
   PluginSettings,
 } from "../lib/plugins";
-import { direction, normalizePluginRegistry, outcome } from "../lib/plugins";
+import { direction, normalizePluginRegistry, outcome, trustWarning } from "../lib/plugins";
 import { adminPath, catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/paths";
 import { TtIcon } from "../components/TtIcon";
 import { AdminFrame } from "../components/AdminFrame";
@@ -595,7 +595,8 @@ function InstalledCard({
   const approveId = useId();
   // The tick is for this pending version and what it adds: a new pending
   // upgrade, or the same version asking for more, unticks it.
-  const pendingKey = install.pending ? JSON.stringify([install.pending.version, install.pending.added]) : null;
+  const warning = trustWarning(install.bundle, install.pending?.bundle);
+  const pendingKey = install.pending ? JSON.stringify([install.pending.version, install.pending.bundle, install.pending.added, warning]) : null;
   const [approveFor, setApproveFor] = useState<string | null>(null);
   const approveAck = pendingKey !== null && approveFor === pendingKey;
   const setApproveAck = (on: boolean) => setApproveFor(on ? pendingKey : null);
@@ -680,7 +681,7 @@ function InstalledCard({
               }}
               onCancel={() => setRollingBack("")}
             >
-              {`It moves from ${install.version} to ${moving.version}.`}
+              {`It moves from ${install.version} to ${moving.version}.`} {trustWarning(install.bundle, moving)}
             </ConfirmDialog>
           )}
           {rollbackTo.length > 0 && (
@@ -783,6 +784,7 @@ function InstalledCard({
               <GrantList grants={install.pending.removed} tone="drop" />
             </>
           )}
+          {warning && <p role="alert" className="tt-alert mt-3">{warning}</p>}
           {/*
             Approval is never the default action. Keeping the current grants is
             the primary control and the first in the tab order; approving is

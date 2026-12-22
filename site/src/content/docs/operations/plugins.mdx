@@ -5,7 +5,7 @@ description: Trusting a publisher, filling the catalog, installing per org, rota
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/pluginframe.go", "internal/api/pluginpanels.go", "cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
+<VerifiedStamp version="unreleased" source={["web/src/components/ConsentDialog.tsx", "internal/api/pluginframe.go", "internal/api/pluginpanels.go", "cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
 
 This is the operator's side of the plugin system: who is trusted, where bundles
 live, who may install them, and what to do when a key changes. The bundle format
@@ -134,12 +134,13 @@ move is refused with 409 naming the fields.
 A name and version holds one signed bundle. An unsigned bundle is stored only
 when nothing holds that name and version, but a signed one is still accepted
 after it, so one version can have both. Moving an install to another bundle of
-the **same version** re-pins it; the dialog calls this **Switch bundle**. The one case that matters: moving a running
-signed install onto the unsigned bundle of the same version, which is possible
-only with `PLUGIN_ALLOW_UNSIGNED=true`. It lowers
-the trust the install runs under and today has no extra warning
-([#737](https://github.com/Lets-Parley/Parley/issues/737)). Leave
-`PLUGIN_ALLOW_UNSIGNED` off and that move is not available.
+the **same version** re-pins it; the dialog calls this **Switch bundle**.
+
+Moving from a signed bundle to an unsigned one requires
+`PLUGIN_ALLOW_UNSIGNED=true`. Parley warns the admin before confirmation
+because it cannot verify the publisher of the replacement. The org audit
+detail records the change as **signed to unsigned**. Leave
+`PLUGIN_ALLOW_UNSIGNED` off to prevent the move.
 
 Removing a kind in an upgrade or rollback leaves its existing rooms in place but
 degraded; the room shows the "kind unavailable" state.
@@ -231,7 +232,6 @@ it on. A failed compile leaves a disabled install off.
   database holds every one you have ever uploaded. Retention and a way to delete
   an unreferenced one are not built
   ([#737](https://github.com/Lets-Parley/Parley/issues/737)).
-- **A trust-lowering re-pin has no warning**, as above.
 - **Revoking a key needs a restart of every replica.**
 - The catalog has one curator group, the admins of the default org. The public
   [plugin marketplace](/plugins/) supports discovery. Imports are manual.

@@ -1156,6 +1156,21 @@ describe("installing by digest", () => {
     expect(await screen.findByRole("dialog", { name: "reporter 1.0.0" })).toBeTruthy();
   });
 
+  it("warns before switching from a signed to an unsigned bundle", async () => {
+    registry.installs = [
+      {
+        id: "p1", name: "reporter", version: "1.0.0", enabled: true, grants: [], provides: [],
+        health: { state: "healthy", reason: "" }, bundle: { digest: "other", key_id: "k1" }, inCatalog: true, history: [],
+      },
+    ];
+    catalog.plugins[0].versions[0].key_id = "";
+    render();
+    const user = userEvent.setup();
+    await user.click(await chip(/^reporter 1\.0\.0, unsigned/));
+    await screen.findByRole("checkbox", { name: /I grant it/i });
+    expect(screen.getByText(/replace a signed bundle with an unsigned bundle/i)).toBeTruthy();
+  });
+
   it("offers a bundle switch for the running version from another bundle, and for an unpinned install", async () => {
     registry.installs = [
       {
