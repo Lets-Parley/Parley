@@ -142,9 +142,9 @@ func TestReconsentKeepsChosenSite(t *testing.T) {
 	}
 }
 
-// WriteNumber's only request: PUT one issue with one field.
 func allowTestWrite() bool { return true }
 
+// WriteNumber's only request: PUT one issue with one field.
 func TestWriteNumberWire(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
@@ -167,7 +167,7 @@ func TestWriteNumberWire(t *testing.T) {
 	}
 	// The signature carries no method or path: every string is data.
 	ft := reflect.TypeOf(s.WriteNumber)
-	want := []reflect.Type{reflect.TypeFor[context.Context](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[float64]()}
+	want := []reflect.Type{reflect.TypeFor[context.Context](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[string](), reflect.TypeFor[float64](), reflect.TypeFor[func() bool]()}
 	if ft.NumIn() != len(want) {
 		t.Fatalf("WriteNumber takes %d args", ft.NumIn())
 	}
