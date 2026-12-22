@@ -51,6 +51,11 @@ func upTo(t *testing.T, max int) fs.FS {
 // test database every other package migrates to the current one.
 func scratchPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	return scratchDatabase(t, "")
+}
+
+func scratchDatabase(t *testing.T, template string) *pgxpool.Pool {
+	t.Helper()
 	ctx := context.Background()
 	dsn := dbtest.DSN(t)
 
@@ -62,7 +67,11 @@ func scratchPool(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatalf("connecting to create a scratch database: %v", err)
 	}
-	if _, err := admin.Exec(ctx, "create database "+pgx.Identifier{name}.Sanitize()); err != nil {
+	create := "create database " + pgx.Identifier{name}.Sanitize()
+	if template != "" {
+		create += " template " + pgx.Identifier{template}.Sanitize()
+	}
+	if _, err := admin.Exec(ctx, create); err != nil {
 		admin.Close(ctx)
 		t.Fatalf("creating scratch database: %v", err)
 	}

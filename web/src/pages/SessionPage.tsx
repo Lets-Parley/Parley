@@ -24,6 +24,7 @@ import { roomInviteLink } from "../lib/invite";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
 import { useCopy, useToast } from "../lib/ui";
 import { EndedBanner } from "../components/EndedBanner";
+import { usePluginPanels } from "../lib/usePluginPanels";
 import { PluginPanel } from "../components/PluginPanel";
 import { PluginChrome } from "../components/PluginChrome";
 import { useNotificationSoundControls } from "../lib/useNotificationSoundControls";
@@ -141,6 +142,7 @@ function SessionRoom({ id }: { id: string }) {
     (on: boolean) => void saveAnnounceThrows(qc, on, identity?.id).catch(() => toast("Couldn't change that. Try again.")),
     [qc, toast, identity?.id],
   );
+  const roomPanels = usePluginPanels("room", session.data?.plugin ? session.data : undefined);
   const sounds = useNotificationSoundControls(identity, setAudioBlocked);
 
   async function prepareRemint() {
@@ -422,6 +424,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           <PluginPanel
             slot="room"
             name={pluginUI.name}
+            display={roomPanels.find((p) => p.name === pluginUI.name)?.display}
             version={pluginUI.version}
             bundle={pluginUI.bundle}
             grants={pluginUI.grants}

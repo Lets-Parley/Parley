@@ -200,10 +200,19 @@ describe("PluginPanel", () => {
     expect(screen.getByTitle("retro plugin toolbar")).toBeTruthy();
   });
 
-  it("stops loading a plugin whose breaker has tripped", () => {
+  it("uses the ceremony name on the paused card without changing the plugin identity", async () => {
     const breaker = new CrashBreaker(1, 60_000);
     breaker.crashed();
-    panel({ breaker });
+    panel({ breaker, display: "Team Retro", bundle: "abc/def" });
+    expect(screen.getByText("Team Retro is paused after repeated failures")).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByTitle("retro plugin panel").getAttribute("src")).toBe("/plugin-ui/retro/1.0.0?bundle=abc%2Fdef");
+  });
+
+  it.each([undefined, "  ", "\u202e"])("stops loading a plugin whose breaker has tripped with no usable name (%s)", (display) => {
+    const breaker = new CrashBreaker(1, 60_000);
+    breaker.crashed();
+    panel({ breaker, display });
     expect(screen.getByText("retro is paused after repeated failures")).toBeTruthy();
     // The frame is not in the document at all: a tripped breaker means the
     // plugin is not loaded, not that it is loaded and hidden.

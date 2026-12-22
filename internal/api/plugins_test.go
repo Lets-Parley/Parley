@@ -170,6 +170,9 @@ func TestPreviewExpandsTheAllowlistAndNamesConsequences(t *testing.T) {
 	if len(grants) != 2 {
 		t.Fatalf("preview described %d grants, want 2: %v", len(grants), grants)
 	}
+	if grants[0].Capability != "session:read" || grants[1].Capability != "fetch" {
+		t.Fatalf("room access should precede outbound access: %v", grants)
+	}
 	var fetch plugin.DescribedGrant
 	for _, g := range grants {
 		if g.Capability == "fetch" {
