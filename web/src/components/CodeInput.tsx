@@ -59,6 +59,7 @@ export function CodeInput({
   disabled = false,
   autoFocus = false,
   errorKey,
+  hint,
   ref,
 }: {
   /** Visible label. Omit it when `labelledBy` points at a page heading. */
@@ -73,6 +74,8 @@ export function CodeInput({
   autoFocus?: boolean;
   /** A new key re-mounts the alert, so a repeated refusal is announced again. */
   errorKey?: number;
+  /** Shown under the cells while there is no message. */
+  hint?: string;
   ref?: Ref<CodeInputHandle>;
 }) {
   const [chars, setChars] = useState<string[]>(() => Array(length).fill(""));
@@ -210,6 +213,7 @@ export function CodeInput({
           </>
         )}
       </p>
+      {hint && !message && <p className="mt-2 text-[13px] text-(color:--tt-ink-soft)">{hint}</p>}
     </div>
   );
 }

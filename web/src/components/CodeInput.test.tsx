@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { CodeInput, type CodeInputHandle } from "./CodeInput";
+import { JoinCodeBox } from "./JoinCodeBox";
 
 const cell = (n: number, of = 8) => screen.getByLabelText(`Character ${n} of ${of}`) as HTMLInputElement;
 const paste = (text: string) =>
@@ -196,6 +198,16 @@ describe("CodeInput", () => {
     paste("https://parley.example/invite#t=K7QM4PAC");
     expect(screen.getByRole("alert").textContent).toBe("That's an invite to an org, not a join code. Open the link in your browser instead.");
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("hides the paste hint while a pasted link is refused", () => {
+    render(<JoinCodeBox />, { wrapper: MemoryRouter });
+    expect(screen.getByText("Or paste the invite link into the boxes.")).toBeTruthy();
+    paste("https://parley.example/invite#t=K7QM4PAC");
+    expect(screen.getByRole("alert").textContent).toContain("an invite to an org");
+    expect(screen.queryByText("Or paste the invite link into the boxes.")).toBeNull();
+    paste("K7Q");
+    expect(screen.getByText("Or paste the invite link into the boxes.")).toBeTruthy();
   });
 
   it("sends the same code again after a short paste emptied the tail", async () => {

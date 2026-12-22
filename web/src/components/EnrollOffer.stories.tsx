@@ -82,7 +82,11 @@ export const MissingPhoneDark: Story = { ...Missing, globals: { ...phone, theme:
 export const LongOrgName: Story = {
   args: { orgName: "Internationalplatformengineeringandinfrastructureorganizations64", spaceName: undefined },
   globals: phone,
-  play: async () => {
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button");
+    const text = document.createRange();
+    text.selectNodeContents(button);
+    await expect(text.getBoundingClientRect().top - button.getBoundingClientRect().top).toBeGreaterThanOrEqual(8);
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 };

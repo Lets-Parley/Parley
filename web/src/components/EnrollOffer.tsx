@@ -28,7 +28,7 @@ export function EnrollOffer({
       home={false}
     >
       {error && <p role="alert" className="text-sm text-(color:--tt-stop)">{error}</p>}
-      <button type="button" data-lead="" className={buttonLead + " mt-2 h-auto max-w-full py-2 whitespace-normal"} disabled={busy} onClick={onJoin}>
+      <button type="button" data-lead="" className={buttonLead + " mt-2 h-auto! max-w-full py-2! whitespace-normal"} disabled={busy} onClick={onJoin}>
         Join {orgName}
       </button>
       <Link to="/" className="inline-flex min-h-11 items-center text-sm text-(color:--tt-ink-soft) underline underline-offset-4">

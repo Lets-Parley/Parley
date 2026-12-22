@@ -566,7 +566,7 @@ function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
         <h3 ref={heading} tabIndex={-1} className="focus-target text-sm font-semibold outline-none">Org invite link</h3>
         {paused && <span className="tt-badge">Paused</span>}
       </div>
-      {text && <p className="mt-1 max-w-prose text-[13px] text-(color:--tt-ink-soft) text-pretty">{text}</p>}
+      {text && <p role={saved.isPending ? "status" : undefined} className="mt-1 max-w-prose text-[13px] text-(color:--tt-ink-soft) text-pretty">{text}</p>}
       {fresh && works && (
         <div className="mt-3">
           <label htmlFor={fieldId} className={labelClass + " mt-0"}>New org invite link</label>
@@ -585,10 +585,10 @@ function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
             <button ref={makeButton} type="button" className={`${TOUCH_HIT} ${buttonPrimary}`} aria-disabled={busy} onClick={() => void make()}>Make an org invite link</button>
           )}
           {works && link && (
-            <button type="button" className={quiet} aria-disabled={busy} onClick={() => setConfirm("replace")}>Replace link…</button>
+            <button type="button" className={quiet} aria-disabled={busy} onClick={() => !busy && setConfirm("replace")}>Replace link…</button>
           )}
           {link && (
-            <button type="button" className={quiet} aria-disabled={busy} onClick={() => setConfirm("revoke")}>Revoke link…</button>
+            <button type="button" className={quiet} aria-disabled={busy} onClick={() => !busy && setConfirm("revoke")}>Revoke link…</button>
           )}
         </div>
       )}
@@ -596,7 +596,11 @@ function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
         <p role="alert" className="tt-alert mt-3">{error || errorText(saved.error)}</p>
       )}
       {saved.error && (
-        <button type="button" className={`${quiet} mt-3`} aria-disabled={saved.isFetching} onClick={() => void saved.refetch()}>Try again</button>
+        <button type="button" className={`${quiet} mt-3`} aria-disabled={saved.isFetching} onClick={() => {
+          // This button goes as soon as the new load starts, so focus moves first.
+          heading.current?.focus();
+          void saved.refetch();
+        }}>Try again</button>
       )}
       {confirm && (
         <ConfirmDialog
@@ -606,7 +610,7 @@ function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
           onCancel={() => setConfirm("")}
         >
           {paused
-            ? "This link can't be turned back on."
+            ? "Once revoked, this link can't be turned back on."
             : confirm === "replace"
               ? "Every copy already sent stops working right away. You get a new link to send instead."
               : "Every copy already sent stops working right away. Nobody can join this org by its link until you make a new one."}{" "}
@@ -1038,7 +1042,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
               Revoking removes {member.name} from every space in this org and disconnects them from any open room.
               Each of those spaces that uses a join code gets a new one, so links already sent for it stop working.
               {inviteLink !== null &&
-                ` It also revokes the org invite link${inviteLink ? "" : ", if there is one"}, because they may still have it. Make a new link to go on inviting people with it.`}
+                ` ${inviteLink ? "The org invite link" : "If there is an org invite link, it"} stops working too, because they may still have it. You can make a new one.`}
               {!!stranded?.length && (
                 <p id="revoke-stranded" className="tt-alert mt-2">
                   {member.name} is still the only owner of {stranded.map(spaceName).join(", ")}. Delete{" "}

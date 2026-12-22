@@ -38,6 +38,7 @@ let authMode = "oidc";
 // A GET status to throw, keyed by path.
 let failGet: Record<string, number> = {};
 let spacesGate: Promise<void> | null = null;
+let linkGate: Promise<void> | null = null;
 const said = (dialog: HTMLElement) => within(dialog).getByRole("status").textContent;
 const toast = () => document.querySelector("[data-toast]")!.textContent;
 
@@ -75,6 +76,7 @@ vi.mock("../lib/api", async () => {
         ];
       if (path === "/api/auth") return { mode: authMode };
       if (path === "/api/orgs/acme/admin/invites/link") {
+        await linkGate;
         if (method === "GET") return { link };
         link = method === "POST" ? { createdAt: `2026-05-0${calls.filter((c) => c.startsWith("POST")).length}T10:00:00Z`, createdBy: "Dana Whitfield" } : null;
         return method === "POST" ? { token: `tok-${link!.createdAt.slice(9, 10)}`, createdAt: link!.createdAt } : undefined;
@@ -114,6 +116,7 @@ beforeEach(() => {
   selfService = false;
   invitesEnroll = false;
   link = null;
+  linkGate = null;
   authMode = "oidc";
   failGet = {};
   spacesGate = null;
@@ -432,7 +435,7 @@ describe("org admin hub", () => {
         expect(c.getByText("Paused")).toBeTruthy();
         expect(c.getAllByRole("button").map((b) => b.textContent)).toEqual(["Revoke link…"]);
         await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
-        expect(screen.getByRole("dialog").textContent).toContain("This link can't be turned back on.");
+        expect(screen.getByRole("dialog").textContent).toContain("Once revoked, this link can't be turned back on.");
         // Nothing can be made here, so the heading is where focus lands.
         await userEvent.click(screen.getByRole("button", { name: "Revoke link" }));
         await vi.waitFor(() => expect(document.activeElement).toBe(c.getByRole("heading")));
@@ -459,6 +462,22 @@ describe("org admin hub", () => {
         }
       });
 
+      it("opens no dialog while a write is running", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        let finish = () => {};
+        const c = await card();
+        await userEvent.click(await c.findByRole("button", { name: "Replace link…" }));
+        linkGate = new Promise<void>((done) => (finish = done));
+        await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        finish();
+        await screen.findByLabelText("New org invite link");
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(screen.getByRole("dialog", { name: "Revoke the org invite link?" })).toBeTruthy();
+      });
+
       it("clears a copy error once a copy works", async () => {
         const user = userEvent.setup();
         selfService = true;
@@ -480,7 +499,12 @@ describe("org admin hub", () => {
         expect(c.queryByText(/One link that adds people/)).toBeNull();
         expect(c.queryByRole("button", { name: "Make an org invite link" })).toBeNull();
         failGet = {};
+        let load = () => {};
+        linkGate = new Promise<void>((done) => (load = done));
         await userEvent.click(c.getByRole("button", { name: "Try again" }));
+        expect((await c.findByRole("status")).textContent).toBe("Checking for a link…");
+        expect(document.activeElement).toBe(c.getByRole("heading"));
+        load();
         expect(await c.findByRole("button", { name: "Make an org invite link" })).toBeTruthy();
         expect(c.queryByRole("alert")).toBeNull();
       });
@@ -792,12 +816,12 @@ describe("org admin hub", () => {
       link = { createdAt: "2026-03-04T12:00:00Z", createdBy: null };
       const { dialog, unmount } = await open("Priya Raman");
       await userEvent.click(within(dialog).getByRole("button", { name: "Revoke…" }));
-      expect(await within(dialog).findByText(/also revokes the org invite link, because/)).toBeTruthy();
+      expect(await within(dialog).findByText(/The org invite link stops working too, because they may still have it\. You can make a new one\./)).toBeTruthy();
       unmount();
       failGet["/api/orgs/acme/admin/invites/link"] = 500;
       const again = await open("Priya Raman");
       await userEvent.click(within(again.dialog).getByRole("button", { name: "Revoke…" }));
-      expect(within(again.dialog).getByText(/org invite link, if there is one, because/)).toBeTruthy();
+      expect(within(again.dialog).getByText(/If there is an org invite link, it stops working too, because/)).toBeTruthy();
     });
 
     it("offers only Restore on a revoked member", async () => {
