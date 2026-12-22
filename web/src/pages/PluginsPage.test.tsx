@@ -89,7 +89,7 @@ async function manage(name?: string) {
 
 beforeEach(() => {
   calls.length = 0;
-  settingsReply = () => undefined;
+  settingsReply = () => ({ schema: null, values: {}, secrets: {} });
   localStorage.clear();
   registry = { hostRunning: true, secretsAvailable: true, installs: [] };
   catalog = {
@@ -434,7 +434,7 @@ describe("health", () => {
     expect(screen.getByRole("button", { name: /uninstall…/i })).toBeTruthy();
   });
 
-  it("says whether an install is enabled, and opens a short grant list", async () => {
+  it("says whether an install is enabled, and shows every grant inline", async () => {
     const mk = (id: string, enabled: boolean, n: number) => ({
       id, name: id, version: "1.0.0", enabled, provides: [], health: { state: "healthy" as const, reason: "" },
       grants: Array.from({ length: n }, (_, i) => ({ capability: `cap${i}`, scope: "", permits: `permits ${id} ${i}` })),
@@ -446,13 +446,13 @@ describe("health", () => {
     // One status each: health when on, Disabled when off.
     expect(within(small).getByText("Running")).toBeTruthy();
     expect(within(small).queryByText("Enabled")).toBeNull();
-    expect(small.querySelector("details")?.open).toBe(true);
+    expect(within(small).getByText("permits small 2").closest("details")).toBeNull();
     await userEvent.click(within(small).getByRole("button", { name: /close/i }));
     await manage("large");
     const large = await screen.findByRole("dialog", { name: /large/ });
     expect(within(large).getByText("Disabled")).toBeTruthy();
     expect(within(large).queryByText("Running")).toBeNull();
-    expect(large.querySelector("details")?.open).toBe(false);
+    expect(within(large).getByText("permits large 3").closest("details")).toBeNull();
   });
 
   it("tells an operator switch-off from the breaker giving up, in the table and on the card", async () => {
@@ -1239,17 +1239,34 @@ describe("plugin settings", () => {
     render();
     await manage();
     const user = userEvent.setup();
-    await user.click(await screen.findByText("Settings"));
     await screen.findByLabelText("Channel");
     return user;
   }
+
+  it("replaces the schema and draft when a different bundle takes over the open install", async () => {
+    const install = registry.installs[0];
+    registry.installs = [{ ...install, bundle: { digest: "first", key_id: "key" } }];
+    const { queryClient } = render();
+    await manage();
+    await userEvent.type(await screen.findByLabelText("Channel"), "-draft");
+    await userEvent.type(screen.getByLabelText(/API token/), "replacement");
+
+    settingsReply = () => ({
+      ...settings,
+      schema: { properties: { channel: { type: "string", title: "Destination" }, token: settings.schema!.properties!.token } },
+      values: { channel: "#new" },
+    });
+    registry = { ...registry, installs: [{ ...install, bundle: { digest: "second", key_id: "key" } }] };
+    await queryClient.invalidateQueries({ queryKey: ["plugins", "acme"] });
+    expect((await screen.findByLabelText<HTMLInputElement>("Destination")).value).toBe("#new");
+    expect(screen.getByLabelText<HTMLInputElement>(/API token/).value).toBe("");
+  });
 
   it("refreshes pristine settings before saving an unrelated change", async () => {
     let latest = settings;
     settingsReply = () => latest;
     const { queryClient } = render();
     await manage();
-    await userEvent.click(await screen.findByText("Settings"));
     await screen.findByLabelText("Channel");
 
     latest = { ...settings, values: { channel: "#remote", mode: "fast" } };
@@ -1271,7 +1288,6 @@ describe("plugin settings", () => {
     };
     const { queryClient } = render();
     await manage();
-    await userEvent.click(await screen.findByText("Settings"));
     await userEvent.clear(await screen.findByLabelText("Channel"));
     await userEvent.type(screen.getByLabelText("Channel"), "#draft");
     await userEvent.type(screen.getByLabelText(/API token/), "replacement");
@@ -1299,15 +1315,6 @@ describe("plugin settings", () => {
     await queryClient.refetchQueries({ queryKey: ["plugin-settings"] });
     await waitFor(() => expect((screen.getByLabelText("Channel") as HTMLInputElement).value).toBe("#after-save"));
     expect((screen.getByLabelText(/API token/) as HTMLInputElement).value).toBe("");
-  });
-
-  it("retains an unsaved settings draft when its disclosure closes", async () => {
-    const user = await open();
-    await user.clear(screen.getByLabelText("Channel"));
-    await user.type(screen.getByLabelText("Channel"), "#draft");
-    await user.click(screen.getByText("Settings"));
-    await user.click(screen.getByText("Settings"));
-    expect((await screen.findByLabelText("Channel") as HTMLInputElement).value).toBe("#draft");
   });
 
   it("builds the form from the schema, and says whether a secret is set without showing it", async () => {
@@ -1342,11 +1349,20 @@ describe("plugin settings", () => {
     expect((put![2] as Record<string, unknown>).token).toBeNull();
   });
 
-  it("reads nothing until the panel is opened", async () => {
+  it("loads settings only when managing the install and shows fields inline", async () => {
     render();
-    await manage();
-    await screen.findByText("Settings");
+    await screen.findByText("reporter");
     expect(calls.some(([, p]) => p.endsWith("/settings"))).toBe(false);
+    await manage();
+    expect((await screen.findByLabelText("Channel")).closest("details")).toBeNull();
+  });
+
+  it.each([null, { properties: {} }])("hides an empty settings schema (%j)", async (schema) => {
+    settingsReply = () => ({ schema, values: {}, secrets: {} });
+    const { queryClient } = render();
+    await manage();
+    await waitFor(() => expect(queryClient.getQueriesData({ queryKey: ["plugin-settings"] })[0]?.[1]).toBeTruthy());
+    expect(screen.queryByText("Settings")).toBeNull();
   });
 
   it("saves, says so as a status, and reads the settings back", async () => {

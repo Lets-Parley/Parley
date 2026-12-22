@@ -136,7 +136,7 @@ func (f *SettingField) check() error {
 	case len(f.Enum) > maxEnumValues:
 		return fmt.Errorf("an enum has at most %d values", maxEnumValues)
 	case f.Pattern != nil && len(*f.Pattern) > maxPatternLength:
-		return fmt.Errorf("a pattern is at most %d characters", maxPatternLength)
+		return fmt.Errorf("a pattern is at most %d bytes", maxPatternLength)
 	}
 	if f.Pattern != nil {
 		re, err := regexp.Compile(*f.Pattern)
@@ -336,8 +336,8 @@ func parsedSchema(ref *string, raw []byte) (*SettingsSchema, error) {
 	return s, nil
 }
 
-// Settings reads an install's schema and stored non-secret values. It is
-// read on every call; there is no cache to go stale after a PUT or upgrade.
+// Settings reads stored non-secret values on each call. Only the parsed
+// schema is cached by bundle digest.
 func (s *Store) Settings(ctx context.Context, installID string) (*SettingsSchema, map[string]any, error) {
 	var ref *string
 	var rawSchema, rawValues []byte

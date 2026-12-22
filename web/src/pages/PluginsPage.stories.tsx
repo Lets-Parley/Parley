@@ -16,6 +16,7 @@ function PackHost() {
 const providers: Decorator = (Story, { parameters }) => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData(["plugins", "acme"], { hostRunning: true, installs: parameters.installs ?? [], changes: [] });
+  qc.setQueryData(["plugin-settings", "/api/orgs/acme/admin/plugins/reporter/settings", "1.0.0"], { schema: null, values: {}, secrets: {} });
   return (
     <QueryClientProvider client={qc}>
       <PackHost />

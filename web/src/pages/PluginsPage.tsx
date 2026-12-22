@@ -631,6 +631,7 @@ function InstalledCard({
   const [rollingBack, setRollingBack] = useState("");
   const rollbackTo = (install.history ?? []).filter((h) => h.digest !== install.bundle?.digest);
   const moving = rollbackTo.find((h) => h.digest === rollingBack);
+  const revision = install.bundle?.digest ?? install.version;
   const uninstall = useMutation({
     mutationFn: () => api("DELETE", `${base}/${install.id}`),
     onSuccess: () => {
@@ -740,15 +741,19 @@ function InstalledCard({
           <strong>What it is allowed to do:</strong> nothing.
         </p>
       ) : (
-        <details className="mt-4" open={install.grants.length <= 3}>
-          <summary className="cursor-pointer text-[13px] font-bold text-(color:--tt-ink-soft)">
+        <div className="mt-4">
+          <p className="text-[13px] font-bold text-(color:--tt-ink-soft)">
             What it is allowed to do ({install.grants.length})
-          </summary>
+          </p>
           <GrantList grants={install.grants} />
-        </details>
+        </div>
       )}
 
-      <SettingsPanel base={`${base}/${install.id}/settings`} onSay={onSay} />
+      <SettingsPanel
+        key={revision}
+        queryKey={["plugin-settings", `${base}/${install.id}/settings`, revision]}
+        onSay={onSay}
+      />
 
       {install.pending && dismissedUpgrade === install.pending.version && (
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-(--tt-line) pt-3 text-sm text-(color:--tt-ink-soft)">
@@ -827,41 +832,34 @@ function InstalledCard({
 
 /* -------------------------------------------------------------- settings -- */
 
+type SettingsKey = [scope: "plugin-settings", url: string, revision: string];
 type Draft = Record<string, string | boolean>;
 
 /**
- * The form a plugin's manifest declares, fetched only once it is opened. A
+ * The form a plugin's manifest declares, fetched when managing the install. A
  * secret is write-only: the field starts empty whatever is stored, typing
  * replaces it, and clearing is its own explicit act.
  */
-function SettingsPanel({ base, onSay }: { base: string; onSay: (m: string) => void }) {
-  const [loaded, setLoaded] = useState(false);
-  return (
-    <details className="mt-4" onToggle={(e) => { if (e.currentTarget.open) setLoaded(true); }}>
-      <summary className="cursor-pointer text-[13px] font-bold text-(color:--tt-ink-soft)">Settings</summary>
-      {loaded && <SettingsForm base={base} onSay={onSay} />}
-    </details>
-  );
-}
-
-function SettingsForm({ base, onSay }: { base: string; onSay: (m: string) => void }) {
+function SettingsPanel({ queryKey, onSay }: { queryKey: SettingsKey; onSay: (m: string) => void }) {
   const current = useQuery({
-    queryKey: ["plugin-settings", base],
-    queryFn: () => api<PluginSettings>("GET", base),
+    queryKey,
+    queryFn: () => api<PluginSettings>("GET", queryKey[1]),
     retry: false,
   });
   if (current.isLoading) return <p className="mt-3 text-[13px] text-(color:--tt-ink-mute)">Reading the settings…</p>;
-  if (!current.data)
+  if (!current.data || Object.keys(current.data.schema?.properties ?? {}).length === 0) {
+    if (!current.error) return null;
     return (
       <div role="alert" className="tt-alert mt-3 flex flex-wrap items-center gap-2">
         <span>{errorText(current.error)}</span>
         <button type="button" className={buttonQuiet} disabled={current.isFetching} onClick={() => void current.refetch()}>Retry settings</button>
       </div>
     );
+  }
   return (
     <SettingsEditor
       data={current.data}
-      base={base}
+      queryKey={queryKey}
       readError={current.error}
       onSay={onSay}
       onRefresh={() => void current.refetch({ throwOnError: false })}
@@ -883,13 +881,13 @@ function initialDraft(data: PluginSettings): Draft {
 
 function SettingsEditor({
   data,
-  base,
+  queryKey,
   onSay,
   onRefresh,
   readError,
 }: {
   data: PluginSettings;
-  base: string;
+  queryKey: SettingsKey;
   onSay: (m: string) => void;
   onRefresh: () => void;
   readError: unknown;
@@ -914,10 +912,10 @@ function SettingsEditor({
         } else if (f.type === "boolean") body[name] = v === true;
         else if (typeof v === "string" && v !== "") body[name] = f.type === "string" ? v : Number(v);
       }
-      return api<PluginSettings>("PUT", base, body);
+      return api<PluginSettings>("PUT", queryKey[1], body);
     },
     onSuccess: (updated) => {
-      qc.setQueryData(["plugin-settings", base], updated);
+      qc.setQueryData(queryKey, updated);
       setEdits({});
       setClearing({});
       setErrors({});
@@ -931,8 +929,6 @@ function SettingsEditor({
     },
   });
 
-  if (props.length === 0) return <p className="mt-3 text-[13px] text-(color:--tt-ink-mute)">This plugin has no settings.</p>;
-
   return (
     <form
       className="mt-3 space-y-4"
@@ -941,6 +937,7 @@ function SettingsEditor({
         save.mutate();
       }}
     >
+      <p className="text-[13px] font-bold text-(color:--tt-ink-soft)">Settings</p>
       {!!readError && <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
         <span>{errorText(readError)}</span>
         <button type="button" className={buttonQuiet} onClick={onRefresh}>Retry settings</button>
