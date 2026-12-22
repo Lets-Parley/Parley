@@ -58,6 +58,9 @@ func fakeJiraField(r plugin.FetchRequest, key string) (*plugin.FetchResponse, er
 	}
 	if r.Method == "PUT" {
 		fakeJira.puts = append(fakeJira.puts, r.URL+" "+string(r.Body))
+		if key == "REFRESH-1" && len(fakeJira.puts) == 1 {
+			return &plugin.FetchResponse{Status: http.StatusUnauthorized}, nil
+		}
 		var b struct {
 			Fields map[string]float64 `json:"fields"`
 		}
@@ -791,6 +794,29 @@ func TestJiraWriteRefEditDuringWrite(t *testing.T) {
 				t.Fatalf("old write recorded against new ref: %v, %v", sent, err)
 			}
 		})
+	}
+}
+
+func TestJiraWriteRechecksAfterTokenRefresh(t *testing.T) {
+	e := newJiraEnv(t)
+	ada, _, id := e.writeRoom(t)
+	story := e.story(t, id, "REFRESH-1", "3", jiraSite)
+	edited := make(chan error, 1)
+	var once sync.Once
+	onJiraFieldCall(t, func(r plugin.FetchRequest, key string) {
+		if r.Method == http.MethodPut {
+			once.Do(func() {
+				_, err := e.pool.Exec(context.Background(), "update spaces set jira_estimate_field = null, jira_cloud_id = null where id = (select space_id from sessions where id = $1)", id)
+				edited <- err
+			})
+		}
+	})
+	_, got, _ := e.write(t, id, ada, writeBatch(writeItem(story, "REFRESH-1", "3")))
+	if len(jiraPuts()) != 1 || got[story].Outcome != "refused" {
+		t.Fatalf("disabled field during token refresh: %+v, puts %v", got[story], jiraPuts())
+	}
+	if err := <-edited; err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -5213,11 +5213,11 @@ describe("PokerRoom Jira write", () => {
     });
   }
 
-  it("keeps an uncertain retry bound through a refusal with no destination", async () => {
+  it.each([{}, { site: target.site, field: "customfield_2" }])("keeps an uncertain retry bound through a refusal %j", async (destination) => {
     let attempt = 0;
     const spy = writeFetch(() => [200, { results: [{ storyId: item.storyId, ...[
       { outcome: "try_again", ...target },
-      { outcome: "refused", reason: "reconnect Jira" },
+      { outcome: "refused", reason: "reconnect Jira", ...destination },
       { outcome: "matched", ...target },
     ][attempt++] }] }]);
     renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
@@ -5229,6 +5229,26 @@ describe("PokerRoom Jira write", () => {
     await userEvent.click(screen.getByRole("button", { name: "Recheck and write" }));
     await screen.findByText("Already matches");
     expect(sent(spy).slice(1)).toEqual(Array(2).fill({ items: [{ ...item, retry: target }] }));
+  });
+
+  it("discards a refused retry only on request and does not write until a new press", async () => {
+    let attempt = 0;
+    const spy = writeFetch(() => [200, { results: [{ storyId: item.storyId, ...[
+      { outcome: "try_again", ...target },
+      { outcome: "refused", site: target.site, field: "customfield_2" },
+      { outcome: "matched", ...target, field: "customfield_2" },
+    ][attempt++] }] }]);
+    renderApp(<PokerRoom env={withSaved(null)} me={dana} />);
+    await userEvent.click(await screen.findByText("Write to Jira", { selector: "summary *" }));
+    const write = () => userEvent.click(screen.getByRole("button", { name: "Write PLAT-9" }));
+    await write();
+    await screen.findByText("Jira was busy");
+    await write();
+    await userEvent.click(await screen.findByRole("button", { name: "Clear retry for PLAT-9" }));
+    expect(sent(spy)).toHaveLength(2);
+    await write();
+    await screen.findByText("Already matches");
+    expect(sent(spy)[2]).toEqual({ items: [item] });
   });
 
   it("shows the field a receipt applies to and clears receipts without sending a write", async () => {

@@ -133,8 +133,11 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
         const target = targetOf(r);
         if (r.site && r.field) destination ??= { site: r.site, field: r.field };
         const attempted = retryTargets.get(r.storyId);
-        const retry = retryable(r) ? target ?? attempted : r.outcome === "refused" && !r.site && !r.field ? attempted : undefined;
-        accepted.set(r.storyId, { r: retry && !target ? { ...r, ...retry } : r, scope, retry });
+        // A refusal can name the new field. It cannot redirect an earlier retry.
+        let retry: Target | undefined;
+        if (retryable(r)) retry = target ?? attempted;
+        if (r.outcome === "refused") retry = attempted;
+        accepted.set(r.storyId, { r: retry ? { ...r, ...retry } : r, scope, retry });
       }
       if (wait > 0) setRetryUntil(Date.now() + wait * 1000);
       const answered = [...accepted.values()];
@@ -286,6 +289,19 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
             <button {...line} className={quiet + " self-start"} {...controlState} onClick={() => void send([s], s.id)}>
               Recheck and write
             </button>
+            {r.outcome === "refused" && results[s.id]?.retry && (
+              <button {...line} className={quiet + " self-start"} disabled={busy} onClick={() => {
+                setResults((prev) => {
+                  const next = { ...prev };
+                  delete next[s.id];
+                  return next;
+                });
+                setSaid("Retry cleared. A new write uses the current Jira settings.");
+                setFocusId(s.id);
+              }}>
+                Clear retry for {s.ref}
+              </button>
+            )}
           </>
         );
       default:

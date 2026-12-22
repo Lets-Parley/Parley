@@ -211,7 +211,6 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, tar
 	}
 
 	guard := []any{item.StoryID, sessionID, *item.Ref, item.Estimate, item.ContentRevision, item.ScopeRevision, s.cloudID, s.key, orgID, target.Site, target.Field, userID}
-	var current bool
 	if s.cloudID != nil && *s.cloudID != target.Site {
 		return out("refused", "imported from a different Jira site")
 	}
@@ -260,11 +259,21 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, tar
 	if err != nil {
 		return jiraWriteFailed(item.StoryID, target, err)
 	}
-	if err := a.pool.QueryRow(ctx, `select exists (select 1 from stories s, sessions se, spaces sp where `+jiraWriteGuard+`)`, guard...).Scan(&current); err != nil {
-		return out("try_again", "")
+	var checkErr error
+	current := func() bool {
+		var ok bool
+		checkErr = a.pool.QueryRow(ctx, `select exists (select 1 from stories s, sessions se, spaces sp where `+jiraWriteGuard+`)`, guard...).Scan(&ok)
+		return checkErr == nil && ok
 	}
-	if !current {
+	denied := func() jiraWriteResult {
+		if checkErr != nil {
+			return out("try_again", "")
+		}
 		return changed()
+	}
+	// Check before disclosing the read result, then again after any token refresh.
+	if !current() {
+		return denied()
 	}
 	sameTarget := item.Replace == nil || item.Replace.jiraWriteTarget == target
 	if cur == nil && item.Replace != nil {
@@ -286,7 +295,10 @@ func (a *app) writeOne(ctx context.Context, orgID, userID, sessionID string, tar
 	}
 
 	// Jira applies its usual watcher notification policy.
-	if err := a.jira.WriteNumber(ctx, orgID, userID, target.Site, target.Key, target.Field, v); err != nil {
+	if err := a.jira.WriteNumber(ctx, orgID, userID, target.Site, target.Key, target.Field, v, current); err != nil {
+		if errors.Is(err, jira.ErrWriteChanged) {
+			return denied()
+		}
 		r := jiraWriteFailed(item.StoryID, target, err)
 		if r.Outcome == "try_again" && r.RetryAfter == nil {
 			r.Reason = "Jira may have kept the value. Recheck before writing again."
