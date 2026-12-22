@@ -6,7 +6,7 @@ description: What a Parley plugin can and cannot do, and the mechanism behind ea
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/db/migrations/0076_native_retro.sql", "internal/plugin/host.go", "internal/plugin/hostfn.go", "internal/plugin/fetch.go", "internal/plugin/breaker.go", "internal/plugin/kinds.go", "internal/plugin/grants.go", "internal/session/registry.go", "internal/api/plugins.go", "internal/api/pluginpanels.go", "internal/api/pluginpanels_test.go", "internal/db/migrations/0031_plugins.sql", "internal/db/migrations/0032_plugin_pending_upgrade.sql", "internal/db/migrations/0047_plugin_pending_kinds.sql", "internal/api/fanout.go", "web/src/pages/SessionPage.tsx", "web/src/lib/pluginBridge.ts", "web/src/components/PluginPanel.tsx", "scripts/guard-mutation.sh", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/standup_webhook.go", "internal/plugin/describe.go", "internal/plugin/pin.go", "internal/db/migrations/0050_plugin_install_digest.sql", "internal/api/security.go", "internal/api/pluginaudit.go", "web/src/pages/PluginsPage.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0076_native_retro.sql", "internal/plugin/host.go", "internal/plugin/hostfn.go", "internal/plugin/fetch.go", "internal/plugin/breaker.go", "internal/plugin/kinds.go", "internal/plugin/grants.go", "internal/session/registry.go", "internal/api/plugins.go", "internal/api/pluginpanels.go", "internal/api/pluginpanels_test.go", "internal/db/migrations/0031_plugins.sql", "internal/db/migrations/0032_plugin_pending_upgrade.sql", "internal/db/migrations/0047_plugin_pending_kinds.sql", "internal/api/fanout.go", "web/src/pages/SessionPage.tsx", "web/src/lib/pluginBridge.ts", "web/src/components/PluginPanel.tsx", "scripts/guard-mutation.sh", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/router.go", "cmd/parley/main.go", "internal/api/standup_webhook.go", "internal/plugin/describe.go", "internal/plugin/pin.go", "internal/db/migrations/0050_plugin_install_digest.sql", "internal/api/security.go", "internal/api/pluginaudit.go", "web/src/pages/PluginsPage.tsx"]} />
 
 A Parley plugin is a WebAssembly module run in-process by
 [Extism](https://extism.org/) over [wazero](https://wazero.io/). Both are pure
@@ -145,6 +145,10 @@ Plugin UI cannot make a network request at all — no fetch, no socket, no
 beacon, no image. That is what makes a capability grant enforceable, because
 every byte the plugin sees has to come through the host, and it is also why an
 air-gapped install works.
+
+The host registers the public route `GET /plugin-ui/<name>/<version>` on every
+boot, even when `PLUGIN_DIR` is unset and no plugin is installed. A missing UI
+yields 404 on lookup. The route never falls back to the application.
 
 The host assembles the frame by inlining the bridge bootstrap and the plugin's
 UI bundle. A loose UI bundle lives beside its WASM file as
@@ -570,9 +574,14 @@ library.
 
 ## What is out of scope
 
-There is no central plugin registry. A `.parley` bundle in `PLUGIN_DIR` is
-verified against `PLUGIN_TRUSTED_KEYS` at boot and stored in the database, and a
-stored bundle is re-verified by each replica and runs only while its signing
-key is still trusted. Loose `.wasm` files in `PLUGIN_DIR` are legacy and
-unsigned, read only where no bundle is stored for that name and version. An install is pinned to the digest and key id it was installed from and runs only those bytes; see [the bundle reference](/reference/plugin-bundle/#installing-by-digest). Approving the grants is still the operator's decision. There are no per-plugin Postgres schemas and no
-auth-provider plugins.
+There is no central plugin registry. `PLUGIN_DIR` is optional. At boot every
+`*.parley` file in it is verified against `PLUGIN_TRUSTED_KEYS` and stored in
+the plugin catalog. Parley logs and skips refused files. The host starts even
+without a directory. It loads or compiles the module before enabling an
+install. Each replica re-verifies stored bundles against its trust policy.
+Legacy unsigned files in `PLUGIN_DIR` can supply code and UI only when no
+bundle is stored for that name and version. An install pinned to a digest
+runs only those bytes. See [the bundle
+reference](/reference/plugin-bundle/#installing-by-digest). Approving the
+grants is still the operator's decision. There are no per-plugin Postgres
+schemas and no auth-provider plugins.

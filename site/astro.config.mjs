@@ -39,10 +39,11 @@ export default defineConfig({
           details:
             "Parley is open source (MIT), one Go binary plus Postgres, run by the team that uses it; there is no hosted service. " +
             "Planning poker, daily standup, retrospectives and kudos are built in. " +
-            "Plugins are signed .parley bundles (Ed25519). The operator trusts a signer, an admin of the default org uploads " +
-            "bundles to the instance-wide catalog, and each org's admin installs them; every replica re-verifies a bundle against its " +
-            "own trust set. Unsigned bundles run only with PLUGIN_ALLOW_UNSIGNED=true; legacy unsigned .wasm files in PLUGIN_DIR are " +
-            "read, with a warning, only when no bundle is stored for that version. The public plugin gallery lists plugins for manual installation. In OIDC mode a facilitator can import Jira Cloud issues into a poker room; each " +
+            "Optional plugins are signed .parley bundles (Ed25519). The operator trusts a signer's public key in PLUGIN_TRUSTED_KEYS. " +
+            "On an OIDC install, an admin of the default org uploads a bundle to the instance-wide plugin catalog, and an org admin installs it for that org. " +
+            "Open mode has no org admin, so catalog upload and install happen on an OIDC install. Every replica re-verifies a stored bundle against its own trust set before using it. " +
+            "Unsigned bundles are refused unless PLUGIN_ALLOW_UNSIGNED=true. There is no central plugin registry; the public plugin gallery lists plugins for manual installation. " +
+            "In OIDC mode a facilitator can import Jira Cloud issues into a poker room; each " +
             "person connects their own account, and Parley does not write estimates back to Jira today. " +
             "Open mode (the default) asks only for a name; OIDC mode signs people in through an " +
             "identity provider; a guest link admits whoever opens it to one room only, up to 25 redemptions, for 24 hours, never as facilitator. Organizations are flat: no nested " +

@@ -213,9 +213,14 @@ legacy and unsigned. They keep working, and moving off them is a few steps:
    only when no bundle at all is stored for that name and version.
 
 A catalog bundle is the only way to install or upgrade from now on; there is no
-upload of a bare `package.json`. Keeping `PLUGIN_DIR` set is harmless: it is only
-a place to import `.parley` files from. It is no longer needed to run the plugin
-host, which runs either way.
+upload of a bare `package.json`. Once you finish migrating, unset `PLUGIN_DIR`
+unless you still need boot imports. A configured directory can also supply
+legacy unsigned files, including loose UI scripts on the public frame route.
+
+The plugin host starts and registers `GET /plugin-ui/<name>/<version>` even
+with no installs and no directory. A missing UI yields 404 on lookup. When
+you enable an install, the host loads or compiles the module before switching
+it on. A failed compile leaves a disabled install off.
 
 ## Known limits
 
