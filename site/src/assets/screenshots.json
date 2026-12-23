@@ -20,7 +20,7 @@
         "site/src/assets/landing-light.png",
         "site/src/assets/landing-dark.png"
       ],
-      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
+      "shot_at": "d074888f3ff6ceec074c97d963b26007192a0201",
       "depicts": [
         "web/src/pages/Landing.tsx",
         "web/src/components/Hand.tsx",
