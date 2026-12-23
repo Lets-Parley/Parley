@@ -379,16 +379,18 @@ existence is never disclosed.
 
 <RouteTable rows={[
   { method: "POST", path: "/api/links/redeem", auth: "public", purpose: "Trade a link token for a guest identity in the one room it names: {token, name}. 201 with {sessionId, expiresAt, me} and a session-scoped cookie: the browser drops it when the browsing session ends, and the token behind it expires with the link." },
+  { method: "POST", path: "/api/links/preview", auth: "public", purpose: "Read the title of the room a live link opens, before redeeming it: {token}. 200 with {title} and nothing else. Spends no redemption, creates no identity and sets no cookie. Always <code>Cache-Control: no-store</code>." },
 ]} />
 
-This is the only `/api` route open to a caller with no identity that is not
-`POST /api/me`.
+Both are open to a caller with no identity. Embedded sessions are refused.
 
-It carries no org prefix, and neither does anything under `/api/sessions/{id}`
+They carry no org prefix, and neither does anything under `/api/sessions/{id}`
 or the `/session/{id}` and `/link` pages that reach them. That is deliberate and
 permanent: a link guest belongs to no org and no space, so it has no org slug to
 put in a URL and no membership to derive one from. Adding a prefix here would
 404 every signed link ever issued.
+
+Redeeming answers:
 
 | Status | Meaning |
 |---|---|
@@ -396,6 +398,13 @@ put in a URL and no membership to derive one from. Adding a prefix here would
 | 400 | `name` is missing or longer than 64 characters. |
 | 404 | The link is wrong, expired, revoked, or has been redeemed its maximum number of times — the four are one answer, and the reply never repeats the submitted token back. |
 | 429 | Either 8 wrong tokens from this address in 60s, or the hourly identity-creation limit. |
+
+Previewing answers `404` with one identical reply when the link is wrong,
+malformed, expired, revoked or used up, or when its room has ended or been
+deleted. A link to an ended room can still be redeemed, read-only, but its title
+is not previewed. Preview and redeem share one budget of 8 wrong tokens per
+address in 60 seconds, so a wrong token at either counts against both, and past
+it both answer `429`. A refused preview of an ended room counts too.
 
 **What redemption grants.** An ordinary `users` row flagged link-bound, and
 nothing but participate access to the one room the link names:

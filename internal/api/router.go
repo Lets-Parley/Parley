@@ -623,6 +623,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		// one /api route that neither requires an identity nor rejects a link
 		// one. Everything it mints is scoped to a single room.
 		r.Post("/links/redeem", a.handleRedeemLink)
+		// The same door's window: the room's title for the holder of a live
+		// link, before they spend a redemption. Open to the same callers.
+		r.Post("/links/preview", a.handlePreviewLink)
 		// An org invite link (#1397). The token in the body names the org, so
 		// the route carries no org and never calls orgFrom. A link guest is
 		// refused at the door and again in SQL; an embedded session by the

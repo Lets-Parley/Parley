@@ -613,6 +613,7 @@ func TestEmbeddedSessionParticipantPowerOnly(t *testing.T) {
 		{"DELETE", "/api/orgs/default/", `{"confirm":"default"}`},
 		{"POST", "/api/sessions/" + sessionID + "/links", "{}"},
 		{"POST", "/api/links/redeem", `{"token":"x","name":"y"}`},
+		{"POST", "/api/links/preview", `{"token":"x"}`},
 		{"POST", "/api/me", `{"name":"Renamed"}`},
 		{"POST", "/api/me/ics", "{}"},
 		// The space owner's housekeeping, which Fay holds by cookie.

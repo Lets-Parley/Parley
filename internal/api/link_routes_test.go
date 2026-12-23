@@ -86,6 +86,10 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// another identity bound to whichever room that token names, never a
 	// wider one. With no token in the body it is simply a bad request.
 	"POST /api/links/redeem": {status: http.StatusBadRequest},
+	// The room's title for whoever holds a live link, open to the same callers
+	// as redeeming. It answers for the token in the body, never for the
+	// guest's own seat, so an empty body is a link that is not valid.
+	"POST /api/links/preview": {status: http.StatusNotFound, body: "{}"},
 	// An org invite makes its holder an org member, so a link guest is refused
 	// at the door (and again in SQL).
 	"POST /api/org-invites/redeem": {status: http.StatusForbidden},

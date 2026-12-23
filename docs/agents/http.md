@@ -102,7 +102,9 @@ The same shape applies to a plugin install id: an admin of org A is not an admin
 
 ## The session tree and link redeem stay free of an org prefix
 
-The session tree and `POST /api/links/redeem` never acquire an org prefix. A link guest belongs to no org and no space, so it has no org slug for a URL and no membership to derive one from. Prefixing either would break every signed link ever issued. `TestEveryRouteIsScopeClassified` fails the build on any route that is not explicitly classified.
+The session tree, `POST /api/links/redeem` and `POST /api/links/preview` never acquire an org prefix. A link guest belongs to no org and no space, so it has no org slug for a URL and no membership to derive one from. Prefixing any of them would break every signed link ever issued. `TestEveryRouteIsScopeClassified` fails the build on any route that is not explicitly classified.
+
+Preview answers a live link's holder with the room title and nothing else. Every refusal, an ended room included, is one 404 body after one statement (`Links.PreviewTitle`) and keeps its charge in the budget redeem uses (`linkAttemptKey`). `TestPreviewLinkRefusalsAreIdentical`, `TestPreviewLinkSharesTheRedeemGuessingBudget`.
 
 <a id="paths"></a>
 

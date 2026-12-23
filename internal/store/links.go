@@ -148,14 +148,33 @@ func (s *Links) Create(ctx context.Context, sessionID, createdBy string, tokenHa
 	return link, tx.Commit(ctx)
 }
 
+// liveLink is what makes a link redeemable. Every statement that asks reads
+// this one predicate, with the redemption cap as $2.
+const liveLink = "revoked_at is null and expires_at > now() and redemptions < $2"
+
 // ByToken resolves a token digest to a live link: unrevoked, unexpired and
 // still under the redemption cap. Anything else is ErrNoLink — a holder learns
 // only that their link does not work, never why.
 func (s *Links) ByToken(ctx context.Context, tokenHash []byte, redemptionCap int) (SessionLink, error) {
 	return scanLink(s.Pool.QueryRow(ctx,
 		"select "+linkCols+" from session_links "+
-			"where token_hash = $1 and revoked_at is null and expires_at > now() and redemptions < $2",
+			"where token_hash = $1 and "+liveLink,
 		tokenHash, redemptionCap))
+}
+
+// PreviewTitle reads the title of the room a live link opens, and writes
+// nothing. An ended room is ErrNoLink like any dead link. It stays one
+// statement, so every refusal does the same work.
+func (s *Links) PreviewTitle(ctx context.Context, tokenHash []byte, redemptionCap int) (string, error) {
+	var title string
+	err := s.Pool.QueryRow(ctx,
+		"select title from sessions where ended_at is null and id = "+
+			"(select session_id from session_links where token_hash = $1 and "+liveLink+")",
+		tokenHash, redemptionCap).Scan(&title)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNoLink
+	}
+	return title, err
 }
 
 func (s *Links) ListForSession(ctx context.Context, sessionID string) ([]SessionLink, error) {
