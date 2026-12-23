@@ -104,6 +104,10 @@ type InstallRequest struct {
 // Install records a plugin and its grants in one transaction, so a plugin is
 // never installed without the grants it was approved with.
 func (s *Store) Install(ctx context.Context, req InstallRequest) (Install, error) {
+	return s.install(ctx, asHost, req)
+}
+
+func (s *Store) install(ctx context.Context, actor TxHook, req InstallRequest) (Install, error) {
 	if err := checkGrants(s.Cipher, req.Name, req.Grants); err != nil {
 		return Install{}, err
 	}
@@ -117,7 +121,7 @@ func (s *Store) Install(ctx context.Context, req InstallRequest) (Install, error
 	req.Kinds = kinds
 
 	var out Install
-	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err = writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `
 			insert into plugin_installs (org_id, name, version, kv_quota_bytes, bundle_digest, bundle_key_id)
 			values ($1, $2, $3, $4, $5, $6)

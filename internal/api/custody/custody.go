@@ -201,15 +201,25 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
-// writeFailed answers a write's error that no handler words for itself. An
-// actor lockAdmin refuses gets the same answer the api package's org gates
-// give; TestAdminWritesReadTheActorsRoleInTheirTransaction compares the two.
-func writeFailed(w http.ResponseWriter, s Scope, err error, message string) {
+// WriteRefused answers LockAdmin's two refusals and reports whether err was one.
+func WriteRefused(w http.ResponseWriter, err error) bool {
 	switch {
 	case errors.Is(err, ErrNotInOrg):
 		http.Error(w, `{"error":"no such org","code":"not_org_member"}`, http.StatusNotFound)
 	case errors.Is(err, ErrNotAdmin):
 		http.Error(w, `{"error":"only an org admin can do that"}`, http.StatusForbidden)
+	default:
+		return false
+	}
+	return true
+}
+
+// writeFailed answers a write's error that no handler words for itself. An
+// actor LockAdmin refuses gets the same answer the api package's org gates
+// give; TestAdminWritesReadTheActorsRoleInTheirTransaction compares the two.
+func writeFailed(w http.ResponseWriter, s Scope, err error, message string) {
+	switch {
+	case WriteRefused(w, err):
 	case errors.Is(err, ErrNoSpace):
 		http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
 	default:

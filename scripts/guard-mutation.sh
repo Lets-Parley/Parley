@@ -546,6 +546,12 @@ mutate "the per-org scoping of an install lookup" \
     grants.go '`update plugin_installs set enabled = $3 where id = $1 and org_id = $2`, installID, orgID, enabled)' '`update plugin_installs set enabled = $2 where id = $1`, installID, enabled)' \
     health.go '`delete from plugin_installs where id = $1 and org_id = $2`, installID, orgID)' '`delete from plugin_installs where id = $1`, installID)'
 
+# An org admin's plugin write reads their role in its own transaction, through
+# the actor check InOrg is given.
+mutate "a plugin write running its actor check" \
+    'TestAdminWritesRunTheActorCheckFirst' \
+    orgscope.go 'if err := actor(ctx, tx); err != nil {' 'if err := actor(ctx, tx); err != nil && false {'
+
 # A garbage cron stored as a pending job is a silent no-op: Claim waits on
 # run_at, and a row that never becomes due looks successful to the guest.
 mutate "invalid cron refused at schedule time" \
@@ -1014,6 +1020,11 @@ target internal/api
 mutate "catalog removal requires a curator" \
     'TestCatalogRemoval' \
     router.go 'r.With(a.requireInstanceOperator).Delete("/catalog/bundles"' 'r.Delete("/catalog/bundles"'
+
+mutate "the role checks that do not go through plugin.Admin" \
+    'TestPluginWritesReadTheActorsRoleInTheirTransaction/(revoked|demoted)/(theme_reset|catalog_remove)' \
+    plugins.go 'if err := actorCheck(r)(r.Context(), tx); err != nil {' 'if err := actorCheck(r)(r.Context(), tx); err != nil && false {' \
+    catalog.go 'if err := actorCheck(r)(ctx, tx); err != nil {' 'if err := actorCheck(r)(ctx, tx); err != nil && false {'
 
 mutate "legacy installs block removal" \
     'TestCatalogRemoval' \

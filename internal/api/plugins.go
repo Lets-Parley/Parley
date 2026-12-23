@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lets-parley/parley/internal/api/custody"
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/plugin"
 )
@@ -138,7 +139,15 @@ func (a *app) pluginsAvailable() bool { return a.plugins != nil }
 // pluginAdmin scopes the store to the org this request resolved to. Nothing in
 // this file touches a.plugins directly for an install lookup.
 func (a *app) pluginAdmin(r *http.Request) *plugin.Admin {
-	return a.plugins.InOrg(orgFrom(r.Context()).ID)
+	return a.plugins.InOrg(orgFrom(r.Context()).ID, actorCheck(r))
+}
+
+// actorCheck reads the acting admin's role in the transaction it is run in.
+func actorCheck(r *http.Request) plugin.TxHook {
+	org := orgFrom(r.Context())
+	p, _ := PrincipalFrom(r.Context())
+	scope := custody.Scope{OrgID: org.ID, OrgSlug: org.Slug, ActorID: p.UserID}
+	return func(ctx context.Context, tx pgx.Tx) error { return custody.LockAdmin(ctx, tx, scope) }
 }
 
 // notFound is the answer to an install id this org does not own, and to one
@@ -563,9 +572,9 @@ func (a *app) handleSetPluginEnabled(w http.ResponseWriter, r *http.Request) {
 	// the plugin's stored data and its unrecoverable encrypted secrets.
 	if a.pluginHost != nil {
 		if body.Enabled {
-			err = a.pluginHost.Enable(r.Context(), id)
+			err = a.pluginHost.Enable(r.Context(), adm, id)
 		} else {
-			err = a.pluginHost.Disable(r.Context(), id, "an operator switched it off")
+			err = a.pluginHost.DisableAs(r.Context(), adm, id, "an operator switched it off")
 		}
 	} else {
 		err = adm.SetEnabled(r.Context(), id, body.Enabled)
@@ -651,12 +660,16 @@ func (a *app) handleAuditThemeInstall(w http.ResponseWriter, r *http.Request) {
 	if body.ContrastAcknowledged {
 		detail += " after acknowledging that it fails the contrast gate"
 	}
-	a.auditPlugin(r, "theme.install", detail)
+	if err := a.auditAsAdmin(r, "theme.install", detail); custody.WriteRefused(w, err) {
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *app) handleAuditThemeReset(w http.ResponseWriter, r *http.Request) {
-	a.auditPlugin(r, "theme.reset", "reset to the built-in palette")
+	if err := a.auditAsAdmin(r, "theme.reset", "reset to the built-in palette"); custody.WriteRefused(w, err) {
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -719,6 +732,9 @@ func versionLess(a, b string) bool {
 // already taken, a settings schema outside the accepted subset — as a 400 the
 // operator can act on, rather than flattening it into "something went wrong".
 func (a *app) pluginError(w http.ResponseWriter, err error, fallback string) {
+	if custody.WriteRefused(w, err) {
+		return
+	}
 	if errors.Is(err, plugin.ErrStaleUpgrade) {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -750,6 +766,22 @@ func (a *app) auditPlugin(r *http.Request, action, detail string) {
 		return
 	}
 	logSecEvent(r, secEvent{Event: action, Target: clip(detail, 500), Org: org.Slug})
+}
+
+// auditAsAdmin is auditPlugin for an action whose row is its only write, so the
+// row carries the role check. Any other failure is logged here, as auditPlugin
+// logs it; the caller answers a refusal.
+func (a *app) auditAsAdmin(r *http.Request, action, detail string) error {
+	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
+		if err := actorCheck(r)(r.Context(), tx); err != nil {
+			return err
+		}
+		return a.auditPluginTx(r.Context(), tx, r, action, detail)
+	})
+	if err != nil && !errors.Is(err, custody.ErrNotInOrg) && !errors.Is(err, custody.ErrNotAdmin) {
+		slog.Error("could not write a plugin audit record", "action", action, "error", err)
+	}
+	return err
 }
 
 // auditPluginTx writes the same row inside a caller's transaction, so an

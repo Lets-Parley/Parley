@@ -96,6 +96,9 @@ in another.
 Every install, upgrade, approval, rollback, enable, disable and uninstall writes
 a row to `org_audit_log`.
 
+Each of these, a settings change, and a catalog upload or removal reads the
+acting admin's role in the same transaction as the change.
+
 ## Lean Coffee
 
 Lean Coffee is an optional room plugin. Use an OIDC-enabled instance and

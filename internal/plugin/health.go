@@ -119,10 +119,10 @@ var errBlocked = errors.New("uninstall blocked")
 //     it inserted. A creation that arrives while this update is uncommitted
 //     waits, and then sees the committed retired_at.
 //  3. Delete the install, scoped to the org, and run the caller's hook.
-func (s *Store) uninstall(ctx context.Context, orgID, installID string, inTx TxHook) error {
+func (s *Store) uninstall(ctx context.Context, actor TxHook, orgID, installID string, inTx TxHook) error {
 	var blocked *BlockedError
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		// The install row first, the order Upgrade and ApproveUpgrade take
+	err := writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
+		// The install row next, the order Upgrade and ApproveUpgrade take
 		// their locks in, so an uninstall cannot deadlock against them.
 		if _, err := tx.Exec(ctx, `select 1 from plugin_installs where id = $1 for update`, installID); err != nil {
 			return fmt.Errorf("locking %s: %w", installID, err)

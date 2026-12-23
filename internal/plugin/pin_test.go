@@ -85,7 +85,7 @@ func TestEnableLeavesAnInstallOffWhenItsBundleWillNotLoad(t *testing.T) {
 	h := NewHost(store, HostConfig{})
 	h.Log = quietLogger()
 	h.Bundles = bundles{}
-	if err := h.Enable(ctx, in.ID); err == nil {
+	if err := h.Enable(ctx, store.InOrg(in.OrgID, asHost), in.ID); err == nil {
 		t.Fatal("enabling an install with no bundle succeeded")
 	}
 	st, _ := store.State(ctx, in.ID)

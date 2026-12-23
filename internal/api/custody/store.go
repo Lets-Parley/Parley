@@ -28,7 +28,7 @@ var (
 	// with no owner. The blocking slugs come back alongside it.
 	ErrWouldStrandSpace     = errors.New("this would leave a space with no owner")
 	ErrConfirmationRequired = errors.New("the org's slug is required to confirm")
-	// ErrNotAdmin and ErrNotInOrg are lockAdmin's two refusals: the actor is an
+	// ErrNotAdmin and ErrNotInOrg are LockAdmin's two refusals: the actor is an
 	// ordinary member of the org, or is not in it.
 	ErrNotAdmin = errors.New("not an org admin")
 	ErrNotInOrg = errors.New("not in this org")
@@ -126,17 +126,19 @@ func (s *Store) SpaceBySlug(ctx context.Context, orgID, slug string) (SpaceRef, 
 	return sp, nil
 }
 
-// lockAdmin reads the acting admin's role in the same transaction as the write
-// it precedes, and holds it until commit. Every admin write here calls it.
+// LockAdmin reads the acting admin's role in the same transaction as the write
+// it precedes, and holds it until commit. Every admin write here calls it, and
+// so do the plugin and catalog writes in internal/api.
 //
 // It locks the org row and then the actor's org_members row, so call it after
-// any spaces or invite handles and before any other org_members or members row
-// (see the lock-order comment on store.Spaces.SetPasscodeAsOwner). The org row
-// puts an org's admin writes in one queue, so two of them never take
+// any spaces or invite handles and before any other org_members, members or
+// plugin_installs row (see the lock-order comment on
+// store.Spaces.SetPasscodeAsOwner). The org row puts an org's admin writes in
+// one queue, so two of them never take
 // org_members rows in opposite orders. Neither lock is a share: new sharers
 // overtake a waiting exclusive lock. No key update still lets foreign-key
 // checks on the org through.
-func lockAdmin(ctx context.Context, tx pgx.Tx, scope Scope) error {
+func LockAdmin(ctx context.Context, tx pgx.Tx, scope Scope) error {
 	if _, err := tx.Exec(ctx, "select 1 from orgs where id = $1 for no key update", scope.OrgID); err != nil {
 		return fmt.Errorf("locking the org: %w", err)
 	}
@@ -157,14 +159,14 @@ func lockAdmin(ctx context.Context, tx pgx.Tx, scope Scope) error {
 	return nil
 }
 
-// lockSpaceAsAdmin locks one of the org's spaces, then calls lockAdmin. The
+// lockSpaceAsAdmin locks one of the org's spaces, then calls LockAdmin. The
 // actor is refused before a missing space is reported.
 func lockSpaceAsAdmin(ctx context.Context, tx pgx.Tx, scope Scope, sp SpaceRef) error {
 	tag, err := tx.Exec(ctx, "select 1 from spaces where id = $1 and org_id = $2 for update", sp.ID, scope.OrgID)
 	if err != nil {
 		return fmt.Errorf("locking a space: %w", err)
 	}
-	if err := lockAdmin(ctx, tx, scope); err != nil {
+	if err := LockAdmin(ctx, tx, scope); err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
@@ -396,7 +398,7 @@ func (s *Store) AuditLog(ctx context.Context, orgID string, cursor *AuditCursor,
 func (s *Store) SetOrgRole(ctx context.Context, scope Scope, userID, role string) error {
 	orgID := scope.OrgID
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := lockAdmin(ctx, tx, scope); err != nil {
+		if err := LockAdmin(ctx, tx, scope); err != nil {
 			return err
 		}
 		current, admins, err := lockOrgMembership(ctx, tx, orgID, userID)
@@ -477,7 +479,7 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 			return fmt.Errorf("reading a revocation: %w", err)
 		}
 		if alreadyRevoked {
-			return lockAdmin(ctx, tx, scope)
+			return LockAdmin(ctx, tx, scope)
 		}
 		// The person's spaces are locked first, in the order SetPasscodeAsOwner
 		// takes its locks (spaces, then org_members, then members), because
@@ -499,7 +501,7 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 			scope.OrgID, userID); err != nil {
 			return fmt.Errorf("dropping invite handles: %w", err)
 		}
-		if err := lockAdmin(ctx, tx, scope); err != nil {
+		if err := LockAdmin(ctx, tx, scope); err != nil {
 			return err
 		}
 		// The org's invite link goes too, for the reason the join codes rotate
@@ -743,7 +745,7 @@ func promoteSuccessors(ctx context.Context, tx pgx.Tx, spaceIDs []string, userID
 // keeps the two states honestly apart.
 func (s *Store) RestoreOrgMember(ctx context.Context, scope Scope, userID string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := lockAdmin(ctx, tx, scope); err != nil {
+		if err := LockAdmin(ctx, tx, scope); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx,
@@ -791,7 +793,7 @@ func (s *Store) Purge(ctx context.Context, scope Scope, confirm string) (Counts,
 		return counts, err
 	}
 	if confirm != scope.OrgSlug {
-		if err := lockAdmin(ctx, tx, scope); err != nil {
+		if err := LockAdmin(ctx, tx, scope); err != nil {
 			return Counts{}, err
 		}
 		return counts, ErrConfirmationRequired
@@ -850,7 +852,7 @@ func purgeTx(ctx context.Context, tx pgx.Tx, scope Scope, beforeOrgDelete func(c
 	}
 	// After the spaces, which come first in the lock order. A refusal rolls
 	// their delete back.
-	if err := lockAdmin(ctx, tx, scope); err != nil {
+	if err := LockAdmin(ctx, tx, scope); err != nil {
 		return Counts{}, err
 	}
 	// Written after the spaces so it can say what there actually was, still
@@ -934,7 +936,7 @@ func (s *Store) AuditRetention(ctx context.Context, orgID string) (*int, error) 
 // the record of that shortening.
 func (s *Store) SetAuditRetention(ctx context.Context, scope Scope, days *int) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := lockAdmin(ctx, tx, scope); err != nil {
+		if err := LockAdmin(ctx, tx, scope); err != nil {
 			return err
 		}
 		var old *int
@@ -962,7 +964,7 @@ func (s *Store) InviteSettings(ctx context.Context, orgID string) (InviteSetting
 // SetInvitesEnroll flips the switch and records it in the same transaction.
 func (s *Store) SetInvitesEnroll(ctx context.Context, scope Scope, on bool) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := lockAdmin(ctx, tx, scope); err != nil {
+		if err := LockAdmin(ctx, tx, scope); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "update orgs set invites_enroll = $2 where id = $1", scope.OrgID, on); err != nil {
@@ -1005,7 +1007,7 @@ func (s *Store) CreateInvite(ctx context.Context, scope Scope) (string, time.Tim
 	plain, hash := s.NewInviteToken()
 	var createdAt time.Time
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := lockAdmin(ctx, tx, scope); err != nil {
+		if err := LockAdmin(ctx, tx, scope); err != nil {
 			return err
 		}
 		var enrolls bool
@@ -1041,7 +1043,7 @@ func (s *Store) CreateInvite(ctx context.Context, scope Scope) (string, time.Tim
 // RevokeInvite deletes the org's invite link. With none there it does nothing.
 func (s *Store) RevokeInvite(ctx context.Context, scope Scope) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := lockAdmin(ctx, tx, scope); err != nil {
+		if err := LockAdmin(ctx, tx, scope); err != nil {
 			return err
 		}
 		dropped, err := dropInvite(ctx, tx, scope.OrgID)
@@ -1053,7 +1055,7 @@ func (s *Store) RevokeInvite(ctx context.Context, scope Scope) error {
 }
 
 // dropInvite deletes the org's invite and reports whether there was one. Call
-// lockAdmin first: a link still being made has no row here to delete or wait
+// LockAdmin first: a link still being made has no row here to delete or wait
 // on, only the org lock.
 func dropInvite(ctx context.Context, tx pgx.Tx, orgID string) (bool, error) {
 	tag, err := tx.Exec(ctx, "delete from org_invites where org_id = $1", orgID)

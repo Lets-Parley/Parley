@@ -70,11 +70,19 @@ func newActorOrg(t *testing.T) actorOrg {
 // send makes one request and returns its status and raw body. It takes no
 // testing.T, so goroutines may call it.
 func (o actorOrg) send(ctx context.Context, method, path, body string, cookie *http.Cookie) (int, string, error) {
-	req, err := http.NewRequestWithContext(ctx, method, o.srv.URL+o.path+path, strings.NewReader(body))
+	return o.do(ctx, adminWrite{"", method, path, body}, nil, cookie)
+}
+
+// do is send with extra headers.
+func (o actorOrg) do(ctx context.Context, w adminWrite, header map[string]string, cookie *http.Cookie) (int, string, error) {
+	req, err := http.NewRequestWithContext(ctx, w.method, o.srv.URL+o.path+w.path, strings.NewReader(w.body))
 	if err != nil {
 		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
 	req.AddCookie(cookie)
 	resp, err := o.srv.Client().Do(req)
 	if err != nil {
@@ -85,10 +93,12 @@ func (o actorOrg) send(ctx context.Context, method, path, body string, cookie *h
 	return resp.StatusCode, string(raw), err
 }
 
-// state is everything an admin write can change in this org, as text.
-func (o actorOrg) state(t *testing.T, q interface {
+type rowQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
-}) string {
+}
+
+// state is everything an admin write can change in this org, as text.
+func (o actorOrg) state(t *testing.T, q rowQuerier) string {
 	t.Helper()
 	var s string
 	if err := q.QueryRow(context.Background(), `
@@ -129,18 +139,102 @@ func (o actorOrg) writes() []adminWrite {
 	}
 }
 
+var actorChanges = []struct {
+	name, sql string
+	status    int
+}{
+	{"revoked", "update org_members set revoked_at = now() where org_id = $1 and user_id = $2", http.StatusNotFound},
+	{"demoted", "update org_members set role = 'member' where org_id = $1 and user_id = $2", http.StatusForbidden},
+}
+
+// refusedAfter sends w while the actor's membership change is uncommitted. The
+// write has to wait for the change, then answer what a GET of gate answers, and
+// leave state as it was.
+func (o actorOrg) refusedAfter(t *testing.T, changeSQL string, wantStatus int, w adminWrite, header map[string]string, gate string,
+	state func(*testing.T, rowQuerier) string) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := o.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "select 1 from orgs where id = $1 for update", o.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, changeSQL, o.id, o.actorID); err != nil {
+		t.Fatal(err)
+	}
+	var holder uint32
+	if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	before := state(t, tx)
+
+	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	type answer struct {
+		status int
+		body   string
+		err    error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		status, body, err := o.do(reqCtx, w, header, o.actor)
+		done <- answer{status, body, err}
+	}()
+	var got answer
+	answered := false
+	for deadline := time.Now().Add(5 * time.Second); !answered; {
+		var waiting bool
+		if err := o.pool.QueryRow(ctx,
+			"select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))", holder).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case got = <-done:
+			answered = true
+			t.Errorf("answered %d %s without waiting for the actor's membership", got.status, got.body)
+		case <-time.After(10 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the write neither waited nor answered")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !answered {
+		got = <-done
+	}
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+
+	gateStatus, gateBody, err := o.send(ctx, "GET", gate, "", o.actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gateStatus != wantStatus {
+		t.Fatalf("the org gates answered %d %s, want %d", gateStatus, gateBody, wantStatus)
+	}
+	if got.status != gateStatus || got.body != gateBody {
+		t.Errorf("write answered %d %s, want the org gates' %d %s", got.status, got.body, gateStatus, gateBody)
+	}
+	if after := state(t, o.pool); after != before {
+		t.Errorf("the write changed the org\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
 // TestAdminWritesReadTheActorsRoleInTheirTransaction checks that
 // each custody write reads the actor's membership in its own transaction, and
 // that a refusal matches the org gates' answer and changes nothing.
 func TestAdminWritesReadTheActorsRoleInTheirTransaction(t *testing.T) {
 	ctx := context.Background()
-	for _, change := range []struct {
-		name, sql string
-		status    int
-	}{
-		{"revoked", "update org_members set revoked_at = now() where org_id = $1 and user_id = $2", http.StatusNotFound},
-		{"demoted", "update org_members set role = 'member' where org_id = $1 and user_id = $2", http.StatusForbidden},
-	} {
+	for _, change := range actorChanges {
 		for i, w := range (actorOrg{}).writes() {
 			t.Run(change.name+"/"+w.name, func(t *testing.T) {
 				o := newActorOrg(t)
@@ -150,79 +244,7 @@ func TestAdminWritesReadTheActorsRoleInTheirTransaction(t *testing.T) {
 					"update org_members set role = 'admin' where org_id = $1 and user_id = $2", o.id, o.ownerID); err != nil {
 					t.Fatal(err)
 				}
-				tx, err := o.pool.Begin(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer tx.Rollback(ctx)
-				if _, err := tx.Exec(ctx, "select 1 from orgs where id = $1 for update", o.id); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := tx.Exec(ctx, change.sql, o.id, o.actorID); err != nil {
-					t.Fatal(err)
-				}
-				var holder uint32
-				if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&holder); err != nil {
-					t.Fatal(err)
-				}
-				before := o.state(t, tx)
-
-				reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-				defer cancel()
-				type answer struct {
-					status int
-					body   string
-					err    error
-				}
-				done := make(chan answer, 1)
-				go func() {
-					status, body, err := o.send(reqCtx, w.method, w.path, w.body, o.actor)
-					done <- answer{status, body, err}
-				}()
-				var got answer
-				answered := false
-				for deadline := time.Now().Add(5 * time.Second); !answered; {
-					var waiting bool
-					if err := o.pool.QueryRow(ctx,
-						"select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))", holder).Scan(&waiting); err != nil {
-						t.Fatal(err)
-					}
-					if waiting {
-						break
-					}
-					select {
-					case got = <-done:
-						answered = true
-						t.Errorf("answered %d %s without waiting for the actor's membership", got.status, got.body)
-					case <-time.After(10 * time.Millisecond):
-					}
-					if time.Now().After(deadline) {
-						t.Fatal("the write neither waited nor answered")
-					}
-				}
-				if err := tx.Commit(ctx); err != nil {
-					t.Fatal(err)
-				}
-				if !answered {
-					got = <-done
-				}
-				if got.err != nil {
-					t.Fatal(got.err)
-				}
-
-				gateStatus, gateBody, err := o.send(ctx, "GET", "/admin/members", "", o.actor)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if gateStatus != change.status {
-					t.Fatalf("the org gates answered %d %s, want %d", gateStatus, gateBody, change.status)
-				}
-				if got.status != gateStatus || got.body != gateBody {
-					t.Errorf("write answered %d %s, want the org gates' %d %s", got.status, got.body, gateStatus, gateBody)
-				}
-				if after := o.state(t, o.pool); after != before {
-					t.Errorf("the write changed the org\nbefore:\n%s\nafter:\n%s", before, after)
-				}
+				o.refusedAfter(t, change.sql, change.status, w, nil, "/admin/members", o.state)
 			})
 		}
 	}

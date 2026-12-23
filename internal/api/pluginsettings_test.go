@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/lets-parley/parley/internal/plugin"
 	"github.com/lets-parley/parley/internal/plugin/bundle"
 )
@@ -173,7 +175,7 @@ func TestStaleSecretDraftNeverBecomesPlainText(t *testing.T) {
 	if view.Revision == "" {
 		t.Fatal("missing settings revision")
 	}
-	adm := (&plugin.Store{Pool: f.pool}).InOrg(defaultOrgID(t, f.pool))
+	adm := (&plugin.Store{Pool: f.pool}).InOrg(defaultOrgID(t, f.pool), func(context.Context, pgx.Tx) error { return nil })
 	if err := adm.SaveSettings(t.Context(), id, view.Revision, map[string]any{"mode": "slow"}, nil); !errors.Is(err, plugin.ErrSettingsChanged) {
 		t.Fatalf("save after concurrent pin change = %v", err)
 	}

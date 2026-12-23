@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/lets-parley/parley/internal/api/custody"
 	"github.com/lets-parley/parley/internal/plugin"
 	"github.com/lets-parley/parley/internal/plugin/bundle"
 	"github.com/lets-parley/parley/internal/store"
@@ -63,11 +64,26 @@ func (a *app) requireInstanceOperator(next http.Handler) http.Handler {
 			return
 		}
 		if !operator {
-			http.Error(w, `{"error":"only an admin of the default org can do that"}`, http.StatusForbidden)
+			refuseOperator(w)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), orgKey{}, org)))
 	})
+}
+
+func refuseOperator(w http.ResponseWriter) {
+	http.Error(w, `{"error":"only an admin of the default org can do that"}`, http.StatusForbidden)
+}
+
+// operatorRefused answers a write whose actor check failed the way
+// requireInstanceOperator does, which is the same for everybody it refuses,
+// and reports whether err was one.
+func operatorRefused(w http.ResponseWriter, err error) bool {
+	if errors.Is(err, custody.ErrNotInOrg) || errors.Is(err, custody.ErrNotAdmin) {
+		refuseOperator(w)
+		return true
+	}
+	return false
 }
 
 // instanceOperator reports whether p is a non-revoked admin of the default
@@ -212,9 +228,11 @@ func (a *app) handleUploadBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := PrincipalFrom(r.Context())
-	b, added, err := a.bundles.Add(r.Context(), archive, auditActor(p))
+	b, added, err := a.bundles.Add(r.Context(), actorCheck(r), archive, auditActor(p))
 	switch {
 	case err == nil:
+	case operatorRefused(w, err):
+		return
 	case errors.Is(err, plugin.ErrBundleConflict):
 		http.Error(w, `{"error":"another bundle already holds this plugin name and version"}`, http.StatusConflict)
 		return
@@ -222,7 +240,9 @@ func (a *app) handleUploadBundle(w http.ResponseWriter, r *http.Request) {
 		// Audited: a refused signature is somebody trying to put code on
 		// every org's shelf that this instance does not trust. No bytes and
 		// no error text from the bundle are recorded.
-		a.auditPlugin(r, "plugin.catalog.refused", "a bundle's signature did not verify against a trusted key")
+		if err := a.auditAsAdmin(r, "plugin.catalog.refused", "a bundle's signature did not verify against a trusted key"); operatorRefused(w, err) {
+			return
+		}
 		http.Error(w, `{"error":"the bundle is not signed by a key this instance trusts"}`, http.StatusUnprocessableEntity)
 		return
 	case errors.Is(err, plugin.ErrBadSettingsSchema):
@@ -278,6 +298,9 @@ func (a *app) handleRemoveBundle(w http.ResponseWriter, r *http.Request) {
 	inUse := errors.New("bundle is still referenced")
 	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
 		ctx := r.Context()
+		if err := actorCheck(r)(ctx, tx); err != nil {
+			return err
+		}
 		// Legacy installs have no digest FK. Serialize their writes with the reference check.
 		if _, err := tx.Exec(ctx, "lock table plugin_installs in share mode"); err != nil {
 			return err
@@ -315,6 +338,7 @@ func (a *app) handleRemoveBundle(w http.ResponseWriter, r *http.Request) {
 		return a.auditPluginTx(ctx, tx, r, "plugin.catalog.remove", name+" "+version+" "+choice.Digest+"/"+*choice.KeyID)
 	})
 	switch {
+	case operatorRefused(w, err):
 	case errors.Is(err, pgx.ErrNoRows):
 		writeError(w, http.StatusNotFound, "no such bundle")
 	case errors.Is(err, inUse):

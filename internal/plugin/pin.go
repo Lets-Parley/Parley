@@ -223,7 +223,7 @@ func (a *Admin) UpgradeTo(ctx context.Context, current State, version string, wa
 	if err := a.own(ctx, current.Install.ID); err != nil {
 		return err
 	}
-	return a.s.upgradeTo(ctx, current, version, want, kinds, pin)
+	return a.s.upgradeTo(ctx, a.actor, current, version, want, kinds, pin)
 }
 
 // LoadedBundles is the identity of every module resident on this pod, for
