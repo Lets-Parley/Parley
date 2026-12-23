@@ -370,7 +370,15 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | helm registry login ghcr.io \
             --username "$GITHUB_ACTOR" --password-stdin
           helm package deploy/charts/parley --destination /tmp
-          helm push /tmp/parley-*.tgz "oci://ghcr.io/${owner}/charts"
+          # Retry the same package, so every attempt pushes the same digest.
+          # v0.37.0 needed five runs; registry lag is likely but unproven.
+          attempt=1
+          until helm push /tmp/parley-*.tgz "oci://ghcr.io/${owner}/charts"; do
+            [ "$attempt" -lt 5 ] || { echo "helm push failed after $attempt attempts" >&2; exit 1; }
+            echo "helm push attempt $attempt failed; retrying" >&2
+            sleep $((attempt * 30))
+            attempt=$((attempt + 1))
+          done
 
   # SBOM generation is deliberately split across two jobs. This one reads the
   # registry and holds no write scope; the attaching job below writes to the
