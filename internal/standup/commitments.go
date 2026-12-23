@@ -1,6 +1,7 @@
 package standup
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -47,12 +48,12 @@ func decodeCommitment(w http.ResponseWriter, r *http.Request) (commitmentBody, b
 	return body, true
 }
 
-func writeCommitmentError(w http.ResponseWriter, err error, fallback string) {
+func writeCommitmentError(ctx context.Context, w http.ResponseWriter, err error, fallback string) {
 	if errors.Is(err, errNoCommitment) {
 		http.Error(w, `{"error":"that commitment is not yours, or is already finished"}`, http.StatusNotFound)
 		return
 	}
-	writeMutationError(w, err, fallback)
+	writeMutationError(ctx, w, err, fallback)
 }
 
 // addCommitment opens a commitment for the caller in this session's space.
@@ -82,7 +83,7 @@ func addCommitment(w http.ResponseWriter, r *http.Request, ac session.ActionCtx)
 			return bumpVersion(r, tx, sess)
 		})
 	if err != nil {
-		writeCommitmentError(w, err, "could not add your commitment")
+		writeCommitmentError(r.Context(), w, err, "could not add your commitment")
 		return
 	}
 	done(w, r, ac)
@@ -131,7 +132,7 @@ func answerCommitment(w http.ResponseWriter, r *http.Request, ac session.ActionC
 			return bumpVersion(r, tx, sess)
 		})
 	if err != nil {
-		writeCommitmentError(w, err, "could not record your answer")
+		writeCommitmentError(r.Context(), w, err, "could not record your answer")
 		return
 	}
 	doneCommitment(w, r, ac, body.UndoReceipt, closedAt)
@@ -166,7 +167,7 @@ func dropCommitment(w http.ResponseWriter, r *http.Request, ac session.ActionCtx
 			return bumpVersion(r, tx, sess)
 		})
 	if err != nil {
-		writeCommitmentError(w, err, "could not drop your commitment")
+		writeCommitmentError(r.Context(), w, err, "could not drop your commitment")
 		return
 	}
 	doneCommitment(w, r, ac, body.UndoReceipt, closedAt)
@@ -213,7 +214,7 @@ func undoCommitment(w http.ResponseWriter, r *http.Request, ac session.ActionCtx
 		return
 	}
 	if err != nil {
-		writeMutationError(w, err, "could not undo your answer")
+		writeMutationError(r.Context(), w, err, "could not undo your answer")
 		return
 	}
 	done(w, r, ac)
@@ -243,7 +244,7 @@ func removeCommitment(w http.ResponseWriter, r *http.Request, ac session.ActionC
 			return bumpVersion(r, tx, sess)
 		})
 	if err != nil {
-		writeCommitmentError(w, err, "could not remove your commitment")
+		writeCommitmentError(r.Context(), w, err, "could not remove your commitment")
 		return
 	}
 	done(w, r, ac)
