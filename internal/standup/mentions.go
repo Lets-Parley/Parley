@@ -139,7 +139,7 @@ func setMention(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 	case errors.Is(err, errNotMentionable):
 		http.Error(w, `{"error":"you can only mention another member of this space"}`, http.StatusBadRequest)
 	case err != nil:
-		writeMutationError(w, err, "could not save your mention")
+		writeMutationError(r.Context(), w, err, "could not save your mention")
 	case changed:
 		done(w, r, ac)
 	default:

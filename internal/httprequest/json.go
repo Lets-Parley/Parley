@@ -1,12 +1,15 @@
 // Package httprequest holds the shared helpers for reading bounded JSON request
-// bodies and reporting decode errors in a consistent HTTP response format.
+// bodies and reporting decode and server errors in a consistent HTTP response
+// format.
 package httprequest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 )
 
@@ -42,4 +45,16 @@ func WriteDecodeError(w http.ResponseWriter, err error, fallback string) {
 		fallback = fmt.Sprintf(`{"error":%q}`, message)
 	}
 	http.Error(w, fallback, status)
+}
+
+// WriteServerError logs err and answers 500 with message as the public error.
+// ctx is the request's: when the client itself aborted the request that is not
+// a server fault, so it is logged at DEBUG instead of ERROR.
+func WriteServerError(ctx context.Context, w http.ResponseWriter, err error, message string) {
+	level := slog.LevelError
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		level = slog.LevelDebug
+	}
+	slog.Log(ctx, level, message, "error", err)
+	http.Error(w, `{"error":"`+message+`"}`, http.StatusInternalServerError)
 }
