@@ -55,3 +55,15 @@ export const TabletopSide: Story = {
   },
 };
 export const TabletopSideDark: Story = { ...TabletopSide, globals: { theme: "dark" } };
+/** No onClose: Escape never dismisses it, however often it is pressed. Chromium
+ *  ignores preventDefault on a second cancel, so this needs trusted keys. */
+export const UndismissableEscape: Story = {
+  args: { onClose: undefined },
+  play: async ({ canvasElement }) => {
+    if (!("__vitest_browser__" in globalThis)) return;
+    const { userEvent } = await import("vitest/browser");
+    const dialog = canvasElement.ownerDocument.querySelector("dialog")!;
+    for (let i = 0; i < 3; i++) await userEvent.keyboard("{Escape}");
+    await expect(dialog.open).toBe(true);
+  },
+};
