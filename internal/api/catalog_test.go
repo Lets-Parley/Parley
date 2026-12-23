@@ -67,6 +67,10 @@ func TestOnlyADefaultOrgAdminCanUploadABundle(t *testing.T) {
 	if code, body := uploadBundle(t, srv, data, member); code != http.StatusForbidden {
 		t.Fatalf("an ordinary member: got %d %s, want 403", code, body)
 	}
+	// The gate answers before the bundle is read: past it, this one is a 400.
+	if code, body := uploadBundle(t, srv, data[:20], member); code != http.StatusForbidden {
+		t.Fatalf("an ordinary member with a truncated bundle: got %d %s, want 403", code, body)
+	}
 
 	// An admin of another org, and of no role in the default one.
 	other, otherID := signupWithID(t, srv, "Other Admin")
