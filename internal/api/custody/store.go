@@ -47,6 +47,10 @@ type Store struct {
 	// with the alphabet; this package does not import it.
 	NewPasscode func() string
 
+	// NewInviteToken draws an org invite's token and the hash to keep. It is
+	// store.NewToken, passed in because this package does not import store.
+	NewInviteToken func() (plain string, hash []byte)
+
 	// hooks are interruption points inside a purge, nil everywhere but this
 	// package's own tests. A purge is one transaction with no seam an ordinary
 	// input can reach into, and the states worth pinning — another session
@@ -498,6 +502,12 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 		if err := lockAdmin(ctx, tx, scope); err != nil {
 			return err
 		}
+		// The org's invite link goes too, for the reason the join codes rotate
+		// below: they may hold the link and own a second account.
+		hadInvite, err := dropInvite(ctx, tx, scope.OrgID)
+		if err != nil {
+			return err
+		}
 		current, admins, err := lockOrgMembership(ctx, tx, scope.OrgID, userID)
 		// Somebody with no membership row is still revocable: the tombstone is
 		// an upsert precisely so an admin can shut the door before the person
@@ -668,6 +678,13 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 			"delete from jira_user_connections where org_id = $1 and user_id = $2",
 			scope.OrgID, userID); err != nil {
 			return fmt.Errorf("revoking the jira connection: %w", err)
+		}
+		// Recorded only now: audit also writes the security log, and every
+		// refusal above rolls the delete back.
+		if hadInvite {
+			if err := audit(ctx, tx, scope, SpaceRef{}, "org.invite.revoke", "member revoked"); err != nil {
+				return err
+			}
 		}
 		return audit(ctx, tx, scope, SpaceRef{}, "member.revoke", userID)
 	})
@@ -957,6 +974,93 @@ func (s *Store) SetInvitesEnroll(ctx context.Context, scope Scope, on bool) erro
 		}
 		return audit(ctx, tx, scope, SpaceRef{}, "org.invites_enroll", detail)
 	})
+}
+
+// ErrInvitesOff means the org does not take invites, so a link could not work.
+var ErrInvitesOff = errors.New("this org does not take invites")
+
+// Invite reads the org's live invite link, or nil. The token is not kept, so
+// it cannot be here. The creator's name comes through org_members, as in
+// AuditLog: only somebody who was in this org is ever named.
+func (s *Store) Invite(ctx context.Context, orgID string) (*InviteLink, error) {
+	var l InviteLink
+	err := s.Pool.QueryRow(ctx, `
+		select i.created_at, u.name
+		from org_invites i
+		left join org_members m on m.org_id = i.org_id and m.user_id = i.created_by
+		left join users u on u.id = m.user_id
+		where i.org_id = $1`, orgID).Scan(&l.CreatedAt, &l.CreatedBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the org invite: %w", err)
+	}
+	return &l, nil
+}
+
+// CreateInvite makes the org's invite link, replacing any there was, and
+// returns its token: the only time it is readable.
+func (s *Store) CreateInvite(ctx context.Context, scope Scope) (string, time.Time, error) {
+	plain, hash := s.NewInviteToken()
+	var createdAt time.Time
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockAdmin(ctx, tx, scope); err != nil {
+			return err
+		}
+		var enrolls bool
+		if err := tx.QueryRow(ctx,
+			"select (claim_value is null and slug <> 'default') or invites_enroll from orgs where id = $1",
+			scope.OrgID).Scan(&enrolls); err != nil {
+			return fmt.Errorf("reading invite settings: %w", err)
+		}
+		if !enrolls {
+			return ErrInvitesOff
+		}
+		// xmax is zero on a fresh insert and set when the upsert replaced a row.
+		var rotated bool
+		if err := tx.QueryRow(ctx, `
+			insert into org_invites (org_id, token_hash, created_by) values ($1, $2, $3)
+			on conflict (org_id) do update
+			set token_hash = excluded.token_hash, created_by = excluded.created_by, created_at = now()
+			returning xmax <> 0, created_at`, scope.OrgID, hash, scope.ActorID).Scan(&rotated, &createdAt); err != nil {
+			return fmt.Errorf("creating the org invite: %w", err)
+		}
+		action := "org.invite.create"
+		if rotated {
+			action = "org.invite.rotate"
+		}
+		return audit(ctx, tx, scope, SpaceRef{}, action, "")
+	})
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return plain, createdAt, nil
+}
+
+// RevokeInvite deletes the org's invite link. With none there it does nothing.
+func (s *Store) RevokeInvite(ctx context.Context, scope Scope) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockAdmin(ctx, tx, scope); err != nil {
+			return err
+		}
+		dropped, err := dropInvite(ctx, tx, scope.OrgID)
+		if err != nil || !dropped {
+			return err
+		}
+		return audit(ctx, tx, scope, SpaceRef{}, "org.invite.revoke", "")
+	})
+}
+
+// dropInvite deletes the org's invite and reports whether there was one. Call
+// lockAdmin first: a link still being made has no row here to delete or wait
+// on, only the org lock.
+func dropInvite(ctx context.Context, tx pgx.Tx, orgID string) (bool, error) {
+	tag, err := tx.Exec(ctx, "delete from org_invites where org_id = $1", orgID)
+	if err != nil {
+		return false, fmt.Errorf("deleting the org invite: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 func retentionLabel(days *int) string {

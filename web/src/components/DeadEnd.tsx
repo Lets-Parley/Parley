@@ -34,7 +34,7 @@ export function DeadEnd({
     };
   }, [title]);
   return (
-    <main data-world="tabletop" data-dead-end className="relative flex min-h-dvh flex-col items-center justify-center gap-4 px-6 py-16 text-center">
+    <main data-world="tabletop" data-dead-end className="relative flex min-h-dvh flex-col items-center justify-center gap-4 px-6 py-16 text-center wrap-anywhere">
     {/* The brand row the link door uses: a stranger on a dead link still knows whose page this is. */}
     <header data-lp-top className="absolute inset-x-0 top-0 flex min-h-14 items-center gap-2 px-4">
       <span data-brand className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-[-0.02em]">

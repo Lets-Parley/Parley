@@ -109,6 +109,12 @@ export function awayApi(id = ""): string {
 /** POST creates an org (instance operator only); GET lists the caller's orgs. */
 export const orgsApi = "/api/orgs";
 
+/** Where an org's invite link opens. The token is in the fragment and names the org, so the path does not. */
+export const orgInvitePath = "/invite";
+
+/** Preview or accept an org invite; the token goes in the body. */
+export const orgInvitesApi = "/api/org-invites/redeem";
+
 /** The SPA route for the instance plugin catalog. It belongs to no org. */
 export const catalogPath = "/catalog";
 

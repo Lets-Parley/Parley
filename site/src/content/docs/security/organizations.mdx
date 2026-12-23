@@ -5,7 +5,7 @@ description: What an org admin can and cannot see, and the three ways someone re
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/enroll.go", "internal/store/enroll.go", "internal/db/migrations/0074_invites_enroll.sql", "internal/api/custody/custody.go", "internal/api/pluginaudit.go", "internal/api/custody/store.go", "internal/api/org_membership.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/links.go", "internal/auth/oidc.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0023_org_custody.sql", "internal/db/migrations/0060_org_audit_retention.sql", "web/src/pages/OrgAdminPage.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/enroll.go", "internal/store/enroll.go", "internal/db/migrations/0074_invites_enroll.sql", "internal/store/org_invites.go", "internal/db/migrations/0081_org_invites.sql", "web/src/pages/OrgInvitePage.tsx", "internal/api/custody/custody.go", "internal/api/pluginaudit.go", "internal/api/custody/store.go", "internal/api/org_membership.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/links.go", "internal/auth/oidc.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0023_org_custody.sql", "internal/db/migrations/0060_org_audit_retention.sql", "web/src/pages/OrgAdminPage.tsx"]} />
 
 An organization is a tenancy boundary. Spaces belong to one, slugs are unique
 inside one rather than across the instance, and every space route on the API is
@@ -138,7 +138,7 @@ contents. **They are not**, and this is the row that gets missed:
 
 | Path | How they got there | What an org admin sees | Can an admin revoke it? |
 | --- | --- | --- | --- |
-| **Org membership** | A claim in their `id_token` matched the org's registered value at their last sign-in; in open mode, they simply signed in; or, under an identity provider, a space or room invite enrolled them (see below) | Their name and role on the org members screen | Yes. Revoking removes them from the org and from every space in it, and closes their WebSockets in that org's spaces |
+| **Org membership** | A claim in their `id_token` matched the org's registered value at their last sign-in; in open mode, they simply signed in; or, under an identity provider, a space or room invite, or the org's own invite link, enrolled them (see below) | Their name and role on the org members screen | Yes. Revoking removes them from the org and from every space in it, and closes their WebSockets in that org's spaces |
 | **Space membership** | They joined a space with its room code, or with an invite handle from someone who held the room code | That the space has *n* members, and the user ids of its owners. Not the roster | Only through an org revoke, which is org-wide. There is no per-space eviction in the custody API — the space's owner manages its members |
 | **A redeemed signed link** | A facilitator sent them a link to one room, and they opened it | **Nothing.** These identities belong to no org and no space. They are not on the members screen, they are not in the space's member count, and there is no route that lists them | **No.** Org member revocation cannot reach them, because they have no org membership to revoke |
 
@@ -181,10 +181,47 @@ a member of the space's org as well as the space, through
 - **Bounded.** Code guesses spend the join door's budget, and an org takes at
   most 100 enrollments an hour.
 
+### The org invite link
+
+An org can also have one invite link of its own, which adds people to the org
+and to no space. An org admin makes it on the members tab. It opens
+`/invite#t=…`, and `POST /api/org-invites/redeem` answers it.
+
+- **Shown once.** Parley stores a sha256 digest, so only the admin who makes the
+  link sees it, only then. The members tab shows when it was made and by whom.
+  To share it again, replace it.
+- **No expiry.** The link works until an admin replaces or revokes it, for
+  anyone who has it. It has no use limit beyond the 100 enrollments an hour that
+  all of the org's invites share. Check its age on the members tab and replace
+  it when it has been around longer than you like.
+- **One at a time.** Replacing the link stops the old one immediately. People
+  who already joined stay.
+- **Follows the same switch.** The link works only while the org takes invites:
+  always in a self-service org, and in a claimed org or the default org only
+  with *Invite links add people to* set to the org. Setting it back pauses the
+  link; it works again if you change your mind, so revoke it to end it. Open
+  mode has no org invite links.
+- **Revoking a member revokes the link.** They may still have it, so it is
+  deleted with their membership and nobody is notified. Make a new one to go on
+  inviting people with it. A revoked person is refused by any org link.
+- **Kept out of URLs the server sees.** The token rides in the fragment, is
+  wiped from the address bar on arrival, and is sent only in a request body. It
+  is never logged or audited. While someone signs in, their tab holds it in
+  `sessionStorage`; see
+  [authentication](/security/authentication/#room-codes-still-apply).
+- **One refusal.** An unknown, replaced, revoked or paused link and a link opened
+  by a revoked member all get the same `404`, which names no org. Each such try
+  spends from a budget of 8 a minute per address.
+- **Asked, never automatic**, and refused to link guests and meeting embeds, as
+  above. The person lands on the org's page as an ordinary member.
+- **Audited.** `org.invite.create`, `org.invite.rotate` and `org.invite.revoke`
+  record the admin, and `member.enroll` with the detail `via org invite` records
+  each person who joins.
+
 A self-service org still refuses revoking someone who never belonged (see
 below). Invites are now a way into such an org, so that refusal is under
-review; until it changes, the code rotation above is what stops a removed
-member returning.
+review; until it changes, the code rotation and link revocation above are what
+stop a removed member returning on a second account.
 
 A redeemed link mints an identity that can take part in **exactly one session**
 and nothing else on the instance. It is a capability on one room rather than an

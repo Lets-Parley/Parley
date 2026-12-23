@@ -239,9 +239,8 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 //     deletes the spaces row first and reaches members and org_members by
 //     cascade: the same order.
 //   - custody.RevokeOrgMember locks the person's spaces (no key update), then
-//     deletes their invite handles, then locks the org and org_members, then
-//     members: the same order, with the handles and the org between spaces and
-//     org_members.
+//     deletes their invite handles, then calls lockAdmin, deletes the org's
+//     invite, then locks the other org_members rows, then members.
 //   - Every custody admin write calls lockAdmin, which locks the org (no key
 //     update) and then the actor's org_members row (no key update). It comes
 //     after the write's spaces and handles and before any other org_members or
@@ -250,11 +249,17 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 //     then org_members, then members. Its org_members and members inserts take
 //     key share on orgs, users and spaces; the space is already held and a
 //     purge reaches orgs only after the spaces it must first lock.
+//   - Orgs.RedeemInvite touches no space: it locks the org (no key update), then
+//     its org invite, then org_members. custody CreateInvite and RevokeInvite
+//     call lockAdmin, then write the invite. A purge locks the org after its
+//     spaces and cascades to the invite and org_members.
 //   - Spaces.Join locks the space, then org_members, then members.
 //   - CreateInviteHandle takes share on the space, then inserts a handle.
 //
 // Each of these goes spaces, then invite handles, then the org, then
-// org_members, then members, skipping the ones it does not touch. This function deletes the space's handles right after its
+// org_members, then members, skipping the ones it does not touch. An org's
+// invite is only locked while the org is held, so it has no place of its own
+// in that order. This function deletes the space's handles right after its
 // space lock: a new code, or none, retires every handle minted from the old
 // one, including the ones that would enroll.
 //   - mutateMembership (SetRole, RemoveMember) lock only members rows.

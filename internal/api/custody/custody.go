@@ -85,6 +85,8 @@ func scopeFrom(ctx context.Context) Scope {
 type Handlers struct {
 	Store               *Store
 	OnMembershipRevoked func(ctx context.Context, userID string, spaceIDs []string)
+	// InvitesOff is an instance with no sign-in, where no invite enrolls.
+	InvitesOff bool
 }
 
 // Mount registers the custody tree. The caller is responsible for putting the
@@ -104,6 +106,9 @@ func (h *Handlers) Mount(r chi.Router) {
 	r.Patch("/audit/settings", h.setAuditSettings)
 	r.Get("/invites/settings", h.getInviteSettings)
 	r.Patch("/invites/settings", h.setInviteSettings)
+	r.Get("/invites/link", h.getInvite)
+	r.Post("/invites/link", h.createInvite)
+	r.Delete("/invites/link", h.revokeInvite)
 }
 
 // CustodySpace is everything custody may say about a space, and the allow-list
@@ -454,8 +459,8 @@ func (h *Handlers) setAuditSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, AuditSettings{RetentionDays: days})
 }
 
-// InviteSettings is whether a space or room invite may enroll its holder in
-// this org. A self-service org enrolls regardless; the switch is for a claimed
+// InviteSettings is whether a space, room or org invite may enroll its holder
+// in this org. A self-service org enrolls regardless; the switch is for a claimed
 // org and the default org, and it is off until an admin turns it on.
 type InviteSettings struct {
 	InvitesEnroll bool `json:"invitesEnroll"`
@@ -488,6 +493,54 @@ func (h *Handlers) setInviteSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.getInviteSettings(w, r)
+}
+
+// InviteLink is what an admin sees of the org's invite link after it is made:
+// that it exists, since when, and by whom. The token is never here.
+type InviteLink struct {
+	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy *string   `json:"createdBy"`
+}
+
+func (h *Handlers) getInvite(w http.ResponseWriter, r *http.Request) {
+	s := scopeFrom(r.Context())
+	link, err := h.Store.Invite(r.Context(), s.OrgID)
+	if err != nil {
+		slog.Error("could not read the org's invite link", "org", s.OrgSlug, "error", err)
+		http.Error(w, `{"error":"could not read this org's invite link"}`, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]*InviteLink{"link": link})
+}
+
+// createInvite makes the org's one invite link, or replaces it. The token is
+// in this answer and nowhere else, ever.
+func (h *Handlers) createInvite(w http.ResponseWriter, r *http.Request) {
+	s := scopeFrom(r.Context())
+	var token string
+	var createdAt time.Time
+	err := ErrInvitesOff
+	if !h.InvitesOff {
+		token, createdAt, err = h.Store.CreateInvite(r.Context(), s)
+	}
+	switch {
+	case errors.Is(err, ErrInvitesOff):
+		http.Error(w, `{"error":"this org does not take invites, so a link could not add anyone","code":"invites_off"}`, http.StatusConflict)
+	case err != nil:
+		writeFailed(w, s, err, "could not create this org's invite link")
+	default:
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusCreated, map[string]any{"token": token, "createdAt": createdAt})
+	}
+}
+
+func (h *Handlers) revokeInvite(w http.ResponseWriter, r *http.Request) {
+	s := scopeFrom(r.Context())
+	if err := h.Store.RevokeInvite(r.Context(), s); err != nil {
+		writeFailed(w, s, err, "could not revoke this org's invite link")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handlers) setMemberRole(w http.ResponseWriter, r *http.Request) {
