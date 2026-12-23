@@ -337,12 +337,27 @@ func TestUnknownNamesLeaveNoCacheOrWarningBehind(t *testing.T) {
 			t.Fatalf("Load(%s) found a file that does not exist", name)
 		}
 	}
-	if len(s.resolved) != 0 || len(s.warned) != 0 {
-		t.Fatalf("1000 unknown names left %d resolutions and %d warnings", len(s.resolved), len(s.warned))
+	if len(s.cache) != 0 || len(s.warned) != 0 {
+		t.Fatalf("1000 unknown names left %d bundles and %d warnings", len(s.cache), len(s.warned))
 	}
 }
 
 func uniqueName(t *testing.T) string {
 	installNo++
 	return fmt.Sprintf("bundle-%d-%d", installNo, os.Getpid()) + "-" + filepath.Base(t.TempDir())
+}
+
+func TestRemovedBundleIsNotResolved(t *testing.T) {
+	pool := testPool(t)
+	name := uniqueName(t)
+	s, b := storedBundle(t, pool, name, []byte("guest"))
+	if _, err := s.Stored(t.Context(), name, "1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "update plugin_bundles set removed_at=now() where digest=$1", b.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Stored(t.Context(), name, "1.0.0"); !errors.Is(err, ErrBundleUntrusted) {
+		t.Fatalf("removed bundle: %v", err)
+	}
 }

@@ -89,7 +89,7 @@ integers and are validated at boot.
 
 <SpecTable rows={[
   { name: "Room-code attempts", value: "8 per 60s", note: "Per client address (an IPv6 client is its /64), per space; a fixed window from the first guess" },
-  { name: "Seat emotes", value: "1 per second", note: "Per person, per room, counted per replica (not shared); not configurable" },
+  { name: "Seat emotes", value: "3, then 1 per 1.5s", note: "Per person, per room. A throw also spends a pair bucket (2, then 1 per 5s per thrower and target) and a target bucket (3, then 1 per 3s per target); the room allows 30, then 1 per 0.1s. Counted per replica (not shared); not configurable" },
   { name: "Open identity creation", value: "10/address/hour", note: "IDENTITY_IP_HOURLY_LIMIT" },
   { name: "Open identity creation, instance", value: "500/hour", note: "IDENTITY_GLOBAL_HOURLY_LIMIT" },
   { name: "Link redemptions per address", value: "50/address/hour", note: "LINK_REDEMPTION_IP_HOURLY_LIMIT; its own bucket, still under the instance ceiling" },
@@ -103,7 +103,8 @@ integers and are validated at boot.
   { name: "Live signed links per room", value: "20", note: "LINK_LIMIT_PER_SESSION" },
   { name: "WebSockets per session token", value: "8", note: "WS_MAX_PER_TOKEN; counted per replica, refused with a 429 before the upgrade" },
   { name: "Join-code alphabet", value: "25 characters", note: "Confusable letters removed; new codes are 8 characters (~152 billion combinations); older 6-character codes (~244M) still open their door" },
-  { name: "Invite enrollments", value: "100 per hour", note: "Per org, shared across replicas; charged only when someone is enrolled, and checked before an invite handle is spent. Not configurable" },
+  { name: "Invite enrollments", value: "100 per hour", note: "Per org, shared across replicas by space, room and org invites; charged only when someone is enrolled, and checked before an invite handle is spent. Not configurable" },
+  { name: "Org invite links", value: "1 per org", note: "No expiry; making another replaces it. Opening one spends from 8 attempts per 60s per client address, refunded when it works" },
   { name: "Join-code lookups", value: "20 per hour", note: "Per client address (an IPv6 client is its /64), shared across replicas; JOIN_CODE_LOOKUP=false turns the lookup off" },
   { name: "Join-code lookups, instance-wide", value: "1,000 per hour", note: "Every lookup, hit or miss, spends one budget, taken atomically so it is never overshot; once spent, or when Postgres cannot count it, every lookup answers 429 until the window that began at its first lookup has run an hour. Not configurable" },
   { name: "Facilitator claim grace", value: "60s", note: "Server-measured; claim is one conditional UPDATE" },

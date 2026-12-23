@@ -17,7 +17,7 @@ import (
 )
 
 // Keep the container identical to the Postgres image in CI.
-const postgresImage = "postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685"
+const postgresImage = "ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685"
 
 const benchDB = "parley_vote_bench"
 
@@ -54,11 +54,16 @@ func temporaryPostgres(ctx context.Context, dir, pgBin string) (dsn string, stop
 		if err != nil {
 			return "", nil, err
 		}
+		// A pull prints progress before the id on the same combined output.
+		container = container[strings.LastIndexByte(container, '\n')+1:]
 		stop = func() error {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			_, err := command(ctx, "docker", "stop", container)
-			return err
+			// Only cleanup: a finished run keeps its results.
+			if _, err := command(ctx, "docker", "stop", container); err != nil {
+				fmt.Fprintf(os.Stderr, "container %s was not stopped: %v\n", container, err)
+			}
+			return nil
 		}
 	} else {
 		data := filepath.Join(dir, "db")

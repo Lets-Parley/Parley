@@ -34,6 +34,7 @@ import {
   stepSink,
   type Box,
 } from "../lib/motion";
+import { CONFETTI_GRAVITY } from "../lib/motion/world";
 import { useRosterDelta } from "../lib/rosterDelta";
 import type { ConnectionStatus } from "../lib/socket";
 import { Seat } from "./Seat";
@@ -154,11 +155,12 @@ function SeatCard({
     const hop = consensus
       ? `, card-hop ${CARD_HOP_MS}ms linear ${hopStartsAt(index)}ms`
       : "";
-    // The two personality cards get one damped wobble as they land: a shrug for
-    // "?", a lazy settle for the coffee. Not under a consensus, where the whole
+    // The two personality cards land with a cartoon settle: the landing squashes
+    // them and they rock out to rest. Not under a consensus, where the whole
     // table is already hopping on the same transform.
-    const wobble = !consensus && (value === "?" || value === "coffee");
-    const wobbleAnim = wobble ? `, card-wobble-${value === "?" ? "question" : "coffee"} ${CARD_WOBBLE_MS}ms linear ${hopStartsAt(index)}ms` : "";
+    const wobble = !consensus && (value === "?" || value === "coffee")
+      ? `, card-wobble-${value === "?" ? "question" : "coffee"} ${CARD_WOBBLE_MS}ms linear ${hopStartsAt(index)}ms`
+      : "";
     const card = (
       <span
         role="img"
@@ -168,8 +170,7 @@ function SeatCard({
         style={
           {
             "--rot": `${rot}deg`,
-            "--wobble": value === "?" ? "7deg" : "3.5deg",
-            animation: still ? undefined : flip + hop + wobbleAnim,
+            animation: still ? undefined : flip + hop + wobble,
           } as CSSProperties
         }
       >
@@ -296,7 +297,7 @@ export function planCelebration(rows: number[], celebrate: boolean): Celebration
 }
 
 /** The impact flash and its confetti, anchored between a pair's two seats. */
-function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at?: { x: number; y: number } }) {
+export function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at?: { x: number; y: number } }) {
   const at = beat + CELEBRATION_MS * IMPACT;
   return (
     <span
@@ -319,6 +320,10 @@ function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at?: { x:
         const angle = scatter(pair, k, 1) * 2 * Math.PI;
         const speed = 30 + scatter(pair, k, 2) * 40;
         const spin = (scatter(pair, k, 5) < 0.5 ? -1 : 1) * (200 + scatter(pair, k, 6) * 430);
+        const ms = Math.round(560 + scatter(pair, k, 7) * 300);
+        const dy = Math.round(42 + scatter(pair, k, 4) * 44);
+        // Fall below the straight line over its flight: g T^2 / 2.
+        const fall = 0.5 * CONFETTI_GRAVITY * (ms / 1000) ** 2;
         return (
           <span
             key={k}
@@ -327,10 +332,10 @@ function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at?: { x:
               {
                 background: CONFETTI_COLORS[k % CONFETTI_COLORS.length],
                 "--dx": `${Math.round(Math.cos(angle) * speed)}px`,
-                "--dy0": `${Math.round(-12 - scatter(pair, k, 3) * 26)}px`,
-                "--dy": `${Math.round(42 + scatter(pair, k, 4) * 44)}px`,
+                "--up": `${(dy - fall).toFixed(1)}px`,
+                "--fall": `${fall.toFixed(1)}px`,
                 "--spin": `${Math.round(spin)}deg`,
-                animation: `highfive-confetti ${Math.round(560 + scatter(pair, k, 7) * 300)}ms linear ${Math.round(at - 24 + scatter(pair, k, 8) * 40)}ms both`,
+                animation: `highfive-confetti ${ms}ms linear ${Math.round(at - 24 + scatter(pair, k, 8) * 40)}ms both`,
               } as CSSProperties
             }
           />
@@ -471,8 +476,7 @@ export function Table({
   const ranksRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<number[]>([]);
   const [reach, setReach] = useState<Map<number, Reach>>(() => new Map());
-  const reduced =
-    typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = motionReduced();
   const [revealRing, setRevealRing] = useState(false);
   const wasRevealed = useRef(revealed);
   useEffect(() => {
@@ -523,7 +527,7 @@ export function Table({
       for (const b of bodies) {
         // Half pixels: the friction snap already ends the motion, and this
         // keeps any sub-pixel residue off the screen.
-        b.el.style.top = `${Math.round(b.s.y * 2) / 2}px`;
+        b.el.style.transform = `translateY(${Math.round(b.s.y * 2) / 2}px)`;
         b.el.style.setProperty("--dent", String(b.s.y / b.top));
       }
       if (bodies.every((b) => sinkAtRest(b.s))) {
@@ -535,11 +539,11 @@ export function Table({
     clock.raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(clock.raf);
-      // At rest React has already committed the final `top`; only an
+      // At rest React has already committed the final offset; only an
       // interrupted fall is wiped.
       if (!clock.done)
         for (const b of bodies) {
-          b.el.style.top = "";
+          b.el.style.transform = "";
           b.el.style.removeProperty("--dent");
         }
     };
@@ -584,7 +588,7 @@ export function Table({
       let seed = 0;
       for (const ch of outlier) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
       const plan = planPileOn(geometry, seed, performance.now() - revealedAt);
-      const stopMotion = playPileOn(layer, plan);
+      const stopMotion = playPileOn(layer, plan, target);
       // Heard only by viewers with sounds on; a seat change mid-reveal replays
       // the volley, and its sound with it.
       const stopSound = notificationAudio.hits(
@@ -1056,8 +1060,9 @@ export function Table({
                   state={[p.userId === meId && "you", p.guest && "guest", isAway && "away"].filter(Boolean).join(" · ") || undefined}
                   avatarStyle={fiveStyle}
                 >
-                {/* Sinks by `top`, never a transform: this is the flip's
-                    perspective container. Absent before a story is dealt:
+                {/* Sinks by a translate, composited: `top` would lay out every
+                    frame. A perspective container stays flat, so the flip is
+                    unchanged. Absent before a story is dealt:
                     an empty card would say a round is open. */}
                 {hasRound && (
                 <div
@@ -1071,7 +1076,7 @@ export function Table({
                   style={
                     {
                       perspective: "600px",
-                      top: sink === "rest" ? depths.get(p.userId) || undefined : undefined,
+                      transform: sink === "rest" && depths.get(p.userId) ? `translateY(${Math.round(depths.get(p.userId)!)}px)` : undefined,
                       "--dent": sink === "rest" ? (depths.get(p.userId) ?? 0) / maxSink(felt) : undefined,
                     } as CSSProperties
                   }

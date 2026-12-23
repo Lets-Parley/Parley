@@ -30,7 +30,7 @@ import { Felt } from "../components/Felt";
 import { Seat } from "../components/Seat";
 import { BatonArt, StandupCircle, type CircleSeat } from "../components/StandupCircle";
 import { ParticipationChart, type TrendWeek } from "../components/ParticipationChart";
-import { FRAME_MS, fallFrames, motionReduced, slideIn, springSettle } from "../lib/motion";
+import { FRAME_MS, fallFrames, motionReduced, shortestTurn, slideIn } from "../lib/motion";
 
 // Marigold is "me, now": the speaker ending their own turn.
 const buttonSignal = buttonLead.replace("tt-btn-piece", "tt-btn-signal");
@@ -985,7 +985,7 @@ export function StandupRoom({
     seenKudos.current = new Set(givenKudos.map((k) => k.id));
     const fresh = seen ? givenKudos.filter((k) => !seen.has(k.id)) : [];
     if (fresh.length === 0) return;
-    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = motionReduced();
     const still = reduced || document.hidden;
     const lines: string[] = [];
     const next: Record<string, "note" | "row"> = {};
@@ -2097,11 +2097,14 @@ const MicIcon = icon("M10 3a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5
 const PencilIcon = icon("M13.5 4.5l2 2L7 15H5v-2zM12 6l2 2");
 const HeartIcon = icon("M10 16s-6-3.6-6-8a3.3 3.3 0 0 1 6-1.9A3.3 3.3 0 0 1 16 8c0 4.4-6 8-6 8z");
 
+/** The ring mark's friction, deg/s²: one seat of five (72deg) stops in 0.3 s, 2 * 72 / 0.3^2. */
+const RING_SKID_DEG_PER_S2 = 1600;
+
 /**
  * The room's mark: the circle of seats, with the marigold piece turned to the
- * current turn. The turn is a spring transition (overshoot, then settle).
+ * current turn. The turn skids to a stop under constant friction.
  */
-function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
+export function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
   const rot = useRef<SVGGElement>(null);
   const shown = useRef<number | null>(null);
   const angle = turn === null ? null : (turn * 360) / seats;
@@ -2110,8 +2113,13 @@ function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
     const from = shown.current;
     shown.current = angle;
     if (!el || angle === null || from === null || from === angle || motionReduced() || typeof el.animate !== "function") return;
-    const k = springSettle();
-    const a = el.animate(k.map((x) => ({ transform: `rotate(${(angle - (angle - from) * x).toFixed(2)}deg)` })), { duration: (k.length - 1) * FRAME_MS, easing: "linear" });
+    // Pushed round and slowing under constant friction: no overshoot, so the
+    // piece never swings back past the seat it points at.
+    // The short way round: seat 4 to seat 0 of five is +72deg, not -288deg.
+    const delta = shortestTurn(from, angle);
+    const k = slideIn(Math.abs(delta), RING_SKID_DEG_PER_S2);
+    const sign = -Math.sign(delta);
+    const a = el.animate(k.map((x) => ({ transform: `rotate(${(angle + sign * x).toFixed(2)}deg)` })), { duration: (k.length - 1) * FRAME_MS, easing: "linear" });
     return () => a.cancel();
   }, [angle]);
   return (
@@ -2122,7 +2130,7 @@ function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
       </g>
       {turn !== null && (
         <g ref={rot} className="tt-su-ringmark-rot" style={{ transform: `rotate(${angle}deg)` }}>
-          <circle cx="20" cy="7" r="5" fill="#F0B429" />
+          <circle cx="20" cy="7" r="5" fill="var(--tt-signal)" />
         </g>
       )}
     </svg>

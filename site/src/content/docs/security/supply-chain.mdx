@@ -6,7 +6,7 @@ description: Dependency controls, CI security gates, and verifiable release prov
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["go.mod", "Dockerfile", ".github/workflows/ci.yml", ".github/workflows/codeql.yml", ".github/workflows/scorecard.yml", ".github/workflows/release.yml", ".github/dependabot.yml"]} />
+<VerifiedStamp version="unreleased" source={["go.mod", "Dockerfile", ".github/workflows/ci.yml", ".github/workflows/codeql.yml", ".github/workflows/scorecard.yml", ".github/workflows/release.yml", "plugins/lean-coffee/manifest.json", ".github/dependabot.yml"]} />
 
 The module minimum is Go 1.26.12, and the pinned container builder uses Go
 1.27.5. Both include the crypto/x509 certificate distrust update for
@@ -21,7 +21,13 @@ Go modules and both npm applications use checked-in lock or checksum files.
 Dependabot checks Go modules, web and documentation npm packages, GitHub
 Actions, and Docker images every week and groups each ecosystem's updates.
 
-The Docker build uses digest-pinned Node, Go, and distroless base images. It
+The Docker build uses digest-pinned Node, Go, and distroless base images. Node
+and Go come from Parley's own mirror on GitHub's registry
+(`ghcr.io/lets-parley/mirror`), and so do CI's Postgres and the release builders'
+BuildKit and binfmt images. A workflow copies each one there unchanged, at the
+same digest Docker Hub serves; `.github/mirror/Dockerfile` lists them. A digest
+pin makes the mirror unable to change what is built; it does not keep the mirror
+available. BuildKit's SBOM scanner is still pulled from Docker Hub. The build
 copies dependency manifests before source and copies only the source directories
 needed by each stage. The runtime remains a static Go binary in the non-root
 distroless image, with no shell or package manager. A `-fips` image is
@@ -172,7 +178,10 @@ For releases that run the inventory verifier, open the final
 both image digests, the chart OCI and archive digests, the downloaded deployment and SBOM
 assets and the verified image provenance. Releases with a plugin bundle also
 record its version and signing result. The release publication receipt records registry availability.
-Use the inventory job to confirm the additional checks.
+The inventory job compares the filenames and hashes of all eight downloaded
+SBOMs with the standard and FIPS build jobs. Standalone verification checks
+release metadata alone for these hashes unless you supply both build outputs
+as `EXPECTED_SBOM_SHA256` and `EXPECTED_FIPS_SBOM_SHA256`.
 
 From a clean machine, start with the release commit recorded by the project and
 the repository's independently reviewed [security policy](https://github.com/Lets-Parley/Parley/security/policy).
@@ -185,11 +194,18 @@ tag commit, parses the application image fields in the downloaded manifests,
 checks the chart's default and digest-override renders and, for releases that include a plugin,
 verifies the downloaded bundle with the verified image's CLI.
 
-For releases that include the legacy retrospective plugin, confirm the public key through the policy or a
-previously trusted project channel before using the release attachment. Compare
-the SHA-256 of the decoded 32-byte key with the release inventory fingerprint.
-A release marked **unsigned** supplies no publisher signature. The default
-plugin installation policy refuses unsigned bundles.
+The current workflow publishes one plugin, [Lean Coffee](/features/lean-coffee/).
+Its version comes from the plugin manifest and can differ from Parley's
+release number. Signed releases attach `lean-coffee-VERSION.parley` and
+`parley-plugin-signing.pub`. Confirm the public key through the policy or a
+previously trusted project channel before trusting the attachment. Compare
+the SHA-256 of the decoded 32-byte key with the inventory fingerprint and
+[verify the bundle](/operations/plugins/#trust-a-publisher).
+
+When the signing key is unavailable, the workflow publishes
+`lean-coffee-VERSION-UNSIGNED.parley` without a publisher signature. The
+default installation policy refuses it. Keep that policy in place and use
+a signed release or review, build and sign the source with your own key.
 
 Before trusting a new signing key, confirm it against the public key listed in
 the security policy. During planned rollover,

@@ -6,7 +6,7 @@ description: Anonymous and OpenID Connect sign-in, cookies, tokens, and how long
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import SpecTable from "../../../components/SpecTable.astro";
 
-<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/configfile.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/auth.go", "internal/api/principal.go", "internal/api/me.go", "internal/store/users.go", "internal/hub/hub.go", "internal/api/ics.go", "internal/standup/ics.go", "internal/api/embed.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/embed.go", "internal/api/spaces.go", "web/src/components/NameGate.tsx"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/configfile.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/auth.go", "internal/api/principal.go", "internal/api/me.go", "internal/store/users.go", "internal/hub/hub.go", "internal/api/ics.go", "internal/standup/ics.go", "internal/api/embed.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/embed.go", "internal/api/spaces.go", "web/src/components/NameGate.tsx", "web/src/lib/invite.ts"]} />
 
 Parley runs in one of two modes, set by `AUTH_MODE` and fixed at boot.
 
@@ -141,6 +141,12 @@ consumed by the first join that spends it. The room code itself is never written
 to browser storage. The mint route is a room code attempt like any other and
 spends from the same per-address budget, so it cannot be used to guess a code
 any faster than the join door can.
+
+An org's own invite link has no short-lived handle to trade for, so its token
+itself waits in the tab's `sessionStorage` while someone signs in. It is removed
+when the page comes back and ignored after ten minutes, the same limit the
+sign-in has. Someone who abandons the sign-in leaves it there until the tab
+closes.
 
 
 ## Cookies

@@ -65,13 +65,24 @@ const APP_WORDS: Record<string, string> = {
   "you have created as many orgs as this instance allows": "you have created as many orgs as this server allows",
   "the plugin catalog is not available on this instance": "the plugin catalog is not available on this server",
   "the bundle is not signed by a key this instance trusts": "the bundle is not signed by a key this server trusts",
-  "bundle is signed by a key this instance does not trust": "bundle is signed by a key this server does not trust",
-  "the stored bundle for this name and version is not trusted by this instance": "the stored bundle for this name and version is not trusted by this server",
-  "that session kind name is already taken on this instance": "that room kind name is already taken on this server",
   "plugins are not enabled on this instance": "plugins are not enabled on this server",
   "no plugin host is running on this instance": "no plugin host is running on this server",
 };
-export const appWords = (message: string) => APP_WORDS[message] ?? message;
+// Plugin errors can include a name, version or nested verification failure.
+const PLUGIN_WORDS = {
+  "bundle is signed by a key this instance does not trust": "bundle is signed by a key this server does not trust",
+  "the stored bundle for this name and version is not trusted by this instance": "the stored bundle for this name and version is not trusted by this server",
+  "that session kind name is already taken on this instance": "that room kind name is already taken on this server",
+  "that session kind declaration is not valid": "that room kind declaration is not valid",
+};
+
+export function appWords(message: string): string {
+  if (Object.hasOwn(APP_WORDS, message)) return APP_WORDS[message];
+  for (const [sentence, wording] of Object.entries(PLUGIN_WORDS)) {
+    message = message.replace(sentence, wording);
+  }
+  return message;
+}
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return appWords(e.message);
@@ -264,7 +275,7 @@ export type SpaceView = {
   /** The kinds a new session may use — retired kinds are omitted. Members only. */
   kinds?: string[];
   /** The same kinds with their display names; `plugin` marks one an install provides. */
-  kindOptions?: { kind: string; display: string; plugin: boolean }[];
+  kindOptions?: { kind: string; display: string; plugin: boolean; icon_png?: string }[];
 };
 /**
  * A card template saved by a space. It is never joined to at vote time: a
@@ -531,7 +542,7 @@ export type Envelope = {
    * that is currently offered; the room frames `/plugin-ui/{name}/{version}`
    * from it. Absent for poker and standup.
    */
-  plugin?: { name: string; version: string; grants: string[] };
+  plugin?: { name: string; version: string; bundle?: string; grants: string[] };
 };
 
 /**

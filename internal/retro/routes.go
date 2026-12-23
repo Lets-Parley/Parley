@@ -137,6 +137,8 @@ func writeError(w http.ResponseWriter, err error) {
 		http.Error(w, `{"error":"this action is not allowed"}`, http.StatusForbidden)
 	case errors.Is(err, store.ErrSessionEnded):
 		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
+	case errors.Is(err, board.ErrRevealed):
+		http.Error(w, `{"error":"authors are visible now","code":"authors_revealed"}`, http.StatusConflict)
 	case errors.Is(err, board.ErrConflict):
 		http.Error(w, `{"error":"the board cannot accept that change"}`, http.StatusConflict)
 	case errors.Is(err, board.ErrNotFound), errors.Is(err, store.ErrNoSession):

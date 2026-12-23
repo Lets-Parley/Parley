@@ -365,9 +365,10 @@ func applyPatch(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, st
 					// A changed ref naming another ticket drops the Jira provenance
 					// and last sent value of the old one; a title edit keeps them.
 					`update stories set title = $2, ref = $3,
-						jira_cloud_id = case when ref <> $3 and upper(jira_key) is distinct from upper($3) then null else jira_cloud_id end,
-						jira_key = case when ref <> $3 and upper(jira_key) is distinct from upper($3) then null else jira_key end,
-						jira_last_sent = case when ref <> $3 and upper(jira_key) is distinct from upper($3) then null else jira_last_sent end
+						jira_cloud_id = case when upper(ref) <> upper($3::text) and upper(jira_key) is distinct from upper($3::text) then null else jira_cloud_id end,
+						jira_key = case when upper(ref) <> upper($3::text) and upper(jira_key) is distinct from upper($3::text) then null else jira_key end,
+						jira_last_sent = case when upper(ref) <> upper($3::text) and upper(jira_key) is distinct from upper($3::text) then null else jira_last_sent end,
+						jira_write_baseline = case when upper(ref) <> upper($3::text) and upper(jira_key) is distinct from upper($3::text) then null else jira_write_baseline end
 						where id = $1`, storyID, haveTitle, haveRef); err != nil {
 					return err
 				}

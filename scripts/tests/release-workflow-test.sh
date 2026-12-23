@@ -38,7 +38,7 @@ require_needs() {
   dep=$2
   needs=$(job_needs "$job")
   test -n "$needs"
-  if ! printf '%s\n' "$needs" | grep -Fq "$dep"; then
+  if ! printf '%s\n' "$needs" | grep -F "$dep" >/dev/null; then
     echo "$job needs does not include $dep" >&2
     echo "$needs" >&2
     exit 1
@@ -69,7 +69,7 @@ grep -Fq 'release_commit: ${{ steps.release.outputs.release_commit }}' "$workflo
 # out some other ref leaves the count untouched. chart deliberately checks out
 # the tag, so a blanket per-job assertion would need an allow-list.
 checkout_count=$(grep -Fc 'ref: ${{ needs.validate.outputs.release_commit }}' "$workflow")
-test "$checkout_count" -eq 8
+test "$checkout_count" -eq 9
 tag_resolution_count=$(grep -Fc 'git rev-parse "$TAG^{commit}"' "$workflow")
 test "$tag_resolution_count" -eq 3
 grep -Fq 'STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}' "$workflow"
@@ -122,7 +122,7 @@ release_assets_needs=$(awk '
   in_needs { in_needs = 0 }
 ' "$workflow")
 test -n "$release_assets_needs"
-if printf '%s' "$release_assets_needs" | grep -Fq 'sbom'; then
+if printf '%s' "$release_assets_needs" | grep -F 'sbom' >/dev/null; then
   echo "release-assets depends on the sbom job; an SBOM failure would drop the manifests" >&2
   exit 1
 fi
@@ -146,7 +146,7 @@ test "$sbom_upload_name" = "$sbom_download_name"
 # that pushes an image can start.
 test "$(digest_guard 'test "$pinned" = "$version" '"\\")" -eq 1 \
   || { echo "validate does not refuse a tag whose version.mjs disagrees" >&2; exit 1; }
-job_block validate | grep -Fq 'pinned=$(read_version "$VERSION_FILE")' \
+job_block validate | grep -F 'pinned=$(read_version "$VERSION_FILE")' >/dev/null \
   || { echo "validate does not read version.mjs at the tag" >&2; exit 1; }
 
 compare_line=$(line_number 'test "$actual" = "$expected"')
@@ -294,15 +294,15 @@ require_needs sbom-fips publish-fips
 require_needs attestation-assets-fips publish-fips
 
 active_build_fips=$(printf '%s\n' "$build_fips_block" | grep -v '^[[:space:]]*#')
-printf '%s\n' "$active_build_fips" | grep -Eq '^[[:space:]]+target: fips$' \
+printf '%s\n' "$active_build_fips" | grep -E '^[[:space:]]+target: fips$' >/dev/null \
   || { echo "build-fips is missing a non-comment target: fips" >&2; exit 1; }
 
 printf '%s\n' "$publish_fips_block" | grep -v '^[[:space:]]*#' \
-  | grep -Fq 'uses: actions/attest-build-provenance' \
+  | grep -F 'uses: actions/attest-build-provenance' >/dev/null \
   || { echo "publish-fips is missing actions/attest-build-provenance" >&2; exit 1; }
 
 printf '%s\n' "$attestation_assets_fips_block" | grep -v '^[[:space:]]*#' \
-  | grep -Fq 'parley-$TAG-fips.sigstore.json' \
+  | grep -F 'parley-$TAG-fips.sigstore.json' >/dev/null \
   || { echo "attestation-assets-fips does not upload the FIPS Sigstore bundle" >&2; exit 1; }
 
 # The default (non-FIPS) bundle job is a sibling, not a prefix of the FIPS
@@ -310,18 +310,21 @@ printf '%s\n' "$attestation_assets_fips_block" | grep -v '^[[:space:]]*#' \
 attestation_assets_block=$(job_block attestation-assets)
 test -n "$attestation_assets_block"
 require_needs attestation-assets publish
-if grep -Eq 'retrospective-bundle|plugins/retrospective|PARLEY_PLUGIN_SIGNING_KEY|parley-plugin-signing[.]pub|[.]parley\b' "$workflow"; then
+if grep -Eq 'retrospective-bundle|plugins/retrospective|retrospective-.*[.]parley' "$workflow"; then
   echo "release workflow still references retired plugin assets" >&2
   exit 1
 fi
-for dependency in sbom-assets sbom-assets-fips publish-receipt; do
+require_needs lean-coffee-bundle validate
+require_needs publish-receipt lean-coffee-bundle
+job_block verify-release-inventory | grep -F 'scripts/tests/coffee-smoke.sh' >/dev/null
+for dependency in sbom-assets sbom-assets-fips publish-receipt lean-coffee-bundle; do
   require_needs verify-release-inventory "$dependency"
 done
 job_block verify-release-inventory | grep -F 'ref: ${{ needs.validate.outputs.release_commit }}' >/dev/null
 
 
 printf '%s\n' "$attestation_assets_block" | grep -v '^[[:space:]]*#' \
-  | grep -Fq 'parley-$TAG.sigstore.json' \
+  | grep -F 'parley-$TAG.sigstore.json' >/dev/null \
   || { echo "attestation-assets does not upload the default Sigstore bundle" >&2; exit 1; }
 
 # Holds contents:write to attach the release asset and nothing else — no
@@ -334,9 +337,9 @@ attestation_assets_perms=$(printf '%s\n' "$attestation_assets_block" | awk '
 ')
 test -n "$attestation_assets_perms"
 active_attestation_assets_perms=$(printf '%s\n' "$attestation_assets_perms" | grep -v '^[[:space:]]*#')
-printf '%s\n' "$active_attestation_assets_perms" | grep -Eq '^[[:space:]]+contents: write$' \
+printf '%s\n' "$active_attestation_assets_perms" | grep -E '^[[:space:]]+contents: write$' >/dev/null \
   || { echo "attestation-assets is missing contents: write" >&2; exit 1; }
-if printf '%s\n' "$active_attestation_assets_perms" | grep -Eq 'packages:'; then
+if printf '%s\n' "$active_attestation_assets_perms" | grep -E 'packages:' >/dev/null; then
   echo "attestation-assets must not hold registry permission" >&2
   exit 1
 fi
@@ -349,7 +352,7 @@ fi
 
 # The receipt must name the default bundle. The -fips line is a different
 # printf; deleting this one used to leave the script green.
-grep -v '^[[:space:]]*#' "$workflow" | grep -Fq 'parley-%s.sigstore.json' \
+grep -v '^[[:space:]]*#' "$workflow" | grep -F 'parley-%s.sigstore.json' >/dev/null \
   || { echo "publish receipt does not list parley-\$TAG.sigstore.json" >&2; exit 1; }
 
 grep -Fq -- '--tag "$IMAGE:$VERSION-fips"' "$workflow"

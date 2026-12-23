@@ -5,7 +5,7 @@ description: Creating orgs, pointing them at your provider's groups, and the cla
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0068_orgs_created_by.sql", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0068_orgs_created_by.sql", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts", "internal/store/org_invites.go"]} />
 
 Every space belongs to an organization. A single-team instance needs to know
 nothing about them: there is one org, called `default`, everybody is in it, and
@@ -139,9 +139,11 @@ You become the new org's first admin, and the page takes you there. With a
 claim value, everyone else whose sign-in carries it becomes a member at their
 **next** sign-in. An org created by anyone but the operator has **no** claim
 value — the server refuses one — so nobody can take over an existing group
-with it. Such an org holds **only its creator**: there is no way yet for its
-admin to add members, so it stays solo until the operator gives it a claim
-value with SQL (`update orgs set claim_value = … where slug = …`). Each such person may
+with it. Such an org starts with only its creator, who brings people in with
+an [invite](/security/organizations/#invites-that-enroll): one of its spaces'
+invite links, or the [org invite link](/security/organizations/#the-org-invite-link)
+an admin makes on the members tab. The operator can also give it a claim value
+with SQL (`update orgs set claim_value = … where slug = …`). Each such person may
 create at most
 [`PARLEY_MAX_ORGS_PER_USER`](/reference/configuration/#PARLEY_MAX_ORGS_PER_USER)
 orgs (default 3); the operator has no cap. Creating an org is recorded as

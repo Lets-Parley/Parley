@@ -20,7 +20,7 @@ func TestJiraImportStampsProvenance(t *testing.T) {
 	if resp, _ := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/actions/stories", `{"title":"Other","ref":"XYZ-9"}`, ada); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("typed story: %d", resp.StatusCode)
 	}
-	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import", `{"keys":["ABC-1","ABC-2"]}`, ada)
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import", boundImport(`{"keys":["ABC-1","ABC-2"]}`, e.searchBinding(t, id, ada)), ada)
 	if resp.StatusCode != http.StatusOK || body["imported"] != float64(1) {
 		t.Fatalf("import: %d %v", resp.StatusCode, body)
 	}
@@ -122,7 +122,7 @@ func TestJiraReimportKeepsOtherSiteProvenance(t *testing.T) {
 		values ($1, 'Elsewhere', 'ABC-1', $2, 'ABC-1', 1)`, id, other); err != nil {
 		t.Fatal(err)
 	}
-	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import", `{"keys":["ABC-1"]}`, ada)
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import", boundImport(`{"keys":["ABC-1"]}`, e.searchBinding(t, id, ada)), ada)
 	if resp.StatusCode != http.StatusOK || body["imported"] != float64(0) || len(body["skipped"].([]any)) != 1 {
 		t.Fatalf("re-import: %d %v", resp.StatusCode, body)
 	}

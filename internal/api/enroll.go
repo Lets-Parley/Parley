@@ -32,14 +32,8 @@ const (
 // asked whether it enrolls, and a refusal there, a revoked caller and open
 // mode all answer the 404 a non-member gets from requireOrgMember.
 func (a *app) handleEnroll(w http.ResponseWriter, r *http.Request) {
-	p, _ := PrincipalFrom(r.Context())
-	// gateEmbedded refuses this route already; this is the second lock.
-	if p.Embedded {
-		http.Error(w, `{"error":"`+embeddedRefusalMessage+`","code":"embedded"}`, http.StatusForbidden)
-		return
-	}
-	if p.IsLinkGuest() {
-		http.Error(w, `{"error":"a guest joining by link cannot do that","code":"link_guest"}`, http.StatusForbidden)
+	p, ok := enrollPrincipal(w, r)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -126,7 +120,7 @@ func (a *app) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		// Spent or expired between the check and the lock.
 		http.Error(w, expiredInvite, http.StatusForbidden)
 	case store.EnrollCapped:
-		http.Error(w, `{"error":"too many people joined this org in the last hour — try again later","code":"enroll_capped"}`, http.StatusTooManyRequests)
+		http.Error(w, enrollCapped, http.StatusTooManyRequests)
 	case store.EnrollJoined:
 		logSecEvent(r, secEvent{Event: "org.member.enroll", Target: p.UserID, Org: t.Org.Slug, Space: t.Space.Slug})
 		w.WriteHeader(http.StatusNoContent)
@@ -138,6 +132,99 @@ func (a *app) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, enrollRefused, http.StatusNotFound)
 	}
 }
+
+// enrollPrincipal is the caller of an enroll route. The middleware and
+// gateEmbedded already refuse a link guest and an embedded session; this is
+// the second lock.
+func enrollPrincipal(w http.ResponseWriter, r *http.Request) (Principal, bool) {
+	p, _ := PrincipalFrom(r.Context())
+	if p.Embedded {
+		http.Error(w, `{"error":"`+embeddedRefusalMessage+`","code":"embedded"}`, http.StatusForbidden)
+		return p, false
+	}
+	if p.IsLinkGuest() {
+		http.Error(w, `{"error":"a guest joining by link cannot do that","code":"link_guest"}`, http.StatusForbidden)
+		return p, false
+	}
+	return p, true
+}
+
+// handleRedeemOrgInvite lets an org's own invite link make a signed-in person
+// a member of that org (#1397). The token travels in the body and is never
+// logged.
+//
+// Every refusal is the same 404: an unknown, rotated or revoked token, an org
+// that does not take invites, open mode, and a revoked caller. Each one also
+// keeps the guess it was charged, because a refund only a live token gets
+// would tell those cases apart at the ninth try.
+func (a *app) handleRedeemOrgInvite(w http.ResponseWriter, r *http.Request) {
+	p, ok := enrollPrincipal(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Token string `json:"token"`
+		// Preview answers with the org's name without joining, so the person
+		// can be asked first.
+		Preview bool `json:"preview"`
+	}
+	if err := decodeOptional(w, r, &body); err != nil {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
+	key := throttleKey(r) + "|org-invite"
+	if !a.passcodeAttempts.take(r.Context(), key) {
+		http.Error(w, `{"error":"Too many tries. Wait a minute, then try again."}`, http.StatusTooManyRequests)
+		return
+	}
+	hash, err := store.HashToken(body.Token)
+	if err != nil || a.authMode != ModeOIDC {
+		http.Error(w, enrollRefused, http.StatusNotFound)
+		return
+	}
+
+	if body.Preview {
+		inv, err := a.orgs.CheckInvite(r.Context(), hash, p.UserID)
+		if err != nil && !errors.Is(err, store.ErrNoInvite) {
+			http.Error(w, `{"error":"could not open the invite"}`, http.StatusInternalServerError)
+			return
+		}
+		if err != nil || inv.Revoked || (!inv.Member && !inv.Enrolls) {
+			http.Error(w, enrollRefused, http.StatusNotFound)
+			return
+		}
+		a.passcodeAttempts.refund(r.Context(), key)
+		writeJSON(w, http.StatusOK, map[string]any{"org": orgRef(inv.Org), "member": inv.Member})
+		return
+	}
+
+	org, out, err := a.orgs.RedeemInvite(r.Context(), hash, p.UserID, enrollCapLimit, enrollCapWindow)
+	if err != nil {
+		http.Error(w, `{"error":"could not join"}`, http.StatusInternalServerError)
+		return
+	}
+	switch out {
+	case store.EnrollCapped:
+		a.passcodeAttempts.refund(r.Context(), key)
+		http.Error(w, enrollCapped, http.StatusTooManyRequests)
+	case store.EnrollJoined, store.EnrollAlreadyMember:
+		a.passcodeAttempts.refund(r.Context(), key)
+		if out == store.EnrollJoined {
+			logSecEvent(r, secEvent{Event: "org.member.enroll", Target: p.UserID, Org: org.Slug})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"org": orgRef(org)})
+	default:
+		logSecEvent(r, secEvent{Event: "org.member.enroll", Outcome: "refused", Target: p.UserID, Org: org.Slug})
+		http.Error(w, enrollRefused, http.StatusNotFound)
+	}
+}
+
+// orgRef is an org as a holder of its live invite sees it.
+func orgRef(o store.Org) map[string]string {
+	return map[string]string{"slug": o.Slug, "name": o.Name}
+}
+
+const enrollCapped = `{"error":"too many people joined this org in the last hour — try again later","code":"enroll_capped"}`
 
 // enrollRefused is the refusal a non-member gets from requireOrgMember, with
 // its own code so the page can tell "this invite cannot add you" apart from

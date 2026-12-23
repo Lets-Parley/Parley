@@ -25,7 +25,7 @@ They remain useful after removal of the bundled plugin.
 | Behavior to retain | Native implementation |
 | --- | --- |
 | Write, group, vote and decide in any order | The React room offers movement, local sorting, shared ranking, stickers, linked actions and a server timer. The server checks authorship, sticker ownership and facilitator privileges. |
-| Hide authors until reveal, then allow concealment | Project only displayable fields. Withhold voter and sticker owner identities throughout. Narrow revealed authors to the guest roster and exclude history for guests. |
+| Hide authors until reveal, then allow concealment | Project only displayable fields. Withhold voter and sticker owner identities throughout. Narrow revealed authors to the guest roster and exclude history for guests. Refuse a note sent as `authorsHidden` once authors are revealed. The check uses the locked session row, so a reveal cannot land between it and the save. |
 | Carry work across meetings | Claim the latest ended native room in the same space during creation. A unique claim prevents duplicate successors even after successor deletion. Save decisions in the new room. |
 | Persist through reconnect, close and reopen | Serialize edits on the active session row. Commit the board, reveal flag and session version together before broadcasting. Keep ended rooms read-only. |
 
@@ -36,15 +36,42 @@ updates. The plugin host, grants, frame and key-value store stay independent.
 
 Parity covers meeting behavior. The native interface has its own controls and
 the CSV uses rows for notes, actions and follow-ups. It reports projected data
-only. There is no CSV import, plugin conversion or rollback. Existing plugin
-installs and histories keep their original identity. See the
+only. The transition uses coexistence. Existing plugin rooms keep their URLs,
+provider, storage and grants. New native rooms have separate history. No
+automatic conversion or CSV import is planned for this transition. Rollback
+requires the pre-upgrade backup and matching build. See the
 [upgrade and optional cleanup procedure](../site/src/content/docs/features/retrospective.mdx#upgrading).
 
-## Verification scope
+## Transition checks
 
-Controls P-01 through P-03 remain **implemented but unverified**. Review
-same-space claims, cross-org isolation, role changes and guest access, then
-compare HTTP, WebSocket and CSV views before reveal, after reveal and after
-concealment. Include reconnects, concurrent edits, close and reopen, removal
-and a second replica. The [register](security/control-register.csv) tracks
-implementation references. This decision records no test outcome.
+Migration 0076 reserves `core.retro` for the native provider. A conflict
+aborts the migration. Never claim a legacy kind by its display name. The
+[database fixtures](../internal/db/native_retro_test.go) exercise both the
+default and a second org as legacy owner, pinned and disabled installs,
+repeated upgrades, recovery from a pre-upgrade copy and a conflicting
+provider. The fixtures check database preservation using synthetic bundles.
+They do not execute an operator’s archived plugin or an older binary.
+
+A PostgreSQL 16 recovery exercise on December 22, 2026 used the 0075
+fixtures with the migrations from `541b1898`. For each owner, a custom-format
+`pg_dump` taken before upgrade was restored with `pg_restore -e` into an
+empty database. The old migration set accepted the restore and refused the
+upgraded schema. Two forward runs preserved the legacy room, link, board,
+grants, bundle bytes, pins and enabled states. Native boards could be created
+in both orgs. The automated regression test uses a database template for
+the pre-upgrade copy.
+
+| Control | Checks for native Retro |
+| --- | --- |
+| P-01 · Tenant isolation | [Space-local predecessor claims](../internal/store/retro_test.go) cover matching slugs across orgs, simultaneous successors and deletion. [Room access](../internal/api/retro_controls_test.go) checks HTTP, CSV and WebSocket admission from another org. |
+| P-02 · Permissions | [Handoff and removal](../internal/api/retro_controls_test.go) check the former facilitator’s authority and access after removal. [Guest actions](../internal/api/retro_test.go) cover reveal and follow-up denials. |
+| P-03 · Projection | [HTTP and CSV](../internal/api/retro_test.go) check reveal and concealment. [Second-replica sockets](../internal/api/retro_controls_test.go) check member and guest authorship, vote privacy, history and reconnects. |
+
+The [v0.36.1 release inventory](https://github.com/Lets-Parley/Parley/actions/runs/50974350654/job/157379760556)
+passed the [browser smoke test](../web/scripts/retro-smoke.mjs) on both the
+standard and FIPS images. The [room tests](../web/src/pages/RetroRoom.test.tsx)
+also exercise keyboard movement and focus after reopening.
+
+These checks cover the transition. They do not establish every permission
+or projection invariant across the product. The [control register](security/control-register.csv)
+retains its broader verification requirements.

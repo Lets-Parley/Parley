@@ -1508,6 +1508,7 @@ describe("SpaceSettingsPage Jira estimate field", () => {
   it("lets the owner pick a number field by name and id, and saves it", async () => {
     jiraField = { cloudId: null, fieldId: null, siteId: "site-1", fields: [{ id: "customfield_10016", name: "Story point estimate" }, { id: "customfield_10026", name: "Story Points" }] };
     open();
+    expect(await screen.findByText(/Saving this field only sets the destination.*facilitator chooses Write to Jira/)).toBeTruthy();
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Number field" }), "Story Points (customfield_10026)");
     await userEvent.click(screen.getByRole("button", { name: "Save field" }));
     await waitFor(() => expect(calls.filter(([, p]) => p === jiraFieldUrl)).toEqual([["PUT", jiraFieldUrl, { fieldId: "customfield_10026" }]]));

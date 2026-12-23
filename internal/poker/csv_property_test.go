@@ -29,7 +29,7 @@ func FuzzPokerCSV(f *testing.F) {
 		if err := registry.Register(Kind()); err != nil {
 			t.Fatal(err)
 		}
-		rows, err := registry.CSVRows(session.Envelope{Kind: "poker", State: State{Stories: []WireStory{story}}})
+		rows, err := registry.CSVRows(t.Context(), session.Envelope{Kind: "poker", State: State{Stories: []WireStory{story}}})
 		if err != nil {
 			t.Fatal(err)
 		}

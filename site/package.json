@@ -6,7 +6,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "postbuild": "node scripts/check-skip-link.mjs && node scripts/check-internal-links.mjs"
+    "postbuild": "node scripts/check-skip-link.mjs && node scripts/check-internal-links.mjs && node scripts/check-plugin-gallery.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.2",
@@ -19,10 +19,13 @@
     "svgo": {
       "css-select": "7.0.0",
       "css-what": "8.1.0"
+    },
+    "hast-util-from-html": {
+      "parse5": "$parse5"
     }
   },
   "devDependencies": {
-    "parse5": "7.3.0",
+    "parse5": "8.1.1",
     "starlight-llms-txt": "^0.12.0"
   }
 }

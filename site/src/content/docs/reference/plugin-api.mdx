@@ -5,7 +5,7 @@ description: "Every contract a plugin has with Parley: the hooks the host calls,
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["sdk/abi/v1.json", "internal/plugin/hostfn.go", "internal/plugin/kinds.go", "internal/plugin/host.go", "internal/plugin/fetch.go", "internal/plugin/bus.go", "internal/plugin/outbox.go", "internal/plugin/grants.go", "internal/api/pluginsessions.go", "internal/api/dispatch.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/plugins.go", "internal/session/registry.go", "web/src/lib/pluginBridge.ts", "web/src/lib/api.ts", "web/src/components/PluginPanel.tsx", "web/src/lib/theme.ts", "sdk/plugin-sdk/src/host.js", "sdk/plugin-ui/parley.css"]} />
+<VerifiedStamp version="unreleased" source={["sdk/abi/v1.json", "internal/plugin/hostfn.go", "internal/plugin/csv.go", "internal/plugin/kinds.go", "internal/plugin/host.go", "internal/plugin/fetch.go", "internal/plugin/bus.go", "internal/plugin/outbox.go", "internal/plugin/grants.go", "internal/api/pluginsessions.go", "internal/api/dispatch.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/plugins.go", "internal/api/pluginicon.go", "internal/session/registry.go", "web/src/lib/pluginBridge.ts", "web/src/lib/api.ts", "web/src/components/PluginPanel.tsx", "web/src/lib/theme.ts", "sdk/plugin-sdk/src/host.js", "sdk/plugin-ui/parley.css"]} />
 
 This page is the lookup table for plugin authors: what Parley hands your code,
 what your code may ask of Parley, and the exact shape of each. For a guided
@@ -42,6 +42,7 @@ PDK that is `Host.inputString()` and `Host.outputString()`.
 | --- | --- | --- | --- |
 | `on_session_state` | A room of your kind needs its state: on load and after every change | Synchronous | No |
 | `on_session_action` | A participant runs one of your kind's actions | Synchronous | No |
+| `export_csv` | A member downloads a CSV for your kind | Synchronous | No |
 | `on_event` | An event you hold an `events` grant for was published | Asynchronous | Yes |
 | `on_job` | A job you enqueued is due | Asynchronous | Yes |
 
@@ -100,7 +101,7 @@ over HTTP and WebSocket. With the grant, a separate call receives the history
 context and may return `{ format: "space-member-state-v1", spaceMemberState }`.
 The member projection must be a JSON object. The host discards other replies
 from that call and serves the ordinary projection. CSV exports require space
-membership and use the member projection when available. The host does not
+membership. The default CSV uses the member projection when available. The host does not
 copy plugin storage.
 
 ### `on_session_action`
@@ -219,6 +220,25 @@ broadcasts are built and sent one at a time, so the last frame a client gets
 is the newest state, and broadcasts that pile up behind one another share a
 state build, so a burst of actions costs fewer state builds than actions.
 Every other replica builds the state once more for its own clients.
+
+### `export_csv`
+
+Optionally export this function to choose the columns and rows for your kinds.
+The input is `{ kind, state }`, where `state` is the ordinary room projection
+without the separate history response. Parley refuses all host functions
+during this call, even those the install holds grants for.
+
+Return a JSON array of rows with the header first, for example
+`[["Topic","Votes"],["Planning","3"]]`. Use the same number of strings in
+every row. The reply may contain 1 to 4,096 rows including the header,
+1 to 64 columns and up to 16 KiB per string, with a maximum JSON size of
+1 MiB. The host applies [formula protection](/reference/csv-format/#formula-injection)
+to every cell, including headers, before writing the CSV.
+
+A timeout or invalid reply fails the download. Omit the hook to keep the
+[default export](/reference/csv-format/#plugin-provided-kinds). The host checks for
+the hook while building the room projection, so the default export needs no
+second guest execution slot.
 
 ### `on_event`
 
@@ -611,14 +631,59 @@ Parley sets its color tokens as CSS custom properties on the frame's root
 element when the frame loads, and again whenever the viewer changes theme, so
 `var(--color-surface)` works with no JavaScript and follows the app without a
 reload. It also sets the root's `color-scheme` to `light` or `dark` to match,
-so native controls and scrollbars are drawn for the theme in use. The tokens
-are `felt`, `felt-deep`, `surface`, `surface-hi`, `ink`, `ink-soft`,
-`ink-faint`, `line`, `line-strong`, `accent`, `accent-ink`, `accent-soft`,
-`brass`, `settled`, `go` and `stop`, each as `--color-<name>`.
+so native controls and scrollbars are drawn for the theme in use.
+
+There are sixteen tokens, each set as `--color-<name>`. By default they carry
+the same colors as the app's own pages, in light and in dark. When the viewer
+has applied a [theme pack](/features/themes/#theme-packs), they carry the pack's
+colors instead, and an open frame is sent the new ones at once.
+
+| Token | Use it for |
+| --- | --- |
+| `felt` | The page background. Despite the name, it is the neutral page color, not the green card table. No token stands for the table |
+| `felt-deep` | Wells, quiet buttons and disabled controls, a step below the page |
+| `surface` | Panels and cards |
+| `surface-hi` | Raised surfaces such as dialogs and menus, and text fields |
+| `ink`, `ink-soft`, `ink-faint` | Text: primary, secondary, and captions or placeholders |
+| `line` | Decorative dividers and panel edges. Too faint to be the only edge of a control |
+| `line-strong` | The border of a control |
+| `accent`, `accent-ink` | The fill of a primary button and the text on it. The accent is near-black in light and near-white in dark, not a hue, so it does not mark a link or a selected item |
+| `accent-soft` | The fill of a selected row or chip, with `ink` text. It is always the same color as `felt-deep`, so the fill alone looks like a quiet or disabled control |
+| `brass` | Text about the viewer, or about something happening now. Brown in light, marigold in dark |
+| `settled` | An agreed result. Always the same color as `ink` |
+| `go` | Success, as text or as a fill under `accent-ink` |
+| `stop` | Errors and destructive actions, as text and edges. A button filled with it does not match the app's destructive button in dark |
+
+Three states need more than a color:
+
+- **Selected.** Add an inset ring to a chip, `box-shadow: inset 0 0 0 2px var(--color-ink)`, and bold text to a row. Never fill a selected item with `accent`: that is a primary button.
+- **Links.** Use `ink` text with an underline in `line-strong`.
+- **Focus.** Every control needs a visible ring. The SDK classes draw one.
 
 `sdk/plugin-ui/parley.css` offers three classes built on them: `parley-panel`,
-`parley-btn` and `parley-input`. The frame cannot load a stylesheet, so create
-a `<style>` element from your script, or set styles inline.
+`parley-btn` and `parley-input`, shaped like the app's own cards, buttons and
+fields. Only colors are sent to the frame: fonts, corner radii and shadows are
+not. The frame cannot load a stylesheet, so create a `<style>` element from your
+script, or set styles inline. Put your own rules after the SDK's: any class of
+yours then overrides them, hover, focus and disabled states included.
+
+What the host draws around the frame depends on the slot:
+
+- **`room`**: the frame is the whole page, on the page color. Use `parley-panel` for the cards in it.
+- **`panel` and `nav`**: the host already draws the card. Do not add a `parley-panel`, which would be a card in a card; give your content 20px of padding. A `nav` frame is 96px tall, so keep it to a line or two. A `panel` frame is 256px tall and as wide as the room, so cap text at about `65ch`.
+- **`toolbar` and `export-menu`**: the frame holds one control, 36px tall, or 44px on a touch screen. Make the button `display: block` and as wide as the frame. It sits beside the app's own controls, so keep it quiet: `background: var(--color-felt-deep); color: var(--color-ink)`. The frame cuts off anything drawn outside it, so also set `outline-offset: -2px; transform: none`. A `toolbar` frame is square, so also set `padding-inline: 0`. Put these in your own class, after the SDK's styles. If the button can be disabled, give that class's `:disabled` state `color: var(--color-ink-faint)`.
+
+:::note[If your plugin was built against the earlier colors]
+The token and class names are the same, but what they draw has changed:
+
+- `accent` was blue and is now near-black or near-white. A link marked only by that color no longer looks like a link, so underline it. `settled` was purple and is now the color of `ink`.
+- `parley-panel` has 20px of padding, 12px corners and no shadow. It and `parley-input` are now `box-sizing: border-box`, so a width you set includes padding and border.
+- `parley-btn` and `parley-input` are 36px tall with 14px text, semibold on buttons. Both are 44px tall on a touch screen.
+- Buttons have hover and press styles, and buttons and inputs have focus and disabled styles.
+- A `room` frame starts on the page color instead of the card color, and a `panel` frame is as wide as the room's layout.
+
+`parley.css` is copied into your bundle, so the class changes reach you when you copy the new file. The token values and the frame changes apply as soon as the server is upgraded.
+:::
 
 ### What the frame cannot do
 
@@ -671,6 +736,10 @@ Rules for `kinds`:
 
 - `kind` and each action `name` are 1 to 64 characters of `a-z`, `0-9` and dashes, starting and ending with a letter or digit.
 - `display` is 1 to 64 characters.
+- `icon_png` is optional. Supply a square PNG, 1–128 pixels per side, as
+  standard base64 with no data URL prefix. The PNG must fit within 16 KiB
+  both before and after the host decodes and re-encodes it. The host ignores
+  icons in unsigned bundles even when `PLUGIN_ALLOW_UNSIGNED=true`.
 - `verb` is `POST`, `PUT`, `PATCH` or `DELETE`.
 - `facilitatorOnly` defaults to `false`.
 - A kind name is unique across the whole instance. Installing a plugin whose kind another org or the core already owns is refused.

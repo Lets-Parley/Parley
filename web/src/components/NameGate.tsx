@@ -93,6 +93,7 @@ export function NameGate({
   onCancel,
   because,
   opaque = true,
+  signIn,
 }: {
   beforePublish?: () => Promise<void>;
   onDone?: (me: Me, faceSaved: boolean) => void;
@@ -107,6 +108,8 @@ export function NameGate({
   // The solid cover hides what sits behind the gate. A caller with nothing
   // secret behind it (a space's own door) passes false.
   opaque?: boolean;
+  /** The provider dialog's own words, for a visitor who is not taking a seat. */
+  signIn?: { title: string; body: string };
 }) {
   const qc = useQueryClient();
   const mode = useAuthMode();
@@ -123,7 +126,7 @@ export function NameGate({
   const fieldId = useId();
   const errorId = useId();
 
-  if (mode.data?.mode === "oidc") return <SigninGate onCancel={onCancel} because={because} />;
+  if (mode.data?.mode === "oidc") return <SigninGate onCancel={onCancel} because={because} {...signIn} />;
 
   async function submit() {
     try {
@@ -220,17 +223,25 @@ export function NameGate({
 
 // A full page navigation, not fetch: the identity provider needs to own the
 // browser for a moment, and it may want to show its own login screen.
-function SigninGate({ onCancel, because }: { onCancel?: () => void; because?: string }) {
+function SigninGate({
+  onCancel,
+  because,
+  title = "Sign in to take a seat",
+  body = "This Parley signs you in through your organization. You'll come straight back here, and what you have typed is held while you go.",
+}: {
+  onCancel?: () => void;
+  because?: string;
+  title?: string;
+  body?: string;
+}) {
   const next = window.location.pathname + window.location.search;
   return (
     <div data-world="tabletop" className="contents">
-    <Modal title="Sign in to take a seat" onClose={onCancel} opaque>
+    <Modal title={title} onClose={onCancel} opaque>
       <div className="flex flex-col gap-3">
         {because && <p className="text-sm font-bold text-(color:--tt-ink) text-pretty">{because}</p>}
         <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
-          This Parley signs you in through your
-          organization. You'll come straight back here, and what you have typed
-          is held while you go.
+          {body}
         </p>
         <a
           href={`/auth/login?next=${encodeURIComponent(next)}`}

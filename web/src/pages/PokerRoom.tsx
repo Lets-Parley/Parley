@@ -30,7 +30,7 @@ import { TtIcon } from "../components/TtIcon";
 import { PokerSummary } from "../components/PokerSummary";
 import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
 import { useJustEnded } from "../components/EndedBanner";
-import { FRAME_MS } from "../lib/motion";
+import { FRAME_MS, leaveDelays } from "../lib/motion";
 
 const LEAVE_MS = 420;
 const LEAVE_STAGGER_MS = 50;
@@ -50,13 +50,13 @@ export function leaveTimes(pieces: number, reduced: boolean): { overlap: number;
   const done = LEAVE_MS + Math.max(0, pieces - 1) * LEAVE_STAGGER_MS + LEAVE_SETTLE_MS;
   return { overlap: Math.max(0, done - ENTER_LEAD_MS), done };
 }
-/** Free fall from rest (g = 2600px/s², a slight tip as it goes); it fades only over its last third. */
-function dropFrames(i: number): Keyframe[] {
+/** Free fall from rest under GRAVITY, no tip: nothing applies a torque. It fades only over its last third. */
+function dropFrames(): Keyframe[] {
   const n = Math.round(LEAVE_MS / FRAME_MS);
   return Array.from({ length: n + 1 }, (_, k) => {
     const t = (k / n) * (LEAVE_MS / 1000);
-    const y = 0.5 * 2600 * t * t;
-    return { transform: `translateY(${y.toFixed(1)}px) rotate(${((i % 2 ? 1 : -1) * y * 0.012).toFixed(2)}deg)`, opacity: Math.min(1, 3 * (1 - k / n)) };
+    const y = 0.5 * GRAVITY * t * t;
+    return { transform: `translateY(${y.toFixed(1)}px)`, opacity: Math.min(1, 3 * (1 - k / n)) };
   });
 }
 
@@ -73,7 +73,7 @@ import {
   useFanReflow,
   useMotionHold,
 } from "../lib/fanMotion";
-import { motionReduced, revealSettledAt } from "../lib/motion";
+import { GRAVITY, motionReduced, revealSettledAt } from "../lib/motion";
 import {
   blockerLinks,
   canBeSplit,
@@ -202,6 +202,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     wasLive.current = status === "live";
   }, [status]);
   const reconnectingId = useId();
+  const tableAddReasonId = useId();
   const [confirmReset, setConfirmReset] = useState(false);
   const [dealReview, setDealReview] = useState<{story: Story; round: number | undefined; currentId: string | null} | null>(null);
   const [estimateEditor, setEstimateEditor] = useState<Story | null>(null);
@@ -551,11 +552,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     // The summary arrives with the exit and leads from its first frame: it is not one of the falling pieces.
     const parts = ([...(stage.current?.children ?? [])] as HTMLElement[]).filter((el) => !el.hasAttribute("data-summary-slot"));
     const drops: Animation[] = [];
+    const delays = leaveDelays(parts.length, LEAVE_STAGGER_MS);
     for (const [i, el] of parts.entries()) {
       if (typeof el.animate !== "function") continue;
-      // Each piece drops off the table under gravity, a beat after the one above it.
-      drops.push(el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : dropFrames(i), {
-        duration: motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS, delay: motionReduced() ? 0 : i * LEAVE_STAGGER_MS, easing: "linear", fill: "forwards",
+      // Each piece drops off the table under gravity, about a beat after the one above it.
+      drops.push(el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : dropFrames(), {
+        duration: motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS, delay: motionReduced() ? 0 : delays[i], easing: "linear", fill: "forwards",
       }));
     }
     const at = leaveTimes(parts.length, motionReduced());
@@ -819,6 +821,26 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Reconnecting, no verdict control can act, so none wears the edge, as Next story does (#1265).
   const verdictLeads = lead === "verdict" && status === "live";
   const leadClass = (on: boolean) => (on ? buttonLead : buttonQuiet);
+  const tableAddLeads = lead === "deal" && status === "live";
+  const tableAdd = (
+    <>
+      <button
+        type="button"
+        data-lead={tableAddLeads || undefined}
+        className={leadClass(tableAddLeads)}
+        aria-disabled={status !== "live" || undefined}
+        aria-describedby={status !== "live" ? tableAddReasonId : undefined}
+        onClick={() => {
+          if (status !== "live") return;
+          if (phone && fan) setPane("queue");
+          setComposingStory(true);
+        }}
+      >
+        Add a story
+      </button>
+      <span id={tableAddReasonId} aria-live="polite" className="text-[13px] font-semibold text-(color:--tt-ink-mute) empty:hidden">{status !== "live" ? "Reconnecting…" : ""}</span>
+    </>
+  );
   // One line, the ticket first: a long title in the loudest element wrapped to two.
   const nextStoryLabel = nextStory && (nextStory.ref && nextStory.title ? `${nextStory.ref} · ${nextStory.title}` : storyName(nextStory));
   const nextStoryButton = nextStory && (
@@ -1483,6 +1505,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             stories={planningStories}
             guest={guest}
             isFacilitator={isFacilitator}
+            paused={status !== "live"}
             announce={justEnded}
             enter={exit !== "none"}
             ready={!exiting}
@@ -1515,9 +1538,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <section aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">{queueDealIds(queue, st.currentStoryId).length > 0 ? "More to deal in the queue" : "Nothing left to deal"}</p>
-              <button data-lead="" className={buttonLead} onClick={() => { setPane("queue"); setComposingStory(true); }}>
-                Add a story
-              </button>
+              {tableAdd}
             </div>
           </section>
         )}
@@ -1557,11 +1578,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               }
               actions={
                 // A phone Table with no Deal to draw leads with Add a story too (#1270).
-                isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? (
-                  <button data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal")} onClick={() => setComposingStory(true)}>
-                    Add a story
-                  </button>
-                ) : undefined
+                isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? tableAdd : undefined
               }
             />
           </>

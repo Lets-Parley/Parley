@@ -314,6 +314,7 @@ export function StoryQueue({
           onDismiss={onDismiss}
           onRetry={fail.retry && (() => run(fail.retry!))}
           retryLocked={paused}
+          retryDescribedBy={paused ? pausedId : undefined}
         />
       )}
 
@@ -466,11 +467,12 @@ export function StoryQueue({
         })}
       </ul>
 
-      {isFacilitator && <JiraWrite sessionId={sessionId} orgSlug={orgSlug} spaceSlug={spaceSlug} stories={stories} />}
+      {isFacilitator && <JiraWrite paused={paused} sessionId={sessionId} orgSlug={orgSlug} spaceSlug={spaceSlug} stories={stories} />}
 
-      {importing && <JiraImportDialog sessionId={sessionId} onClose={() => setImporting(false)} onImported={say} />}
+      {importing && <JiraImportDialog paused={paused} sessionId={sessionId} onClose={() => setImporting(false)} onImported={say} />}
       {composing && (
         <StoryComposer
+          paused={paused}
           onQuickRound={() => {
             setComposing(false);
             onQuickRound();
@@ -492,10 +494,12 @@ export function StoryQueue({
 }
 
 function StoryComposer({
+  paused,
   onClose,
   onSubmit,
   onQuickRound,
 }: {
+  paused: boolean;
   onClose: () => void;
   onQuickRound: () => void;
   onSubmit: (title: string, notes: string, ref: string) => Promise<string | null>;
@@ -508,7 +512,7 @@ function StoryComposer({
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || e.currentTarget.dataset.submitting || (!title.trim() && !ref.trim())) return;
+    if (paused || busy || e.currentTarget.dataset.submitting || (!title.trim() && !ref.trim())) return;
     const form = e.currentTarget;
     form.dataset.submitting = "true";
     setBusy(true);
@@ -552,15 +556,16 @@ function StoryComposer({
             maxLength={500}
           />
         </label>
+        {paused && <p role="status">Reconnecting… Your draft is kept here.</p>}
         {error && <p role="alert" className="tt-alert">{error}. Your draft is kept here. Check the queue before adding again if the response was lost.</p>}
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2.5">
-          <button type="button" className={buttonQuiet + " mr-auto"} disabled={busy} onClick={onQuickRound}>
+          <button type="button" className={buttonQuiet + " mr-auto"} disabled={busy || paused} onClick={onQuickRound}>
             Point something now
           </button>
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" data-lead="" className={buttonPrimary} disabled={busy || (!title.trim() && !ref.trim())}>
+          <button type="submit" data-lead="" className={buttonPrimary} disabled={paused || busy || (!title.trim() && !ref.trim())}>
             {busy ? "Adding…" : "Add to queue"}
           </button>
         </div>

@@ -189,7 +189,7 @@ type Host struct {
 	// slotWaiters are actions waiting for an in-flight slot, oldest first.
 	slotWaiters []*slotWaiter
 
-	roomLocks atomic.Int32 // connections parked on room locks
+	roomLocks atomic.Int32 // connections reserved for advisory-lock transactions
 
 	// compiles holds one mutex per install, so a module is compiled once
 	// however many first calls arrive together. Guarded by mu.
@@ -232,16 +232,20 @@ func (h *Host) Config() HostConfig { return h.cfg }
 // Enable compiles an install's bundle, then switches it on, in that order: a
 // bundle that will not load leaves the install off, and `enabled` never names
 // a plugin this pod could not run. SetEnabled fires OnChange, which puts the
-// ceremony on offer on every replica only once the module exists. A compile
-// failure evicts the module; any failure leaves `enabled` as it was.
-func (h *Host) Enable(ctx context.Context, installID string) error {
+// ceremony on offer on every replica only once the module exists. Any failure
+// evicts the module and leaves `enabled` as it was.
+func (h *Host) Enable(ctx context.Context, by *Admin, installID string) error {
+	if err := by.own(ctx, installID); err != nil {
+		return err
+	}
 	entry, err := h.module(ctx, installID)
 	if err != nil {
 		h.evict(ctx, installID)
 		return err
 	}
 	h.unuse(ctx, entry)
-	if err := h.Store.SetEnabled(ctx, installID, true); err != nil {
+	if err := h.Store.setEnabled(ctx, by.actor, by.orgID, installID, true); err != nil {
+		h.evict(ctx, installID)
 		return err
 	}
 	h.mu.Lock()
@@ -250,19 +254,36 @@ func (h *Host) Enable(ctx context.Context, installID string) error {
 	return nil
 }
 
+// DisableAs is an org admin's Disable.
+func (h *Host) DisableAs(ctx context.Context, by *Admin, installID, reason string) error {
+	if err := by.own(ctx, installID); err != nil {
+		return err
+	}
+	if err := h.Store.setEnabled(ctx, by.actor, by.orgID, installID, false); err != nil {
+		return err
+	}
+	h.disabled(ctx, installID, reason)
+	return nil
+}
+
 // Disable switches an install off and evicts its compiled module, rather than
-// leaving a disabled plugin's code resident.
+// leaving a disabled plugin's code resident. It is the breaker's path, with no
+// person behind it.
 func (h *Host) Disable(ctx context.Context, installID, reason string) error {
 	// SetEnabled fires OnChange, which takes the ceremony off offer on every
 	// replica — the breaker's disable included, since it comes through here.
 	if err := h.Store.SetEnabled(ctx, installID, false); err != nil {
 		return err
 	}
+	h.disabled(ctx, installID, reason)
+	return nil
+}
+
+func (h *Host) disabled(ctx context.Context, installID, reason string) {
 	h.evict(ctx, installID)
 	if h.Log != nil {
 		h.Log.Warn("plugin disabled", "install_id", installID, "reason", reason)
 	}
-	return nil
 }
 
 func (h *Host) evict(ctx context.Context, installID string) {
@@ -533,7 +554,10 @@ func (h *Host) call(ctx context.Context, installID, fn string, input []byte, mod
 	started := h.clock()
 	out, err := h.invoke(ctx, entry.compiled, fn, input, info)
 	elapsed := h.clock().Sub(started)
-	// An action is the one export a room participant calls at will.
+	if errors.Is(err, errNoGuestCSV) {
+		return nil, err
+	}
+
 	action := fn == ExportSessionAction
 	if err == nil && action {
 		// A refusal is the guest working, so it reaches record as a success;
@@ -547,7 +571,7 @@ func (h *Host) call(ctx context.Context, installID, fn string, input []byte, mod
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
 		free = true
 	}
-	h.record(ctx, installID, state.Install.Name, err, action, free)
+	h.record(ctx, installID, state.Install.Name, err, action || fn == ExportCSV, free)
 	return out, err
 }
 
@@ -557,6 +581,7 @@ func (h *Host) call(ctx context.Context, installID, fn string, input []byte, mod
 func (h *Host) invoke(ctx context.Context, compiled *extism.CompiledPlugin, fn string, input []byte, info *callInfo) (out []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, h.cfg.CallTimeout)
 	defer cancel()
+	info.exporting = fn == ExportCSV
 	ctx = context.WithValue(ctx, callKey{}, info)
 
 	defer func() {
@@ -575,6 +600,16 @@ func (h *Host) invoke(ctx context.Context, compiled *extism.CompiledPlugin, fn s
 	}
 	defer func() { _ = instance.CloseWithContext(context.WithoutCancel(ctx)) }()
 
+	if probe, _ := ctx.Value(csvProjectionKey{}).(*csvProjection); fn == ExportSessionState && probe != nil {
+		if instance.FunctionExists(ExportCSV) {
+			probe.missing.Store(nil)
+		} else {
+			probe.missing.Store(&info.installID)
+		}
+	}
+	if info.exporting && !instance.FunctionExists(fn) {
+		return nil, errNoGuestCSV
+	}
 	_, output, err := instance.CallWithContext(ctx, fn, input)
 	if err != nil {
 		// A guest that ran to its end and reported an error left that error

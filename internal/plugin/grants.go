@@ -57,8 +57,9 @@ var ErrUpgradePending = fmt.Errorf("the upgrade requests wider capabilities and 
 // State is what a host function checks against: the live install record and
 // the grants that are in force right now.
 type State struct {
-	Install Install
-	Grants  []Grant
+	rowVersion string
+	Install    Install
+	Grants     []Grant
 }
 
 // Allows reports whether the state holds a capability, optionally narrowed to
@@ -93,12 +94,12 @@ func (s *Store) State(ctx context.Context, installID string) (State, error) {
 	var out State
 	var digest, keyID, match *string
 	err := s.Pool.QueryRow(ctx, `
-		select i.id, i.org_id, i.name, i.version, i.enabled, i.kv_quota_bytes, i.bundle_digest, i.bundle_key_id, b.digest
+		select i.xmin::text, i.id, i.org_id, i.name, i.version, i.enabled, i.kv_quota_bytes, i.bundle_digest, i.bundle_key_id, b.digest
 		from plugin_installs i
 		left join plugin_bundles b on b.digest = i.bundle_digest and b.key_id = i.bundle_key_id
 			and b.version = i.version
 		where i.id = $1`, installID).
-		Scan(&out.Install.ID, &out.Install.OrgID, &out.Install.Name, &out.Install.Version,
+		Scan(&out.rowVersion, &out.Install.ID, &out.Install.OrgID, &out.Install.Name, &out.Install.Version,
 			&out.Install.Enabled, &out.Install.QuotaBytes, &digest, &keyID, &match)
 	if err != nil {
 		return State{}, fmt.Errorf("reading install %s: %w", installID, err)
@@ -144,14 +145,19 @@ func (s *Store) SetEnabled(ctx context.Context, installID string, enabled bool) 
 
 // setEnabled is the operator's path, and carries the org a second time so that
 // breaking Admin.own alone does not open it.
-func (s *Store) setEnabled(ctx context.Context, orgID, installID string, enabled bool) error {
-	tag, err := s.Pool.Exec(ctx,
-		`update plugin_installs set enabled = $3 where id = $1 and org_id = $2`, installID, orgID, enabled)
-	if err != nil {
-		return fmt.Errorf("setting install %s enabled=%t: %w", installID, enabled, err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNoSuchInstall
+func (s *Store) setEnabled(ctx context.Context, actor TxHook, orgID, installID string, enabled bool) error {
+	if err := writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			`update plugin_installs set enabled = $3 where id = $1 and org_id = $2`, installID, orgID, enabled)
+		if err != nil {
+			return fmt.Errorf("setting install %s enabled=%t: %w", installID, enabled, err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNoSuchInstall
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	s.changed(ctx)
 	return nil
@@ -191,12 +197,33 @@ func (s *Store) UpgradeTo(ctx context.Context, installID, version string, want [
 	if err != nil {
 		return err
 	}
+	return s.upgradeTo(ctx, asHost, current, version, want, kinds, pin)
+}
+
+var ErrStaleUpgrade = fmt.Errorf("this plugin changed, reload and review it again")
+
+// Staging, changing grants, and saving settings all update the install row.
+// Use xmin only across the short interval between request validation and lock.
+func (current State) lockUpgrade(ctx context.Context, tx pgx.Tx) error {
+	var version string
+	if err := tx.QueryRow(ctx, "select xmin::text from plugin_installs where id = $1 for update", current.Install.ID).Scan(&version); err != nil {
+		return fmt.Errorf("locking %s: %w", current.Install.ID, err)
+	}
+	if version != current.rowVersion {
+		return ErrStaleUpgrade
+	}
+	return nil
+}
+
+func (s *Store) upgradeTo(ctx context.Context, actor TxHook, current State, version string, want []Grant, kinds []KindDef, pin *BundleRef) error {
+	installID := current.Install.ID
 	if err := checkGrants(s.Cipher, current.Install.Name, want); err != nil {
 		return err
 	}
 	// Screened before the transaction, matching Install: a bad declaration
 	// must not bump the version and then fail the kinds write.
 	var screened []KindDef
+	var err error
 	if kinds != nil {
 		screened, err = canonicalKinds(kinds)
 		if err != nil {
@@ -215,11 +242,11 @@ func (s *Store) UpgradeTo(ctx context.Context, installID, version string, want [
 	// The sentinel is returned after the transaction, not from inside it: a
 	// pending upgrade has to be recorded, and an error out of BeginFunc rolls
 	// the record back.
-	if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	if err := writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
 		// The install row first, as ApproveUpgrade takes it, so the two can
 		// never wait on each other's locks in opposite orders.
-		if _, err := tx.Exec(ctx, `select 1 from plugin_installs where id = $1 for update`, installID); err != nil {
-			return fmt.Errorf("locking %s: %w", installID, err)
+		if err := current.lockUpgrade(ctx, tx); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `delete from plugin_pending_grants where install_id = $1`, installID); err != nil {
 			return fmt.Errorf("clearing the pending grants for %s: %w", installID, err)
@@ -329,13 +356,19 @@ func (s *Store) ApproveUpgrade(ctx context.Context, installID string) error {
 	if err != nil {
 		return err
 	}
-	// Everything the approval acts on is read under the row lock, so an
-	// upload that lands meanwhile cannot swap the grants being approved.
-	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	return s.approveUpgrade(ctx, asHost, current)
+}
+
+func (s *Store) approveUpgrade(ctx context.Context, actor TxHook, current State) error {
+	installID := current.Install.ID
+	err := writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
+		if err := current.lockUpgrade(ctx, tx); err != nil {
+			return err
+		}
 		var version, digest, keyID *string
 		var staged []byte
 		if err := tx.QueryRow(ctx,
-			`select pending_version, pending_kinds, pending_digest, pending_key_id from plugin_installs where id = $1 for update`,
+			`select pending_version, pending_kinds, pending_digest, pending_key_id from plugin_installs where id = $1`,
 			installID).Scan(&version, &staged, &digest, &keyID); err != nil {
 			return fmt.Errorf("reading the pending upgrade for %s: %w", installID, err)
 		}
@@ -371,10 +404,9 @@ func (s *Store) ApproveUpgrade(ctx context.Context, installID string) error {
 				return err
 			}
 		}
-		// NULL: the upgrade declared no kinds, so the current ones stay. A
-		// declared set, even an empty one, is applied — and syncKinds'
-		// seedKinds re-checks ownership here, so a name another org took
-		// while this waited is ErrKindTaken and the whole approval rolls back.
+		// SQL NULL preserves existing kinds for legacy or manifest-free upgrades.
+		// Catalog bundles that omit kinds stage an empty array to retire them.
+		// syncKinds rechecks ownership so a newly taken name aborts approval.
 		if staged != nil {
 			var kinds []KindDef
 			if err := json.Unmarshal(staged, &kinds); err != nil {

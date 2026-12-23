@@ -1,18 +1,19 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText } from "../lib/api";
 import { adminApi, adminPath, orgPath } from "../lib/paths";
-import { useDocumentTitle, useToast } from "../lib/ui";
+import { orgInviteLink } from "../lib/invite";
+import { useCopy, useDocumentTitle, useToast } from "../lib/ui";
 import { dayWhen, seenWhen } from "../lib/seenWhen";
 import { actionText, familyOf, type Family } from "../lib/auditActions";
 import { AdminFrame } from "../components/AdminFrame";
 import { TtIcon } from "../components/TtIcon";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { AdminTabs } from "../components/AdminTabs";
-import { buttonQuiet, inputClass, Modal } from "../components/Modal";
+import { buttonPrimary, buttonQuiet, inputClass, labelClass, Modal } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { useMe } from "../components/NameGate";
+import { useAuthMode, useMe } from "../components/NameGate";
 import { NotFoundPage } from "./NotFoundPage";
 
 // Exactly the CustodySpace and member fields the custody API answers with.
@@ -473,11 +474,159 @@ function RetentionSetting({ org }: { org: string }) {
   );
 }
 
+type InviteLink = { createdAt: string; createdBy: string | null };
+
+/** The org's saved invite link: that there is one, and since when. Never the link. */
+function useInviteLink(org: string) {
+  return useQuery({
+    queryKey: ["admin", org, "invites", "link"],
+    queryFn: () => api<{ link: InviteLink | null }>("GET", `${adminApi(org)}/invites/link`),
+  });
+}
+
+/**
+ * The org's one invite link. The server keeps only a hash, so the link itself
+ * is readable once, here, right after it is made: it lives in this component's
+ * state and never in the query cache.
+ */
+function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const copy = useCopy();
+  const me = useMe().data;
+  const open = useAuthMode().data?.mode === "open";
+  const url = `${adminApi(org)}/invites/link`;
+  const key = ["admin", org, "invites", "link"];
+  const saved = useInviteLink(org);
+  const [minted, setMinted] = useState<{ token: string; createdAt: string } | null>(null);
+  const [confirm, setConfirm] = useState<"" | "replace" | "revoke">("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const fieldId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const makeButton = useRef<HTMLButtonElement>(null);
+  const revoked = useRef(false);
+  const link = saved.data?.link;
+  // Another admin may have replaced the link since; then this one is dead.
+  const fresh = minted && link?.createdAt === minted.createdAt ? orgInviteLink(minted.token) : "";
+  const works = enrolls && !open;
+  const paused = !!link && !works;
+
+  // The button that revoked the link goes with it, so focus moves on.
+  useEffect(() => {
+    if (link || !revoked.current) return;
+    revoked.current = false;
+    (makeButton.current ?? heading.current)?.focus();
+  }, [link]);
+
+  // The buttons stay focusable while a write runs, so a failed one leaves
+  // focus on the button that asked for it.
+  async function act(write: () => Promise<void>) {
+    setConfirm("");
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await write();
+      void qc.invalidateQueries({ queryKey: ["admin", org, "audit"] });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const make = () =>
+    act(async () => {
+      const made = await api<{ token: string; createdAt: string }>("POST", url);
+      setMinted(made);
+      qc.setQueryData(key, { link: { createdAt: made.createdAt, createdBy: me?.name ?? null } });
+      if (link) toast("Org invite link replaced. Copy the new one.");
+    });
+  const revoke = () =>
+    act(async () => {
+      await api("DELETE", url);
+      setMinted(null);
+      revoked.current = true;
+      qc.setQueryData(key, { link: null });
+      toast("Org invite link revoked");
+    });
+
+  const made = link && `Made ${seenWhen(link.createdAt).replace(/^[TY]/, (c) => c.toLowerCase())}${link.createdBy ? ` by ${link.createdBy}` : ""}.`;
+  const about = "One link that adds people to this org without putting them in a space.";
+  const turnOn = "set “Invite links add people to” to “Their space and this org”";
+  let text = "";
+  if (open) text = "This server has no sign-in, so nobody can join an org by link.";
+  else if (saved.isPending) text = "Checking for a link…";
+  else if (paused) text = `This link is paused and adds nobody. To turn it back on, ${turnOn}. Revoke it to end it for good. ${made}`;
+  else if (link) text = `${made} Anyone signed in who opens it can join this org as a member. It has no expiry: it works until you replace or revoke it.${fresh ? "" : " It was shown once, when it was made. To share it again, replace it."}`;
+  else if (saved.data) text = works ? `${about} Anyone signed in who opens it can join as a member, until you replace or revoke it. You see the link once, when you make it.` : `${about} To make one, first ${turnOn}.`;
+  return (
+    <div data-org-invite="" className="mt-2 w-full border-t border-(--tt-line) pt-3">
+      <div className="flex items-center gap-2">
+        <h3 ref={heading} tabIndex={-1} className="focus-target text-sm font-semibold outline-none">Org invite link</h3>
+        {paused && <span className="tt-badge">Paused</span>}
+      </div>
+      {text && <p role={saved.isPending ? "status" : undefined} className="mt-1 max-w-prose text-[13px] text-(color:--tt-ink-soft) text-pretty">{text}</p>}
+      {fresh && works && (
+        <div className="mt-3">
+          <label htmlFor={fieldId} className={labelClass + " mt-0"}>New org invite link</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input key={fresh} id={fieldId} className={`${field44} min-w-0 flex-1`} readOnly value={fresh} onFocus={(e) => e.currentTarget.select()} autoFocus aria-describedby={`${fieldId}-hint`} />
+            <button type="button" data-lead="" className={`${TOUCH_HIT} ${buttonPrimary}`} onClick={() => void copy(fresh, "Org invite link copied", setError).then((ok) => ok && setError(""))}>
+              Copy link
+            </button>
+          </div>
+          <p id={`${fieldId}-hint`} className="mt-1 text-[13px] text-(color:--tt-ink-soft)">Copy it now. You won't see it again after you leave this page or switch Admin tabs.</p>
+        </div>
+      )}
+      {saved.data && !open && (link || works) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {works && !link && (
+            <button ref={makeButton} type="button" className={`${TOUCH_HIT} ${buttonPrimary}`} aria-disabled={busy} onClick={() => void make()}>Make an org invite link</button>
+          )}
+          {works && link && (
+            <button type="button" className={quiet} aria-disabled={busy} onClick={() => !busy && setConfirm("replace")}>Replace link…</button>
+          )}
+          {link && (
+            <button type="button" className={quiet} aria-disabled={busy} onClick={() => !busy && setConfirm("revoke")}>Revoke link…</button>
+          )}
+        </div>
+      )}
+      {(saved.error || error) && (
+        <p role="alert" className="tt-alert mt-3">{error || errorText(saved.error)}</p>
+      )}
+      {saved.error && (
+        <button type="button" className={`${quiet} mt-3`} aria-disabled={saved.isFetching} onClick={() => {
+          // This button goes as soon as the new load starts, so focus moves first.
+          heading.current?.focus();
+          void saved.refetch();
+        }}>Try again</button>
+      )}
+      {confirm && (
+        <ConfirmDialog
+          title={confirm === "replace" ? "Replace the org invite link?" : "Revoke the org invite link?"}
+          action={confirm === "replace" ? "Replace link" : "Revoke link"}
+          onConfirm={() => void (confirm === "replace" ? make() : revoke())}
+          onCancel={() => setConfirm("")}
+        >
+          {paused
+            ? "Once revoked, this link can't be turned back on."
+            : confirm === "replace"
+              ? "Every copy already sent stops working right away. You get a new link to send instead."
+              : "Every copy already sent stops working right away. Nobody can join this org by its link until you make a new one."}{" "}
+          People who already joined stay.
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
+
 /**
  * Whether a space or room invite also adds its holder to this org. A
  * self-service org always does (it has no sign-in group to join by), so the
  * control shows that and stays put; a claimed org or the default org starts
- * off and an admin turns it on here.
+ * off and an admin turns it on here. The org's own link depends on the same
+ * switch, so it sits under it.
  */
 function InviteSetting({ org }: { org: string }) {
   const qc = useQueryClient();
@@ -501,7 +650,7 @@ function InviteSetting({ org }: { org: string }) {
         <p data-invite-setting className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
           {selfService
             ? "Invite links always add people to this org. This can't be changed: nobody's sign-in puts them here, so an invite is how people join."
-            : "With “Their space and this org”, anyone signed in who has a space's join code or invite link becomes a member of this org."}
+            : "With “Their space and this org”, anyone signed in who has a space's join code or invite link becomes a member of this org. The org invite link needs this too."}
         </p>
       </div>
       {!selfService && (
@@ -516,6 +665,7 @@ function InviteSetting({ org }: { org: string }) {
       {(saved.error || save.error) && (
         <p role="alert" className="tt-alert w-full">{errorText(saved.error ?? save.error)}</p>
       )}
+      {saved.data && <OrgInviteLink key={org} org={org} enrolls={selfService || saved.data.invitesEnroll} />}
     </section>
   );
 }
@@ -603,7 +753,7 @@ function AuditTable({
                     </td>
                     <td data-label="Space" className="tt-hide-sm tt-mono">{e.spaceSlug}</td>
                     <td data-label="Detail" className="tt-hide-sm">
-                      {familyOf(e.action) === "members" ? memberDetail(e.detail, names) : e.detail}
+                      {familyOf(e.action) === "members" && e.action !== "member.enroll" ? memberDetail(e.detail, names) : e.detail}
                     </td>
                   </tr>
                 ))}
@@ -752,6 +902,8 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
   const [confirm, setConfirm] = useState<"" | "admin" | "revoke">("");
   // In the panel, not the page toast: a modal dialog makes the page behind it inert.
   const [said, setSaid] = useState("");
+  // Null once it is known there is no link; undefined while it is not known.
+  const inviteLink = useInviteLink(org).data?.link;
   const url = `${adminApi(org)}/members/${encodeURIComponent(member.userId)}`;
   const act = useMutation({
     mutationFn: ({ method, path = "", body }: { method: string; path?: string; body?: unknown; done: string }) =>
@@ -764,6 +916,8 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
       // A revoke can promote a replacement owner in any space it touched.
       void qc.invalidateQueries({ queryKey: ["admin", org, "spaces"] });
       void qc.invalidateQueries({ queryKey: ["admin", org, "audit"] });
+      // Nor does the org invite link survive a revoke.
+      void qc.invalidateQueries({ queryKey: ["admin", org, "invites"] });
     },
   });
   const busy = act.isPending;
@@ -885,7 +1039,10 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
                 act.reset();
               }}
             >
-              Revoking removes {member.name} from every space in this org and closes their live sessions.
+              Revoking removes {member.name} from every space in this org and disconnects them from any open room.
+              Each of those spaces that uses a join code gets a new one, so links already sent for it stop working.
+              {inviteLink !== null &&
+                ` ${inviteLink ? "The org invite link" : "If there is an org invite link, it"} stops working too, because they may still have it. You can make a new one.`}
               {!!stranded?.length && (
                 <p id="revoke-stranded" className="tt-alert mt-2">
                   {member.name} is still the only owner of {stranded.map(spaceName).join(", ")}. Delete{" "}

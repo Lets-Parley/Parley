@@ -29,6 +29,9 @@ function pastedCode(text: string): string | null {
   return /^[a-z][a-z0-9+.-]*:\/\/|^\/|^[^\s/]+\.[^\s/]+\//i.test(t) ? null : cleanCode(t);
 }
 
+/** An org's own invite (lib/invite.ts) opens a page of its own and holds no code. */
+const isOrgInvite = (text: string) => /\/invite#(?:[^#]*&)?t=/.test(text);
+
 /** `reset()` clears the cells, forgets the last code sent and focuses the first cell. */
 export type CodeInputHandle = { reset: () => void; value: () => string };
 
@@ -56,6 +59,7 @@ export function CodeInput({
   disabled = false,
   autoFocus = false,
   errorKey,
+  hint,
   ref,
 }: {
   /** Visible label. Omit it when `labelledBy` points at a page heading. */
@@ -70,19 +74,21 @@ export function CodeInput({
   autoFocus?: boolean;
   /** A new key re-mounts the alert, so a repeated refusal is announced again. */
   errorKey?: number;
+  /** Shown under the cells while there is no message. */
+  hint?: string;
   ref?: Ref<CodeInputHandle>;
 }) {
   const [chars, setChars] = useState<string[]>(() => Array(length).fill(""));
-  const [badPaste, setBadPaste] = useState(false);
+  const [badPaste, setBadPaste] = useState("");
   const cells = useRef<(HTMLInputElement | null)[]>([]);
   const fired = useRef("");
   const labelId = useId();
   const errorId = useId();
-  const message = error ?? (badPaste ? "That link has no join code in it. Paste the code or the invite link." : undefined);
+  const message = error ?? (badPaste || undefined);
   useImperativeHandle(ref, () => ({
     reset: () => {
       setChars(Array<string>(length).fill(""));
-      setBadPaste(false);
+      setBadPaste("");
       fired.current = "";
       cells.current[0]?.focus();
     },
@@ -111,15 +117,22 @@ export function CodeInput({
     const next = [...chars];
     [...add].forEach((c, k) => (next[from + k] = c));
     setChars(next);
-    setBadPaste(false);
+    setBadPaste("");
     cells.current[Math.min(from + add.length, length - 1)]?.focus();
     if (!next.includes("")) submit(next.join(""));
   };
 
   const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const raw = pastedCode(e.clipboardData.getData("text"));
-    setBadPaste(raw === null);
+    const text = e.clipboardData.getData("text");
+    const raw = isOrgInvite(text) ? null : pastedCode(text);
+    setBadPaste(
+      raw !== null
+        ? ""
+        : isOrgInvite(text)
+          ? "That's an invite to an org, not a join code. Open the link in your browser instead."
+          : "That link has no join code in it. Paste the code or the invite link.",
+    );
     const code = raw?.slice(0, length);
     if (!code) return;
     const next = Array<string>(length).fill("");
@@ -200,6 +213,7 @@ export function CodeInput({
           </>
         )}
       </p>
+      {hint && !message && <p className="mt-2 text-[13px] text-(color:--tt-ink-soft)">{hint}</p>}
     </div>
   );
 }

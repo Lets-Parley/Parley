@@ -24,6 +24,7 @@ import { roomInviteLink } from "../lib/invite";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
 import { useCopy, useToast } from "../lib/ui";
 import { EndedBanner } from "../components/EndedBanner";
+import { usePluginPanels } from "../lib/usePluginPanels";
 import { PluginPanel } from "../components/PluginPanel";
 import { PluginChrome } from "../components/PluginChrome";
 import { useNotificationSoundControls } from "../lib/useNotificationSoundControls";
@@ -141,6 +142,7 @@ function SessionRoom({ id }: { id: string }) {
     (on: boolean) => void saveAnnounceThrows(qc, on, identity?.id).catch(() => toast("Couldn't change that. Try again.")),
     [qc, toast, identity?.id],
   );
+  const roomPanels = usePluginPanels("room", session.data?.plugin ? session.data : undefined);
   const sounds = useNotificationSoundControls(identity, setAudioBlocked);
 
   async function prepareRemint() {
@@ -220,7 +222,7 @@ function SessionRoom({ id }: { id: string }) {
         <span ref={inviteActions} className="contents">
           <ActionMenu
             label="Invite"
-            triggerClassName={buttonQuiet + " inline-flex items-center gap-1.5"}
+            triggerClassName={buttonQuiet + " tt-room-invite inline-flex items-center gap-1.5"}
             trigger={<><TtIcon name="link" /><span>Invite</span></>}
           >
             {(close) => (
@@ -285,6 +287,12 @@ function SessionRoom({ id }: { id: string }) {
     });
   };
 
+  const here = env.participants.filter((p) => env.presence.includes(p.userId));
+  const first = (p: Person) => safeDisplayName(p.name).split(/\s+/)[0];
+  // A shared first name shows in full, so two Carries are two people.
+  const seats = here.map((p) => (
+    <Seat key={p.userId} userId={p.userId} name={here.some((o) => o !== p && first(o) === first(p)) ? safeDisplayName(p.name) : first(p)} hue={p.avatarHue} icon={p.avatarIcon} me={p.userId === identity.id} facilitator={p.userId === env.facilitatorId} state={p.guest ? "guest" : undefined} size="md" />
+  ));
   return (
     <>
       <RoomHeaderContext.Provider value={{ slot: headerSlot, lead: invite, sound: canSetSounds ? { on: sounds.enabled, toggle: () => void sounds.toggle(), busy: sounds.saving, label: sounds.enabled ? "Mute notification sounds" : "Unmute notification sounds" } : undefined }}>
@@ -328,6 +336,7 @@ function SessionRoom({ id }: { id: string }) {
         }))}
         presence={env.presence}
         sessions={space.data?.sessions}
+        kindOptions={space.data?.kindOptions}
         activeSessionId={env.id}
         guestNote={
           guest && (
@@ -361,16 +370,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           setAnnounceOthers={guest ? undefined : setAnnounceOthers}
         >
         {!env.kindUnavailable && (retro || (!Room && pluginUI)) && <>
-          <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">
-            {(() => {
-              const here = env.participants.filter((p) => env.presence.includes(p.userId));
-              const first = (p: Person) => safeDisplayName(p.name).split(/\s+/)[0];
-              // A shared first name shows in full, so two Carries are two people.
-              return here.map((p) => (
-                <Seat key={p.userId} userId={p.userId} name={here.some((o) => o !== p && first(o) === first(p)) ? safeDisplayName(p.name) : first(p)} hue={p.avatarHue} icon={p.avatarIcon} me={p.userId === identity.id} facilitator={p.userId === env.facilitatorId} state={p.guest ? "guest" : undefined} size="md" />
-              ));
-            })()}
-          </Felt>
+          {!retro && <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">{seats}</Felt>}
           <TouchHint />
           {env.endedAt !== null && (
             <div className="mx-auto w-full max-w-2xl p-4">
@@ -383,7 +383,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               />
             </div>
           )}
-          {retro && isLive && <FacilitatorClaim env={env} isFacilitator={isFacilitator} guest={!!guest}
+          {retro && isLive && <FacilitatorClaim compact env={env} isFacilitator={isFacilitator} guest={!!guest}
             onClaim={() => chair(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`), "Could not take the chair. Try again.")} />}
         </>}
         {env.kindUnavailable ? (
@@ -414,6 +414,8 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               guest={!!guest}
               kickReason={session.kickReason}
               kicked={session.kicked}
+              seats={retro && seats}
+              catchUp={session.catchUp === env}
             />
           </Suspense>
         ) : pluginUI ? (
@@ -421,7 +423,9 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           <PluginPanel
             slot="room"
             name={pluginUI.name}
+            display={roomPanels.find((p) => p.name === pluginUI.name)?.display}
             version={pluginUI.version}
+            bundle={pluginUI.bundle}
             grants={pluginUI.grants}
             env={env}
             selfId={identity.id}

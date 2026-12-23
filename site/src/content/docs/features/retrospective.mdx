@@ -3,16 +3,13 @@ title: Retrospective
 description: Run a built-in retrospective with hidden authors, grouped notes, votes, stickers, a timer and follow-up actions.
 ---
 
-**Availability.** Native Retro requires a build that includes
-[migration 0076](https://github.com/lets-parley/parley/blob/main/internal/db/migrations/0076_native_retro.sql).
-In v0.33.1, Retro is available only as a plugin. This guide describes the
-[native room](https://github.com/lets-parley/parley/blob/main/web/src/pages/RetroRoom.tsx)
-and its [server implementation](https://github.com/lets-parley/parley/tree/main/internal/retro).
+In a space, create a **Retrospective**. The room is built in, like planning
+poker and standup. It works on a fresh install, in open mode and in every
+organization, with nothing to install or grant.
 
-In a space, create a **Retrospective**. This built-in room (`core.retro`)
-works on a fresh install, in open mode and in every organization. It needs
-no plugin, catalog entry, signing key or grant. **Retrospective (plugin)**
-identifies a separate installed ceremony.
+Built-in retrospectives need v0.34.0 or newer. If you ran the older
+retrospective plugin, its rooms are labeled **Retrospective (plugin)** and
+stay separate. See [Upgrading](#upgrading).
 
 ## Run a retro
 
@@ -22,19 +19,32 @@ pause, resume, add a minute or clear it. Work continues when time runs out.
 
 1. **Write.** Add notes under **Went well**, **To improve** or **Puzzles**.
    Only you can edit your notes. An edit keeps votes, links and stickers and
-   marks the note edited. You and the facilitator can delete your note, which
+   marks the note edited. Before the reveal the room does not say who wrote
+   what, so a note this tab did not send offers **Edit if it’s yours**. You and the facilitator can delete your note, which
    removes its votes, stickers and links. If posting fails, choose **Send again**
-   or discard the draft. If you see **Save unconfirmed**, check the board
-   before sending another copy.
-2. **Group.** Select 2 to 50 notes in one column and name the group. Drag or
-   use the move controls to reorder notes and groups or change columns.
+   or discard the draft. If you see **Not confirmed**, check the board
+   before sending another copy. Notes written while disconnected wait in the
+   open tab and post when the room reconnects. They are not saved if you reload
+   or the retro ends first. If authors were revealed in the meantime, even
+   while your note was being saved, the room asks before it posts your note
+   with your name.
+2. **Group.** Drag a note onto another and name the group. It takes the
+   suggested name if you click away. You can also select
+   2 to 50 notes in one column and choose **Group notes**. Drag a note by its
+   paper with a mouse, or by its grip on a touch screen, to reorder it or
+   change its column. Drag a group by its grip. The same grip opens a menu of places to move to, and
+   <kbd>Alt</kbd> with an arrow key moves the note directly.
    You can put stickers on notes, reposition them and remove your own.
-   Use **Choose a sticker** to select one hidden behind another.
+   The **Stickers** menu also selects one hidden behind another.
 3. **Vote.** Vote up or down once per note. Choose the other direction to switch
-   or repeat your choice to withdraw it. After a reload the first press sets
-   your choice again. **Sort by votes for me** sorts by ups minus downs locally.
-   The facilitator can use **Rank for everyone** to change the shared order.
+   or repeat your choice to withdraw it. Your choices stay marked in the tab
+   you voted from. In a new tab the first press sets your choice again. In a
+   column's **Sort** menu, **Sort by votes, only for you** sorts by ups minus downs
+   locally. The facilitator can use **Rank for everyone** to change the shared
+   order.
 4. **Decide.** Add action items, optionally linking them to notes or groups.
+   Choose **Add action** on a note, or drag it to **Action items**, to start
+   from it. The notes with the most votes and no action are listed there.
    Type an owner or leave it unassigned. Participants can change links and
    owners, mark items done, reopen them or delete them.
 
@@ -80,6 +90,11 @@ A closed board is read-only until reopened. Members can download a
 The server checks the room, role and ownership before saving changes.
 A rejected action leaves the board unchanged.
 
+`add-card` accepts an optional `authorsHidden: true`, which says the writer
+still saw authors as hidden. If authors are visible by then, the server saves
+nothing and answers **409** with the code `authors_revealed`. Without the field
+the note is posted. The room sends the field with each new note.
+
 - A board holds at most **120 cards**, **30 from any one person**, each up to
   **500 characters**. It allows **40 groups** with names up to 80 characters,
   **1,000 votes**, **30 current-room actions** and **30 open carried actions**, each
@@ -103,7 +118,29 @@ An older binary can refuse the newer schema.
 The old `retrospective` plugin and its data remain separate. No rooms,
 keys, history or grants are converted or deleted. Native rooms start fresh.
 A CSV is a report only. There is no import, conversion or in-app rollback.
-Keeping old installs and rooms is fine.
+Keep the original room URLs and the exact plugin bundle, trusted public key and
+configuration needed to open legacy boards. Leave intentionally disabled
+installs disabled. Moving to native Retro does not require cleanup.
+
+### Verify coexistence and recover
+
+1. Before the upgrade, record the org and space IDs, room IDs, provider,
+   enabled state, grants, bundle digest and signer for each legacy install.
+   Before first applying migration 0076,
+   check whether another provider owns `core.retro`. If so, stop and resolve
+   ownership before upgrading. Migration 0076 refuses a collision.
+   Do not rename or delete the existing kind to force an upgrade.
+2. Afterward, compare the inventory with the original. Check a legacy URL
+   as an authorized member and confirm that disabled installs stayed disabled.
+   Create a native board in each affected org. Confirm that it starts without
+   legacy notes or follow-ups and that members of other orgs cannot open it.
+3. If you must return to the previous build, stop writes and preserve a backup
+   of the upgraded database. Restore the **pre-upgrade** backup into an isolated
+   database using the [recovery procedure](/operations/backups-and-recovery/#restore-it).
+   Changes since that backup, including new native rooms, will be absent.
+   Reconcile access, links and queued work before starting the matching older
+   build. Check the inventory and room access again before reopening traffic.
+   Never point the older build at the upgraded schema.
 
 ### Optional destructive cleanup of first-party test data
 

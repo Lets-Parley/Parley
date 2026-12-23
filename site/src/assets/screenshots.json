@@ -3,6 +3,20 @@
   "assets": [
     {
       "files": [
+        "site/src/assets/lean-coffee-light.png",
+        "site/src/assets/lean-coffee-dark.png"
+      ],
+      "shot_at": "bcea12e3fafd771a44ad4e9e33f08c621f6fc9f8",
+      "depicts": [
+        "plugins/lean-coffee/ui/base.js",
+        "plugins/lean-coffee/ui/meeting.js",
+        "plugins/lean-coffee/ui/room.js",
+        "plugins/lean-coffee/ui/room.css",
+        "web/src/tabletop.css"
+      ]
+    },
+    {
+      "files": [
         "site/src/assets/landing-light.png",
         "site/src/assets/landing-dark.png"
       ],
@@ -210,21 +224,10 @@
     },
     {
       "files": [
-        "site/src/assets/portrait-legibility-light.png",
-        "site/src/assets/portrait-legibility-dark.png"
-      ],
-      "shot_at": "9548d640072a8fc0af91ef0cc188bf52804604f2",
-      "depicts": [
-        "web/src/components/avatarIcons.tsx",
-        "web/scripts/portrait-contact-sheet.mjs"
-      ]
-    },
-    {
-      "files": [
         "site/src/assets/present-light.png",
         "site/src/assets/present-dark.png"
       ],
-      "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
+      "shot_at": "a39da2881ece04a1a894391c2c9c8b7dd71a0139",
       "depicts": [
         "web/src/pages/PresentPage.tsx",
         "web/src/tokens.css"

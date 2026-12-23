@@ -253,7 +253,7 @@ components:
 
 # Design System: Parley (Tabletop)
 
-Recorded from the shipped app under `web/src`: `tabletop.css` (tokens and every component rule), `tokens.css` (base layer, keyframes, the retained Maritime tokens), `lib/ui.tsx`, `lib/motionPreference.ts`, `lib/motion/`, the components and pages, and the Storybook stories. Values here are the light theme unless a dark value is named; frontmatter keys prefixed `dark-` are the dark theme's overrides.
+Recorded from the shipped app under `web/src`: `tabletop.css` (tokens and every component rule), `tokens.css` (base layer, keyframes, the public color tokens), `lib/ui.tsx`, `lib/motionPreference.ts`, `lib/motion/`, the components and pages, and the Storybook stories. Values here are the light theme unless a dark value is named; frontmatter keys prefixed `dark-` are the dark theme's overrides.
 
 Named Rules and Words on screen are the target. Where shipped code differs, the code is the defect.
 
@@ -285,7 +285,42 @@ Rejected: the earlier Maritime UI (anti-reference), and the category default of 
 - Fonts are self-hosted from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` as `"Geist Variable"` and `"Geist Mono Variable"`. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.
 - Composite tokens (focus rings, felt rail, seat rings, the felt image) resolve at the scope root: overriding `--tt-focus` inside a component does not re-theme `--tt-focus-ring`; re-declare the composite.
 - The phone breakpoint is `max-width: 760px`, written literally because a custom property cannot sit in a media query.
-- The Maritime `--color-*` tokens stay declared in `tokens.css`. The sixteen theme tokens are pinned by `tokens.test.ts`. The Beacon theme pack (`web/src/themes/beacon.theme.json`) targets them and does not theme the Tabletop scope. Maritime `felt` is a page ground, not the green table. New work uses `--tt-*` only.
+- New work uses `--tt-*` only. The `--color-*` tokens are for plugin frames; see below.
+- A new solid color token joins `THEME_TOKENS` in `web/src/lib/theme.ts`, or is artwork and stays out; see "Theme packs".
+
+### Public color tokens
+
+Sixteen `--color-*` names are a published contract: every plugin frame receives them. They sit on `:root` in `tokens.css`, where `--tt-*` is out of reach, so each repeats the value of one Tabletop token. `tokens.test.ts` fails when the two differ in either theme. The table is also `PUBLIC_COLORS` in `web/src/lib/theme.ts`, which a theme pack goes through.
+
+| `--color-*` | `--tt-*` |
+|---|---|
+| `felt` | `ground` |
+| `felt-deep` | `sunken` |
+| `surface` | `surface` |
+| `surface-hi` | `raised` |
+| `ink` | `ink` |
+| `ink-soft` | `ink-soft` |
+| `ink-faint` | `ink-mute` |
+| `line` | `line` |
+| `line-strong` | `line-strong` |
+| `accent` | `action` |
+| `accent-ink` | `action-ink` |
+| `accent-soft` | `sunken` |
+| `brass` | `signal-text` |
+| `settled` | `ink` |
+| `go` | `go` |
+| `stop` | `stop` |
+
+- `felt` is the page ground, not the green table. No public token stands for the table surface; `go` happens to share its green in light only.
+- `settled` was a purple with no Tabletop role. The app draws an agreed estimate in ink, so it is `ink`.
+
+### Theme packs
+
+A pack (manifest version 2) sets the 33 solid `--tt-*` colors, named in `THEME_TOKENS`, for this browser only. Card back, face and ink are artwork; scrim, shadows, images, type, space, radii and motion are not themeable.
+- `applyThemePack` writes the values through the CSSOM onto one fixed rule that outranks both dark blocks, so composites follow, and sets the `--color-*` names from the mapping above.
+- `GATED_PAIRS` is the one list of color pairs. The built-in palette and every pack are measured against it.
+- A color literal in a component does not follow a pack. Use a token, or keep the literal for artwork.
+- Beacon (`web/src/themes/beacon.theme.json`) is the first-party pack: the same roles at higher contrast. Felt stays a green table and marigold stays you or now.
 
 ### Known gaps in shipped code
 
@@ -328,7 +363,7 @@ A restrained cool-gray field with green felt for tables and one warm accent.
 
 **The One Surface Rule.** Felt is the only saturated surface, and it always is a table: the room's table, a live room's card, the join card's header, a room's tile. Never a band behind rows, and never generic emphasis.
 
-**The Measured Contrast Rule.** AA in both themes including hover, disabled, felt, and chips: 4.5:1 for text, 3:1 for control boundaries, rings and edges. Measure any new pair and add it to `tabletop-contrast.test.ts`.
+**The Measured Contrast Rule.** AA in both themes including hover, disabled, felt, and chips: 4.5:1 for text, 3:1 for control boundaries, rings and edges. Add any new pair to `GATED_PAIRS` in `web/src/lib/theme.ts`; `tabletop-contrast.test.ts` measures the built-in palette and the pack gate measures a pack.
 
 ## Typography
 
@@ -482,4 +517,4 @@ One word per thing, in every view that shows it. API names and stored values kee
 - **Don't** fade, freeze, or time uniformly any motion that represents a physical thing.
 - **Don't** drop below 12px text or below AA contrast in either theme.
 - **Don't** dim with opacity; use the dim disc tokens.
-- **Don't** reach for the Maritime `--color-*` tokens or their Tailwind utilities in new work.
+- **Don't** reach for the public `--color-*` tokens or their Tailwind utilities in new work.

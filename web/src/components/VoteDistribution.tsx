@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ballotIds, cardNumber as num, resultStats, tally } from "../lib/tally";
 import { FRAME_MS, fallFrames, motionReduced, springSettle } from "../lib/motion";
+import { TABLE_RESTITUTION, VOTE_BARS_GRAVITY } from "../lib/motion/world";
 import { MK_GAP, marksRow } from "../lib/marksRow";
 import { Avatar } from "./Avatar";
 import { CardFace } from "./PlayingCard";
@@ -12,13 +13,10 @@ const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 const ROW = 41;
 /** Every avatar is let go from this far above the top of the strip. */
 const RELEASE = 72;
-/** Gravity and restitution of the drop, the same constants as `fallFrames`. */
-const G = 4200;
-const E = 0.34;
 /** The tallest stack drawn; past it the top disc is "+n". */
 const CAP = 6;
-/** Ms from release to first touch, falling `h` px under G. */
-const hitMs = (h: number) => Math.sqrt((2 * h) / G) * 1000;
+/** Ms from release to first touch, falling `h` px under gravity. */
+const hitMs = (h: number) => Math.sqrt((2 * h) / VOTE_BARS_GRAVITY) * 1000;
 
 /**
  * When each voted column lets go, in ms after the first: the most-voted
@@ -191,7 +189,7 @@ export function VoteDistribution({
     const run = (e: Element, frames: Keyframe[], at: number) =>
       anims.push(e.animate(frames, { duration: frames.length * FRAME_MS, delay: at, easing: "linear", fill: "backwards" }));
     const drop = (e: Element, h: number, at: number, bounce?: number) =>
-      run(e, fallFrames(h, G, bounce).map((y, k) => ({ transform: `translateY(${y.toFixed(1)}px)`, opacity: fadeIn(k) })), at);
+      run(e, fallFrames(h, VOTE_BARS_GRAVITY, bounce).map((y, k) => ({ transform: `translateY(${y.toFixed(1)}px)`, opacity: fadeIn(k) })), at);
     const rise = (e: Element, at: number) =>
       run(e, springSettle(220, 20).map((u, k) => ({ transform: `translateY(${(u * 10).toFixed(1)}px)`, opacity: fadeIn(k) })), at);
     // Every disc is let go from one line above the strip, so the bottom of a
@@ -206,9 +204,9 @@ export function VoteDistribution({
       col.querySelectorAll<HTMLElement>("[data-vd-dot]").forEach((dot, j) => {
         const h = RELEASE + (rows - 1 - j) * ROW;
         const start = Math.max(delay + Number(col.dataset.vdStart), next - hitMs(h));
-        next = start + hitMs(h) * (1 + 2 * E);
+        next = start + hitMs(h) * (1 + 2 * TABLE_RESTITUTION);
         drop(dot, h, start);
-        last = Math.max(last, start + fallFrames(h, G).length * FRAME_MS);
+        last = Math.max(last, start + fallFrames(h, VOTE_BARS_GRAVITY).length * FRAME_MS);
       });
     });
     // The deck comes up to catch the first disc; what the round says (the

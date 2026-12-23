@@ -28,6 +28,27 @@ function renderQueue() {
 }
 
 describe("StoryQueue add flow", () => {
+  it("keeps an open draft but pauses both writes until the room reconnects", async () => {
+    const onQuickRound = vi.fn();
+    const queue = (paused: boolean) => (
+      <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} isFacilitator
+        paused={paused} onQuickRound={onQuickRound} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />
+    );
+    const { rerender } = renderApp(queue(false));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
+    await userEvent.type(screen.getByLabelText("Story title"), "Draft");
+    rerender(queue(true));
+    const dialog = within(screen.getByRole("dialog"));
+    const add = dialog.getByRole("button", { name: "Add to queue" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    await userEvent.click(dialog.getByRole("button", { name: "Point something now" }));
+    expect(onQuickRound).not.toHaveBeenCalled();
+    expect(dialog.getByText(/Reconnecting/)).toBeTruthy();
+    rerender(queue(false));
+    expect(add.disabled).toBe(false);
+    expect(dialog.getByDisplayValue("Draft")).toBeTruthy();
+  });
+
   it("retains the story draft and explains a failed submission inside the composer", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: "network unavailable" }), { status: 500 }));
     renderQueue();

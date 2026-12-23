@@ -44,16 +44,25 @@ feature.
   [daily standup](/features/daily-standup/) that runs live (round-robin with a
   per-person timer) or [async](/features/async-standup-guide/),
   [retrospectives](/features/retrospective/) and [kudos](/features/kudos/).
+  All of them work in open mode and in every organization, with nothing to
+  install.
+- **Plugins:** optional signed `.parley` bundles can add other ceremonies.
+  The operator trusts the signer's public key in `PLUGIN_TRUSTED_KEYS`. On an
+  OIDC install, an admin of the default org uploads the bundle to the plugin
+  catalog and an org admin installs it for that org. Open mode has no org
+  admin, so catalog upload and install happen on an OIDC install. Unsigned
+  bundles are refused unless `PLUGIN_ALLOW_UNSIGNED=true`. See
+  [Plugins](/operations/plugins/) and
+  [Plugin bundle format](/reference/plugin-bundle/).
 - **No story mapping**, sprint board or other ceremonies today.
 - **Sign-in:** open mode (a display name only), or OpenID Connect. A
   facilitator can also mint a [guest link](/features/guest-links/) that admits
   whoever opens it to one room, up to 25 redemptions, for 24 hours, never as
   facilitator.
 - **Integrations:** a [Jira Cloud connection](/operations/jira/) (OIDC
-  mode only) that lets a facilitator import issues into a poker room's queue;
-  it only reads Jira, and nothing is written back. One signed standup webhook
-  per space, and CSV export of a session. Nothing else is pushed to another
-  service; see [Known limitations](/known-limitations/).
+  mode only) lets facilitators import issues and separately authorize writing
+  saved estimates. Parley also supports a signed standup webhook per space
+  and CSV export of a session. See [Known limitations](/known-limitations/).
 - **Deployment:** one Go binary with the frontend embedded, plus Postgres. No
   hosted service.
 - **Google Meet:** an [add-on](/operations/google-meet/) the operator deploys
@@ -79,7 +88,7 @@ retrospectives can be shared as PDF or Markdown. It states that "you won't find
 AI-driven features in the product".
 
 **Where Thunderdome is ahead:** story mapping, import from more trackers (GitHub, GitLab, Linear and Forgejo
-as well as Jira), writing points back, more sign-in options than
+as well as Jira), writing points to Linear, more sign-in options than
 Parley, and a hosted option if you do not want to run anything.
 
 ## Parabol

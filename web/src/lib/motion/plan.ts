@@ -1,14 +1,21 @@
 import {
+  BOOT_FOLLOW_MS,
+  BOOT_WINDUP_MS,
+  BOOT_RETRACT_MS,
+  BOOT_TIP_SPEED,
   KICK_TRANSFER,
   dropBounce,
   simulateLaunch,
   simulateThrow,
+  GRAVITY,
+  kickSpin,
   swingBoot,
   type BootSwing,
   type Bounds,
   type Frame,
   type Vec,
 } from "./physics";
+import { SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, SNAPPY_STRETCH } from "./world";
 
 /**
  * Playfully cross and classic heckling, never mocking — this fires
@@ -17,7 +24,7 @@ import {
  *
  * Two rules for anything added here: nothing that collides with the deck (☕ is
  * a card value, so drink glyphs are out — a flying emoji must never read as
- * somebody's vote), and it has to read against `--color-felt-deep`.
+ * somebody's vote), and it has to read against `--tt-felt-deep`.
  */
 export const PILE_ON_EMOJI = [
   "😤", "😠", "🙄", "🤨", "😒", "🤦", "🥱",
@@ -54,8 +61,8 @@ export const FLIP_STAGGER_MS = 70;
 export const CARD_FLIP_MS = 300;
 /** One card's landing bounce. Mirrors the stops in the card-hop keyframe. */
 export const CARD_HOP_MS = 420;
-/** The coffee and question-mark cards' one wobble on landing. Equal to the hop, so the settle beat does not move. */
-export const CARD_WOBBLE_MS = 420;
+/** The "?" and coffee cards' cartoon settle on landing: squash, then a rock that dies out. Shorter than the hop, so the settle beat does not move. */
+export const CARD_WOBBLE_MS = 340;
 /** One card being dealt onto the felt. Mirrors the stops in the deal-in keyframe. */
 export const CARD_DEAL_MS = 260;
 /** Between one card being dealt and the next. Slower than the flip stagger: a
@@ -135,6 +142,15 @@ export function staggerFor(groupCount: number): number {
   return groupCount <= 1 ? 0 : Math.min(110, 420 / (groupCount - 1));
 }
 
+/**
+ * When each of `count` falling pieces lets go, `beatMs` apart on average: each
+ * start is jittered inside its own slot (hash axis 8) and the last stays on its
+ * beat, so the whole leave fits the same budget as a uniform stagger.
+ */
+export function leaveDelays(count: number, beatMs: number): number[] {
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? i : i + jitter(i, 8) * 0.85) * beatMs);
+}
+
 export function pileOnBeats(seatCount: number, throwerCount: number) {
   return { start: revealSettledAt(seatCount), stagger: staggerFor(throwerCount) };
 }
@@ -181,9 +197,13 @@ export type PlannedThrow = {
   delayMs: number;
   durationMs: number;
   impactMs: number;
+  /** Closing speed at the avatar, px/s. */
+  impactSpeed: number;
 };
 
-export type PileOnPlan = { throws: PlannedThrow[]; impactMs: number; endMs: number };
+/** The struck avatar's squash at one emoji's impact, scaled by that emoji's closing speed. */
+export type PileOnReaction = { atMs: number; speed: number };
+export type PileOnPlan = { throws: PlannedThrow[]; reactions: PileOnReaction[]; impactMs: number; endMs: number };
 
 /**
  * Deterministic stand-in for Math.random, keyed by (thrower, axis).
@@ -200,9 +220,6 @@ function jitter(i: number, axis: number): number {
 /** The least time between two impacts. Each one has a sound, and two inside
  *  this blur into one hit rather than reading as a volley. */
 export const IMPACT_GAP_MS = 110;
-
-/** How far behind the room its one late thrower lets go. */
-export const STRAGGLER_MS = 1000;
 
 /** Every throw of one pile-on, solved but not yet handed to the DOM. */
 /**
@@ -253,9 +270,13 @@ export function planPileOn(
       p0,
       center: target.center,
       hitRadius: target.radius + emojiRadius,
+      radius: emojiRadius,
       rise,
       spin,
       bounds,
+      g: GRAVITY * SNAPPY_G_SCALE,
+      stretch: SNAPPY_STRETCH,
+      impactSquash: SNAPPY_IMPACT_SQUASH,
     });
     return {
       emoji: PILE_ON_EMOJI[(first + i * 5) % PILE_ON_EMOJI.length],
@@ -280,15 +301,13 @@ export function planPileOn(
     t.delayMs += Math.max(0, last + gap - (t.delayMs + t.impactMs));
     last = t.delayMs + t.impactMs;
   }
-  // Somebody is always a beat behind the room. Not with two throwers, where
-  // one late is just a slow volley rather than a group and a straggler.
-  if (order.length >= 3) throws[order[order.length - 1]].delayMs += STRAGGLER_MS;
   return {
     // The disc reacts when something actually reaches it, and is cleared when
     // the slowest throw is done.
     impactMs: throws.reduce((m, t) => Math.min(m, t.delayMs + t.impactMs), Infinity),
     endMs: throws.reduce((m, t) => Math.max(m, t.delayMs + t.durationMs), 0),
     throws,
+    reactions: throws.map((t) => ({ atMs: t.delayMs + t.impactMs, speed: t.impactSpeed })),
   };
 }
 
@@ -439,14 +458,27 @@ export function planKick({ avatar, seat, bootRadius, bounds }: KickGeometry): Ki
     startAngle: Math.atan2(halfChord, lift),
     target: avatar.center,
     hitRadius,
+    // Snappy: the pendulum swings under the scaled g from a tip speed scaled by its root, so the same arc runs
+    // in 1/sqrt(scale) the time, and the seat leaves that much faster.
+    g: GRAVITY * SNAPPY_G_SCALE,
+    angularSpeed: (BOOT_TIP_SPEED * Math.sqrt(SNAPPY_G_SCALE)) / Math.hypot(halfChord, lift),
+    windupMs: BOOT_WINDUP_MS / Math.sqrt(SNAPPY_G_SCALE),
+    followMs: BOOT_FOLLOW_MS / Math.sqrt(SNAPPY_G_SCALE),
+    retractMs: BOOT_RETRACT_MS / Math.sqrt(SNAPPY_G_SCALE),
   });
   if (!boot) return null;
 
   // The seat inherits the boot's tangential speed at contact, which is why it
   // always leaves up-and-left. Nothing here is a chosen vector.
   const velocity = { x: boot.velocity.x * KICK_TRANSFER, y: boot.velocity.y * KICK_TRANSFER };
-  const spin = (velocity.x / 40) * -1;
-  const launch = simulateLaunch({ p0: { x: seat.x, y: seat.y }, v: velocity, bounds, spin });
+  // Spin from where the boot met the disc: the contact point on the avatar's rim, toward the boot.
+  const toBoot = Math.hypot(boot.hit.x - avatar.center.x, boot.hit.y - avatar.center.y) || 1;
+  const contact = {
+    x: avatar.center.x + ((boot.hit.x - avatar.center.x) / toBoot) * avatar.radius,
+    y: avatar.center.y + ((boot.hit.y - avatar.center.y) / toBoot) * avatar.radius,
+  };
+  const spin = kickSpin(contact, avatar.center, velocity, avatar.radius);
+  const launch = simulateLaunch({ p0: { x: seat.x, y: seat.y }, v: velocity, bounds, spin, g: GRAVITY * SNAPPY_G_SCALE });
   const impactMs = boot.impactMs;
   const exitMs = impactMs + launch.exitMs;
   return {

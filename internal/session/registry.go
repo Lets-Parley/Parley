@@ -72,6 +72,7 @@ type Kind struct {
 // the grants the browser redacts against. The host still re-checks every
 // grant at the effect.
 type PluginUI struct {
+	Bundle  string   `json:"bundle,omitempty"`
 	Name    string   `json:"name"`
 	Version string   `json:"version"`
 	Grants  []string `json:"grants"`
@@ -619,10 +620,12 @@ func (r *Registry) buildEnvelope(ctx context.Context, pool *pgxpool.Pool, presen
 		KindUnavailable:      !known,
 	}
 	if known {
-		env.Plugin = k.Plugin
-		if k.LivePlugin != nil {
-			if p, err := k.LivePlugin(ctx, sess.ID); err == nil {
-				env.Plugin = p
+		if k.LivePlugin == nil {
+			env.Plugin = k.Plugin
+		} else {
+			env.Plugin, err = k.LivePlugin(ctx, sess.ID)
+			if err != nil {
+				return Envelope{}, fmt.Errorf("reading live plugin grants: %w", err)
 			}
 		}
 	}

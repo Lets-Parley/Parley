@@ -47,6 +47,19 @@ updates:
       container-images:
         patterns: ["*"]
 
+  # The images mirrored to GHCR. Merging a bump here runs mirror-images.yml, and
+  # the pins that name the mirror can then move to the new digest.
+  - package-ecosystem: docker
+    directory: /.github/mirror
+    schedule:
+      interval: weekly
+    groups:
+      mirrored-images:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: docker/library/postgres
+        update-types: ["version-update:semver-major"]
+
   # `docker` above only watches Dockerfiles — it does not see the `image:`
   # lines in docker-compose.yml. `docker-compose` is Dependabot's separate
   # ecosystem for exactly that (GA since 2024), and is what keeps the
@@ -63,4 +76,8 @@ updates:
     # digest updates still flow.
     ignore:
       - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      # docker-compose.ci.yml pulls the same image from Parley's GHCR mirror, where
+      # Dependabot names it by its full path.
+      - dependency-name: lets-parley/mirror/postgres
         update-types: ["version-update:semver-major"]

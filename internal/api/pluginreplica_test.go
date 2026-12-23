@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/lets-parley/parley/internal/plugin"
 	"github.com/lets-parley/parley/internal/session"
 )
@@ -60,7 +62,8 @@ func TestPluginKindsReachEveryReplicaWithoutARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	hostA.Bundles = plugin.DirBundles(dir)
-	if err := hostA.Enable(ctx, in.ID); err != nil {
+	byNobody := func(context.Context, pgx.Tx) error { return nil }
+	if err := hostA.Enable(ctx, storeA.InOrg(orgID, byNobody), in.ID); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 5*time.Second, "the re-enable to reach the second replica", func() bool {

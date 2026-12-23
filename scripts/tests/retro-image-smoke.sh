@@ -8,13 +8,14 @@ cat >"$overlay" <<'YAML'
 services:
   app:
     image: ${RETRO_IMAGE}
+    pull_policy: missing
     mem_limit: 1g
     pids_limit: 128
   db:
     mem_limit: 1g
     pids_limit: 128
 YAML
-compose=(docker compose --env-file /dev/null -p "retro-smoke-$$" -f docker-compose.yml -f "$overlay")
+compose=(docker compose --env-file /dev/null -p "retro-smoke-$$" -f docker-compose.yml -f docker-compose.ci.yml -f "$overlay")
 cleanup() {
   "${compose[@]}" down -v >/dev/null
   rm -f "$overlay"

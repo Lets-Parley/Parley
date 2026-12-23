@@ -120,7 +120,8 @@ type app struct {
 	embedProviders []EmbedProvider
 	embedHandoffs  *store.EmbedHandoffs
 	// jira is nil unless the Jira connection is enabled; see Options.JiraOAuth.
-	jira *jira.Store
+	jira           *jira.Store
+	jiraWriteSlots chan struct{}
 }
 
 type Options struct {
@@ -344,7 +345,8 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	// goroutine and nothing has a socket yet.
 	a.hub.MaxPerToken = a.limits.WSMaxPerToken
 	a.custody = &custody.Handlers{
-		Store: &custody.Store{Pool: pool, NewPasscode: func() string { return passcodeSource() }},
+		Store:      &custody.Store{Pool: pool, NewPasscode: func() string { return passcodeSource() }, NewInviteToken: store.NewToken},
+		InvitesOff: mode != ModeOIDC,
 		// An org revoke drops every space the person held in that org, so the
 		// sockets they already have open have to go too — here, and on every
 		// other replica, which is what the notification is for. One space at a
@@ -408,6 +410,10 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	a.webhookHosts = opts.StandupWebhookHosts
 	if opts.JiraOAuth.ClientID != "" && mode == ModeOIDC {
 		a.jira = jira.New(pool, opts.Plugins, opts.JiraOAuth, opts.AllowedOrigin+"/auth/jira/callback") // RedirectURL, when set, wins
+		if pool != nil {
+			// The lock transactions leave connections for Jira OAuth and other traffic.
+			a.jiraWriteSlots = make(chan struct{}, max(0, min(2, pool.Config().MaxConns-2)))
+		}
 	}
 	if pool != nil && opts.Plugins != nil && opts.Plugins.Cipher != nil {
 		a.publications = &publication.Connections{Pool: pool, Secrets: opts.Plugins}
@@ -617,6 +623,11 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		// one /api route that neither requires an identity nor rejects a link
 		// one. Everything it mints is scoped to a single room.
 		r.Post("/links/redeem", a.handleRedeemLink)
+		// An org invite link (#1397). The token in the body names the org, so
+		// the route carries no org and never calls orgFrom. A link guest is
+		// refused at the door and again in SQL; an embedded session by the
+		// allow-list.
+		r.With(rejectLinkPrincipal, RequireUser).Post("/org-invites/redeem", a.handleRedeemOrgInvite)
 		// The landing page's join-code box. Anonymous by purpose, and open to
 		// a link guest for the same reason the invite handle it mints is: the
 		// code, not the caller, is the capability. Embedded sessions are
@@ -681,6 +692,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// non-safelisted Content-Type, which forces a preflight.
 			r.Get("/catalog", a.handleCatalog)
 			r.With(a.requireInstanceOperator).Post("/catalog/bundles", a.handleUploadBundle)
+			r.With(a.requireInstanceOperator).Delete("/catalog/bundles", a.handleRemoveBundle)
 			r.With(a.requireInstanceOperator).Get("/catalog/loaded", a.handleLoadedBundles)
 		})
 

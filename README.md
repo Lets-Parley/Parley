@@ -94,9 +94,6 @@ sit at.
 
 ### Retrospectives
 
-Native Retro requires a build that includes migration 0076. In v0.33.1,
-Retro is available only as a plugin.
-
 Write notes with authors hidden until reveal, group them, vote and agree on
 actions. Follow up on open items in the next retro in the same space. Available
 in every organization and in open mode without installing a plugin.
@@ -180,7 +177,7 @@ published release metadata, then waits for readiness.
 (
   set -eu
   umask 077
-  tag=v0.33.1
+  tag=v0.37.0
   repo=Lets-Parley/Parley
   asset="parley-$tag-compose.yml"
   image=ghcr.io/lets-parley/parley
@@ -256,10 +253,10 @@ docker run -d --name parley --network database-net -p 127.0.0.1:8080:8080 \
   --mount type=bind,src=/absolute/path/to/postgres-ca.pem,dst=/etc/ssl/certs/parley-db-ca.pem,readonly \
   -e DATABASE_URL='postgres://parley:secret@db.example.com:5432/parley?sslmode=verify-full&sslrootcert=/etc/ssl/certs/parley-db-ca.pem' \
   -e BASE_URL='http://localhost:8080' \
-  ghcr.io/lets-parley/parley:0.33.1
+  ghcr.io/lets-parley/parley:0.37.0
 ```
 
-Pin a version rather than `latest` — 0.33.1 is the current release. 0.2.2 is the
+Pin a version rather than `latest` — 0.37.0 is the current release. 0.2.2 is the
 security floor: every earlier release can be crashed remotely by a disconnecting
 client.
 
@@ -366,7 +363,7 @@ Then:
 kubectl create secret generic parley \
   --from-literal=database-url='postgres://parley:secret@host:5432/parley?sslmode=require'
 
-helm install parley oci://ghcr.io/lets-parley/charts/parley --version 0.33.1 \
+helm install parley oci://ghcr.io/lets-parley/charts/parley --version 0.37.0 \
   --set database.existingSecret=parley \
   --set baseURL=https://parley.example.com
 ```
@@ -404,7 +401,7 @@ pods that boot together serialize their migrations behind an advisory lock. The
 chart defaults to one replica, so an upgrade never doubles a running install's
 pods behind your back; `--set replicaCount=2` opts in. This needs **chart 0.4.1 or
 newer** — every published chart before it refuses `replicaCount > 1` at render
-time, so pass `--version 0.33.1` when you scale up. Above one replica the
+time, so pass `--version 0.37.0` when you scale up. Above one replica the
 chart also renders a PodDisruptionBudget and a topology spread constraint — a
 budget in front of a single pod would deadlock the drain it was meant to
 survive. Each replica opens up to 10 pooled Postgres connections plus one for
@@ -543,7 +540,7 @@ version and keeping the values you set the first time, then confirm the pods
 actually rolled rather than assuming they did:
 
 ```sh
-helm upgrade parley oci://ghcr.io/lets-parley/charts/parley --version 0.33.1 \
+helm upgrade parley oci://ghcr.io/lets-parley/charts/parley --version 0.37.0 \
   --reuse-values
 kubectl rollout status deploy/parley
 helm test parley

@@ -3,11 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/lets-parley/parley/internal/plugin"
 	"github.com/lets-parley/parley/internal/plugin/bundle"
@@ -63,7 +66,22 @@ func (f digestFixture) settings(t *testing.T, method, id, body string) (int, str
 
 func (f digestFixture) settingsAt(t *testing.T, base, method, id, body string) (int, string) {
 	t.Helper()
+	revision := ""
+	if method == "PUT" {
+		_, response := f.settingsAt(t, base, "GET", id, "")
+		var view struct{ Revision string }
+		if err := json.Unmarshal([]byte(response), &view); err != nil {
+			t.Fatal(err)
+		}
+		revision = view.Revision
+	}
+	return f.settingsRequest(t, base, method, id, body, revision)
+}
+
+func (f digestFixture) settingsRequest(t *testing.T, base, method, id, body, revision string) (int, string) {
+	t.Helper()
 	req, _ := http.NewRequest(method, f.srv.URL+base+"/"+id+"/settings", strings.NewReader(body))
+	req.Header.Set("Plugin-Revision", revision)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", testOrigin)
 	req.AddCookie(f.admin)
@@ -142,6 +160,36 @@ func TestSettingsRoundTripWithoutEverReturningASecret(t *testing.T) {
 	}
 }
 
+func TestStaleSecretDraftNeverBecomesPlainText(t *testing.T) {
+	f, name, id := settingsServer(t)
+	_, body := f.settings(t, "GET", id, "")
+	var view struct{ Revision string }
+	if err := json.Unmarshal([]byte(body), &view); err != nil {
+		t.Fatal(err)
+	}
+	plain := strings.Replace(settingsSchemaV1, `,"format":"secret"`, "", 1)
+	v2 := f.storeSettings(t, name, "2.0.0", plain)
+	if code, resp := f.post(t, "", `{"grantsAccepted":true,`+v2+`}`); code != http.StatusOK {
+		t.Fatalf("upgrade = %d %v", code, resp)
+	}
+	if view.Revision == "" {
+		t.Fatal("missing settings revision")
+	}
+	adm := (&plugin.Store{Pool: f.pool}).InOrg(defaultOrgID(t, f.pool), func(context.Context, pgx.Tx) error { return nil })
+	if err := adm.SaveSettings(t.Context(), id, view.Revision, map[string]any{"mode": "slow"}, nil); !errors.Is(err, plugin.ErrSettingsChanged) {
+		t.Fatalf("save after concurrent pin change = %v", err)
+	}
+	for _, revision := range []string{view.Revision, ""} {
+		code, result := f.settingsRequest(t, pluginsPath, "PUT", id, `{"mode":"slow","token":"`+secretValue+`"}`, revision)
+		if code != http.StatusConflict || strings.Contains(result, secretValue) {
+			t.Fatalf("stale write = %d, want 409 without secret", code)
+		}
+	}
+	if _, saved := f.settings(t, "GET", id, ""); strings.Contains(saved, secretValue) {
+		t.Fatal("password saved in plain text")
+	}
+}
+
 func TestTheSettingsBodyIsCapped(t *testing.T) {
 	f, _, id := settingsServer(t)
 	big := `{"mode":"slow","token":"` + strings.Repeat("x", 20<<10) + `"}`
@@ -173,13 +221,14 @@ func TestAnUpgradeThatWouldInvalidateSavedSettingsIsRefused(t *testing.T) {
 		t.Fatalf("PUT = %d %s", code, body)
 	}
 	v3 := f.storeSettings(t, name, "3.0.0", wide)
-	if code, view := f.post(t, "", `{"grantsAccepted":true,`+v3+`}`); code != http.StatusAccepted {
+	code, view = f.post(t, "", `{"grantsAccepted":true,`+v3+`}`)
+	if code != http.StatusAccepted {
 		t.Fatalf("widening upgrade = %d %v, want 202", code, view)
 	}
 	if code, body := f.settings(t, "PUT", id, `{"mode":"slow"}`); code != http.StatusOK {
 		t.Fatalf("PUT = %d %s", code, body)
 	}
-	if code, view := f.post(t, "/"+id+"/upgrade", `{"approve":true}`); code != http.StatusConflict {
+	if code, view := f.post(t, "/"+id+"/upgrade", approveBody(view)); code != http.StatusConflict {
 		t.Fatalf("approval onto a schema the saved values break = %d %v, want 409", code, view)
 	}
 }

@@ -3,8 +3,10 @@
    Every token is prefixed `--tt-` and declared only under
    `[data-world="tabletop"]`, which every page root, the app shell, the admin
    frame, the dead end, the name gate and the toast region carry. The
-   `--color-*` tokens in tokens.css are a separate, older set and stay
-   untouched. Light/dark follows the same `<html data-theme>` switch as the
+   `--color-*` tokens in tokens.css repeat some of these values for plugin
+   frames; change both together (DESIGN.md, "Public color tokens"). A theme pack
+   overrides the solid colors from lib/theme.ts; the card colors are artwork and
+   stay. Light/dark follows the same `<html data-theme>` switch as the
    rest of the app: pinned dark, or the system asking for dark while light is
    not pinned. */
 
@@ -638,6 +640,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-presence="unknown"]::after { content: none; }
 [data-world="tabletop"] [data-nav-foot] { margin-top: auto; padding-top: var(--tt-s3); }
 [data-world="tabletop"] [data-main] { grid-area: main; overflow-y: auto; min-width: 0; position: relative; }
+[data-world="tabletop"] [data-main]:has(> [data-plugin-slot="room"]) { display: flex; flex-direction: column; }
+[data-world="tabletop"] [data-main] > [data-plugin-slot="room"] { display: flex; flex-direction: column; flex: 1 0 10rem; min-height: 0; }
 [data-world="tabletop"] [data-guest-banner] {
   display: flex; gap: 10px; align-items: center; margin: var(--tt-s4) var(--tt-s6) 0; padding: 10px 14px; border-radius: var(--tt-r-control);
   background: var(--tt-sunken); color: var(--tt-ink-soft); font: 500 var(--tt-t-small) var(--tt-font-sans);
@@ -691,6 +695,11 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
     transition: transform var(--tt-dur-move) var(--tt-ease-out), visibility 0s linear var(--tt-dur-move);
   }
   [data-world="tabletop"][data-shell][data-nav="open"] > [data-space-nav] { transform: none; visibility: visible; transition-delay: 0s; }
+  [data-world="tabletop"] [data-top]:has([data-plugin-slot="toolbar"]) { gap: 0; padding-inline: var(--tt-s1); }
+  [data-world="tabletop"] [data-room-actions]:has([data-plugin-slot="toolbar"]) { gap: var(--tt-s1); }
+  [data-world="tabletop"] [data-top]:has([data-plugin-slot="toolbar"]) [data-crumbs] h1 { display: block; white-space: nowrap; }
+  [data-world="tabletop"] [data-room-actions]:has([data-plugin-slot="toolbar"]) .tt-room-invite { width: var(--tt-tap); padding: 0; }
+  [data-world="tabletop"] [data-room-actions]:has([data-plugin-slot="toolbar"]) .tt-room-invite span { display: none; }
   [data-world="tabletop"] [data-crumbs] { flex: 1 1 auto; min-width: 0; }
   [data-world="tabletop"] [data-crumbs] li:not([data-back]):not(:last-child), [data-world="tabletop"] [data-crumbs] [data-crumb-sep] { display: none; }
   [data-world="tabletop"] [data-crumbs] [data-back] { flex: none; }
@@ -1010,7 +1019,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-slab="row"] { background: var(--tt-surface); box-shadow: var(--tt-edge-card); }
 [data-world="tabletop"] [data-slab="row"] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-surface), 0 0 0 4px var(--tt-signal) !important; }
 [data-world="tabletop"] [data-slab="row"] [data-nm] { font: 600 var(--tt-t-ui) var(--tt-font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 200px; }
-[data-world="tabletop"] [data-you-tag] { font: 600 12px/16px var(--tt-font-sans); color: #14171F; background: var(--tt-signal); padding: 1px 7px; border-radius: 6px; flex: none; }
+[data-world="tabletop"] [data-you-tag] { font: 600 12px/16px var(--tt-font-sans); color: var(--tt-signal-on); background: var(--tt-signal); padding: 1px 7px; border-radius: 6px; flex: none; }
 [data-world="tabletop"] [data-pickcol] { padding: var(--tt-s6); display: flex; flex-direction: column; gap: var(--tt-s5); min-width: 0; }
 [data-world="tabletop"] [data-panel] { display: flex; flex-direction: column; gap: var(--tt-s4); }
 [data-world="tabletop"] :is([data-face-grid], [data-opts], [data-strip]) [role]:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 2px; }
@@ -1792,6 +1801,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] .tt-table tbody tr:hover { background: color-mix(in oklab, var(--tt-sunken) 50%, transparent); }
 [data-world="tabletop"] .tt-table tr[data-dim] td { color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-table tr[aria-current="true"] td { background: var(--tt-sunken); }
+[data-world="tabletop"] .tt-table tr[aria-current="true"] .tt-badge:not(.tt-badge-go, .tt-badge-stop, .tt-badge-outline) { background: var(--tt-surface); }
 [data-world="tabletop"] .tt-table :is(th, td).tt-num { text-align: right; font-variant-numeric: tabular-nums; }
 [data-world="tabletop"] .tt-table :is(th, td).tt-act { width: 56px; text-align: right; }
 [data-world="tabletop"] .tt-table th.tt-fix { width: 150px; }
@@ -1836,8 +1846,10 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] .tt-sel-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--tt-s3); }
 [data-world="tabletop"] .tt-drop { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); padding: var(--tt-s6) var(--tt-s4); border-radius: var(--tt-r-card); background: var(--tt-sunken); box-shadow: inset 0 0 0 1.5px var(--tt-line-strong); text-align: center; }
 [data-world="tabletop"] .tt-drop[data-drag="over"], [data-world="tabletop"] .tt-drop[data-drag="many"] { box-shadow: inset 0 0 0 2px var(--tt-ink); }
-[data-world="tabletop"] .tt-drop input[type="file"] { max-width: 100%; color: var(--tt-ink-soft); font: 500 var(--tt-t-ui) var(--tt-font-sans); }
-[data-world="tabletop"] .tt-drop input[type="file"]::file-selector-button { margin-right: 10px; border: 0; border-radius: var(--tt-r-control); padding: 6px 12px; background: var(--tt-surface); color: var(--tt-ink); box-shadow: var(--tt-edge-card); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
+[data-world="tabletop"] input[type="file"] { max-width: 100%; color: var(--tt-ink-soft); font: 500 var(--tt-t-ui) var(--tt-font-sans); }
+[data-world="tabletop"] input[type="file"]::file-selector-button { margin-right: 10px; min-height: var(--tt-tap); border: 1px solid var(--tt-line-strong); border-radius: var(--tt-r-control); padding: 6px 12px; background: var(--tt-surface); color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
+/* The theme reset's ring, in literal colors like the reset itself: a pack sets every focus token. */
+[data-world="tabletop"] [data-theme-reset] button:focus-visible { outline: 3px solid #111111; outline-offset: 2px; box-shadow: none; }
 /* Consent: two labeled lists, nothing in the error color. */
 [data-world="tabletop"] .tt-grants { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; }
 [data-world="tabletop"] .tt-grants li { padding: 8px 10px; border-radius: var(--tt-r-control); }

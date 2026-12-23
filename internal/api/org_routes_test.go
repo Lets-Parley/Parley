@@ -339,9 +339,10 @@ var routeScoping = map[string]string{
 	"GET /api/spaces":  "non-slug",
 	"POST /api/spaces": "non-slug",
 	// Instance-wide: the catalog belongs to no one org.
-	"GET /api/catalog":          "non-slug",
-	"POST /api/catalog/bundles": "non-slug",
-	"GET /api/catalog/loaded":   "non-slug",
+	"GET /api/catalog":            "non-slug",
+	"DELETE /api/catalog/bundles": "non-slug",
+	"POST /api/catalog/bundles":   "non-slug",
+	"GET /api/catalog/loaded":     "non-slug",
 
 	// Every space route hangs off an org.
 	"GET /api/orgs/{org}/spaces":                               "org-scoped",
@@ -419,6 +420,9 @@ var routeScoping = map[string]string{
 	"PATCH /api/orgs/{org}/admin/audit/settings":          "org-scoped",
 	"GET /api/orgs/{org}/admin/invites/settings":          "org-scoped",
 	"PATCH /api/orgs/{org}/admin/invites/settings":        "org-scoped",
+	"GET /api/orgs/{org}/admin/invites/link":              "org-scoped",
+	"POST /api/orgs/{org}/admin/invites/link":             "org-scoped",
+	"DELETE /api/orgs/{org}/admin/invites/link":           "org-scoped",
 
 	// The legacy space link. It carries a slug and no org — that is the whole
 	// point of it — so it is neither org-scoped nor a route with nothing to
@@ -444,6 +448,8 @@ var routeScoping = map[string]string{
 	// globally-unique uuids and Spaces.IsMemberOrLinkGuest is the
 	// authorization that replaces org scoping here.
 	"POST /api/links/redeem": "anonymous-exempt",
+	// An org invite's token names its org; the caller is not in it yet.
+	"POST /api/org-invites/redeem": "non-slug",
 	// The join-code lookup names no org or slug: the code alone is the
 	// capability, as with an invite link.
 	"POST /api/join-codes/lookup":                          "non-slug",

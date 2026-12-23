@@ -34,3 +34,26 @@ describe("SplitRail story details", () => {
     expect(screen.getAllByRole("button", { name: "Story details" }).length).toBe(1);
   });
 });
+
+describe("SplitRail reveal", () => {
+  it("jumps the rail without smooth scrolling under the in-app reduce toggle alone", () => {
+    const onTable = (el: HTMLElement) => el.getAttribute("aria-current") === "true";
+    const spies = [
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300),
+      vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) { return onTable(this) ? 426 : 0; }),
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return onTable(this) ? 264 : 208; }),
+    ];
+    const scrollTo = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", { value: scrollTo, configurable: true, writable: true });
+    document.documentElement.classList.add("reduce");
+    try {
+      render(<SplitRail fan={fan} currentStoryId="b" canEdit={false} />);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo.mock.calls[0][0]).toEqual({ left: 426, behavior: "auto" });
+    } finally {
+      document.documentElement.classList.remove("reduce");
+      delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+});

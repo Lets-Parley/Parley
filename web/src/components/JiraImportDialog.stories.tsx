@@ -12,7 +12,7 @@ const tabletop: Decorator = (Story, { parameters }) => {
       { key: "PLAT-412", summary: "Rate-limit the join endpoint" },
       { key: "PLAT-413", summary: "Show who is still voting" },
     ],
-    nextPageToken: "",
+    nextPageToken: "", siteBinding: "first-site",
   })) as typeof fetch;
   return (
     <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh" }}>
@@ -83,7 +83,7 @@ const chooseAll = async (page: ReturnType<typeof within>) => {
 };
 
 export const NoResults: Story = {
-  parameters: { fetch: answer(200, { issues: [], nextPageToken: "", missing: [] }) },
+  parameters: { fetch: answer(200, { issues: [], nextPageToken: "", siteBinding: "first-site", missing: [] }) },
   play: async ({ canvasElement }) => {
     const page = await search(canvasElement.ownerDocument.body);
     await expect(await page.findByText("No issues found")).toBeVisible();
@@ -97,7 +97,7 @@ export const Searching: Story = {
   },
 };
 export const AtCap: Story = {
-  parameters: { fetch: answer(200, { issues: many(52), nextPageToken: "" }) },
+  parameters: { fetch: answer(200, { issues: many(52), nextPageToken: "", siteBinding: "first-site" }) },
   play: async ({ canvasElement }) => {
     const page = await search(canvasElement.ownerDocument.body);
     await chooseAll(page);
@@ -105,7 +105,7 @@ export const AtCap: Story = {
   },
 };
 export const LimitExceeded: Story = {
-  parameters: { fetch: route({ issues: many(3), nextPageToken: "" }, [409, { error: "only 1 more stories fit", fit: 1 }]) },
+  parameters: { fetch: route({ issues: many(3), nextPageToken: "", siteBinding: "first-site" }, [409, { error: "only 1 more stories fit", fit: 1 }]) },
   play: async ({ canvasElement }) => {
     const page = await search(canvasElement.ownerDocument.body);
     await chooseAll(page);
@@ -114,7 +114,7 @@ export const LimitExceeded: Story = {
   },
 };
 export const PartialSkipMissing: Story = {
-  parameters: { fetch: route({ issues: many(3), nextPageToken: "" }, [200, { imported: 1, skipped: ["PLAT-2"], missing: ["PLAT-3"] }]) },
+  parameters: { fetch: route({ issues: many(3), nextPageToken: "", siteBinding: "first-site" }, [200, { imported: 1, skipped: ["PLAT-2"], missing: ["PLAT-3"] }]) },
   play: async ({ canvasElement }) => {
     const page = await search(canvasElement.ownerDocument.body);
     await chooseAll(page);
@@ -123,7 +123,7 @@ export const PartialSkipMissing: Story = {
   },
 };
 export const Importing: Story = {
-  parameters: { fetch: (input: RequestInfo | URL) => (String(input).endsWith("/import") ? new Promise(() => {}) : answer(200, { issues: many(2), nextPageToken: "" })()), focusCheck: "no-controls" },
+  parameters: { fetch: (input: RequestInfo | URL) => (String(input).endsWith("/import") ? new Promise(() => {}) : answer(200, { issues: many(2), nextPageToken: "", siteBinding: "first-site" })()), focusCheck: "no-controls" },
   play: async ({ canvasElement }) => {
     const page = await search(canvasElement.ownerDocument.body);
     await chooseAll(page);

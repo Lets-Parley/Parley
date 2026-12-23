@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -65,8 +67,37 @@ func pluginFrameHeaders(next http.Handler) http.Handler {
 // editing a prefix.
 func (a *app) mountPluginFrame(root chi.Router) {
 	root.Group(func(g chi.Router) {
-		g.Use(pluginFrameHeaders)
+		g.Use(pluginFrameHeaders, limitPluginFrames)
 		g.Get(pluginFramePrefix+"/{name}/{version}", a.handlePluginFrame)
+	})
+}
+
+// The budget spans all names and versions so a miss cannot buy another lookup.
+func limitPluginFrames(next http.Handler) http.Handler {
+	const window = 10 * time.Second
+	var mu sync.Mutex
+	var reset time.Time
+	counts := make(map[string]int)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := throttleKey(r)
+		mu.Lock()
+		now := time.Now()
+		if !now.Before(reset) {
+			clear(counts)
+			reset = now.Add(window)
+		}
+		if len(counts) >= 4096 && counts[key] == 0 {
+			key = "" // New clients share one overflow bucket until the next window.
+		}
+		if counts[key] >= 120 {
+			mu.Unlock()
+			w.Header().Set("Retry-After", "10")
+			http.Error(w, "too many plugin frame requests", http.StatusTooManyRequests)
+			return
+		}
+		counts[key]++
+		mu.Unlock()
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -77,7 +108,7 @@ func (a *app) handlePluginFrame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, version := chi.URLParam(r, "name"), chi.URLParam(r, "version")
-	ui, err := a.pluginUI(r.Context(), name, version)
+	ui, err := a.pluginUI(r.Context(), name, version, r.URL.Query().Get("bundle"))
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -86,19 +117,25 @@ func (a *app) handlePluginFrame(w http.ResponseWriter, r *http.Request) {
 	// A plugin's UI changes when its version does, and the version is in the
 	// path — but a stale frame is a stale sandbox, so this is not cached.
 	w.Header().Set("Cache-Control", "no-store")
-	fmt.Fprintf(w, pluginFrameDocument, escapeForScript(pluginFrameBootstrap), escapeForScript(string(ui)))
+	// A full room stands on the page color; every other slot sits inside a host
+	// card. The query only picks between these two literals and is never echoed.
+	page := "var(--color-surface,#fff)"
+	if r.URL.Query().Get("slot") == "room" {
+		page = "var(--color-felt,#f3f4f6)"
+	}
+	fmt.Fprintf(w, pluginFrameDocument, page, escapeForScript(pluginFrameBootstrap), escapeForScript(string(ui)))
 }
 
 // pluginUI is a stored bundle's ui.js, else the legacy loose file in the
 // plugin directory. Any stored row for the name and version — trusted or not,
 // with a ui.js or not — decides; it never falls through to a file.
-func (a *app) pluginUI(ctx context.Context, name, version string) ([]byte, error) {
+func (a *app) pluginUI(ctx context.Context, name, version, pin string) ([]byte, error) {
 	// The route is public: refuse an unusable name before it reaches the
 	// store or a log line.
 	if _, err := plugin.LooseBundleStem(name, version); err != nil {
 		return nil, err
 	}
-	stored, err := a.bundles.Stored(ctx, name, version)
+	stored, err := a.bundles.UIBundle(ctx, name, version, pin)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +190,7 @@ const pluginFrameDocument = `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="` + pluginFrameCSP + `">
 <title>Plugin</title>
 <style>
-html,body{margin:0;padding:0;height:100%%;background:var(--color-surface,#fff);color:var(--color-ink,#111);
+html,body{margin:0;padding:0;height:100%%;background:%s;color:var(--color-ink,#14171f);
 font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;}
 </style>
 </head><body><div id="root"></div>

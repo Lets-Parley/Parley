@@ -31,7 +31,7 @@ function ProfileSave({ save, editable }: { save?: SaveState; editable?: boolean 
 /** Seeds the status query per org, so a story makes no request. */
 const providers: Decorator = (Story, { globals, parameters }) => {
   localStorage.setItem("parley:theme", globals.theme === "dark" ? "dark" : "light");
-  if (parameters.returning) sessionStorage.setItem(JIRA_RETURN_KEY, JSON.stringify({ org: "acme", at: Date.now() }));
+  if (parameters.returning) sessionStorage.setItem(JIRA_RETURN_KEY, JSON.stringify({ org: "acme", at: Date.now(), tier: parameters.returningTier }));
   else sessionStorage.removeItem(JIRA_RETURN_KEY);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   for (const [org, st] of Object.entries((parameters.status ?? {}) as Record<string, JiraStatus>)) qc.setQueryData(["jira", org], st);
@@ -131,10 +131,12 @@ const cancelDisconnect = (globals: Story["globals"]): Story => ({
   ...NeedsReconnect,
   globals,
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Disconnect" }));
+    const disconnect = await within(canvasElement).findByRole("button", { name: "Disconnect" });
+    await userEvent.click(disconnect);
     const dialog = await within(document.body).findByRole("dialog", { name: "Disconnect Jira?" });
     await expect(await edgesAfterDismiss(() => userEvent.click(within(dialog).getByRole("button", { name: "Cancel" })))).toEqual(["Reconnect Jira"]);
     await expect(edgedControls(document.body)[0]).toHaveAttribute("data-lead");
+    await expect(disconnect).toHaveFocus();
   },
 });
 export const CancelDisconnect: Story = cancelDisconnect(undefined);
@@ -234,17 +236,30 @@ export const AllowWriting: Story = {
   parameters: { status: { acme: connected } },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await expect(c.getByRole("button", { name: "Allow writing estimates" })).toBeTruthy();
+    await expect(c.getByRole("button", { name: "Allow writing estimates" })).toHaveAccessibleDescription(/edit issues as you.*chooses Write to Jira.*may notify issue watchers/);
     await expect(c.getByText("Connected to Jira site acme")).toBeTruthy();
   },
 };
 export const AllowWritingNarrow: Story = { ...AllowWriting, globals: phone };
+export const NeedsWriteReconnect: Story = {
+  parameters: { status: { acme: { ...reconnect, canWrite: true } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByRole("button", { name: "Reconnect Jira" })).toHaveAccessibleDescription(/edit issues as you.*chooses Write to Jira.*may notify issue watchers/);
+  },
+};
+export const WriteUpgradeDeclined: Story = {
+  parameters: { status: { acme: connected }, returning: true, returningTier: "write" },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole("alert")).toHaveTextContent(/Writing estimates is still off/);
+  },
+};
 /** Write-capable grant: no second offer. */
 export const WritesEstimates: Story = {
   parameters: { status: { acme: { ...connected, canWrite: true } } },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await expect(c.getByText("You allowed Parley to set an estimate field on Jira issues, as you.")).toBeTruthy();
+    await expect(c.getByText("Parley can set the estimate field on Jira issues as you.")).toBeTruthy();
     await expect(c.queryByRole("button", { name: "Allow writing estimates" })).toBeNull();
   },
 };

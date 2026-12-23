@@ -23,6 +23,22 @@ async function start(page, space, title) {
   return new URL(page.url()).pathname;
 }
 
+// A note keeps its height when the board confirms it.
+async function postSlowly(page, text) {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/add-card", async route => { await held; await route.continue(); });
+  await composer(page).fill(text);
+  await composer(page).press("Enter");
+  const saving = page.locator("[data-queued]").filter({ hasText: text });
+  await saving.getByText("Saving…").waitFor();
+  const before = await saving.evaluate(e => e.offsetHeight);
+  release();
+  await note(page, text).waitFor();
+  assert.equal(await note(page, text).evaluate(e => e.offsetHeight), before);
+  await page.unroute("**/add-card");
+}
+
 async function menu(page, name) {
   await button(page, "Room options").click();
   await page.getByRole("menuitem", { name, exact: true }).click();
@@ -75,13 +91,11 @@ try {
 
   const topic = "=release";
   await composer(guest).tap();
-  await composer(guest).fill(topic);
-  await composer(guest).press("Enter");
+  await postSlowly(guest, topic);
   await note(lead, topic).waitFor();
-  await composer(member).fill("Pairing");
-  await composer(member).press("Enter");
+  await postSlowly(member, "Pairing");
   await note(guest, "Pairing").waitFor();
-  await note(guest, topic).getByText("Move note").press("Alt+ArrowRight");
+  await button(note(guest, topic), "Move note").press("Alt+ArrowRight");
   await note(lead.getByRole("region", { name: "To improve" }), topic).waitFor();
 
   await lead.getByText("Authors hidden").waitFor();
@@ -89,7 +103,11 @@ try {
   await button(lead, "Reveal authors").click();
   await button(lead, "Reveal to everyone").click();
   await note(member, topic).getByText("Gus").waitFor();
+  // The phone shows one lane at a time, and followed the note it moved.
+  await guest.getByRole("group", { name: "Show" }).getByRole("button", { name: "To improve", pressed: true }).waitFor();
+  await guest.getByRole("group", { name: "Show" }).getByRole("button", { name: "Went well" }).tap();
   await note(guest, "Pairing").getByText("Mo", { exact: true }).waitFor();
+  await guest.getByRole("group", { name: "Show" }).getByRole("button", { name: "To improve" }).tap();
   assert.match(await csv(lead), /'=release,false,Gus,/);
   await button(lead, "Hide authors").click();
   await member.getByText("Authors hidden").waitFor();
@@ -97,19 +115,21 @@ try {
 
   await button(lead, "3 · Vote").click();
   await button(note(member, topic), "Vote up").click();
-  await note(guest, topic).getByText("1 net").waitFor();
+  await button(note(guest, topic), "Vote up").getByText("1", { exact: true }).waitFor();
   await Promise.all([member.waitForEvent("websocket"), member.evaluate(() => window.disconnectRoom())]);
-  await composer(member).waitFor();
+  await member.locator("button[aria-label='Vote up']:enabled").first().waitFor();
   await button(note(guest, topic), "Vote up").tap();
-  await note(member, topic).getByText("2 net").waitFor();
+  await button(note(member, topic), "Vote up").getByText("2", { exact: true }).waitFor();
 
   const task = "Schedule pairing";
-  await note(lead, topic).getByText("More", { exact: true }).click();
-  await button(note(lead, topic), "Add action").click();
+  await button(note(lead, topic), "Note options").click();
+  await lead.getByRole("menuitem", { name: "Add action" }).click();
   await lead.getByLabel("Action item", { exact: true }).fill(task);
   await lead.getByLabel("Action owner").fill("Team");
   await button(lead, "Add action item").click();
+  await button(member, "Actions 1").click();
   await member.getByRole("checkbox", { name: task }).waitFor();
+  await member.getByRole("group", { name: "Show" }).getByRole("button", { name: "Board" }).click();
   await end(lead);
   await composer(member).waitFor({ state: "hidden" });
   assert.ok(await button(note(member, topic), "Vote up").isDisabled());
@@ -119,7 +139,7 @@ try {
   assert.match(hidden, /Schedule pairing,.*Team,open,c\d+/);
   await button(lead, "Reopen it").click();
   await composer(member).waitFor();
-  await note(member, topic).getByText("2 net").waitFor();
+  await button(note(member, topic), "Vote up").getByText("2", { exact: true }).waitFor();
   await end(lead);
 
   const next = await start(lead, space, "Next retro");

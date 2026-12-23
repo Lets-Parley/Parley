@@ -156,6 +156,7 @@ describe("CatalogPage", () => {
     );
     renderApp(<CatalogPage />);
     expect(await screen.findByText(/Installing needs org admin rights\. Ask an admin of Acme to install from here\./)).toBeTruthy();
+    expect(screen.queryAllByRole("link", { name: "Catalog" })).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^(Install|Upgrade) / })).toBeNull();
   });
 
@@ -225,9 +226,35 @@ describe("CatalogPage", () => {
     expect(await screen.findByText("retro")).toBeTruthy();
   });
 
+  it("confirms the exact bundle, keeps referenced versions and refreshes after removal", async (): Promise<void> => {
+    catalog.can_upload = true;
+    renderApp(<CatalogPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Details for retro" }));
+    const remove = () => screen.getByRole("button", { name: /Remove 1.0.0/ });
+    await userEvent.click(remove());
+    const dialog = screen.getByRole("dialog", { name: /Remove retro 1.0.0/ });
+    expect(dialog.textContent).toContain("abc123");
+    expect(dialog.textContent).toContain("k1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+
+    await userEvent.click(remove());
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "rollback history" }), { status: 409 }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove bundle" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("rollback history");
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ can_upload: true, plugins: [] })));
+    await userEvent.click(screen.getByRole("button", { name: "Remove bundle" }));
+    expect(await screen.findByText("The catalog is empty")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith("/api/catalog/bundles", expect.objectContaining({
+      method: "DELETE", body: JSON.stringify({ digest: "abc123", key_id: "k1" }),
+    }));
+  });
+
   it("keeps the digest behind a Verify disclosure", async () => {
     renderApp(<CatalogPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Details for retro" }));
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
     const summary = await screen.findByText("Verify");
     expect(summary.closest("details")?.open).toBe(false);
     expect(summary.closest("details")?.textContent).toContain("Copy digest");
@@ -485,6 +512,9 @@ describe("CatalogPage", () => {
 
 describe("navigation", () => {
   it("offers a way back home, so the catalog is not a dead end", async () => {
+    vi.stubGlobal("fetch", async (path: string) => new Response(JSON.stringify(
+      path === "/api/orgs" ? [{ slug: "acme", role: "admin" }] : catalog,
+    )));
     renderApp(<CatalogPage />);
     await screen.findByRole("heading", { level: 1, name: "Catalog" });
     expect(screen.getAllByRole("link", { name: "Parley home" })[0].getAttribute("href")).toBe("/");
@@ -493,6 +523,6 @@ describe("navigation", () => {
     // The rail and the phone tab bar both name the page you are on.
     const mains = screen.getAllByRole("navigation", { name: "Main" });
     expect(mains.map((n) => n.hasAttribute("data-tabbar"))).toEqual([false, true]);
-    for (const n of mains) expect(within(n).getByRole("link", { name: "Catalog" }).getAttribute("aria-current")).toBe("page");
+    for (const n of mains) expect((await within(n).findByRole("link", { name: "Catalog" })).getAttribute("aria-current")).toBe("page");
   });
 });

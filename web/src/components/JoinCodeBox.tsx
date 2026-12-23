@@ -63,8 +63,7 @@ export function JoinCodeBox({ as: H = "h2", bare = false }: { as?: "h2" | "h3"; 
       <H id={headingId} className={H === "h3" ? "mb-3" : "mb-3 font-display text-lg font-bold"}>
         Have a join code?
       </H>
-      <CodeInput labelledBy={headingId} onComplete={(code) => void lookup(code)} error={error} found={found} disabled={busy} />
-      {!error && <p className="mt-2 text-[13px] text-(color:--tt-ink-soft)">Or paste the invite link into the boxes.</p>}
+      <CodeInput labelledBy={headingId} onComplete={(code) => void lookup(code)} error={error} found={found} disabled={busy} hint="Or paste the invite link into the boxes." />
     </section>
   );
 }

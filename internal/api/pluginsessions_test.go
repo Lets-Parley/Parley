@@ -477,7 +477,8 @@ func TestANarrowingUpgradeRebuildsTheKindPluginGrants(t *testing.T) {
 	}
 
 	resp, body := doJSON(t, srv, "POST", pluginsPath,
-		`{"grantsAccepted":true,`+choice(t, pool, pluginPkg(name, "1.1.0",
+		`{"grantsAccepted":true,`+choice(t, pool, pluginPkgWith(name, "1.1.0",
+			[]plugin.KindDef{{Kind: kind, Display: "Retrospective"}},
 			map[string]string{"capability": "session:read"}))+`}`, admin)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("narrowing upgrade = %d: %v", resp.StatusCode, body)
@@ -508,7 +509,8 @@ func TestApprovingAnUpgradeRebuildsTheKindPluginGrants(t *testing.T) {
 	}
 
 	resp, body := doJSON(t, srv, "POST", pluginsPath,
-		`{"grantsAccepted":true,`+choice(t, pool, pluginPkg(name, "2.0.0",
+		`{"grantsAccepted":true,`+choice(t, pool, pluginPkgWith(name, "2.0.0",
+			[]plugin.KindDef{{Kind: kind, Display: "Retrospective"}},
 			map[string]string{"capability": "log"},
 			map[string]string{"capability": "session:read"}))+`}`, admin)
 	if resp.StatusCode != http.StatusAccepted {
@@ -518,7 +520,7 @@ func TestApprovingAnUpgradeRebuildsTheKindPluginGrants(t *testing.T) {
 		t.Fatalf("a pending upgrade changed the kind's grants to %q", got)
 	}
 
-	resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+in.ID+"/upgrade", `{"approve":true}`, admin)
+	resp, body = doJSON(t, srv, "POST", pluginsPath+"/"+in.ID+"/upgrade", approveBody(body), admin)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("approve = %d: %v", resp.StatusCode, body)
 	}

@@ -21,22 +21,22 @@ stage_block() {
   '
 }
 
-printf '%s\n' "$active" | grep -Eq '^FROM gobuild AS gobuild-fips$' \
+printf '%s\n' "$active" | grep -E '^FROM gobuild AS gobuild-fips$' >/dev/null \
   || { echo "missing instruction: FROM gobuild AS gobuild-fips" >&2; exit 1; }
 
 gobuild_fips_block=$(stage_block '^FROM gobuild AS gobuild-fips$')
 test -n "$gobuild_fips_block"
-printf '%s\n' "$gobuild_fips_block" | grep -Eq '^ARG GOFIPS140=v1.0.0$' \
+printf '%s\n' "$gobuild_fips_block" | grep -E '^ARG GOFIPS140=v1.0.0$' >/dev/null \
   || { echo "gobuild-fips stage is missing ARG GOFIPS140=v1.0.0" >&2; exit 1; }
 
 fips_block=$(stage_block ' AS fips$')
 test -n "$fips_block"
-printf '%s\n' "$fips_block" | grep -Fq 'COPY --from=gobuild-fips /parley /parley' \
+printf '%s\n' "$fips_block" | grep -F 'COPY --from=gobuild-fips /parley /parley' >/dev/null \
   || { echo "fips stage does not copy from gobuild-fips" >&2; exit 1; }
-printf '%s\n' "$fips_block" | grep -Eq '^ENV GODEBUG=fips140=on$' \
+printf '%s\n' "$fips_block" | grep -E '^ENV GODEBUG=fips140=on$' >/dev/null \
   || { echo "fips stage is missing ENV GODEBUG=fips140=on" >&2; exit 1; }
 
-if printf '%s\n' "$active" | grep -Fq 'GODEBUG=fips140=only'; then
+if printf '%s\n' "$active" | grep -F 'GODEBUG=fips140=only' >/dev/null; then
   echo "FIPS image must not set fips140=only; WebSocket upgrades panic on SHA-1" >&2
   exit 1
 fi
@@ -64,7 +64,7 @@ last_stage=$(printf '%s\n' "$active" | awk '
   { buf = buf ORS $0 }
   END { print buf }
 ')
-if printf '%s\n' "$last_stage" | grep -Fq 'GODEBUG=fips140'; then
+if printf '%s\n' "$last_stage" | grep -F 'GODEBUG=fips140' >/dev/null; then
   echo "default (last) stage sets GODEBUG=fips140; docker build without --target would ship it" >&2
   echo "$last_stage" >&2
   exit 1

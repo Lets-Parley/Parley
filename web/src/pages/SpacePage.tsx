@@ -18,7 +18,7 @@ import { isFullAccount } from "../lib/links";
 import { openSessionLapsed } from "../lib/sessionMemory";
 import { AppShell, Logo } from "../components/AppShell";
 import { PluginChrome } from "../components/PluginChrome";
-import { KindChip } from "../components/KindChip";
+import { KindChip, KindImage } from "../components/KindChip";
 import { Avatar } from "../components/Avatar";
 import { listNames, safeDisplayName } from "../lib/displayName";
 import { Kudos, type ThankRequest } from "../components/Kudos";
@@ -230,7 +230,24 @@ export function SpacePage() {
   // it. Empty for a link pasted without one, which is the ordinary case.
   const [invited] = useState<Invite>(() => takeInviteCode(org, slug));
   /** The room whose manage dialog is open, if any. */
-  const [managing, setManaging] = useState<SessionSummary | null>(null);
+  const [managing, setManaging] = useState<{ room: SessionSummary } | null>(null);
+  // A dismissed editor can be reopened before its write settles.
+  const roomWrites = useRef(new Set<string>());
+  const [writingRooms, setWritingRooms] = useState<ReadonlySet<string>>(() => new Set());
+
+  function openRoomManager(room: SessionSummary) {
+    setManaging({ room });
+  }
+
+  function writeRoom(roomId: string, write: () => Promise<unknown>) {
+    if (roomWrites.current.has(roomId)) return;
+    roomWrites.current.add(roomId);
+    setWritingRooms(new Set(roomWrites.current));
+    return Promise.resolve().then(write).finally(() => {
+      roomWrites.current.delete(roomId);
+      setWritingRooms(new Set(roomWrites.current));
+    });
+  }
   // A Thank pressed on a sidebar row, handed to the kudos wall. A new object
   // per press, so thanking the same person twice opens the form twice.
   const [thank, setThank] = useState<ThankRequest | null>(null);
@@ -575,6 +592,7 @@ export function SpacePage() {
       // has is who the server says is sitting in a live session right now.
       presence={(sp.members ?? []).filter((m) => m.at).map((m) => m.userId)}
       sessions={all}
+      kindOptions={sp.kindOptions}
       canManage={canManage}
       navExtra={<PluginChrome slot="nav" orgSlug={org} />}
       onThank={(userId) => setThank({ userId })}
@@ -586,7 +604,7 @@ export function SpacePage() {
           sessions={ended}
           canStart={canStart}
           onRunAgain={runAgain}
-          onManage={canManage ? setManaging : undefined}
+          onManage={canManage ? openRoomManager : undefined}
         />
       ) : (
       <div data-space="">
@@ -657,13 +675,13 @@ export function SpacePage() {
                 <section aria-labelledby="live-now" data-space-section="">
                   <h2 id="live-now">Live now</h2>
                   <ul data-live-grid="">
-                    {live.map((s, i) => <LiveRoom key={s.id} s={s} lead={i === 0} members={sp.members ?? []} onManage={canManage ? setManaging : undefined} />)}
+                    {live.map((s, i) => <LiveRoom key={s.id} s={s} lead={i === 0} members={sp.members ?? []} onManage={canManage ? openRoomManager : undefined} />)}
                   </ul>
                 </section>
               )}
               {idle.length > 0 && (
                 <ul aria-label="Open rooms" data-idle-rows="">
-                  {idle.map((s) => <IdleRow key={s.id} s={s} onManage={canManage ? setManaging : undefined} />)}
+                  {idle.map((s) => <IdleRow key={s.id} s={s} onManage={canManage ? openRoomManager : undefined} />)}
                 </ul>
               )}
               {q && open.length === 0 && (
@@ -685,7 +703,7 @@ export function SpacePage() {
                     rows={ended.slice(0, LOGBOOK_ROWS)}
                     canStart={canStart}
                     onRunAgain={runAgain}
-                    onManage={canManage ? setManaging : undefined}
+                    onManage={canManage ? openRoomManager : undefined}
                     foot={
                       <Link to="?state=history" data-logbook-all="" className={TOUCH_HIT}>
                         <TtIcon name="clock" size={16} />
@@ -715,8 +733,10 @@ export function SpacePage() {
         <RoomManageModal
           org={org}
           slug={sp.slug}
-          room={managing}
-          onClose={() => setManaging(null)}
+          room={managing.room}
+          busy={writingRooms.has(managing.room.id)}
+          runWrite={(write) => writeRoom(managing.room.id, write)}
+          onClose={() => setManaging((current) => current === managing ? null : current)}
           onChanged={() => qc.invalidateQueries({ queryKey: ["space", org, slug] })}
           onError={say}
         />
@@ -758,7 +778,7 @@ function OpenRoomMenu({ s, onManage }: { s: SessionSummary; onManage?: (s: Sessi
 }
 
 function KindGlyph({ s }: { s: SessionSummary }) {
-  return <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />;
+  return <KindImage kind={s.kind}><TtIcon name={KIND_ICON[s.kind] ?? "catalog"} /></KindImage>;
 }
 
 /**
@@ -979,7 +999,7 @@ function History({
           <div role="group" aria-label="Kind" data-btn-group="">
             {[["", "All"] as [string, string], ...kinds].map(([id, label]) => (
               <button key={id} type="button" className="tt-btn" aria-pressed={kind === id} onClick={() => setKind(id)}>
-                {label}
+                <KindImage kind={id} size={16} />{label}
               </button>
             ))}
           </div>
@@ -1151,6 +1171,8 @@ export function RoomManageModal({
   org,
   slug,
   room,
+  busy,
+  runWrite,
   onClose,
   onChanged,
   onError,
@@ -1158,49 +1180,56 @@ export function RoomManageModal({
   org: string;
   slug: string;
   room: SessionSummary;
+  busy: boolean;
+  runWrite: (write: () => Promise<unknown>) => Promise<unknown> | undefined;
   onClose: () => void;
   onChanged: () => void;
   onError: (msg: string) => void;
 }) {
   const say = useToast();
   const [title, setTitle] = useState(room.title);
-  const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [renameError, setRenameError] = useState("");
   const titleFieldId = useId();
 
   const trimmed = title.trim();
 
-  async function rename(e: FormEvent) {
+  function rename(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    try {
-      await api("PATCH", `${spaceApi(org, slug)}/sessions/${room.id}`, { title: trimmed });
-      onChanged();
-      say("Room renamed");
-      onClose();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not rename this room.");
-      setBusy(false);
-    }
+    if (busy || !trimmed || trimmed === room.title) return;
+    setRenameError("");
+    runWrite(() => api("PATCH", `${spaceApi(org, slug)}/sessions/${room.id}`, { title: trimmed }))?.then(
+      () => {
+        onChanged();
+        say("Room renamed");
+        onClose();
+      },
+      (err: unknown) => {
+        const message = err instanceof Error ? err.message : "Could not rename this room.";
+        setRenameError(message);
+        onError(message);
+      },
+    );
   }
 
-  async function destroy() {
-    setBusy(true);
-    try {
-      await api("DELETE", `${spaceApi(org, slug)}/sessions/${room.id}`);
-      onChanged();
-      say(`${room.title} is gone`);
-      onClose();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not delete this room.");
-      setBusy(false);
-      setConfirming(false);
-    }
+  function destroy() {
+    if (busy) return;
+    runWrite(() => api("DELETE", `${spaceApi(org, slug)}/sessions/${room.id}`))?.then(
+      () => {
+        onChanged();
+        say(`${room.title} is gone`);
+        onClose();
+      },
+      (err: unknown) => {
+        onError(err instanceof Error ? err.message : "Could not delete this room.");
+        setConfirming(false);
+      },
+    );
   }
 
   return (
     <Modal title={`Rename or delete ${room.title}`} onClose={onClose} width="26rem">
-      <form onSubmit={rename} className="mt-2">
+      <form onSubmit={rename} aria-busy={busy} className="mt-2">
         <label htmlFor={titleFieldId} className={labelClass}>
           Room name
         </label>
@@ -1213,6 +1242,7 @@ export function RoomManageModal({
           autoFocus
           data-autofocus
         />
+        {renameError && <p role="alert" className="mt-2 text-sm text-(color:--tt-stop)">{renameError}</p>}
         <div className="mt-3 flex justify-end">
           <button
             type="submit"
@@ -1227,7 +1257,7 @@ export function RoomManageModal({
 
       <div className="my-4 h-px bg-(--tt-line)" />
 
-      <button className={buttonQuiet} onClick={() => setConfirming(true)}>
+      <button className={buttonQuiet} disabled={busy} onClick={() => setConfirming(true)}>
         Delete this room…
       </button>
       {confirming && (
@@ -1235,7 +1265,7 @@ export function RoomManageModal({
           title={`Delete ${room.title}?`}
           action="Delete for everyone"
           blocked={busy}
-          onConfirm={() => void destroy()}
+          onConfirm={destroy}
           onCancel={() => setConfirming(false)}
         >
           <Impact rows={[{ icon: "trash", tone: "warn", text: `This deletes ${room.title} and everything estimated or said in it, for everyone. It cannot be undone.` }]} />

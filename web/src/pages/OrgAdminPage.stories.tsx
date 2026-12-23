@@ -40,6 +40,8 @@ const providers: Decorator = (Story, { globals, parameters }) => {
   qc.setQueryData(["admin", "acme", "audit"], { pageParams: [null], pages: [empty ? [] : audit] });
   qc.setQueryData(["admin", "acme", "audit", "settings"], { retentionDays: 365 });
   qc.setQueryData(["admin", "acme", "invites", "settings"], parameters.invites ?? { invitesEnroll: false, selfService: false });
+  qc.setQueryData(["admin", "acme", "invites", "link"], { link: parameters.link ?? null });
+  qc.setQueryData(["auth-mode"], { mode: "oidc" });
   qc.setQueryData(["plugins", "acme"], { hostRunning: true, secretsAvailable: true, installs: parameters.installs ?? [] });
   qc.setQueryData(["catalog"], { can_upload: false, plugins: [] });
   return (
@@ -138,6 +140,20 @@ export const InvitesSpaceOnly: Story = { parameters: { invites: { invitesEnroll:
 /** A self-service org: invites always add people, so there is nothing to choose. */
 export const InvitesSelfService: Story = { parameters: { invites: { invitesEnroll: false, selfService: true } } };
 export const PhoneInvitesAddToOrg: Story = { ...InvitesAddToOrg, globals: phone };
+
+const madeLink = { createdAt: "2026-12-07T09:00:00Z", createdBy: "Yolanda Pierce" };
+/** A live org invite link: its age and maker, never the link itself. */
+export const InviteLinkLive: Story = {
+  parameters: { invites: { invitesEnroll: false, selfService: true }, link: madeLink },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(await c.findByRole("button", { name: "Replace link…" })).toBeTruthy();
+    await expect(c.queryByRole("button", { name: "Make an org invite link" })).toBeNull();
+  },
+};
+export const InviteLinkLivePhoneDark: Story = { ...InviteLinkLive, globals: { ...phone, theme: "dark" } };
+/** The org stopped taking invites: the link is paused and can only be revoked. */
+export const InviteLinkPaused: Story = { parameters: { link: madeLink } };
 
 /** When starts newest first and flips on a press; the header says which way it runs. */
 export const AuditSort: Story = {

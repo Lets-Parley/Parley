@@ -5,7 +5,7 @@ description: Trusting a publisher, filling the catalog, installing per org, rota
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp source={["cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0078_catalog_removal.sql", "web/src/components/ConsentDialog.tsx", "internal/api/pluginframe.go", "internal/api/pluginpanels.go", "cmd/parley/main.go", "cmd/parley/plugincmd.go", "internal/api/catalog.go", "internal/api/plugins.go", "internal/api/router.go", "internal/plugin/pin.go", "internal/plugin/bundle/bundle.go", "web/src/pages/PluginsPage.tsx", "web/src/pages/CatalogPage.tsx", "web/src/components/GrantList.tsx", "sdk/abi/bundle-v1.md", "plugins/lean-coffee/manifest.json", "plugins/lean-coffee/adapters/storage.js", "internal/plugin/kinds.go"]} />
 
 This is the operator's side of the plugin system: who is trusted, where bundles
 live, who may install them, and what to do when a key changes. The bundle format
@@ -18,8 +18,15 @@ in [Plugin sandbox](/security/plugin-sandbox/); writing one is
 A plugin is a signed `.parley` bundle. Bundles are stored in Postgres, in an
 instance-wide **catalog**, and every replica re-verifies a stored bundle against
 its own trust set before using it. An org admin **installs** a catalog version
-into their org; the install is pinned to that bundle's digest, so it runs
-exactly those bytes. Nothing is fetched at run time.
+into their org. The runtime, UI frames, and slot declarations all use the
+same pinned digest and signing key, even when another bundle has the same
+name and version. A missing slots file keeps the legacy panel. Invalid JSON
+or a non-array declaration mounts no slots. Nothing is fetched at run time.
+
+Grant lists show room access and actions first, followed by credentials and
+outbound transfers, local storage and logging, and background work. A paused
+panel uses its signed ceremony name when the bundle declares exactly one
+ceremony. Other panels fall back to the plugin slug.
 
 The org's **Plugins** page describes only that org's installs and grants. If
 the catalog or installed-plugin list cannot be loaded, **Try again** retries
@@ -44,10 +51,9 @@ entry stops the boot.
    `parley plugin verify -key BASE64_PUBLIC_KEY bundle.parley` prints the digest
    and key id or the reason for refusal.
 
-The Parley project's own key id will be published in
-[SECURITY.md](https://github.com/lets-parley/parley/blob/main/SECURITY.md); it is
-not in this page, because a page you fetched from the same place as the bundle
-proves nothing.
+The Parley project publishes its signing key and key ID in
+[SECURITY.md](https://github.com/lets-parley/parley/blob/main/SECURITY.md). Confirm
+the key ID through an independent channel before trusting it.
 
 Removing a key revokes it. Take it out of `PLUGIN_TRUSTED_KEYS` and restart each
 replica; trust is checked on every call, so the bundle stops running on that
@@ -80,13 +86,43 @@ in another.
   act without one.
 - **Approvals.** An upgrade that asks for wider grants than the ones in force
   waits. The old version keeps running on the old grants until an admin approves
-  the new ones; an upgrade that asks for nothing new applies directly.
+  the new ones. Approval requires the reviewed pending revision. If the bundle
+  or grants change, reload and review them again before approving. An upgrade
+  that asks for nothing new applies directly.
 - **Disable and uninstall.** Disabling is reversible. Uninstall deletes the
   plugin's stored data and secrets and is refused while any session of a kind it
   provides still exists.
 
 Every install, upgrade, approval, rollback, enable, disable and uninstall writes
 a row to `org_audit_log`.
+
+Each of these, a settings change, and a catalog upload or removal reads the
+acting admin's role in the same transaction as the change.
+
+## Lean Coffee
+
+Lean Coffee is an optional room plugin. Use an OIDC-enabled instance and
+choose the org that will host the meetings. A session kind name can be active
+only once across the instance. If another install already provides
+`lean-coffee`, resolve that conflict before enabling it elsewhere.
+
+1. Check the [Lean Coffee listing](/plugins/lean-coffee/) for source and
+   build instructions. If your [release](https://github.com/Lets-Parley/Parley/releases)
+   includes a signed Lean Coffee bundle, download that asset.
+   [Verify the release and signing key](/security/supply-chain/#release-inventory-and-plugin-trust),
+   then [trust the publisher](#trust-a-publisher) on every replica.
+2. A default-org admin uploads the signed bundle at `/catalog`. The target
+   org's admin reviews the grants and installs it. The room UI uses
+   `session:read` and `session:act`. The guest uses `kv` in the `meeting`
+   scope. No external service or plugin secret is required.
+3. Create a [Lean Coffee room](/features/lean-coffee/) in that org. Check
+   that a participant can submit a topic and that the facilitator can open
+   voting.
+
+Meeting records share a 1 MiB install quota. Ask facilitators to copy the
+recap and use **Clear meeting** before ending or deleting rooms. Deleting a
+room leaves its record behind. Disabling preserves all records. Uninstalling
+removes data for the entire install and requires deleting all its rooms first.
 
 ## Settings and secrets
 
@@ -98,11 +134,16 @@ grant, stored encrypted, and never returned by the admin API, which reports only
 whether it is set and whether a configured key can open it. Secrets need
 `PLUGIN_SECRET_KEY`; without it a plugin asking for one fails to install.
 
+Settings writes must send the settings GET response’s `revision` in the
+`Plugin-Revision` header. If the install moves to a different bundle before
+you save, Parley refuses the stale form with HTTP 409 and reloads the fields.
+Review them before reentering any secrets.
+
 ## Upgrade, roll back, re-pin
 
 An install can move to any trusted catalog version of the same plugin, chosen
 from the install chooser (the Plugins page, or an **Install** link on `/catalog`).
-The install's own card offers only the versions it has already run. Moving to an older one is a rollback: it takes two clicks and is audited
+The install's own card shows the digest and signer for each bundle it has run. Moving to an older one is a rollback: it takes two clicks and is audited
 with the version and bundle it moved from and to. Installing an older version
 directly is refused. Saved settings must fit the target version's schema, or the
 move is refused with 409 naming the fields.
@@ -110,12 +151,13 @@ move is refused with 409 naming the fields.
 A name and version holds one signed bundle. An unsigned bundle is stored only
 when nothing holds that name and version, but a signed one is still accepted
 after it, so one version can have both. Moving an install to another bundle of
-the **same version** re-pins it; the dialog calls this **Switch bundle**. The one case that matters: moving a running
-signed install onto the unsigned bundle of the same version, which is possible
-only with `PLUGIN_ALLOW_UNSIGNED=true`. It lowers
-the trust the install runs under and today has no extra warning
-([#737](https://github.com/Lets-Parley/Parley/issues/737)). Leave
-`PLUGIN_ALLOW_UNSIGNED` off and that move is not available.
+the **same version** re-pins it; the dialog calls this **Switch bundle**.
+
+Moving from a signed bundle to an unsigned one requires
+`PLUGIN_ALLOW_UNSIGNED=true`. Parley warns the admin before confirmation
+because it cannot verify the publisher of the replacement. The org audit
+detail records the change as **signed to unsigned**. Leave
+`PLUGIN_ALLOW_UNSIGNED` off to prevent the move.
 
 Removing a kind in an upgrade or rollback leaves its existing rooms in place but
 degraded; the room shows the "kind unavailable" state.
@@ -187,19 +229,36 @@ legacy and unsigned. They keep working, and moving off them is a few steps:
 6. **Remove the loose files** once no install shows that status. An install that
    has ever been pinned never runs a loose file again, and a loose file is read
    only when no bundle at all is stored for that name and version.
+   The public frame URL has no org. Once any org pins a plugin, loose UI
+   for that name disappears from all orgs’ panel lists and the frame
+   refuses it, even for a different version.
 
 A catalog bundle is the only way to install or upgrade from now on; there is no
-upload of a bare `package.json`. Keeping `PLUGIN_DIR` set is harmless: it is only
-a place to import `.parley` files from. It is no longer needed to run the plugin
-host, which runs either way.
+upload of a bare `package.json`. Once you finish migrating, unset `PLUGIN_DIR`
+unless you still need boot imports. A configured directory can also supply
+legacy unsigned files, including loose UI scripts on the public frame route.
+
+The plugin host starts and registers `GET /plugin-ui/<name>/<version>` even
+with no installs and no directory. A missing UI yields 404 on lookup. When
+you enable an install, the host loads or compiles the module before switching
+it on. A failed compile leaves a disabled install off.
+
+## Remove an unused bundle
+
+A default-org admin can remove an unused bundle from the catalog. Confirm the
+digest and signing key before removing it. This erases the bundle contents and
+reserves the version permanently. Loose files cannot replace it. Remove the
+corresponding file from `PLUGIN_DIR` to avoid refused imports on restart.
+Finish rolling upgrades before removing bundles. If the same version has both a signed
+and an unsigned bundle, remove the unsigned one first to prevent a downgrade.
+
+Any install using or awaiting the version in any org blocks removal, even
+when disabled. Every rollback reference is protected. The refusal does not
+identify the org. Successful removals appear in the default org audit log.
+There is no automatic pruning.
 
 ## Known limits
 
-- **No garbage collection of stored bundles.** Bundles are append-only, and the
-  database holds every one you have ever uploaded. Retention and a way to delete
-  an unreferenced one are not built
-  ([#737](https://github.com/Lets-Parley/Parley/issues/737)).
-- **A trust-lowering re-pin has no warning**, as above.
 - **Revoking a key needs a restart of every replica.**
-- The catalog has one curator group, the admins of the default org. A marketplace
-  with several publishers is a roadmap item.
+- The catalog has one curator group, the admins of the default org. The public
+  [plugin marketplace](/plugins/) supports discovery. Imports are manual.

@@ -4,7 +4,7 @@ set -euo pipefail
 
 fail() { printf '%s\n' "release inventory: $*" >&2; exit 1; }
 
-[ "$#" -eq 6 ] || fail "usage: $0 OWNER/REPO TAG SOURCE_COMMIT IMAGE_DIGEST FIPS_DIGEST SKOPEO_IMAGE"
+[ "$#" -eq 6 ] || [ "$#" -eq 7 ] || fail "usage: $0 OWNER/REPO TAG SOURCE_COMMIT IMAGE_DIGEST FIPS_DIGEST SKOPEO_IMAGE [NEW_PLUGIN_DIR]"
 repo=$1
 tag=$2
 commit=$3
@@ -25,6 +25,14 @@ version=${tag#v}
 image="ghcr.io/${repo,,}"
 chart="oci://ghcr.io/${repo%%/*}/charts/parley"
 chart=${chart,,}
+manifest="$root/plugins/lean-coffee/manifest.json"
+plugin_name=$(jq -er .name "$manifest")
+[ "$plugin_name" = lean-coffee ] || fail "invalid plugin name"
+plugin_version=$(jq -er .version "$manifest")
+[[ "$plugin_version" =~ ^$semver$ ]] || fail "invalid plugin version"
+plugin="$plugin_name-$plugin_version.parley"
+unsigned="$plugin_name-$plugin_version-UNSIGNED.parley"
+key="parley-plugin-signing.pub"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -41,8 +49,14 @@ for suffix in '' '-fips'; do
   assets+=("parley-$tag$suffix.sigstore.json")
 done
 
-jq -e 'all(.assets[].name; (endswith(".parley") or . == "parley-plugin-signing.pub") | not)' \
-  "$metadata" >/dev/null || fail "unexpected plugin asset"
+signing=signed
+if jq -e --arg name "$unsigned" 'any(.assets[]; .name == $name)' "$metadata" >/dev/null; then
+  signing=unsigned
+  plugin=$unsigned
+  assets+=("$unsigned")
+else
+  assets+=("$plugin" "$key")
+fi
 
 download=(gh release download "$tag" --repo "$repo" --dir "$tmp/assets")
 mkdir "$tmp/assets"
@@ -57,9 +71,27 @@ for asset in "${assets[@]}"; do
     else error("missing, empty, duplicate or unhashed asset: " + $name) end
   ' "$metadata" >>"$tmp/checksums"
 done
+# Reject an alternative or stale plugin attachment alongside the expected one.
+jq -e --arg name "$plugin" --arg signing "$signing" --arg key "$key" '
+  ([.assets[] | select(.name | endswith(".parley")) | .name] == [$name]) and
+  ([.assets[] | select(.name == $key)] | length == (if $signing == "signed" then 1 else 0 end))
+' "$metadata" >/dev/null || fail "ambiguous plugin inventory"
 
 "${download[@]}" >&2
 (cd "$tmp/assets" && sha256sum --strict -c "$tmp/checksums") >&2
+if [[ -n ${EXPECTED_SBOM_SHA256:-} || -n ${EXPECTED_FIPS_SBOM_SHA256:-} ]]; then
+  for suffix in '' '-fips'; do
+    expected=${EXPECTED_SBOM_SHA256:-}
+    if [[ -n "$suffix" ]]; then expected=${EXPECTED_FIPS_SBOM_SHA256:-}; fi
+    hash=$(cd "$tmp/assets" && sha256sum "parley-$tag$suffix"{,-source}.{spdx,cdx}.json | sha256sum)
+    [[ "${hash%% *}" == "$expected" ]] || fail "parley-$tag$suffix SBOM differs from the producing job"
+  done
+fi
+if [[ -n ${EXPECTED_PLUGIN:-} || -n ${EXPECTED_PLUGIN_SHA256:-} ]]; then
+  archive_hash=$(sha256sum "$tmp/assets/$plugin")
+  [[ "$plugin" == "${EXPECTED_PLUGIN:-}" && "${archive_hash%% *}" == "${EXPECTED_PLUGIN_SHA256:-}" ]] ||
+    fail "plugin differs from the signing job"
+fi
 for asset in "${assets[@]}"; do
   size=$(wc -c <"$tmp/assets/$asset")
   jq -e --arg name "$asset" --argjson size "$size" 'any(.assets[]; .name == $name and .size == $size)' "$metadata" >/dev/null ||
@@ -115,6 +147,38 @@ verify_chart_render "$image@$digest" --set-string "image.digest=$digest"
 verify_chart_render "$image:$version-fips" --set-string "image.tag=$version-fips"
 verify_chart_render "$image@$fips_digest" --set-string "image.digest=$fips_digest"
 
+# Use the already-attested runtime's real bundle verifier. It rejects an
+# unexpected signer, malformed tar entries and bad payload checksums.
+verify_plugin=(docker run --rm --network none --volume "$tmp/assets:/inventory:ro" "$image@$digest" plugin verify)
+if [ "$signing" = signed ]; then
+  # shellcheck disable=SC2016 # backticks are literal text in the sed pattern
+  trusted_key=$(sed -n 's/^- public key (for `PLUGIN_TRUSTED_KEYS`): `\([^\x60]*\)`$/\1/p' "$root/SECURITY.md")
+  [[ "$trusted_key" =~ ^[A-Za-z0-9+/]{43}=$ ]] || fail "missing published trusted plugin key"
+  [ "$(cat "$tmp/assets/$key")" = "$trusted_key" ] || fail "plugin key differs from the reviewed source key"
+  fingerprint=$(printf '%s' "$trusted_key" | base64 -d | sha256sum)
+  fingerprint=${fingerprint%% *}
+  verify_plugin+=(-key "$trusted_key")
+  signing_result="Verified signed plugin (key SHA-256 \`$fingerprint\`)"
+else
+  verify_plugin+=(-allow-unsigned)
+  signing_result="**Unsigned plugin**. Bundle checksums passed. Publisher signature is absent."
+fi
+verify_output=$("${verify_plugin[@]}" "/inventory/$plugin")
+if [ "$signing" = unsigned ]; then
+  grep -qxF 'key id: (unsigned)' <<<"$verify_output" || fail "an unsigned filename did not match bundle contents"
+fi
+tar -xzOf "$tmp/assets/$plugin" manifest.json |
+  jq -e --slurpfile reviewed "$manifest" '. == $reviewed[0]' >/dev/null ||
+  fail "plugin identity or version differs from the reviewed manifest"
+
+if [ "$#" -eq 7 ]; then
+  mkdir -- "$7"
+  cp "$tmp/assets/$plugin" "$7/"
+  if [ "$signing" = signed ]; then
+    cp "$tmp/assets/$key" "$7/"
+  fi
+fi
+
 # shellcheck disable=SC2016
 printf '## Verified inventory for `%s`\n\n' "$tag"
 # shellcheck disable=SC2016
@@ -125,7 +189,8 @@ printf -- '- Standard image `%s:%s@%s`\n' "$image" "$version" "$digest"
 printf -- '- FIPS image `%s:%s-fips@%s`\n' "$image" "$version" "$fips_digest"
 # shellcheck disable=SC2016
 printf -- '- Chart `%s` version `%s`, OCI digest `%s`, archive digest `%s`\n' "$chart" "$version" "$chart_digest" "$chart_layer"
-printf '\n| Release asset | SHA-256 |\n| --- | --- |\n'
+printf -- '- %s\n\n' "$signing_result"
+printf '| Release asset | SHA-256 |\n| --- | --- |\n'
 while read -r hash asset; do
 # shellcheck disable=SC2016
   printf '| `%s` | `%s` |\n' "$asset" "$hash"

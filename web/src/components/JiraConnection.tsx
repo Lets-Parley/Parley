@@ -5,13 +5,19 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { TtIcon } from "./TtIcon";
 
 export type JiraSite = { id: string; name: string; url: string };
-export type JiraStatus = { connected: boolean; cloudId?: string; siteName?: string; sites: JiraSite[]; needsReconnect: boolean; canWrite?: boolean };
+export type JiraStatus = { connected: boolean; cloudId?: string; siteName?: string; sites: JiraSite[]; needsReconnect: boolean; canWrite?: boolean; connectionRevision?: string };
 
-/** The org a Connect started in, kept across the Atlassian round trip. */
+/** The org and requested access, kept across the Atlassian round trip. */
 export const JIRA_RETURN_KEY = "parley:jira-connect-org";
 
 export const DIDNT_CONNECT =
   "Jira didn't connect. Your Jira admin may block apps that people install for themselves. Ask them to allow Parley, then try again.";
+
+const WRITE_ACCESS =
+  "Atlassian asks for permission to edit issues as you. Parley only changes the estimate field when a facilitator chooses Write to Jira. Jira may notify issue watchers.";
+
+type ConnectionTier = "read" | "write";
+type ConnectionReturn = { org: string; tier: ConnectionTier };
 
 function failText(step: "connect" | "disconnect" | "site", err: unknown): string {
   if (step === "connect") return "Couldn't start the Jira connection. Try again.";
@@ -23,12 +29,12 @@ function failText(step: "connect" | "disconnect" | "site", err: unknown): string
 const RETURN_TTL_MS = 15 * 60_000;
 
 /** Reads and clears the round-trip marker; a stale or foreign one is ignored. */
-function takeReturnOrg(orgs: OrgMembership[]): string | undefined {
+function takeReturn(orgs: OrgMembership[]): ConnectionReturn | undefined {
   const raw = sessionStorage.getItem(JIRA_RETURN_KEY);
   sessionStorage.removeItem(JIRA_RETURN_KEY);
   try {
-    const { org, at } = JSON.parse(raw ?? "null") as { org: string; at: number };
-    return Date.now() - at < RETURN_TTL_MS && orgs.some((o) => o.slug === org) ? org : undefined;
+    const { org, at, tier } = JSON.parse(raw ?? "null") as { org: string; at: number; tier?: string };
+    return Date.now() - at < RETURN_TTL_MS && orgs.some((o) => o.slug === org) ? { org, tier: tier === "write" ? "write" : "read" } : undefined;
   } catch {
     return undefined;
   }
@@ -43,9 +49,9 @@ function takeReturnOrg(orgs: OrgMembership[]): string | undefined {
 export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: OrgMembership[]; announce?: (text: string) => void; blocked?: string }) {
   const qc = useQueryClient();
   const ids = { head: useId(), org: useId(), orgHint: useId(), site: useId(), hint: useId(), blocked: useId() };
-  const back = useRef<string | undefined | null>(null);
-  if (back.current === null) back.current = takeReturnOrg(orgs);
-  const [org, setOrg] = useState(() => back.current ?? orgs[0]?.slug ?? "");
+  const back = useRef<ConnectionReturn | undefined | null>(null);
+  if (back.current === null) back.current = takeReturn(orgs);
+  const [org, setOrg] = useState(() => back.current?.org ?? orgs[0]?.slug ?? "");
   const [running, setRunning] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -53,7 +59,7 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
   const [error, setError] = useState<{ org: string; text: string } | null>(null);
   const [pick, setPick] = useState<{ org: string; id: string } | null>(null);
   const box = useRef<HTMLElement>(null);
-  const returning = useRef(!!back.current);
+  const disconnect = useRef<HTMLButtonElement>(null);
   const autoPicked = useRef(new Set<string>());
   const base = `/api/orgs/${encodeURIComponent(org)}/jira`;
   const status = useQuery({
@@ -67,7 +73,12 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
   const st = status.isPlaceholderData ? undefined : status.data;
   const busy = running || connecting || status.isPlaceholderData;
 
-  const focusPrimary = () => requestAnimationFrame(() => box.current?.querySelector<HTMLElement>("[data-jira-primary]")?.focus());
+  const restoreFocus = (disconnected: boolean) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body || box.current?.dataset.jira !== org) return;
+      const target = disconnected ? box.current.querySelector<HTMLElement>("[data-jira-primary]") : disconnect.current;
+      target?.focus();
+    });
 
   async function run(step: "disconnect" | "site", fn: () => Promise<unknown>, done: string): Promise<boolean> {
     setRunning(true);
@@ -86,13 +97,13 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
     }
   }
 
-  async function connect(tier: "read" | "write" = "read") {
+  async function connect(tier: ConnectionTier = "read") {
     if (connecting) return;
     setConnecting(true);
     setError(null);
     try {
       const { url } = await api<{ url: string }>("POST", `${base}/connect${tier === "write" ? "?tier=write" : ""}`);
-      sessionStorage.setItem(JIRA_RETURN_KEY, JSON.stringify({ org, at: Date.now() }));
+      sessionStorage.setItem(JIRA_RETURN_KEY, JSON.stringify({ org, at: Date.now(), tier }));
       // Stays "Connecting…": the page is leaving.
       window.location.assign(url);
     } catch (err) {
@@ -109,10 +120,17 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
 
   // Back from Atlassian: say how it went, once.
   useEffect(() => {
-    if (!returning.current || !st) return;
-    returning.current = false;
-    if (st.connected && !st.needsReconnect) announce(st.siteName ? `Connected to Jira site ${st.siteName}` : "Connected to Jira");
-    else setError({ org, text: DIDNT_CONNECT });
+    const result = back.current;
+    if (!result || result.org !== org || !st) return;
+    back.current = undefined;
+    if (!st.connected || st.needsReconnect) {
+      setError({ org, text: DIDNT_CONNECT });
+    } else if (result.tier === "write") {
+      if (st.canWrite) announce("Writing estimates to Jira is enabled.");
+      else setError({ org, text: "Writing estimates is still off." });
+    } else {
+      announce(st.siteName ? `Connected to Jira site ${st.siteName}` : "Connected to Jira");
+    }
   }, [st, org, announce]);
 
   // One site and none chosen: choose it, with one request.
@@ -150,13 +168,13 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
   );
   // Held, a Connect stays focusable and keeps its own hint; the reason it waits is read after it.
   const described = blocked ? `${ids.hint} ${ids.blocked}` : ids.hint;
-  const connectBtn = (label: string, tier: "read" | "write" = "read") => (
+  const connectBtn = (label: string, tier: ConnectionTier = "read") => (
     <button type="button" className="tt-btn tt-btn-go" data-lead={blocked ? undefined : ""} data-jira-primary="" disabled={busy} aria-disabled={blocked ? true : undefined} aria-describedby={described} onClick={() => blocked || void connect(tier)}>
       {connecting ? "Connecting…" : label}
     </button>
   );
   const disconnectBtn = (primary = false) => (
-    <button type="button" className="tt-btn" data-line="" data-jira-primary={primary ? "" : undefined} disabled={busy} onClick={() => setConfirming(true)}>
+    <button ref={disconnect} type="button" className="tt-btn" data-line="" data-jira-primary={primary ? "" : undefined} disabled={busy} onClick={() => setConfirming(true)}>
       Disconnect
     </button>
   );
@@ -177,7 +195,7 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
   } else if (st.connected && st.needsReconnect) {
     body = row(
       st.siteName ? `Reconnect to ${st.siteName}` : "Jira needs you to connect again",
-      "Your Jira access expired or was removed.",
+      st.canWrite ? `Your Jira access expired or was removed. ${WRITE_ACCESS}` : "Your Jira access expired or was removed.",
       <>
         {connectBtn("Reconnect Jira", st.canWrite ? "write" : "read")}
         {disconnectBtn()}
@@ -186,9 +204,9 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
   } else if (st.connected && st.sites.length === 0) {
     body = row(
       "No Jira site found on that account",
-      "Reconnect with an Atlassian account that can use Jira.",
+      st.canWrite ? `Reconnect with an Atlassian account that can use Jira. ${WRITE_ACCESS}` : "Reconnect with an Atlassian account that can use Jira.",
       <>
-        {connectBtn("Reconnect Jira")}
+        {connectBtn("Reconnect Jira", st.canWrite ? "write" : "read")}
         {disconnectBtn()}
       </>,
     );
@@ -205,7 +223,7 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
             </label>
             <select
               id={ids.site}
-              className="tt-select"
+              className="tt-select touch-hit max-w-full"
               value={chosen ?? ""}
               aria-disabled={busy || undefined}
               onChange={(e) => {
@@ -229,14 +247,14 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
         )}
         {row(
           name ? `Connected to Jira site ${name}` : "Connected. Choose a Jira site above.",
-          st.canWrite ? "You allowed Parley to set an estimate field on Jira issues, as you." : null,
+          st.canWrite ? "Parley can set the estimate field on Jira issues as you." : null,
           disconnectBtn(true),
           false,
         )}
         {!st.canWrite &&
           row(
             "Estimates stay in Parley",
-            "Allow Parley to set an estimate field on Jira issues as you. You confirm at Atlassian.",
+            WRITE_ACCESS,
             // Optional, so it never leads a healthy profile; it is not the
             // section's focus target either.
             <button type="button" className="tt-btn" data-line="" disabled={busy} aria-disabled={blocked ? true : undefined} aria-describedby={described} onClick={() => blocked || void connect("write")}>
@@ -250,7 +268,7 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
   }
 
   return (
-    <section aria-labelledby={ids.head} data-profile-sec="" data-jira="" ref={box}>
+    <section aria-labelledby={ids.head} data-profile-sec="" data-jira={org} ref={box}>
       <h2 id={ids.head}>Jira</h2>
       <div data-profile-prefs="">
         {orgs.length > 1 && (
@@ -264,7 +282,7 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
                 Each organization has its own Jira connection.
               </span>
             </span>
-            <select id={ids.org} className="tt-select" value={org} aria-describedby={ids.orgHint} onChange={(e) => setOrg(e.target.value)}>
+            <select id={ids.org} className="tt-select touch-hit max-w-full" value={org} aria-describedby={ids.orgHint} onChange={(e) => setOrg(e.target.value)}>
               {orgs.map((o) => (
                 <option key={o.slug} value={o.slug}>
                   {o.name}
@@ -289,7 +307,7 @@ export function JiraConnection({ orgs, announce = () => {}, blocked }: { orgs: O
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
             setConfirming(false);
-            void run("disconnect", () => api("DELETE", `${base}/connection`), "Jira disconnected").then(focusPrimary);
+            void run("disconnect", () => api("DELETE", `${base}/connection`), "Jira disconnected").then(restoreFocus);
           }}
         >
           Parley deletes its stored Jira tokens for this organization. You can also remove Parley from the connected apps in your Atlassian account settings.

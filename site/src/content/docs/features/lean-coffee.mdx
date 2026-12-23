@@ -1,0 +1,85 @@
+---
+title: Lean Coffee
+description: Rank discussion topics by private vote, run timed rounds and save a recap of decisions and actions.
+---
+
+import VerifiedStamp from "../../../components/VerifiedStamp.astro";
+
+<VerifiedStamp source={["plugins/lean-coffee/manifest.json", "plugins/lean-coffee/domain/meeting.js", "plugins/lean-coffee/adapters/storage.js", "plugins/lean-coffee/ui/"]} />
+
+Use Lean Coffee when the group wants to choose what to discuss together.
+[Preview the plugin and its permissions](/plugins/lean-coffee/).
+An org admin must [install the plugin](/operations/plugins/#lean-coffee)
+before you can choose **Lean Coffee** when creating a room in that org.
+Plan for groups of up to 50 participants.
+
+## Build the agenda
+
+1. Add a short question or idea. Everyone can see the topics and their
+   authors. You can edit or remove your own topics during collection. The
+   facilitator can remove any topic.
+2. When the list is ready, the facilitator selects **Open voting**. This
+   locks the list. Pick up to three different topics and select **Submit ballot**.
+3. To change your vote, submit your entire new selection. **Reset picks**
+   clears the form. **Withdraw** removes your submitted ballot.
+4. The facilitator selects **Close voting** and confirms. The agenda shows
+   the most popular topics first. Tied topics keep their submission order,
+   including topics with no votes.
+
+## Discuss one topic at a time
+
+The facilitator selects **Start topic** for the next item on the agenda.
+The clock starts at five minutes. Use **Pause** for a break and **Resume**
+to continue. At zero the room waits for the facilitator. You can also
+select **Open check** early.
+
+Each person can vote **Continue** or **Move on**. The facilitator selects
+**Close check** to reveal totals, then chooses **Extend 2 min** or
+**Complete topic**. The vote is advisory, even if it ties or nobody votes.
+Each extension gets a fresh check. Discussion time excludes pauses, voting
+and time past the deadline.
+
+Record decisions and actions while the topic is active. An action can have
+an optional owner. The owner is a text label. Only the author can mark the
+action done or reopen it. Authors can edit or remove their own notes and
+the facilitator can edit or remove anyone's notes.
+
+## Save the recap and clear the meeting
+
+Between topics, select **Finish meeting**. The read-only recap includes
+scores, discussion times, decisions, undiscussed topics and actions grouped
+by owner. Choose **Select recap** and copy with Ctrl+C or ⌘C. If topics
+remain, the facilitator can choose **Resume meeting**.
+
+**Clear meeting** permanently replaces the meeting data with a cleared
+marker. Copy anything you need first. Start a new room for another meeting.
+
+**Clear before ending or deleting the room.** Ending a Parley room stops
+edits but retains meeting data, including open ballots. A running deadline
+continues to elapse. Deleting the room leaves its plugin record in storage
+and removes the room controls you need to clear it.
+
+## What stays private
+
+During both votes, participants and the facilitator see neither individual
+choices nor live totals. A receipt and your picks exist only in the current
+tab. Reloading loses that display. Your submitted vote still counts and you
+can replace or withdraw it while voting is open.
+
+The plugin stores each open vote with the voter's ID in the database.
+Administrators with database access can read those records. Closing a vote
+discards the individual ballots from the active record. Audit entries can
+identify who submitted an action without recording the choices. Small groups
+may infer choices from totals.
+
+## Limits
+
+- Each person can propose 10 topics, with 40 total and 160 characters per topic.
+- The room holds 40 decisions and actions combined. Each allows 240 characters
+  plus up to 64 for an action owner.
+- Each vote accepts up to 200 ballots. The meeting budgets 32 KiB for the
+  shared view, including 5 KiB reserved for scores, timers and other meeting
+  fields. Long or multibyte entries can reach this limit before the item caps.
+- All rooms share 1 MiB per install, including private ballots. If a save
+  fails, shorten entries or ask facilitators to clear completed meetings
+  before retrying.

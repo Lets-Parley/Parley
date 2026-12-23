@@ -10,6 +10,9 @@ func (b *Board) hasColumn(id string) bool {
 }
 
 func (b *Board) addCard(user string, f fields) error {
+	if f.AuthorsHidden && b.Revealed {
+		return ErrRevealed
+	}
 	col := f.ColumnID.Value
 	if !b.hasColumn(col) {
 		return ErrNotFound

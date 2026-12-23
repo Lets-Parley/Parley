@@ -37,6 +37,7 @@ export function PokerSummary({
   stories: allStories,
   guest,
   isFacilitator,
+  paused = false,
   announce = false,
   enter = false,
   ready = true,
@@ -50,6 +51,7 @@ export function PokerSummary({
   stories: Story[];
   guest: boolean;
   isFacilitator: boolean;
+  paused?: boolean;
   /** From useJustEnded: this tab watched the room end. */
   announce?: boolean;
   /** The live table just left: rise into place on a spring (a short fade under reduced motion). */
@@ -195,7 +197,7 @@ export function PokerSummary({
         </div>
       )}
 
-      {isFacilitator && !guest && <JiraWrite sessionId={env.id} orgSlug={env.orgSlug} spaceSlug={env.spaceSlug} stories={stories} />}
+      {isFacilitator && !guest && <JiraWrite paused={paused} sessionId={env.id} orgSlug={env.orgSlug} spaceSlug={env.spaceSlug} stories={stories} />}
 
       {(attendees.length > 0 || gone > 0) && (
         <div>

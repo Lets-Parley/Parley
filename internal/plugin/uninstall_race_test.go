@@ -47,7 +47,7 @@ func TestCreateWaitsOutAnInFlightKindRetirement(t *testing.T) {
 	uninstallDone := make(chan struct{})
 	go func() {
 		defer close(uninstallDone)
-		uninstalled <- plugins.InOrg(testOrgID).Uninstall(ctx, room.install.ID, func(context.Context, pgx.Tx) error {
+		uninstalled <- plugins.InOrg(testOrgID, asHost).Uninstall(ctx, room.install.ID, func(context.Context, pgx.Tx) error {
 			close(entered)
 			<-release
 			return nil
@@ -174,7 +174,7 @@ func TestUninstallWaitsOutAnInFlightSessionCreate(t *testing.T) {
 	uninstallDone := make(chan struct{})
 	go func() {
 		defer close(uninstallDone)
-		uninstalled <- plugins.InOrg(testOrgID).Uninstall(ctx, room.install.ID, nil)
+		uninstalled <- plugins.InOrg(testOrgID, asHost).Uninstall(ctx, room.install.ID, nil)
 	}()
 	t.Cleanup(func() {
 		select {

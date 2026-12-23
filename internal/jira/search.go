@@ -2,6 +2,7 @@ package jira
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +21,8 @@ const PageSize = 50
 // KeyRE is an issue key. Jira project keys allow underscores.
 var KeyRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]+-[1-9][0-9]*$`)
 
-// FetchDeadline bounds Fetch's per-key fallback, under the server's 30s
-// write timeout. A variable so tests can shorten it.
+// FetchDeadline bounds the bulk lookup and fallback together, under the
+// server's 30s write timeout. A variable so tests can shorten it.
 var FetchDeadline = 20 * time.Second
 
 var (
@@ -29,6 +30,8 @@ var (
 	ErrTimeout = errors.New("jira took too long")
 	// ErrIssueNotFound is one issue's 404: absent, or hidden from the caller.
 	ErrIssueNotFound = errors.New("jira issue not found")
+	// ErrSiteChanged means the selected site differs from the search site.
+	ErrSiteChanged = errors.New("jira site changed")
 )
 
 // Issue is all Parley reads from Jira: the key and the summary.
@@ -37,6 +40,8 @@ type Issue struct {
 	Summary string `json:"summary"`
 	// CloudID is the site the issue was read from; kept server-side.
 	CloudID string `json:"-"`
+	// Old keys resolved by an individual lookup are not missing.
+	Aliases []string `json:"-"`
 }
 
 // RateLimitedError is Jira's 429. RetryAfter is its header, passed through;
@@ -48,39 +53,66 @@ type RateLimitedError struct {
 
 func (e *RateLimitedError) Error() string { return "jira rate limited the request" }
 
-// Fetch re-reads the issues with the given keys, which must match KeyRE.
-// If Jira refuses the batch (a key it does not have, or one the caller cannot
-// see), each key is read on its own and the unreadable ones are left out.
-func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string) ([]Issue, error) {
+// Fetch checks a nonempty binding against the same site it uses for every
+// Jira request. If Jira refuses the bulk query, each key is read on its own.
+func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string, binding string) ([]Issue, string, error) {
+	pending := make(map[string]bool, len(keys))
 	for _, k := range keys {
 		if !KeyRE.MatchString(k) {
-			return nil, ErrBadQuery
+			return nil, "", ErrBadQuery
 		}
+		pending[k] = true
 	}
-	token, cloudID, err := s.token(ctx, orgID, userID)
-	if err != nil {
-		return nil, err
-	}
-	issues, _, err := s.search(ctx, token, cloudID, "key in ("+strings.Join(keys, ",")+")", "")
-	if !errors.Is(err, ErrBadQuery) {
-		return issues, err
-	}
-	// One deadline for the whole fallback, under the server's write timeout,
-	// so a slow Jira cannot outlive the response.
 	ctx, cancel := context.WithTimeout(ctx, FetchDeadline)
 	defer cancel()
-	// ponytail: sequential, at most PageSize calls.
-	issues = nil
+	token, cloudID, current, err := s.boundToken(ctx, orgID, userID, binding)
+	if ctx.Err() != nil {
+		return nil, "", ErrTimeout
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	jql := "key in (" + strings.Join(keys, ",") + ")"
+	issues := make([]Issue, 0, len(keys))
+	byKey := map[string]int{}
+	seenPages := map[string]bool{}
+	for page := ""; ; {
+		found, next, err := s.search(ctx, token, cloudID, jql, page)
+		if ctx.Err() != nil {
+			return nil, "", ErrTimeout
+		}
+		if page == "" && errors.Is(err, ErrBadQuery) {
+			break
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		for _, issue := range found {
+			delete(pending, issue.Key)
+			if _, seen := byKey[issue.Key]; !seen {
+				byKey[issue.Key] = len(issues)
+				issues = append(issues, issue)
+			}
+		}
+		if next == "" || len(pending) == 0 {
+			return issues, current, nil
+		}
+		if seenPages[next] {
+			return nil, "", fmt.Errorf("%w: repeated jira page token", ErrUpstream)
+		}
+		seenPages[next] = true
+		page = next
+	}
 	for _, k := range keys {
 		resp, err := s.call(ctx, token, http.MethodGet, cloudID, "/rest/api/3/issue/"+k+"?fields=summary", nil)
+		if ctx.Err() != nil {
+			return nil, "", ErrTimeout
+		}
 		if errors.Is(err, ErrIssueNotFound) {
 			continue // absent, or hidden from the caller: reported as missing
 		}
-		if ctx.Err() != nil {
-			return nil, ErrTimeout
-		}
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		var one struct {
 			Key    string `json:"key"`
@@ -89,21 +121,43 @@ func (s *Store) Fetch(ctx context.Context, orgID, userID string, keys []string) 
 			} `json:"fields"`
 		}
 		if json.Unmarshal(resp, &one) != nil {
-			return nil, fmt.Errorf("%w: unreadable issue answer", ErrUpstream)
+			return nil, "", fmt.Errorf("%w: unreadable issue answer", ErrUpstream)
 		}
-		issues = append(issues, Issue{Key: one.Key, Summary: one.Fields.Summary, CloudID: cloudID})
+		index, seen := byKey[one.Key]
+		if !seen {
+			index = len(issues)
+			byKey[one.Key] = index
+			issues = append(issues, Issue{Key: one.Key, Summary: one.Fields.Summary, CloudID: cloudID})
+		}
+		if k != one.Key {
+			issues[index].Aliases = append(issues[index].Aliases, k)
+		}
 	}
-	return issues, nil
+	return issues, current, nil
 }
 
-// Search runs jql as the caller, so Jira enforces their permissions. The
-// query goes to Jira untouched.
-func (s *Store) Search(ctx context.Context, orgID, userID, jql, pageToken string) ([]Issue, string, error) {
+// Search runs JQL as the caller and checks a nonempty binding before
+// continuing a search. The query goes to Jira untouched.
+func (s *Store) Search(ctx context.Context, orgID, userID, jql, pageToken, binding string) ([]Issue, string, string, error) {
+	token, cloudID, current, err := s.boundToken(ctx, orgID, userID, binding)
+	if err != nil {
+		return nil, "", "", err
+	}
+	issues, next, err := s.search(ctx, token, cloudID, jql, pageToken)
+	return issues, next, current, err
+}
+
+func (s *Store) boundToken(ctx context.Context, orgID, userID, binding string) (string, string, string, error) {
 	token, cloudID, err := s.token(ctx, orgID, userID)
 	if err != nil {
-		return nil, "", err
+		return "", "", "", err
 	}
-	return s.search(ctx, token, cloudID, jql, pageToken)
+	// Keep the cloud ID server-side and scope the binding to the caller's connection.
+	current := fmt.Sprintf("%x", sha256.Sum256([]byte("jira-site|"+orgID+"|"+userID+"|"+cloudID)))
+	if binding != "" && binding != current {
+		return "", "", "", ErrSiteChanged
+	}
+	return token, cloudID, current, nil
 }
 
 func (s *Store) token(ctx context.Context, orgID, userID string) (string, string, error) {

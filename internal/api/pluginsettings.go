@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -32,9 +33,10 @@ type secretStatus struct {
 }
 
 type settingsView struct {
-	Schema  *plugin.SettingsSchema  `json:"schema"`
-	Values  map[string]any          `json:"values"`
-	Secrets map[string]secretStatus `json:"secrets"`
+	Revision string                  `json:"revision"`
+	Schema   *plugin.SettingsSchema  `json:"schema"`
+	Values   map[string]any          `json:"values"`
+	Secrets  map[string]secretStatus `json:"secrets"`
 }
 
 func (a *app) settingsView(ctx context.Context, adm *plugin.Admin, id string) (settingsView, error) {
@@ -42,7 +44,7 @@ func (a *app) settingsView(ctx context.Context, adm *plugin.Admin, id string) (s
 	if err != nil {
 		return settingsView{}, err
 	}
-	out := settingsView{Schema: schema, Values: schema.Public(stored), Secrets: map[string]secretStatus{}}
+	out := settingsView{Revision: schema.Revision(), Schema: schema, Values: schema.Public(stored), Secrets: map[string]secretStatus{}}
 	// Public fills in defaults; the form wants only what was saved.
 	for name := range out.Values {
 		if _, saved := stored[name]; !saved {
@@ -102,6 +104,12 @@ func (a *app) handlePutPluginSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	revision := r.Header.Get("Plugin-Revision")
+	if revision == "" || revision != schema.Revision() {
+		writeError(w, http.StatusConflict, plugin.ErrSettingsChanged.Error())
+		return
+	}
+
 	values, secrets, bad := map[string]any{}, map[string]*string{}, map[string]string{}
 	for name, v := range body {
 		isSecret := schema != nil && schema.Properties[name] != nil && schema.Properties[name].Secret()
@@ -149,7 +157,11 @@ func (a *app) handlePutPluginSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := adm.SaveSettings(r.Context(), id, values, secrets); err != nil {
+	if err := adm.SaveSettings(r.Context(), id, schema.Revision(), values, secrets); err != nil {
+		if errors.Is(err, plugin.ErrSettingsChanged) {
+			writeError(w, http.StatusConflict, plugin.ErrSettingsChanged.Error())
+			return
+		}
 		if notFoundInstall(w, err) {
 			return
 		}

@@ -39,6 +39,18 @@ for (const [name, dir] of [["small", vectors], ["large", join(vectors, "large")]
   });
 }
 
+test("a kind icon travels inside the signed manifest", () => {
+  const { files } = inputs(join(vectors, "input"));
+  const kind = { kind: "board", display: "Board", actions: [] };
+  const manifest = (k) => Buffer.from(JSON.stringify({ name: "board", version: "1.0.0", kinds: [k] }));
+  const icon_png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const bytes = manifest({ ...kind, icon_png });
+  const signed = readBundle(sign(pack(bytes, files), seed));
+  assert.deepEqual(signed.entries["manifest.json"], bytes);
+  assert.notEqual(signed.digest, readBundle(pack(manifest(kind), files, seed)).digest);
+  assert.equal(signed.keyID, keyID(seed));
+});
+
 test("source regenerates both committed WASM inputs and bundles", () => {
   const output = mkdtempSync(join(tmpdir(), "parley-vectors-"));
   try {
@@ -79,18 +91,18 @@ test("pack refuses a name the format does not define", () => {
 test("cli keygen, pack --key and sign reproduce the golden vector", () => {
   const dir = mkdtempSync(join(tmpdir(), "parley-pack-"));
   try {
-    for (const n of ["manifest.json", "plugin.wasm", "ui.js", "slots.json"]) copyFileSync(join(vectors, "input", n), join(dir, n));
+    for (const n of ["manifest.json", "plugin.wasm"]) copyFileSync(join(vectors, "large", "input", n), join(dir, n));
     const key = join(vectors, "TEST-ONLY-signing.key");
     const out = join(dir, "out.parley");
     let r = spawnSync(process.execPath, [cli, "pack", dir, "--key", key, "--out", out], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
-    assert.ok(readFileSync(out).equals(readFileSync(join(vectors, "expected.parley"))));
+    assert.ok(readFileSync(out).equals(readFileSync(join(vectors, "large", "expected.parley"))));
     const unsigned = join(dir, "u.parley");
     r = spawnSync(process.execPath, [cli, "pack", dir, "--out", unsigned], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     r = spawnSync(process.execPath, [cli, "sign", unsigned, "--key", key], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
-    assert.ok(readFileSync(unsigned).equals(readFileSync(join(vectors, "expected.parley"))));
+    assert.ok(readFileSync(unsigned).equals(readFileSync(join(vectors, "large", "expected.parley"))));
     r = spawnSync(process.execPath, [cli, "keygen", join(dir, "dev")], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /[0-9a-f]{16}/);

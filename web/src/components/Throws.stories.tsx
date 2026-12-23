@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { Person } from "../lib/api";
@@ -7,6 +7,7 @@ import { Felt } from "./Felt";
 import { PlayingCard } from "./PlayingCard";
 import { Seat } from "./Seat";
 import { ThrowsProvider } from "./Throws";
+import { loadThrowEngine } from "../lib/motion/engine";
 
 const CAST: Person[] = [
   { userId: "carrie", name: "Carrie Lawson", avatarHue: 200, spectator: false, acceptsThrows: true },
@@ -49,6 +50,8 @@ function Reduced({ children }: { children: ReactNode }) {
 }
 
 const meta = {
+  // The engine is its own chunk: a story starts with it loaded, as a settled room has it.
+  loaders: [loadThrowEngine],
   component: Room,
   parameters: {
     layout: "fullscreen",
@@ -149,5 +152,102 @@ export const OptedOut: Story = {
     await userEvent.click(page.getByRole("button", { name: "Rafael Ortiz, Voted" }));
     const say = await page.findByText("Rafael isn't taking throws.");
     await waitFor(() => expect(say).toBeVisible());
+  },
+};
+
+/** A seat joins left of Derek while a disc rests on him: his seat FLIPs 200px right, and the disc rides with his head. */
+function FlipRoom() {
+  const [joined, setJoined] = useState(false);
+  const [reactions, setReactions] = useState<ReceivedReaction[]>([]);
+  useEffect(() => {
+    const a = setTimeout(() => setReactions([{ id: "f1", from: "kyle", to: "derek", emote: "heart", at: Date.now() }]), 200);
+    const b = setTimeout(() => setJoined(true), 1000);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, []);
+  return (
+    <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}>
+      <ThrowsProvider sessionId="flip" meId="carrie" people={CAST} reactions={reactions} live>
+        <Felt style={{ padding: "150px 24px 48px", display: "flex", gap: 40, justifyContent: "flex-start" }}>
+          {CAST.map((p) => (
+            <div key={p.userId} style={{ display: "flex", gap: 40 }}>
+              {p.userId === "derek" && joined && <div data-joiner="" style={{ width: 160 }} />}
+              <div style={p.userId === "derek" && joined ? ({ "--flip-dx": "-200px", animation: "seat-flip-release 260ms linear both" } as CSSProperties) : undefined}>
+                <Seat userId={p.userId} name={p.name.split(" ")[0]} hue={p.avatarHue} me={p.userId === "carrie"} state={STATE[p.userId]}>
+                  <PlayingCard state="back" />
+                </Seat>
+              </div>
+            </div>
+          ))}
+        </Felt>
+      </ThrowsProvider>
+    </div>
+  );
+}
+
+export const FlipCarriesDisc: Story = {
+  render: () => <FlipRoom />,
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    const cx = (el: Element | null) => { const r = el!.getBoundingClientRect(); return r.left + r.width / 2; };
+    await waitFor(() => expect(doc.querySelector("[data-joiner]")).toBeTruthy(), { timeout: 2000, interval: 5 });
+    const head = () => doc.querySelector('[data-seat-av][data-throw-anchor="derek"]') ?? doc.querySelector('[data-throw-anchor="derek"]');
+    const gap = () => Math.abs(cx(doc.querySelector('[data-reaction="f1"]')) - cx(head()));
+    // Mid-slide (about 130ms of 260): the disc rides with the head, not where the slide began.
+    await new Promise((r) => setTimeout(r, 130));
+    await expect(gap()).toBeLessThan(40);
+    // After the slide, it sits over Derek's head where it ended.
+    await new Promise((r) => setTimeout(r, 220));
+    await expect(gap()).toBeLessThan(30);
+  },
+};
+
+/**
+ * A disc placed asleep on Derek while his seat glides 200px under a delayed Web Animation (no CSS event fires for
+ * one): the stage keeps running while the felt animates, so the disc rides along instead of resting where it landed.
+ */
+export const FeltAnimationCarriesDisc: Story = {
+  args: { script: [[300, { id: "g1", from: "ghost", to: "derek", emote: "heart" }]] },
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    const cx = (el: Element | null) => { const r = el!.getBoundingClientRect(); return r.left + r.width / 2; };
+    await waitFor(() => expect(doc.querySelector('[data-reaction="g1"]')).toBeTruthy(), { timeout: 2000, interval: 5 });
+    const head = () => doc.querySelector('[data-seat-av][data-throw-anchor="derek"]') ?? doc.querySelector('[data-throw-anchor="derek"]');
+    const seat = head()!.closest("[data-felt] > *")!;
+    await new Promise((r) => setTimeout(r, 100));
+    // A delayed glide, as the reveal's row grow waits for the hand to leave: the disc is asleep before the seat moves,
+    // and nothing but the running animation says the head is about to.
+    seat.animate({ transform: ["translateX(0)", "translateX(200px)"] }, { duration: 300, delay: 500, fill: "both" });
+    // 850ms after placement: two thirds into the glide, before the shortest hold (935ms) ends.
+    await new Promise((r) => setTimeout(r, 750));
+    await expect(Math.abs(cx(doc.querySelector('[data-reaction="g1"]')) - cx(head()))).toBeLessThan(30);
+  },
+};
+
+/**
+ * A throw from someone with no seat on screen is placed on Derek's head, asleep from the start: the stage asks for
+ * no frames while it rests, then wakes for its hold's end and the roll off.
+ */
+export const RestStopsFrames: Story = {
+  args: { script: [[300, { id: "p1", from: "ghost", to: "derek", emote: "heart" }]] },
+  play: async ({ canvasElement }) => {
+    const win = canvasElement.ownerDocument.defaultView!;
+    const doc = canvasElement.ownerDocument;
+    let calls = 0;
+    const raf = win.requestAnimationFrame.bind(win);
+    win.requestAnimationFrame = (cb) => { calls++; return raf(cb); };
+    try {
+      await waitFor(() => expect(doc.querySelector('[data-reaction="p1"]')).toBeTruthy(), { timeout: 2000 });
+      const windows: number[] = [];
+      for (let i = 0; i < 25; i++) {
+        calls = 0;
+        await new Promise((r) => setTimeout(r, 100));
+        windows.push(doc.querySelector('[data-reaction="p1"]') ? calls : -1);
+      }
+      // At rest: some 300ms of the hold with the disc on the head and not one frame asked for.
+      const rest = windows.findIndex((c, i) => c === 0 && windows[i + 1] === 0 && windows[i + 2] === 0);
+      await expect(rest).toBeGreaterThan(-1);
+    } finally {
+      win.requestAnimationFrame = raf;
+    }
   },
 };

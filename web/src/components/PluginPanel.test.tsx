@@ -1,4 +1,6 @@
 import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
+import beacon from "../themes/beacon.theme.json";
+import { applyThemePack, type ThemePack } from "../lib/theme";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { Envelope } from "../lib/api";
@@ -50,6 +52,10 @@ afterEach(() => {
 });
 
 describe("PluginPanel", () => {
+  it("requests the exact pinned UI", () => {
+    panel({ bundle: "abc/def" });
+    expect(screen.getByTitle("retro plugin panel").getAttribute("src")).toBe("/plugin-ui/retro/1.0.0?bundle=abc%2Fdef");
+  });
   it("sandboxes the frame without allow-same-origin", () => {
     panel();
     const frame = screen.getByTitle("retro plugin panel");
@@ -64,6 +70,37 @@ describe("PluginPanel", () => {
     panel();
     expect(screen.getByTitle("retro plugin panel").getAttribute("src")).toBe("/plugin-ui/retro/1.0.0");
     expect(pluginFramePath("a/b", "1.0")).toBe("/plugin-ui/a%2Fb/1.0");
+  });
+
+  it("names the slot to the framed route only for a full room", () => {
+    for (const [slot, title] of [["toolbar", "toolbar"], ["nav", "nav"], ["export-menu", "export-menu"], ["panel", "panel"]] as const) {
+      const { unmount } = panel({ slot });
+      expect(screen.getByTitle(`retro plugin ${title}`).getAttribute("src")).toBe("/plugin-ui/retro/1.0.0");
+      unmount();
+    }
+    panel({ slot: "room" });
+    expect(screen.getByTitle("retro plugin panel").getAttribute("src")).toBe("/plugin-ui/retro/1.0.0?slot=room");
+  });
+
+  it("draws the panel and nav frames as full-width cards", () => {
+    for (const [slot, title] of [["panel", "panel"], ["nav", "nav"]] as const) {
+      const { unmount } = panel({ slot });
+      const frame = screen.getByTitle(`retro plugin ${title}`);
+      expect(frame.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-full", "rounded-(--tt-r-card)"]));
+      unmount();
+    }
+    // The room lays its children out in a wrapping row, where a section with no width shrinks to the frame's default 300px.
+    panel();
+    expect(screen.getByLabelText("retro panel").className.split(/\s+/)).toContain("w-full");
+  });
+
+  it("leaves a whole SDK button inside the toolbar and export frames, 44px on touch", () => {
+    for (const slot of ["toolbar", "export-menu"] as const) {
+      const { unmount } = panel({ slot });
+      // box-content puts the 1px border outside the 36px (h-9) a button needs.
+      expect(screen.getByTitle(`retro plugin ${slot}`).className.split(/\s+/)).toEqual(expect.arrayContaining(["box-content", "h-9", "pointer-coarse:h-11"]));
+      unmount();
+    }
   });
 
   it("sandboxes toolbar and nav chrome without allow-same-origin", () => {
@@ -99,7 +136,17 @@ describe("PluginPanel", () => {
     const room = screen.getAllByTitle("retro plugin panel").at(-1)!;
     expect(room.className.split(/\s+/)).not.toContain("h-64");
     expect(room.className.split(/\s+/)).toContain("h-full");
-    expect(screen.getByLabelText(/retro room/i).className).toContain("h-[calc(100dvh-3.5rem)]");
+    expect(screen.getByLabelText(/retro room/i).dataset.pluginSlot).toBe("room");
+  });
+
+  it("keeps rebuilt frames inert and recreates the bridge after revocation", () => {
+    const view = panel({ modalOpen: true, bundle: "abc/" });
+    const props = { name: "retro", version: "1.0.0", bundle: "abc/key", env, modalOpen: true, onAction: async () => {} };
+    view.rerender(<PluginPanel {...props} grants={["session:read"]} />);
+    const frame = screen.getByTitle("retro plugin panel");
+    expect(frame.hasAttribute("inert")).toBe(true);
+    view.rerender(<PluginPanel {...props} grants={[]} />);
+    expect(screen.getByTitle("retro plugin panel")).not.toBe(frame);
   });
 
   it("marks the frame inert while a host modal is open, and clears it after", () => {
@@ -140,10 +187,32 @@ describe("PluginPanel", () => {
     expect(screen.getByText("retro did not start")).toBeTruthy();
   });
 
-  it("stops loading a plugin whose breaker has tripped", () => {
+  it.each(["timeout", "paused"])("keeps toolbar retry compact after %s", (reason) => {
+    vi.useFakeTimers();
+    const breaker = new CrashBreaker(reason === "paused" ? 1 : 2, 60_000);
+    if (reason === "paused") breaker.crashed();
+    panel({ slot: "toolbar", breaker });
+    act(() => { vi.advanceTimersByTime(20_000); });
+    const retry = screen.getByRole("button", { name: /Retry retro/ });
+    expect(retry.closest('[data-plugin-slot="toolbar"]')).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => retry.click());
+    expect(screen.getByTitle("retro plugin toolbar")).toBeTruthy();
+  });
+
+  it("uses the ceremony name on the paused card without changing the plugin identity", async () => {
     const breaker = new CrashBreaker(1, 60_000);
     breaker.crashed();
-    panel({ breaker });
+    panel({ breaker, display: "Team Retro", bundle: "abc/def" });
+    expect(screen.getByText("Team Retro is paused after repeated failures")).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByTitle("retro plugin panel").getAttribute("src")).toBe("/plugin-ui/retro/1.0.0?bundle=abc%2Fdef");
+  });
+
+  it.each([undefined, "  ", "\u202e"])("stops loading a plugin whose breaker has tripped with no usable name (%s)", (display) => {
+    const breaker = new CrashBreaker(1, 60_000);
+    breaker.crashed();
+    panel({ breaker, display });
     expect(screen.getByText("retro is paused after repeated failures")).toBeTruthy();
     // The frame is not in the document at all: a tripped breaker means the
     // plugin is not loaded, not that it is loaded and hidden.
@@ -212,6 +281,24 @@ describe("PluginPanel", () => {
       '{"type":"tokens","tokens":{"surface":"#111111"},"scheme":"dark"}',
       '{"type":"tokens","tokens":{"surface":"#1d2b3a"},"scheme":"dark"}',
     ]);
+  });
+
+  it("re-sends the mapped colors to an open frame when a pack is applied and again when it is reset", async () => {
+    const root = document.documentElement;
+    root.removeAttribute("style");
+    root.setAttribute("data-theme", "light");
+    const posted = vi.spyOn(MessagePort.prototype, "postMessage");
+    panel();
+    fireEvent.load(screen.getByTitle("retro plugin panel"));
+    const sent = () => posted.mock.calls.map((c) => (JSON.parse(String(c[0])) as { tokens: Record<string, string> }).tokens);
+    applyThemePack(beacon as ThemePack, "light");
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(Object.keys(sent()[1])).toHaveLength(16);
+    // The frame's `felt` is the page ground, never the green table.
+    expect(sent()[1]).toMatchObject({ felt: beacon.modes.light.ground, accent: beacon.modes.light.action });
+    applyThemePack(null, "light");
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual({});
   });
 
   /** jsdom has no matchMedia; this one is flipped by hand. */

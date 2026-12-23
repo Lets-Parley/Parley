@@ -125,7 +125,7 @@ func TestRollbackMovesToAnyTrustedVersionOfTheSamePlugin(t *testing.T) {
 		t.Fatalf("widening rollback = %d %v, want 202 and still 2.0.0", code, view)
 	}
 	assertAudited(t, f.pool, "plugin.rollback_requested", f.id)
-	if code, view = f.post(t, "/"+id+"/upgrade", `{"approve":true}`); code != http.StatusOK ||
+	if code, view = f.post(t, "/"+id+"/upgrade", approveBody(view)); code != http.StatusOK ||
 		view["version"] != "1.0.0" || pinnedDigest(view) != first {
 		t.Fatalf("approving the rollback = %d %v, want 1.0.0 pinned to %s", code, view, first)
 	}
@@ -181,6 +181,17 @@ func TestAPinnedInstallGetsNoLooseUI(t *testing.T) {
 	if names := readPanels(t, srv, newPokerSession(t, srv, dana), dana); contains(names, name) {
 		t.Fatalf("a pinned install was listed from a loose ui.js: %v", names)
 	}
+
+	other := newOrg(t, pool, "other-"+randomSlugSuffix(t))
+	installPluginInOrg(t, pool, other, name, true)
+	a := app{pool: pool, bundles: &plugin.BundleStore{Pool: pool, Dir: dir}}
+	panels, err := a.pluginPanels(t.Context(), other, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(panels) != 0 {
+		t.Fatalf("another org listed loose UI the public frame refuses: %v", panels)
+	}
 }
 
 // Re-pinning to another bundle of the same version goes through the rollback
@@ -205,5 +216,46 @@ func TestRepinningToAnotherBundleOfTheSameVersion(t *testing.T) {
 	pinned, _ := view["bundle"].(map[string]any)
 	if code != http.StatusOK || pinned["key_id"] == "" || pinned["key_id"] == nil {
 		t.Fatalf("re-pin = %d %v", code, view)
+	}
+
+	target := fmt.Sprintf(`{"digest":%q,"key_id":""}`, unsigned.Digest)
+	f.bundle.AllowUnsigned = false
+	if code, _ := f.post(t, "/"+id+"/rollback", target); code != http.StatusNotFound {
+		t.Fatalf("unsigned re-pin with unsigned bundles disabled = %d, want 404", code)
+	}
+	f.bundle.AllowUnsigned = true
+	if code, _ := f.post(t, "/"+id+"/rollback", target); code != http.StatusOK {
+		t.Fatalf("unsigned re-pin = %d", code)
+	}
+	if detail := assertAudited(t, f.pool, "plugin.rollback", f.id); !strings.Contains(detail, "signed to unsigned") {
+		t.Fatalf("missing trust change in %q", detail)
+	}
+	v2 := f.store(t, name, "2.0.0", "[]")
+	code, current := f.post(t, "", `{"grantsAccepted":true,`+v2+`}`)
+	if code != http.StatusOK {
+		t.Fatalf("drop grants = %d %v", code, current)
+	}
+	code, reviewed := f.post(t, "/"+id+"/rollback", `{`+signed+`}`)
+	if code != http.StatusAccepted {
+		t.Fatalf("stage signed = %d %v", code, reviewed)
+	}
+	code, replacement := f.post(t, "/"+id+"/rollback", target)
+	if code != http.StatusAccepted {
+		t.Fatalf("stage unsigned = %d %v", code, replacement)
+	}
+	if code, _ := f.post(t, "/"+id+"/upgrade", approveBody(reviewed)); code != http.StatusConflict {
+		t.Fatalf("stale approval after signer change = %d", code)
+	}
+	_, list := doJSON(t, f.srv, "GET", pluginsPath, "", f.admin)
+	for _, raw := range list["installs"].([]any) {
+		if row := raw.(map[string]any); row["id"] == id && pinnedDigest(row) != pinnedDigest(current) {
+			t.Fatal("stale approval changed the active bundle")
+		}
+	}
+	if code, view := f.post(t, "/"+id+"/upgrade", approveBody(replacement)); code != http.StatusOK || pinnedDigest(view) != unsigned.Digest {
+		t.Fatalf("approve reviewed replacement = %d %v", code, view)
+	}
+	if detail := assertAudited(t, f.pool, "plugin.upgrade_approved", f.id); !strings.Contains(detail, "signed to unsigned") {
+		t.Fatalf("missing approved trust change in %q", detail)
 	}
 }
