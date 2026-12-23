@@ -3428,7 +3428,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
     }
   });
 
-  it("sends no second join while one is in flight, and a late refusal keeps the new code", async () => {
+  it("sends no second join while one is in flight, and a late refusal sends the new code", async () => {
     view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
     const calls: unknown[][] = [];
     const ok = strangerApi(calls);
@@ -3453,7 +3453,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
     expect(await screen.findByText("That join code doesn’t match this space. Check for a typo, or ask whoever invited you.")).toBeTruthy();
     const shown = screen.getAllByRole("textbox", { name: /^Character \d of 8$/ }).map((c) => (c as HTMLInputElement).value).join("");
     expect(shown).toBe("MNPQRTHJ");
-    expect(joins()).toHaveLength(1);
+    expect(joins().map((c) => c[2])).toEqual([{ passcode: "ACDEFGHJ" }, { passcode: "MNPQRTHJ" }]);
   });
 
   it("announces a repeated refusal again, in a fresh alert", async () => {
@@ -3481,5 +3481,94 @@ describe("SpacePage, a stranger joining in open mode", () => {
     expect(await screen.findByText(/Enter the join code from your teammate\./)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Enter the join code from your teammate\./).textContent).toBe("Enter the join code from your teammate."));
     expect(screen.queryByText(/pick a display name next/)).toBeNull();
+  });
+});
+
+describe("SpacePage a join refused late, and the parked invite", () => {
+  const locked = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+  const defaultApi = vi.mocked(api).getMockImplementation()!;
+  const page = () => renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+  const joins = () => vi.mocked(api).mock.calls.filter(([, p]) => String(p).endsWith("/join")).map((c) => c[2]);
+  const parked = () => sessionStorage.getItem("parley:pending-invite");
+
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+    sessionStorage.clear();
+    vi.mocked(api).mockImplementation(defaultApi);
+  });
+
+  it.each([
+    ["typed", "WXY34679"],
+    ["pasted six-character", "WXY346"],
+  ])("sends a %s code entered during a refused join exactly once", async (how, next) => {
+    view = locked;
+    const refuse: (() => void)[] = [];
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path.endsWith("/join")) {
+        return new Promise((_, reject) => refuse.push(() => reject(new ApiError(403, "refused"))));
+      }
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    page();
+    const first = await screen.findByRole("textbox", { name: "Character 1 of 8" });
+    await userEvent.type(first, "ACDEFGHJ");
+    await waitFor(() => expect(joins()).toHaveLength(1));
+    if (how === "typed") await userEvent.type(first, next);
+    else {
+      await userEvent.click(first);
+      await userEvent.paste(next);
+    }
+    expect(joins()).toHaveLength(1);
+
+    await act(async () => refuse[0]());
+    expect(joins()).toEqual([{ passcode: "ACDEFGHJ" }, { passcode: next }]);
+
+    // The second refusal clears the cells and sends nothing more.
+    await act(async () => refuse[1]());
+    expect(joins()).toHaveLength(2);
+    expect((first as HTMLInputElement).value).toBe("");
+  });
+
+  it("keeps a parked invite across a reload of the sign-in gate", async () => {
+    view = locked;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me") return null;
+      if (path === "/api/auth") return { mode: "oidc" };
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    parkInviteHandle("acme", "platform-team", "HANDLE-1");
+    const before = parked();
+    const first = page();
+    expect(await screen.findByText("Sign in to take a seat")).toBeTruthy();
+    first.unmount();
+
+    // The reload, then back from the provider: same handle, same timestamp.
+    expect(parked()).toBe(before);
+    vi.mocked(api).mockImplementation(defaultApi);
+    page();
+    await waitFor(() => expect(joins()).toEqual([{ handle: "HANDLE-1" }]));
+    expect(parked()).toBeNull();
+  });
+
+  it("drops the spare handle once a passcode join succeeds", async () => {
+    view = locked;
+    let named = false;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me") {
+        named ||= method === "POST";
+        return named ? me : null;
+      }
+      if (path === "/api/me/avatar") return me;
+      if (path === "/api/auth") throw new Error("auth read failed");
+      if (path.endsWith("/invite")) return { handle: "HANDLE-1" };
+      if (path.endsWith("/join")) return undefined;
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    page();
+    await waitFor(() => expect(parked()).not.toBeNull());
+    await userEvent.type(await screen.findByLabelText(/name/i, { selector: "input" }), "Marcus{Enter}");
+    await waitFor(() => expect(joins()).toEqual([{ passcode: "K7M2QXPA" }]));
+    await waitFor(() => expect(parked()).toBeNull());
   });
 });

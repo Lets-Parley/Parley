@@ -43,6 +43,14 @@ export function parkInviteHandle(org: string, slug: string, handle: string): voi
   }
 }
 
+export function dropParkedInvite(): void {
+  try {
+    sessionStorage.removeItem(pendingInviteKey);
+  } catch {
+    // Nothing was parked.
+  }
+}
+
 /** An org's own invite (#1397). Its token rides in the fragment, like the join code above. */
 export function orgInviteLink(token: string): string {
   return `${window.location.origin}${orgInvitePath}#t=${encodeURIComponent(token)}`;
