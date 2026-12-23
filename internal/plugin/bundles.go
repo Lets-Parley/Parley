@@ -274,13 +274,14 @@ func (s *BundleStore) WarnLoose(name, version, what string) {
 // version already held is ErrBundleConflict. uploadedBy is nil for a boot
 // import.
 func (s *BundleStore) Insert(ctx context.Context, archive []byte, uploadedBy *string) (*bundle.Bundle, error) {
-	b, _, err := s.Add(ctx, archive, uploadedBy)
+	b, _, err := s.Add(ctx, asHost, archive, uploadedBy)
 	return b, err
 }
 
 // Add is Insert that also reports whether this call stored a new row, false
-// when the same bundle was already held.
-func (s *BundleStore) Add(ctx context.Context, archive []byte, uploadedBy *string) (*bundle.Bundle, bool, error) {
+// when the same bundle was already held. actor runs first in the transaction
+// that stores it.
+func (s *BundleStore) Add(ctx context.Context, actor TxHook, archive []byte, uploadedBy *string) (*bundle.Bundle, bool, error) {
 	if len(archive) > bundle.MaxUpload {
 		return nil, false, bundle.ErrTooLarge
 	}
@@ -301,27 +302,34 @@ func (s *BundleStore) Add(ctx context.Context, archive []byte, uploadedBy *strin
 	}
 	// An unsigned bundle is only stored where nothing is; a signed one is
 	// held to one per name and version by the partial unique index.
-	tag, err := s.Pool.Exec(ctx, `
-		insert into plugin_bundles (digest, key_id, name, version, archive, manifest, wasm, ui, slots, uploaded_by)
-		select $1, $2::text, $3::text, $4::text, $5::bytea, $6::jsonb, $7::bytea, $8::bytea, $9::bytea, $10::uuid
-		where not exists (select 1 from plugin_bundles where name = $3::text and version = $4::text
-            and ($2::text = '' or removed_at is not null))
-		on conflict do nothing`,
-		b.Digest, b.KeyID, m.Name, m.Version, archive, string(b.Manifest), b.Wasm, b.UI, b.Slots, uploadedBy)
-	if err != nil {
-		return nil, false, fmt.Errorf("storing bundle %s: %w", b.Digest, err)
-	}
-	if tag.RowsAffected() == 0 {
-		var same bool
-		if err := s.Pool.QueryRow(ctx, `select exists (select 1 from plugin_bundles where digest = $1 and key_id = $2)`,
-			b.Digest, b.KeyID).Scan(&same); err != nil {
-			return nil, false, fmt.Errorf("storing bundle %s: %w", b.Digest, err)
+	added := false
+	if err := writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			insert into plugin_bundles (digest, key_id, name, version, archive, manifest, wasm, ui, slots, uploaded_by)
+			select $1, $2::text, $3::text, $4::text, $5::bytea, $6::jsonb, $7::bytea, $8::bytea, $9::bytea, $10::uuid
+			where not exists (select 1 from plugin_bundles where name = $3::text and version = $4::text
+                and ($2::text = '' or removed_at is not null))
+			on conflict do nothing`,
+			b.Digest, b.KeyID, m.Name, m.Version, archive, string(b.Manifest), b.Wasm, b.UI, b.Slots, uploadedBy)
+		if err != nil {
+			return fmt.Errorf("storing bundle %s: %w", b.Digest, err)
 		}
-		if !same {
-			return nil, false, fmt.Errorf("%s %s: %w", m.Name, m.Version, ErrBundleConflict)
+		if tag.RowsAffected() == 0 {
+			var same bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from plugin_bundles where digest = $1 and key_id = $2)`,
+				b.Digest, b.KeyID).Scan(&same); err != nil {
+				return fmt.Errorf("storing bundle %s: %w", b.Digest, err)
+			}
+			if !same {
+				return fmt.Errorf("%s %s: %w", m.Name, m.Version, ErrBundleConflict)
+			}
 		}
+		added = tag.RowsAffected() > 0
+		return nil
+	}); err != nil {
+		return nil, false, err
 	}
-	return b, tag.RowsAffected() > 0, nil
+	return b, added, nil
 }
 
 // Import stores every *.parley file in Dir that verifies. A refused,

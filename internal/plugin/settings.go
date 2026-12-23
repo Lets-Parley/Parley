@@ -422,7 +422,7 @@ func (a *Admin) SaveSettings(ctx context.Context, installID, revision string, va
 	if err != nil {
 		return fmt.Errorf("encoding the settings of %s: %w", installID, err)
 	}
-	return pgx.BeginFunc(ctx, a.s.Pool, func(tx pgx.Tx) error {
+	return writeAs(ctx, a.s.Pool, a.actor, func(tx pgx.Tx) error {
 		// The conditional update locks the reviewed pin until every secret is written.
 		tag, err := tx.Exec(ctx,
 			`update plugin_installs set settings = $3 where id = $1 and org_id = $2

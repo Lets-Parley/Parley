@@ -58,3 +58,13 @@ func TestDevRegisterInstallsWithoutGrantsAccepted(t *testing.T) {
 		t.Fatalf("production install without grantsAccepted: got %d, want 400", got)
 	}
 }
+
+func init() {
+	extraPluginWrites = append(extraPluginWrites, func(o pluginActor) pluginWrite {
+		return pluginWrite{adminWrite{"dev register", "POST", pluginsPath + "/dev-register",
+			`{"package":` + pluginPkg(o.name+"dev", "0.1.0") + `}`}, nil, http.StatusCreated}
+	}, func(o pluginActor) pluginWrite {
+		return pluginWrite{adminWrite{"dev register again", "POST", pluginsPath + "/dev-register",
+			`{"package":` + pluginPkg(o.name+"on", "1.1.0", map[string]string{"capability": "log"}) + `}`}, nil, http.StatusOK}
+	})
+}

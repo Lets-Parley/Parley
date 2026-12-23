@@ -232,16 +232,20 @@ func (h *Host) Config() HostConfig { return h.cfg }
 // Enable compiles an install's bundle, then switches it on, in that order: a
 // bundle that will not load leaves the install off, and `enabled` never names
 // a plugin this pod could not run. SetEnabled fires OnChange, which puts the
-// ceremony on offer on every replica only once the module exists. A compile
-// failure evicts the module; any failure leaves `enabled` as it was.
-func (h *Host) Enable(ctx context.Context, installID string) error {
+// ceremony on offer on every replica only once the module exists. Any failure
+// evicts the module and leaves `enabled` as it was.
+func (h *Host) Enable(ctx context.Context, by *Admin, installID string) error {
+	if err := by.own(ctx, installID); err != nil {
+		return err
+	}
 	entry, err := h.module(ctx, installID)
 	if err != nil {
 		h.evict(ctx, installID)
 		return err
 	}
 	h.unuse(ctx, entry)
-	if err := h.Store.SetEnabled(ctx, installID, true); err != nil {
+	if err := h.Store.setEnabled(ctx, by.actor, by.orgID, installID, true); err != nil {
+		h.evict(ctx, installID)
 		return err
 	}
 	h.mu.Lock()
@@ -250,19 +254,36 @@ func (h *Host) Enable(ctx context.Context, installID string) error {
 	return nil
 }
 
+// DisableAs is an org admin's Disable.
+func (h *Host) DisableAs(ctx context.Context, by *Admin, installID, reason string) error {
+	if err := by.own(ctx, installID); err != nil {
+		return err
+	}
+	if err := h.Store.setEnabled(ctx, by.actor, by.orgID, installID, false); err != nil {
+		return err
+	}
+	h.disabled(ctx, installID, reason)
+	return nil
+}
+
 // Disable switches an install off and evicts its compiled module, rather than
-// leaving a disabled plugin's code resident.
+// leaving a disabled plugin's code resident. It is the breaker's path, with no
+// person behind it.
 func (h *Host) Disable(ctx context.Context, installID, reason string) error {
 	// SetEnabled fires OnChange, which takes the ceremony off offer on every
 	// replica — the breaker's disable included, since it comes through here.
 	if err := h.Store.SetEnabled(ctx, installID, false); err != nil {
 		return err
 	}
+	h.disabled(ctx, installID, reason)
+	return nil
+}
+
+func (h *Host) disabled(ctx context.Context, installID, reason string) {
 	h.evict(ctx, installID)
 	if h.Log != nil {
 		h.Log.Warn("plugin disabled", "install_id", installID, "reason", reason)
 	}
-	return nil
 }
 
 func (h *Host) evict(ctx context.Context, installID string) {

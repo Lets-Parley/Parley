@@ -131,7 +131,7 @@ One-line refusals; mechanisms are in the linked anchors.
 39. [Fetch](docs/agents/plugins.md#fetch): dial the screened address on every redirect hop.
 40. [Consent](docs/agents/plugins.md#consent): consent copy in `describe.go`; need `grantsAccepted`.
 41. [Uninstall](docs/agents/plugins.md#uninstall): not Disable; one transaction with refusal/audit.
-42. [Install org](docs/agents/plugins.md#install-org): `InOrg`; foreign install **404**, never confirms id.
+42. [Install org](docs/agents/plugins.md#install-org): `InOrg` with the actor check on writes; foreign install **404**, never confirms id.
 43. [Kinds](docs/agents/plugins.md#kinds): COW registry; `KnownInOrg` create; client-safe `StateFunc`.
 44. [Core untouched](docs/agents/plugins.md#core-untouched): `plugins/` PR must not touch core/`web/src`.
 45. [Request-ID](docs/agents/http.md#request-id): honor `X-Request-Id` only from trusted TCP peer.

@@ -843,7 +843,7 @@ func TestStaleUpgradeCannotRestoreGrantsOrApproveAReplacement(t *testing.T) {
 	if err := s.Upgrade(ctx, in.ID, "2.0.0", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.upgradeTo(ctx, before, "1.1.0", before.Grants, nil, nil); !errors.Is(err, ErrStaleUpgrade) {
+	if err := s.upgradeTo(ctx, asHost, before, "1.1.0", before.Grants, nil, nil); !errors.Is(err, ErrStaleUpgrade) {
 		t.Fatalf("stale upgrade = %v", err)
 	}
 	stage := func(version string) {
@@ -857,7 +857,7 @@ func TestStaleUpgradeCannotRestoreGrantsOrApproveAReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	stage("4.0.0")
-	if err := s.approveUpgrade(ctx, reviewed); !errors.Is(err, ErrStaleUpgrade) {
+	if err := s.approveUpgrade(ctx, asHost, reviewed); !errors.Is(err, ErrStaleUpgrade) {
 		t.Fatalf("stale approval = %v", err)
 	}
 	state, err := s.State(ctx, in.ID)

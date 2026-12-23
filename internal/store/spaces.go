@@ -239,9 +239,9 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 //     deletes the spaces row first and reaches members and org_members by
 //     cascade: the same order.
 //   - custody.RevokeOrgMember locks the person's spaces (no key update), then
-//     deletes their invite handles, then calls lockAdmin, deletes the org's
+//     deletes their invite handles, then calls LockAdmin, deletes the org's
 //     invite, then locks the other org_members rows, then members.
-//   - Every custody admin write calls lockAdmin, which locks the org (no key
+//   - Every custody admin write calls LockAdmin, which locks the org (no key
 //     update) and then the actor's org_members row (no key update). It comes
 //     after the write's spaces and handles and before any other org_members or
 //     members row. A purge deletes the org's spaces, then calls it.
@@ -251,7 +251,7 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 //     purge reaches orgs only after the spaces it must first lock.
 //   - Orgs.RedeemInvite touches no space: it locks the org (no key update), then
 //     its org invite, then org_members. custody CreateInvite and RevokeInvite
-//     call lockAdmin, then write the invite. A purge locks the org after its
+//     call LockAdmin, then write the invite. A purge locks the org after its
 //     spaces and cascades to the invite and org_members.
 //   - Spaces.Join locks the space, then org_members, then members.
 //   - CreateInviteHandle takes share on the space, then inserts a handle.
@@ -264,7 +264,7 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 // one, including the ones that would enroll.
 //   - mutateMembership (SetRole, RemoveMember) lock only members rows.
 //   - custody UpdateSpace, AddOwner and ClaimSpace lock the space first (for
-//     update), then call lockAdmin, then touch members: the same order.
+//     update), then call LockAdmin, then touch members: the same order.
 func (s *Spaces) SetPasscodeAsOwner(ctx context.Context, spaceID, actorID, passcode string, audit func(tx pgx.Tx, wasProtected bool) error) error {
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var orgID, prev string

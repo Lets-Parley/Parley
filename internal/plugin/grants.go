@@ -145,14 +145,19 @@ func (s *Store) SetEnabled(ctx context.Context, installID string, enabled bool) 
 
 // setEnabled is the operator's path, and carries the org a second time so that
 // breaking Admin.own alone does not open it.
-func (s *Store) setEnabled(ctx context.Context, orgID, installID string, enabled bool) error {
-	tag, err := s.Pool.Exec(ctx,
-		`update plugin_installs set enabled = $3 where id = $1 and org_id = $2`, installID, orgID, enabled)
-	if err != nil {
-		return fmt.Errorf("setting install %s enabled=%t: %w", installID, enabled, err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNoSuchInstall
+func (s *Store) setEnabled(ctx context.Context, actor TxHook, orgID, installID string, enabled bool) error {
+	if err := writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			`update plugin_installs set enabled = $3 where id = $1 and org_id = $2`, installID, orgID, enabled)
+		if err != nil {
+			return fmt.Errorf("setting install %s enabled=%t: %w", installID, enabled, err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNoSuchInstall
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	s.changed(ctx)
 	return nil
@@ -192,7 +197,7 @@ func (s *Store) UpgradeTo(ctx context.Context, installID, version string, want [
 	if err != nil {
 		return err
 	}
-	return s.upgradeTo(ctx, current, version, want, kinds, pin)
+	return s.upgradeTo(ctx, asHost, current, version, want, kinds, pin)
 }
 
 var ErrStaleUpgrade = fmt.Errorf("this plugin changed, reload and review it again")
@@ -210,7 +215,7 @@ func (current State) lockUpgrade(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
-func (s *Store) upgradeTo(ctx context.Context, current State, version string, want []Grant, kinds []KindDef, pin *BundleRef) error {
+func (s *Store) upgradeTo(ctx context.Context, actor TxHook, current State, version string, want []Grant, kinds []KindDef, pin *BundleRef) error {
 	installID := current.Install.ID
 	if err := checkGrants(s.Cipher, current.Install.Name, want); err != nil {
 		return err
@@ -237,7 +242,7 @@ func (s *Store) upgradeTo(ctx context.Context, current State, version string, wa
 	// The sentinel is returned after the transaction, not from inside it: a
 	// pending upgrade has to be recorded, and an error out of BeginFunc rolls
 	// the record back.
-	if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	if err := writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
 		// The install row first, as ApproveUpgrade takes it, so the two can
 		// never wait on each other's locks in opposite orders.
 		if err := current.lockUpgrade(ctx, tx); err != nil {
@@ -351,12 +356,12 @@ func (s *Store) ApproveUpgrade(ctx context.Context, installID string) error {
 	if err != nil {
 		return err
 	}
-	return s.approveUpgrade(ctx, current)
+	return s.approveUpgrade(ctx, asHost, current)
 }
 
-func (s *Store) approveUpgrade(ctx context.Context, current State) error {
+func (s *Store) approveUpgrade(ctx context.Context, actor TxHook, current State) error {
 	installID := current.Install.ID
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
 		if err := current.lockUpgrade(ctx, tx); err != nil {
 			return err
 		}
