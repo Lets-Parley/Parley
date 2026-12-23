@@ -129,9 +129,9 @@ func (o actorOrg) writes() []adminWrite {
 	}
 }
 
-// TestAdminWritesReadTheActorsRoleInTheirTransaction changes the acting
-// admin's membership while each write waits on a held lock. The write must
-// then give the answer the org gates give that person, and change nothing.
+// TestAdminWritesReadTheActorsRoleInTheirTransaction checks that
+// each custody write reads the actor's membership in its own transaction, and
+// that a refusal matches the org gates' answer and changes nothing.
 func TestAdminWritesReadTheActorsRoleInTheirTransaction(t *testing.T) {
 	ctx := context.Background()
 	for _, change := range []struct {
@@ -267,7 +267,7 @@ func TestAdminsRevokingEachOtherLeaveOneAdmin(t *testing.T) {
 }
 
 // TestARevokeCompletesUnderSteadyAdminWrites: a revoke takes its turn among
-// the target's own overlapping writes, and none of those writes deadlock.
+// other admin writes, and none of those writes deadlock.
 func TestARevokeCompletesUnderSteadyAdminWrites(t *testing.T) {
 	o := newActorOrg(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

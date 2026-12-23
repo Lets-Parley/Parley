@@ -138,7 +138,7 @@ Five things enforce it.
 
 (d) Ownership is granted, never transferred — an existing member only, never the admin themself, and never demoting an incumbent.
 
-(e) Every admin write reads the acting admin's role in the same transaction as the write, through `lockAdmin` (`internal/api/custody/store.go`). It locks the org, then the actor's `org_members` row, both for no key update and never for share: new sharers overtake a waiting exclusive lock. A new write takes its spaces and invite handles first, calls `lockAdmin`, then touches other `org_members` or `members` rows. A refusal goes through `writeFailed`, which answers what `requireOrgMember` and `requireOrgAdmin` answer. A new write joins the table in `TestAdminWritesReadTheActorsRoleInTheirTransaction`.
+(e) Every custody write, the org purge included, reads the acting admin's role in the same transaction as the write, through `lockAdmin` (`internal/api/custody/store.go`). It locks the org, then the actor's `org_members` row, both for no key update and never for share: new sharers overtake a waiting exclusive lock. A new write takes its spaces and invite handles first, calls `lockAdmin`, then touches other `org_members` or `members` rows. A refusal goes through `writeFailed`, which answers what `requireOrgMember` and `requireOrgAdmin` answer. A new write joins the table in `TestAdminWritesReadTheActorsRoleInTheirTransaction`.
 
 <a id="revoke"></a>
 
