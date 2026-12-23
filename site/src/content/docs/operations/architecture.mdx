@@ -47,7 +47,7 @@ to be at different versions.
 </svg>
 </div>
 
-All durable state is in Postgres — including presence and the room-code attempt
+All durable state is in Postgres — including presence and the join-code attempt
 throttle. The only thing held in the process is the WebSocket hub: the set of
 sockets *this* instance is holding. Fanout between instances goes through
 Postgres `LISTEN`/`NOTIFY`, so nothing depends on one process seeing every

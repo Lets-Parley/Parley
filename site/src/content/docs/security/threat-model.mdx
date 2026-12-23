@@ -17,7 +17,7 @@ what it protects, from whom, and what it deliberately does not.
 |---|---|
 | Unrevealed votes | The entire point of planning poker. Leaking one before the reveal invalidates the round |
 | Session content | Story titles, notes, and standup entries — whatever a team types about its work |
-| Room codes | The credential that gates a space |
+| Join codes | The credential that gates a space |
 | Session tokens | Bearer credentials in a cookie; possession is identity |
 | Member identity | A display name, and for federated instances an issuer and subject |
 
@@ -87,17 +87,17 @@ beginning `=`, `+`, `-`, `@`, tab or carriage return is quote-prefixed.
 ## Who is out of scope
 
 **A member of the space.** Any member can read the space, vote, write their own
-standup entry, set their own standup readiness, and read and share the room
+standup entry, set their own standup readiness, and read and share the join
 code — none of which the owner role narrows. The owner role narrows managing
 membership and the door: promoting, demoting, and removing a member, and
-rotating, removing, or adding the room code, are owner-only. Story creation, editing, reordering, selection, and deletion are
+rotating, removing, or adding the join code, are owner-only. Story creation, editing, reordering, selection, and deletion are
 facilitator-only. **Membership is still the space trust boundary**, so treat
-handing out a room code as handing out participation.
+handing out a join code as handing out participation.
 
 **An operator, or anyone with database access.** Both can read everything,
-including every space's room code.
+including every space's join code.
 
-**Denial of service.** Parley rate-limits room-code guessing and open-mode
+**Denial of service.** Parley rate-limits join-code guessing and open-mode
 identity creation, and caps spaces per identity, sessions per space, and stories
 per session. One session token may also hold only `WS_MAX_PER_TOKEN` live
 WebSockets per replica — 8 by default — so a single authenticated client cannot
@@ -119,12 +119,12 @@ The 30-second check remains the fallback for a notification lost in transit.
 ## Risks accepted on purpose
 
 <Capability rows={[
-  { name: "Room codes stored readable", status: "out-of-scope", detail: "A code exists to be read off the page and passed on, like a Meet code. Hashing it means no member can ever look it up again. A database dump therefore discloses every code — stated plainly, and the reason a code is a door and not an identity." },
-  { name: "Only an owner can rotate, remove, or add a room code", status: "built", detail: "Members can read the current code and share it, so membership is still the trust boundary for who gets in. Changing the door is owner-only: a member gets 403, the role is re-checked under lock in the write transaction, and each change writes an org audit row. See <a href='/security/authorization/'>Authorization</a>." },
-  { name: "Anonymous participation by default", status: "out-of-scope", detail: "It is the product for a trusted network: a link and a name, no account. Public deployments need a room code or external SSO/auth proxy plus ingress abuse controls." },
+  { name: "Join codes stored readable", status: "out-of-scope", detail: "A code exists to be read off the page and passed on, like a Meet code. Hashing it means no member can ever look it up again. A database dump therefore discloses every code — stated plainly, and the reason a code is a door and not an identity." },
+  { name: "Only an owner can rotate, remove, or add a join code", status: "built", detail: "Members can read the current code and share it, so membership is still the trust boundary for who gets in. Changing the door is owner-only: a member gets 403, the role is re-checked under lock in the write transaction, and each change writes an org audit row. See <a href='/security/authorization/'>Authorization</a>." },
+  { name: "Anonymous participation by default", status: "out-of-scope", detail: "It is the product for a trusted network: a link and a name, no account. Public deployments need a join code or external SSO/auth proxy plus ingress abuse controls." },
   { name: "The sign-in flow cookie is unsigned", status: "out-of-scope", detail: "It is base64 JSON, not a signature. It only ever carries values that are re-validated on use — the redirect target is re-sanitized after the round trip, and state and nonce are compared in constant time against the identity provider's response." },
-  { name: "No general ingress rate limiter", status: "not-built", detail: "Room-code guesses, open-mode identity creation, resource counts, and WebSockets per session token (WS_MAX_PER_TOKEN, 8 per replica) are bounded. Rate-limit requests and connections at your reverse proxy or ingress too. Budget for the client's own polling first: an open space page re-reads the space every 30 seconds — roughly 2 requests per minute per tab — so a limit tighter than that breaks the page rather than an attacker." },
-  { name: "Org audit log", status: "built", detail: "<code>org_audit_log</code> records custody and plugin-admin actions in Postgres (<code>space.rename</code>, <code>space.visibility</code>, <code>space.archive</code>, <code>space.unarchive</code>, <code>space.claim</code>, <code>space.delete</code>, <code>space.add_owner</code>, <code>member.role</code>, <code>member.revoke</code>, <code>member.restore</code> and <code>org.purge</code>, and <code>org.create</code> in the default org's log), and an org admin reads their own org's records on the admin hub's Audit log tab (<code>GET /api/orgs/{org}/admin/audit</code>); see <a href='/security/organizations/'>Organizations</a>. The same writes, plus sign-in, membership, room code and guest-link events, each emit one stdout JSON <code>security event</code> line; see <a href='/operations/observability/'>Observability</a>. Ordinary row timestamps and <code>LOG_LEVEL=debug</code> client-address lines are not that trail: debug names no user, is not retained, and is not queryable." },
+  { name: "No general ingress rate limiter", status: "not-built", detail: "Join-code guesses, open-mode identity creation, resource counts, and WebSockets per session token (WS_MAX_PER_TOKEN, 8 per replica) are bounded. Rate-limit requests and connections at your reverse proxy or ingress too. Budget for the client's own polling first: an open space page re-reads the space every 30 seconds — roughly 2 requests per minute per tab — so a limit tighter than that breaks the page rather than an attacker." },
+  { name: "Org audit log", status: "built", detail: "<code>org_audit_log</code> records custody and plugin-admin actions in Postgres (<code>space.rename</code>, <code>space.visibility</code>, <code>space.archive</code>, <code>space.unarchive</code>, <code>space.claim</code>, <code>space.delete</code>, <code>space.add_owner</code>, <code>member.role</code>, <code>member.revoke</code>, <code>member.restore</code> and <code>org.purge</code>, and <code>org.create</code> in the default org's log), and an org admin reads their own org's records on the admin hub's Audit log tab (<code>GET /api/orgs/{org}/admin/audit</code>); see <a href='/security/organizations/'>Organizations</a>. The same writes, plus sign-in, membership, join code and guest-link events, each emit one stdout JSON <code>security event</code> line; see <a href='/operations/observability/'>Observability</a>. Ordinary row timestamps and <code>LOG_LEVEL=debug</code> client-address lines are not that trail: debug names no user, is not retained, and is not queryable." },
 ]} />
 
 ## Reporting a vulnerability

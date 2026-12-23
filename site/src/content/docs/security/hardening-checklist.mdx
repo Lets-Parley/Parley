@@ -39,7 +39,7 @@ is true, `TRUSTED_PROXY_CIDRS` is required and must contain only the immediate
 and intermediate proxy hops Parley should trust. It must not contain a
 client-reachable network. `0.0.0.0/0` and `::/0` are refused at startup.
 
-Wrong in one direction the room-code throttle never fires; wrong in the other the
+Wrong in one direction the join-code throttle never fires; wrong in the other the
 whole internet shares one throttle bucket and eight bad guesses lock everyone
 out. [Deployment](/operations/deployment/) has the detail.
 
@@ -54,7 +54,7 @@ ingress controller's **pod** IP, and pod IPs are reassigned on every reschedule
 (`10.42.0.0/16`, `10.244.0.0/16`, whatever your CNI hands out). Every workload in
 the cluster can reach that network. Any pod can talk to Parley's Service
 directly, present its own `X-Forwarded-For`, and choose its client address,
-taking over another client's bucket in the room code throttle or the open-mode
+taking over another client's bucket in the join code throttle or the open-mode
 identity-creation quota.
 
 "Never trust a client-reachable network" is true and useless here, because on
@@ -128,14 +128,16 @@ fallback for `object-src`, `script-src`, `connect-src` and `font-src`, so those
 are covered; `X-Frame-Options: DENY` covers framing. The one genuine loosening is
 `style-src 'unsafe-inline'`, which the frontend needs today.
 
-## 4. Decide what a room code is worth to you
+<a id="4-decide-what-a-room-code-is-worth-to-you"></a>
 
-A room code gates a space; it is not identity, it is stored readable, and every
+## 4. Decide what a join code is worth to you
+
+A join code gates a space; it is not identity, it is stored readable, and every
 member can read and share it. Only an owner can rotate, remove, or add it. See the
 [threat model](/security/threat-model/).
 
 Open mode is trusted-network-only. If the instance is publicly reachable, use a
-space room code or an external SSO/authentication proxy and add ingress abuse
+space join code or an external SSO/authentication proxy and add ingress abuse
 controls. Depending on your data, also consider:
 
 - Keep the instance on an internal network only.
@@ -143,7 +145,7 @@ controls. Depending on your data, also consider:
   attributable.
 - Put an SSO proxy — oauth2-proxy, Authelia, Cloudflare Access — in front of the
   whole instance, which is the only way today to require identity *before* the
-  room code.
+  join code.
 
 ## 5. Lock down the database
 
@@ -156,7 +158,7 @@ DATABASE parley TO parley;`), not ownership or superuser.
 Encrypt the connection. Parley refuses to start on a `DATABASE_URL` whose
 `sslmode` is absent, `disable`, `allow` or `prefer` unless
 `DATABASE_ALLOW_PLAINTEXT=true`, because the driver's default silently falls
-back to plaintext and every room code and story note then crosses the network in
+back to plaintext and every join code and story note then crosses the network in
 the clear. For CUI, use `?sslmode=verify-full&sslrootcert=/path/to/ca.pem` on
 `DATABASE_URL`: `verify-full` is the only mode that both encrypts and checks
 the server's certificate against the CA in `sslrootcert` (`require` encrypts
@@ -190,7 +192,7 @@ backup.
 
 If you bake secrets into a [`PARLEY_CONFIG_FILE`](/reference/configuration/)
 rather than passing them as environment variables, `chmod 600` it — it is a
-plaintext `DATABASE_URL` and room-code-adjacent secrets sitting on disk.
+plaintext `DATABASE_URL` and join-code-adjacent secrets sitting on disk.
 
 ## 6. Run the container as it ships
 
@@ -203,7 +205,7 @@ If you write your own manifest, carry all five across.
 
 ## 7. Rate limit at the edge
 
-Parley throttles room-code guesses and open-mode identity creation. It also caps
+Parley throttles join-code guesses and open-mode identity creation. It also caps
 spaces per identity, sessions per space, and stories per session. These controls
 bound persistent growth but do not rate-limit general API calls or WebSocket
 connections. Add request, connection, and bandwidth limits at the ingress if
@@ -230,7 +232,7 @@ successful hardened release. Releases v0.1.0 through v0.2.1 were not backfilled.
   [Instance operator](/security/authorization/#instance-operator). Space ownership is per space
   (a space can have several owners) and stops at that boundary: only an owner
   may promote, demote, or remove a member, and only an owner may rotate, remove, or
-  add the room code (members can read and share it), and story mutations and session controls are
+  add the join code (members can read and share it), and story mutations and session controls are
   facilitator-only. An org admin has **custody** of every space in their org —
   list, rename, archive, delete, narrow visibility, grant ownership, claim an
   abandoned room — without reading votes, standups or rosters. That is
@@ -242,7 +244,7 @@ successful hardened release. Releases v0.1.0 through v0.2.1 were not backfilled.
   every custody action — `space.rename`, `space.visibility`, `space.archive`, `space.unarchive`, `space.claim`, `space.delete`, `space.add_owner`, `member.role`, `member.revoke`, `member.restore`, `org.purge` — the default org's log also records `org.create` — and plugin-admin
   actions, and an org admin reads their own org's records on the admin hub's
   Audit log tab. Records orphaned by a purge are readable only in Postgres. The same writes, plus sign-in,
-  membership, room code and guest-link events, each emit one stdout JSON
+  membership, join code and guest-link events, each emit one stdout JSON
   `security event` line; see
   [Observability](/operations/observability/). `LOG_LEVEL=debug` is unrelated:
   one diagnostic line per request with the socket peer, the `X-Forwarded-For`

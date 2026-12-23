@@ -70,7 +70,7 @@ request from the client-address middleware:
   rewrite.
 - `peer_trusted` — whether that peer fell inside `TRUSTED_PROXY_CIDRS`. `false`
   means the `X-Forwarded-For` header was ignored entirely, which is the usual
-  cause of "everyone shares one address" in the room-code throttle.
+  cause of "everyone shares one address" in the join-code throttle.
 - `forwarded_for` — the parsed chain, empty when the header was absent,
   duplicated, empty or malformed.
 - `resolved` — the address the rest of Parley will use.
@@ -87,7 +87,7 @@ in that one line. Read it first, before reading anything else.
 Beyond boot and database errors, the application logs deliberately little: a
 handful of lines around the sign-in flow, session errors, and one **security
 event** line per action listed below. Parley never logs request paths, user
-names, cookies, tokens, room codes, or session content at any level.
+names, cookies, tokens, join codes, or session content at any level.
 
 ## Security events
 
@@ -110,7 +110,7 @@ reads on the admin hub's Audit log tab, and those same writes also emit this lin
 | `actor_subject` | The identity-provider subject in `oidc` mode; `open` for an anonymous account; `guest` for a redeemed signed link. Never an email. |
 | `org` | Org slug when the route is org-scoped. |
 | `space` | Space slug when the action names one. |
-| `target` | The thing acted on (a slug, a user id, a link id, a plugin action). Never a token, room code, cookie or body. |
+| `target` | The thing acted on (a slug, a user id, a link id, a plugin action). Never a token, join code, cookie or body. |
 | `outcome` | `ok` when the action completed. |
 | `client_addr` | The same address the rest of Parley uses for the client — after `TRUST_PROXY_HEADERS` rewrite, never the raw socket when a trusted proxy is in front. |
 | `request_id` | The `X-Request-Id` this request carried or was assigned. |
@@ -121,8 +121,8 @@ reads on the admin hub's Audit log tab, and those same writes also emit this lin
 | `auth.signout` | `DELETE /api/me` |
 | `space.create` | A space is created |
 | `space.delete` | An owner deletes a space |
-| `space.passcode.rotate` | An owner issues a new room code for a protected space |
-| `space.passcode.protect` | An owner adds a room code to an open space |
+| `space.passcode.rotate` | An owner issues a new join code for a protected space |
+| `space.passcode.protect` | An owner adds a join code to an open space |
 | `space.passcode.remove` | An owner opens the space |
 | `space.member.add` | Someone joins a space |
 | `space.member.remove` | An owner removes a member |
@@ -145,11 +145,11 @@ response always echoes the id that was used.
 <Capability rows={[
   { name: "Structured JSON logs", status: "built", detail: "stdout, one level, no rotation needed by the process itself — the single-server compose file caps the on-disk driver instead, see <a href='/operations/deployment/#log-rotation'>Deployment</a>." },
   { name: "Liveness and readiness endpoints", status: "built", detail: "<code>/healthz</code> and <code>/readyz</code> — see <a href='/operations/architecture/'>Architecture</a>." },
-  { name: "Metrics endpoint", status: "built", detail: "<code>/metrics</code> is off by default. <code>METRICS_ENABLED=true</code> mounts an unauthenticated Prometheus exposition on the same port as the app — Go runtime, pgxpool stats, WebSocket count, listener reconnects, and the room code and identity throttles. Keep it off a public ingress; scrape from the cluster network. The metrics themselves are listed below." },
+  { name: "Metrics endpoint", status: "built", detail: "<code>/metrics</code> is off by default. <code>METRICS_ENABLED=true</code> mounts an unauthenticated Prometheus exposition on the same port as the app — Go runtime, pgxpool stats, WebSocket count, listener reconnects, and the join code and identity throttles. Keep it off a public ingress; scrape from the cluster network. The metrics themselves are listed below." },
   { name: "Distributed tracing", status: "not-built", detail: "Single process, single database — a trace would have two spans. Proxy access logs give you the same latency picture." },
   { name: "Request IDs", status: "built", detail: "Every response echoes <code>X-Request-Id</code>. An inbound id is honored only from a peer in <code>TRUSTED_PROXY_CIDRS</code>, capped at 128 printable ASCII characters. Correlate proxy access logs with security-event lines on that field." },
   { name: "HTTP access log", status: "not-built", detail: "<code>middleware.Logger</code> is not mounted. Use the proxy's access log — it is the same data, and you already ship it. <code>LOG_LEVEL=debug</code> logs only how the client address was resolved: no method, path or status." },
-  { name: "Audit log", status: "built", detail: "One stdout JSON <code>security event</code> line per sign-in, sign-out, space create and delete, room code rotate and remove, member add, remove and role change, guest-link mint and revoke, calendar-feed mint, revoke and fetch, and every <code>org_audit_log</code> write. Schema: <code>event</code>, <code>actor_user_id</code>, <code>actor_subject</code>, <code>org</code>, <code>space</code>, <code>target</code>, <code>outcome</code>, <code>client_addr</code>, <code>request_id</code>. Cookies, tokens, room codes and request bodies are never logged. A calendar fetch's path is rewritten to <code>/ics/[redacted]</code> before the line is written. An org admin reads the Postgres table on the admin hub's Audit log tab." },
+  { name: "Audit log", status: "built", detail: "One stdout JSON <code>security event</code> line per sign-in, sign-out, space create and delete, join code rotate and remove, member add, remove and role change, guest-link mint and revoke, calendar-feed mint, revoke and fetch, and every <code>org_audit_log</code> write. Schema: <code>event</code>, <code>actor_user_id</code>, <code>actor_subject</code>, <code>org</code>, <code>space</code>, <code>target</code>, <code>outcome</code>, <code>client_addr</code>, <code>request_id</code>. Cookies, tokens, join codes and request bodies are never logged. A calendar fetch's path is rewritten to <code>/ics/[redacted]</code> before the line is written. An org admin reads the Postgres table on the admin hub's Audit log tab." },
   { name: "Error reporting integration", status: "out-of-scope", detail: "Panics are recovered and logged; scrape them from stdout." },
 ]} />
 
@@ -280,7 +280,7 @@ They describe this replica's pool only.
 | `parley_room_delivery_notifications_received_total` | counter | Room-change notifications received from other replicas. |
 | `parley_room_delivery_failures_total` | counter | Failed room delivery attempts on this replica, labeled `path="local"` or `path="notify"`. |
 | `parley_room_delivery_repairs_total` | counter | Pending room deliveries cleared after a successful send, with the same path labels. |
-| `parley_passcode_throttled_total` | counter | Times a room-code, invite-handle, org-invite or link-token guess was refused because the caller's budget was spent. |
+| `parley_passcode_throttled_total` | counter | Times a join-code, invite-handle, org-invite or link-token guess was refused because the caller's budget was spent. |
 | `parley_join_code_lookup_throttled_total` | counter | Times a join-code lookup was refused because the caller's hourly budget was spent. |
 | `parley_identity_throttled_total` | counter | Times open-mode identity creation or link redemption was refused by the hourly identity quota. |
 
@@ -307,6 +307,6 @@ the fan-out listener.
 
 What `/metrics` adds is the capacity picture that used to require querying the
 database: WebSocket count on this replica, pool saturation, and whether the
-room-code or identity throttles are firing. If you are running Parley for a
+join-code or identity throttles are firing. If you are running Parley for a
 team, you can leave it off. If you are running it for an organization, turn it
 on and scrape it from inside the cluster.

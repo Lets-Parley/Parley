@@ -549,7 +549,7 @@ func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, `{"error":"could not update the room code"}`, http.StatusInternalServerError)
+		http.Error(w, `{"error":"could not update the join code"}`, http.StatusInternalServerError)
 		return
 	}
 	logSecEvent(r, secEvent{Event: action, Target: strings.TrimPrefix(action, "space.passcode."), Space: sp.Slug})

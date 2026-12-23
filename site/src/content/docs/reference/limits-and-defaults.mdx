@@ -34,7 +34,7 @@ integers and are validated at boot.
 
 <SpecTable rows={[
   { name: "API request body", value: "64 KiB", note: "Global cap on every /api request" },
-  { name: "Optional-body endpoints", value: "4 KiB", note: "Room-code join and room code rotate" },
+  { name: "Optional-body endpoints", value: "4 KiB", note: "Join-code join and join code rotate" },
   { name: "WebSocket frame read", value: "4096 bytes", note: "" },
 ]} />
 
@@ -88,7 +88,7 @@ integers and are validated at boot.
 ## Rules of play
 
 <SpecTable rows={[
-  { name: "Room-code attempts", value: "8 per 60s", note: "Per client address (an IPv6 client is its /64), per space; a fixed window from the first guess" },
+  { name: "Join-code attempts", value: "8 per 60s", note: "Per client address (an IPv6 client is its /64), per space; a fixed window from the first guess" },
   { name: "Seat emotes", value: "3, then 1 per 1.5s", note: "Per person, per room. A throw also spends a pair bucket (2, then 1 per 5s per thrower and target) and a target bucket (3, then 1 per 3s per target); the room allows 30, then 1 per 0.1s. Counted per replica (not shared); not configurable" },
   { name: "Open identity creation", value: "10/address/hour", note: "IDENTITY_IP_HOURLY_LIMIT" },
   { name: "Open identity creation, instance", value: "500/hour", note: "IDENTITY_GLOBAL_HOURLY_LIMIT" },

@@ -141,7 +141,7 @@ on every interface. Kubernetes pods should leave it unset;
 This setting is wrong in both directions and both failures are real.
 
 - **A client-reachable network is trusted** — a caller can supply a forged
-  `X-Forwarded-For`, defeating address-based identity and room-code controls.
+  `X-Forwarded-For`, defeating address-based identity and join-code controls.
 - **Behind a proxy, set to `false`** — every request appears to come from the
   proxy, so the whole internet shares one throttle bucket. Eight wrong guesses
   by anyone locks everyone out of that space.
@@ -158,7 +158,7 @@ to set the public URL and identify the proxy addresses Compose sees.
 ## Public exposure
 
 `AUTH_MODE=open` is for a trusted network. A public deployment needs a space
-room code or an external SSO/authentication proxy, plus ingress controls for
+join code or an external SSO/authentication proxy, plus ingress controls for
 request rate, concurrent connections, and bandwidth. Built-in quotas and
 identity-creation throttles limit persistent growth but do not make anonymous
 public access an authentication boundary.
@@ -170,8 +170,8 @@ public access an authentication boundary.
   { name: "BASE_URL matching reality", status: "built", detail: "It drives the WebSocket origin check, the cookie Secure flag and the OIDC redirect. Getting it wrong is the most common deployment failure." },
   { name: "Database backups", status: "not-built", detail: "Nothing in Parley backs itself up. Set up <a href='/operations/backups-and-recovery/'>pg_dump</a> before you have data worth keeping." },
   { name: "Resource limits", status: "not-built", detail: "The k8s manifest sets requests but no limits, on purpose. Add them once you have measured your own usage." },
-  { name: "Horizontal scaling", status: "built", detail: "Fanout, presence and the room-code throttle all go through Postgres, and simultaneous boots serialize their migrations, so replicas can be added. Size <code>max_connections</code> for <code>replicas &times; 11</code> — 12 per pod briefly at boot, while it holds the migration lock on its own connection. See <a href='/operations/scaling-and-limits/'>Scaling and limits</a>." },
-  { name: "Public access control", status: "not-built", detail: "Open mode is trusted-network-only. Public instances need a room code or external SSO/auth proxy plus ingress abuse controls." },
+  { name: "Horizontal scaling", status: "built", detail: "Fanout, presence and the join-code throttle all go through Postgres, and simultaneous boots serialize their migrations, so replicas can be added. Size <code>max_connections</code> for <code>replicas &times; 11</code> — 12 per pod briefly at boot, while it holds the migration lock on its own connection. See <a href='/operations/scaling-and-limits/'>Scaling and limits</a>." },
+  { name: "Public access control", status: "not-built", detail: "Open mode is trusted-network-only. Public instances need a join code or external SSO/auth proxy plus ingress abuse controls." },
 ]} />
 
 Then walk the [hardening checklist](/security/hardening-checklist/).

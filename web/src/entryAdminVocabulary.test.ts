@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 // DESIGN.md "Words on screen": one word per thing. These are the words the
@@ -45,7 +45,7 @@ describe("the entry and admin views' words", () => {
     expect(hits(uncommented(readFileSync(path.resolve(__dirname, file), "utf-8")), RETIRED)).toEqual([]);
   });
 
-  // Docs prose may say "session" or "room code" (the API and operator words);
+  // Docs prose may say "session" (the API and operator word);
   // a bolded label quotes the screen and has to match it.
   // A label may wrap across lines inside its bold.
   const QUOTED = /^Copy room code$|^Re-pin|^Not in catalog|^Start a poker round$|^Protected$|^Go to (?!your spaces)|^Open$/i;
@@ -54,6 +54,25 @@ describe("the entry and admin views' words", () => {
     const source = readFileSync(path.resolve(__dirname, "../../site/src/content/docs", page), "utf-8");
     expect(quotedIn(source).filter((label) => QUOTED.test(label))).toEqual([]);
   });
+  // "join code" everywhere (#1401). Anchors and file names (preceded by # - /)
+  // keep the old words so inbound links hold, as do the notes on the throttle
+  // bypass fixed in an old release.
+  const ROOM_CODE = /(?<![\w/#-])room[\s-]+codes?\b(?!\s+throttle\s+(?:bypass|that could be bypassed))/i;
+  const docs = path.resolve(__dirname, "../../site/src/content/docs");
+  // Release history stays as written. The two security pages wait for #1605.
+  const SKIPPED = ["project/releases.mdx", "security/authentication.mdx", "security/overview.mdx"];
+  const pages = readdirSync(docs, { recursive: true, encoding: "utf-8" }).filter((f) => f.endsWith(".mdx") && !SKIPPED.includes(f));
+  it.each(pages)("docs %s says join code", (page) => {
+    expect(readFileSync(path.join(docs, page), "utf-8").match(ROOM_CODE)?.[0]).toBeUndefined();
+  });
+  const api = path.resolve(__dirname, "../../internal/api");
+  it("server error strings say join code", () => {
+    const sources = readdirSync(api, { recursive: true, encoding: "utf-8" }).filter((f) => f.endsWith(".go") && !f.endsWith("_test.go"));
+    const errors = sources.flatMap((f) => readFileSync(path.join(api, f), "utf-8").match(/"error":"[^"]*/g) ?? []);
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.filter((e) => ROOM_CODE.test(e))).toEqual([]);
+  });
+
   it("reads a quoted label that wraps across lines", () => {
     expect(quotedIn("shows **Not in catalog —\n   still runs from PLUGIN_DIR**.").filter((label) => QUOTED.test(label))).toHaveLength(1);
   });
