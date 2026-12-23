@@ -85,8 +85,8 @@ JSON content-type check, not a CSRF token.
 | Plugin secrets and standup webhook secrets at rest | AES-256-GCM. Written unbound (no additional data, null key id) until `parley secrets reseal` succeeds and records the `secret_binding` marker; from then on written and read only bound, with additional data naming the row (install and name, or webhook space) and the key id | `internal/plugin/secrets.go` (`newSealKey`, `Seal`, `openAs`, `ResealSecrets`) | `PLUGIN_SECRET_KEY`, a base64 32-byte key, refused if any other length; `PLUGIN_SECRET_KEY_PREVIOUS` decrypts only, for rotation. Key id is HMAC-SHA256 of a fixed label under the key, truncated to 8 bytes. Nonce from `crypto/rand`. |
 | OIDC state, nonce, PKCE verifier | `crypto/rand` (24 bytes) | `internal/api/auth.go:39-44` | Held in the unsigned `parley_signin` cookie for one attempt |
 | OIDC state compare | `crypto/subtle` constant-time | `internal/api/auth.go:147` | The state value from that cookie |
-| OIDC nonce compare | `crypto/subtle` constant-time | `internal/auth/oidc.go:169` | The nonce from that cookie |
-| OIDC PKCE | SHA-256 (`S256`) | `internal/auth/oidc.go:141-143` | The verifier, hashed by `golang.org/x/oauth2` |
+| OIDC nonce compare | `crypto/subtle` constant-time | `internal/auth/oidc.go:170` | The nonce from that cookie |
+| OIDC PKCE | SHA-256 (`S256`) | `internal/auth/oidc.go:142-144` | The verifier, hashed by `golang.org/x/oauth2` |
 | OIDC ID-token verify | The IdP's algorithm, via go-oidc / go-jose | `internal/auth/oidc.go` | The IdP's JWKS. Tests and the documented providers use RS256. EdDSA is approved in the module. |
 | Replica instance id | `crypto/rand` (8 bytes) | `internal/api/fanout.go:80-86` | Not a key |
 | Postgres | TLS 1.2/1.3 via pgx → `crypto/tls` | `internal/db/db.go:12-23`, sslmode from `internal/db/tls.go` | The database server's certificate; `sslrootcert` when `verify-full` |

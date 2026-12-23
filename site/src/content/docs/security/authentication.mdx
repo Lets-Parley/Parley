@@ -111,6 +111,12 @@ local part of `email`, then the subject, and finally the literal "Someone" if a
 provider supplies none of them. Refreshed on every sign-in, so a rename upstream
 follows the person onto the roster. Trimmed to 64 characters.
 
+A claim that cannot be decoded, such as a `name` sent as a number, does not stop
+the sign-in. Parley uses the claims it could read and logs one warning,
+`could not decode every claim in the id_token`. Its `claim` field is `name`,
+`preferred_username`, `email` or `unknown`. The warning never includes the
+claim's value, the subject, the name or the email address.
+
 ## Signing out
 
 Ends the Parley session only. It does not sign anyone out of the identity
