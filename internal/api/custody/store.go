@@ -28,6 +28,10 @@ var (
 	// with no owner. The blocking slugs come back alongside it.
 	ErrWouldStrandSpace     = errors.New("this would leave a space with no owner")
 	ErrConfirmationRequired = errors.New("the org's slug is required to confirm")
+	// ErrNotAdmin and ErrNotInOrg are lockAdmin's two refusals: the actor is an
+	// ordinary member of the org, or is not in it.
+	ErrNotAdmin = errors.New("not an org admin")
+	ErrNotInOrg = errors.New("not in this org")
 )
 
 // Store is custody's own view of the database. It deliberately does not reuse
@@ -118,6 +122,53 @@ func (s *Store) SpaceBySlug(ctx context.Context, orgID, slug string) (SpaceRef, 
 	return sp, nil
 }
 
+// lockAdmin reads the acting admin's role in the same transaction as the write
+// it precedes, and holds it until commit. Every admin write here calls it.
+//
+// It locks the org row and then the actor's org_members row, so call it after
+// any spaces or invite handles and before any other org_members or members row
+// (see the lock-order comment on store.Spaces.SetPasscodeAsOwner). The org row
+// puts an org's admin writes in one queue, so two of them never take
+// org_members rows in opposite orders. Neither lock is a share: new sharers
+// overtake a waiting exclusive lock. No key update still lets foreign-key
+// checks on the org through.
+func lockAdmin(ctx context.Context, tx pgx.Tx, scope Scope) error {
+	if _, err := tx.Exec(ctx, "select 1 from orgs where id = $1 for no key update", scope.OrgID); err != nil {
+		return fmt.Errorf("locking the org: %w", err)
+	}
+	var role string
+	var revoked bool
+	err := tx.QueryRow(ctx,
+		"select role, revoked_at is not null from org_members where org_id = $1 and user_id = $2 for no key update",
+		scope.OrgID, scope.ActorID).Scan(&role, &revoked)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && revoked) {
+		return ErrNotInOrg
+	}
+	if err != nil {
+		return fmt.Errorf("locking the actor's membership: %w", err)
+	}
+	if role != orgRoleAdmin {
+		return ErrNotAdmin
+	}
+	return nil
+}
+
+// lockSpaceAsAdmin locks one of the org's spaces, then calls lockAdmin. The
+// actor is refused before a missing space is reported.
+func lockSpaceAsAdmin(ctx context.Context, tx pgx.Tx, scope Scope, sp SpaceRef) error {
+	tag, err := tx.Exec(ctx, "select 1 from spaces where id = $1 and org_id = $2 for update", sp.ID, scope.OrgID)
+	if err != nil {
+		return fmt.Errorf("locking a space: %w", err)
+	}
+	if err := lockAdmin(ctx, tx, scope); err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNoSpace
+	}
+	return nil
+}
+
 // SpaceChange is a partial update: a nil field is left alone.
 type SpaceChange struct {
 	Name       *string
@@ -130,15 +181,14 @@ type SpaceChange struct {
 // from another org cannot be written through this path.
 func (s *Store) UpdateSpace(ctx context.Context, scope Scope, sp SpaceRef, c SpaceChange) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockSpaceAsAdmin(ctx, tx, scope, sp); err != nil {
+			return err
+		}
 		var oldName, oldVisibility string
 		var oldArchivedAt *time.Time
-		if err := tx.QueryRow(ctx,
-			"select name, visibility, archived_at from spaces where id = $1 and org_id = $2 for update",
-			sp.ID, scope.OrgID).Scan(&oldName, &oldVisibility, &oldArchivedAt); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNoSpace
-			}
-			return fmt.Errorf("locking a space: %w", err)
+		if err := tx.QueryRow(ctx, "select name, visibility, archived_at from spaces where id = $1", sp.ID).
+			Scan(&oldName, &oldVisibility, &oldArchivedAt); err != nil {
+			return fmt.Errorf("reading a space: %w", err)
 		}
 		// Only a value that actually changes is written or recorded: a no-op
 		// would otherwise fill the log, and re-archiving would move archived_at.
@@ -195,6 +245,9 @@ func (s *Store) UpdateSpace(ctx context.Context, scope Scope, sp SpaceRef, c Spa
 // deletion can never land without one.
 func (s *Store) DeleteSpace(ctx context.Context, scope Scope, sp SpaceRef) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockSpaceAsAdmin(ctx, tx, scope, sp); err != nil {
+			return err
+		}
 		if err := audit(ctx, tx, scope, sp, "space.delete", ""); err != nil {
 			return err
 		}
@@ -211,6 +264,9 @@ func (s *Store) DeleteSpace(ctx context.Context, scope Scope, sp SpaceRef) error
 // and no other member's role is touched.
 func (s *Store) AddOwner(ctx context.Context, scope Scope, sp SpaceRef, userID string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockSpaceAsAdmin(ctx, tx, scope, sp); err != nil {
+			return err
+		}
 		var role string
 		err := tx.QueryRow(ctx,
 			"select role from members where space_id = $1 and user_id = $2 for update", sp.ID, userID).Scan(&role)
@@ -238,13 +294,8 @@ func (s *Store) AddOwner(ctx context.Context, scope Scope, sp SpaceRef, userID s
 // would guard nothing.
 func (s *Store) ClaimSpace(ctx context.Context, scope Scope, sp SpaceRef) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		var locked string
-		if err := tx.QueryRow(ctx,
-			"select id from spaces where id = $1 and org_id = $2 for update", sp.ID, scope.OrgID).Scan(&locked); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNoSpace
-			}
-			return fmt.Errorf("locking a space: %w", err)
+		if err := lockSpaceAsAdmin(ctx, tx, scope, sp); err != nil {
+			return err
 		}
 		var remaining int
 		if err := tx.QueryRow(ctx, "select count(*) from members where space_id = $1", sp.ID).Scan(&remaining); err != nil {
@@ -341,6 +392,9 @@ func (s *Store) AuditLog(ctx context.Context, orgID string, cursor *AuditCursor,
 func (s *Store) SetOrgRole(ctx context.Context, scope Scope, userID, role string) error {
 	orgID := scope.OrgID
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockAdmin(ctx, tx, scope); err != nil {
+			return err
+		}
 		current, admins, err := lockOrgMembership(ctx, tx, orgID, userID)
 		if err != nil {
 			return err
@@ -419,7 +473,7 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 			return fmt.Errorf("reading a revocation: %w", err)
 		}
 		if alreadyRevoked {
-			return nil
+			return lockAdmin(ctx, tx, scope)
 		}
 		// The person's spaces are locked first, in the order SetPasscodeAsOwner
 		// takes its locks (spaces, then org_members, then members), because
@@ -440,6 +494,9 @@ func (s *Store) RevokeOrgMember(ctx context.Context, scope Scope, userID string)
 			  and exists (select 1 from members m where m.space_id = sp.id and m.user_id = $2)`,
 			scope.OrgID, userID); err != nil {
 			return fmt.Errorf("dropping invite handles: %w", err)
+		}
+		if err := lockAdmin(ctx, tx, scope); err != nil {
+			return err
 		}
 		current, admins, err := lockOrgMembership(ctx, tx, scope.OrgID, userID)
 		// Somebody with no membership row is still revocable: the tombstone is
@@ -669,6 +726,9 @@ func promoteSuccessors(ctx context.Context, tx pgx.Tx, spaceIDs []string, userID
 // keeps the two states honestly apart.
 func (s *Store) RestoreOrgMember(ctx context.Context, scope Scope, userID string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockAdmin(ctx, tx, scope); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx,
 			"update org_members set revoked_at = null where org_id = $1 and user_id = $2 and revoked_at is not null",
 			scope.OrgID, userID)
@@ -714,6 +774,9 @@ func (s *Store) Purge(ctx context.Context, scope Scope, confirm string) (Counts,
 		return counts, err
 	}
 	if confirm != scope.OrgSlug {
+		if err := lockAdmin(ctx, tx, scope); err != nil {
+			return Counts{}, err
+		}
 		return counts, ErrConfirmationRequired
 	}
 	if s.hooks.afterCount != nil {
@@ -767,6 +830,11 @@ func purgeTx(ctx context.Context, tx pgx.Tx, scope Scope, beforeOrgDelete func(c
 		       (select count(*) from sessions where space_id in (select id from doomed))`,
 		scope.OrgID).Scan(&counts.Spaces, &counts.Sessions); err != nil {
 		return counts, fmt.Errorf("deleting the org's spaces: %w", err)
+	}
+	// After the spaces, which come first in the lock order. A refusal rolls
+	// their delete back.
+	if err := lockAdmin(ctx, tx, scope); err != nil {
+		return Counts{}, err
 	}
 	// Written after the spaces so it can say what there actually was, still
 	// inside the same transaction and still before the org row goes, and never
@@ -849,8 +917,11 @@ func (s *Store) AuditRetention(ctx context.Context, orgID string) (*int, error) 
 // the record of that shortening.
 func (s *Store) SetAuditRetention(ctx context.Context, scope Scope, days *int) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockAdmin(ctx, tx, scope); err != nil {
+			return err
+		}
 		var old *int
-		if err := tx.QueryRow(ctx, "select audit_retention_days from orgs where id = $1 for update", scope.OrgID).Scan(&old); err != nil {
+		if err := tx.QueryRow(ctx, "select audit_retention_days from orgs where id = $1", scope.OrgID).Scan(&old); err != nil {
 			return fmt.Errorf("reading audit retention: %w", err)
 		}
 		if _, err := tx.Exec(ctx, "update orgs set audit_retention_days = $2 where id = $1", scope.OrgID, days); err != nil {
@@ -874,6 +945,9 @@ func (s *Store) InviteSettings(ctx context.Context, orgID string) (InviteSetting
 // SetInvitesEnroll flips the switch and records it in the same transaction.
 func (s *Store) SetInvitesEnroll(ctx context.Context, scope Scope, on bool) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockAdmin(ctx, tx, scope); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "update orgs set invites_enroll = $2 where id = $1", scope.OrgID, on); err != nil {
 			return fmt.Errorf("setting invites_enroll: %w", err)
 		}

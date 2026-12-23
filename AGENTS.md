@@ -115,7 +115,7 @@ One-line refusals; mechanisms are in the linked anchors.
 23. [Paths](docs/agents/http.md#paths): space URLs from `web/src/lib/paths.ts`.
 24. [Legacy slug](docs/agents/http.md#legacy-slug): `/s/{slug}` only caller's orgs; 302.
 25. [Visibility](docs/agents/http.md#visibility): listing ≠ entry; don't cross-write passcode/visibility.
-26. [Custody](docs/agents/http.md#custody): management without access; four clauses.
+26. [Custody](docs/agents/http.md#custody): management without access; every write reads the actor's role in its own transaction.
 27. [Revoke](docs/agents/http.md#revoke): last-owner promote or write nothing; tombstone upsert.
 28. [Audit FK](docs/agents/http.md#audit-fk): `org_audit_log` FKs `ON DELETE SET NULL`.
 29. [Purge](docs/agents/http.md#purge): one transaction; confirm=slug; refuse default org.

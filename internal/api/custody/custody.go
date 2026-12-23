@@ -196,6 +196,23 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
+// writeFailed answers a write's error that no handler words for itself. An
+// actor lockAdmin refuses gets the same answer the api package's org gates
+// give; TestAdminWritesReadTheActorsRoleInTheirTransaction compares the two.
+func writeFailed(w http.ResponseWriter, s Scope, err error, message string) {
+	switch {
+	case errors.Is(err, ErrNotInOrg):
+		http.Error(w, `{"error":"no such org","code":"not_org_member"}`, http.StatusNotFound)
+	case errors.Is(err, ErrNotAdmin):
+		http.Error(w, `{"error":"only an org admin can do that"}`, http.StatusForbidden)
+	case errors.Is(err, ErrNoSpace):
+		http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
+	default:
+		slog.Error("custody: "+message, "org", s.OrgSlug, "error", err)
+		http.Error(w, `{"error":"`+message+`"}`, http.StatusInternalServerError)
+	}
+}
+
 func (h *Handlers) listSpaces(w http.ResponseWriter, r *http.Request) {
 	s := scopeFrom(r.Context())
 	spaces, err := h.Store.SpacesInOrg(r.Context(), s.OrgID)
@@ -263,14 +280,8 @@ func (h *Handlers) updateSpace(w http.ResponseWriter, r *http.Request) {
 		change.Archived = body.Archived
 	}
 
-	err = h.Store.UpdateSpace(r.Context(), s, sp, change)
-	if errors.Is(err, ErrNoSpace) {
-		http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
-		return
-	}
-	if err != nil {
-		slog.Error("could not update a space under custody", "org", s.OrgSlug, "space", sp.Slug, "error", err)
-		http.Error(w, `{"error":"could not update that space"}`, http.StatusInternalServerError)
+	if err := h.Store.UpdateSpace(r.Context(), s, sp, change); err != nil {
+		writeFailed(w, s, err, "could not update that space")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -288,8 +299,7 @@ func (h *Handlers) deleteSpace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.DeleteSpace(r.Context(), s, sp); err != nil {
-		slog.Error("could not delete a space under custody", "org", s.OrgSlug, "space", sp.Slug, "error", err)
-		http.Error(w, `{"error":"could not delete that space"}`, http.StatusInternalServerError)
+		writeFailed(w, s, err, "could not delete that space")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -331,8 +341,7 @@ func (h *Handlers) addOwner(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrNotAMember):
 		http.Error(w, `{"error":"custody can only promote somebody who is already a member of this space"}`, http.StatusForbidden)
 	case err != nil:
-		slog.Error("could not grant space ownership", "org", s.OrgSlug, "space", sp.Slug, "error", err)
-		http.Error(w, `{"error":"could not grant ownership of that space"}`, http.StatusInternalServerError)
+		writeFailed(w, s, err, "could not grant ownership of that space")
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -359,8 +368,7 @@ func (h *Handlers) claimSpace(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrNotAbandoned):
 		http.Error(w, `{"error":"this space still has members — claiming is only for a space nobody is left in"}`, http.StatusConflict)
 	case err != nil:
-		slog.Error("could not claim an abandoned space", "org", s.OrgSlug, "space", sp.Slug, "error", err)
-		http.Error(w, `{"error":"could not claim that space"}`, http.StatusInternalServerError)
+		writeFailed(w, s, err, "could not claim that space")
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -440,8 +448,7 @@ func (h *Handlers) setAuditSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.SetAuditRetention(r.Context(), s, days); err != nil {
-		slog.Error("could not change the org's audit retention", "org", s.OrgSlug, "error", err)
-		http.Error(w, `{"error":"could not change this org's audit settings"}`, http.StatusInternalServerError)
+		writeFailed(w, s, err, "could not change this org's audit settings")
 		return
 	}
 	writeJSON(w, http.StatusOK, AuditSettings{RetentionDays: days})
@@ -477,8 +484,7 @@ func (h *Handlers) setInviteSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.SetInvitesEnroll(r.Context(), s, *body.InvitesEnroll); err != nil {
-		slog.Error("could not change the org's invite settings", "org", s.OrgSlug, "error", err)
-		http.Error(w, `{"error":"could not change this org's invite settings"}`, http.StatusInternalServerError)
+		writeFailed(w, s, err, "could not change this org's invite settings")
 		return
 	}
 	h.getInviteSettings(w, r)
@@ -504,8 +510,7 @@ func (h *Handlers) setMemberRole(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrLastAdmin):
 		http.Error(w, `{"error":"this org would be left with no admin — promote somebody else first"}`, http.StatusConflict)
 	case err != nil:
-		slog.Error("could not set an org role", "org", s.OrgSlug, "error", err)
-		http.Error(w, `{"error":"could not change that role"}`, http.StatusInternalServerError)
+		writeFailed(w, s, err, "could not change that role")
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -533,8 +538,7 @@ func (h *Handlers) revokeMember(w http.ResponseWriter, r *http.Request) {
 			"spaces": blocked,
 		})
 	case err != nil:
-		slog.Error("could not revoke an org member", "org", s.OrgSlug, "error", err)
-		http.Error(w, `{"error":"could not revoke that member"}`, http.StatusInternalServerError)
+		writeFailed(w, s, err, "could not revoke that member")
 	default:
 		if h.OnMembershipRevoked != nil {
 			h.OnMembershipRevoked(r.Context(), userID, removed)
@@ -553,8 +557,7 @@ func (h *Handlers) restoreMember(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrNotAMember):
 		http.Error(w, `{"error":"there is no revoked membership to restore"}`, http.StatusNotFound)
 	case err != nil:
-		slog.Error("could not restore an org member", "org", s.OrgSlug, "error", err)
-		http.Error(w, `{"error":"could not restore that member"}`, http.StatusInternalServerError)
+		writeFailed(w, s, err, "could not restore that member")
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -592,8 +595,7 @@ func (h *Handlers) PurgeOrg(w http.ResponseWriter, r *http.Request) {
 			"sessions": counts.Sessions,
 		})
 	case err != nil:
-		slog.Error("could not purge an org", "org", s.OrgSlug, "error", err)
-		http.Error(w, `{"error":"could not purge this org"}`, http.StatusInternalServerError)
+		writeFailed(w, s, err, "could not purge this org")
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{
 			"org": s.OrgSlug, "spaces": counts.Spaces, "sessions": counts.Sessions,

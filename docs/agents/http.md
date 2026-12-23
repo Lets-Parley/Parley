@@ -126,7 +126,7 @@ Two refusals hold the boundary. Open mode is refused `org` visibility before the
 
 ## Org custody is management without access
 
-Four things enforce it.
+Five things enforce it.
 
 (a) Custody handlers live in `internal/api/custody`, which imports neither the session, presence, and hub packages nor `internal/store`. A `go list -deps` test fails the build if that changes, and the two duplicated constant blocks are the deliberate price.
 
@@ -135,6 +135,8 @@ Four things enforce it.
 (c) Custody may only make a space more private. `private` → `org` is 403 there and stays the space owner's alone. An admin who widened a private space could join it as an ordinary org member and have everything by a different door.
 
 (d) Ownership is granted, never transferred — an existing member only, never the admin themself, and never demoting an incumbent.
+
+(e) Every admin write reads the acting admin's role in the same transaction as the write, through `lockAdmin` (`internal/api/custody/store.go`). It locks the org, then the actor's `org_members` row, both for no key update and never for share: new sharers overtake a waiting exclusive lock. A new write takes its spaces and invite handles first, calls `lockAdmin`, then touches other `org_members` or `members` rows. A refusal goes through `writeFailed`, which answers what `requireOrgMember` and `requireOrgAdmin` answer. A new write joins the table in `TestAdminWritesReadTheActorsRoleInTheirTransaction`.
 
 <a id="revoke"></a>
 
