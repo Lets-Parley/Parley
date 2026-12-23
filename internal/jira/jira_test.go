@@ -36,8 +36,8 @@ type Fake struct {
 	n         int
 	Resources string
 	Delay     time.Duration
-	// Scope is the token response's scope string.
-	Scope string
+	// Scope is the token response's scope field. A nil value omits it.
+	Scope any
 	// Jira answers /ex/jira/ requests; nil is a 404.
 	Jira func(r plugin.FetchRequest, w *httptest.ResponseRecorder)
 }
@@ -46,6 +46,16 @@ func NewFake() *Fake {
 	return &Fake{live: map[string]bool{}, Scope: "read:jira-work offline_access", Resources: `[
 		{"id":"` + site1 + `","name":"Acme","url":"https://acme.atlassian.net","scopes":["read:jira-work"]},
 		{"id":"22222222-2222-4222-8222-222222222222","name":"Wiki","url":"https://acme.atlassian.net/wiki","scopes":["read:confluence-content.all"]}]`}
+}
+
+func TestHasTokenScopeForm(t *testing.T) {
+	const contentType = "application/x-www-form-urlencoded; charset=UTF-8"
+	if !hasTokenScope([]byte("access_token=at&scope="), contentType) {
+		t.Error("explicitly empty form scope was treated as omitted")
+	}
+	if hasTokenScope([]byte("access_token=at"), contentType) {
+		t.Error("omitted form scope was treated as present")
+	}
 }
 
 func (f *Fake) Fetch(_ context.Context, r plugin.FetchRequest) (*plugin.FetchResponse, error) {
@@ -74,7 +84,11 @@ func (f *Fake) Fetch(_ context.Context, r plugin.FetchRequest) (*plugin.FetchRes
 		refresh := fmt.Sprintf("refresh-%d", f.n)
 		f.live[refresh] = true
 		rec.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(rec).Encode(map[string]any{"access_token": fmt.Sprintf("access-%d", f.n), "refresh_token": refresh, "expires_in": 3600, "token_type": "Bearer", "scope": f.Scope})
+		token := map[string]any{"access_token": fmt.Sprintf("access-%d", f.n), "refresh_token": refresh, "expires_in": 3600, "token_type": "Bearer"}
+		if f.Scope != nil {
+			token["scope"] = f.Scope
+		}
+		_ = json.NewEncoder(rec).Encode(token)
 	case "api.atlassian.com/oauth/token/accessible-resources":
 		_, _ = rec.WriteString(f.Resources)
 	default:
@@ -139,7 +153,7 @@ func TestExchangeWireFormat(t *testing.T) {
 		q.Get("redirect_uri") != "https://parley.example/auth/jira/callback" || q.Has("code_challenge") {
 		t.Fatalf("authorize URL: %s", u)
 	}
-	if err := s.Connect(context.Background(), orgID, userID, "the-code"); err != nil {
+	if err := s.Connect(context.Background(), orgID, userID, "the-code", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	tokenReq := fake.Requests[0]
@@ -169,7 +183,7 @@ func TestExchangeWireFormat(t *testing.T) {
 func TestRefreshRotatesOnceAcrossReplicas(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	// Expire the stored access token so the next use must refresh.
@@ -235,7 +249,7 @@ func expire(t *testing.T, s *Store, orgID, userID string) {
 func TestInvalidGrantNeedsReconnect(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	expire(t, s, orgID, userID)
@@ -256,7 +270,7 @@ func TestInvalidGrantNeedsReconnect(t *testing.T) {
 func TestDisconnectStopsUse(t *testing.T) {
 	s, _, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.AccessToken(ctx, orgID, userID); err != nil {
@@ -276,7 +290,7 @@ func TestChooseSiteOnlyFromStoredSites(t *testing.T) {
 	fake.Resources = `[{"id":"` + site1 + `","name":"A","url":"u","scopes":["read:jira-work"]},
 		{"id":"33333333-3333-4333-8333-333333333333","name":"B","url":"u","scopes":["write:jira-work"]},
 		{"id":"not-a-uuid","name":"C","url":"u","scopes":["read:jira-work"]}]`
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := s.Status(ctx, orgID, userID); st.CloudID != "" || len(st.Sites) != 2 {
@@ -299,7 +313,7 @@ func TestConnectRefusesRevokedMembers(t *testing.T) {
 	if _, err := s.Pool.Exec(ctx, "update org_members set revoked_at = now() where user_id = $1", userID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Connect(ctx, orgID, userID, "c"); !errors.Is(err, ErrNotConnected) {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("revoked member connected: %v", err)
 	}
 }
@@ -317,7 +331,7 @@ func TestConnectRacingARevokeStoresNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- s.Connect(ctx, orgID, userID, "c") }()
+	go func() { done <- s.Connect(ctx, orgID, userID, "c", TierRead) }()
 	time.Sleep(300 * time.Millisecond)
 	if _, err := revoke.Exec(ctx, "delete from jira_user_connections where org_id = $1 and user_id = $2", orgID, userID); err != nil {
 		t.Fatal(err)

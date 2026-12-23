@@ -91,9 +91,9 @@ latency or production percentiles.
 | #378 | Keep as umbrella. Check off JQL import. Mark export partial until the owner accepts manual writes or ships automatic publication on consensus. Decide separately on board/sprint picker, description updates, issue creation and status sync. |
 | #391, #1363 | #1363 amends #391. Propose consolidating under #1363 and closing #391 for per-user delivery once the owner accepts explicit writes or moves automatic Save and persistent status to a separate ticket. Update #1363 to reflect the decision. |
 | #766 | Keep for the outstanding scope review. Record the existing consent and live write evidence in the [decision record](jira-writeback.md#pending-manual-check-maintainer). Verify the redacted scope response and scratch readback evidence separately from the live check. The bulk-delete scope question remains explicitly open. |
-| #774 | Roadmap, operator and evidence updates are in #1579. Check scope wording against #766 before closing. |
+| #774 | Retire the superseded service-account checklist. The operator and security guides cover manual per-user writes. Track service accounts under #765 and #767 and the remaining grant evidence under #766. |
 | #765, #767, #771 | Keep parked together. Maintainers explicitly retained the service-account option on #765 and #767. Revisit setup guidance only if that path resumes. |
-| #769, #773 | Rewrite for manual per-user delivery. Use #769 for conflict and recovery tests. Keep #773 for a real-team pilot covering permissions, revocation, failure recovery and independent verification in Jira. One successful live write covers only part of that pilot. |
+| #769, #773 | Rewrite for manual per-user delivery. Use #769 for conflict and recovery tests. Keep #773 for the [real-team pilot](jira-pilot.md) covering permissions, revocation, failure recovery and independent verification in Jira. One successful live write covers only part of that pilot. |
 | #1434, #1415 | Closed by #1579. |
 | #1364, #776, #775 | Separate enhancements for ticket detail snapshots, remote scope changes and estimate rationale. Resolve sharing and refresh rules before storing descriptions. Local review enforcement above can ship independently. |
 | #383, #385, #788, #798, #845, #846 | Related tracker, planning or site work. Exclude from the Jira completion count. |

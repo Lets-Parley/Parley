@@ -12,8 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,8 +80,7 @@ type Status struct {
 	Sites              []Site `json:"sites"`
 	NeedsReconnect     bool   `json:"needsReconnect"`
 	ConnectionRevision string `json:"connectionRevision,omitempty"`
-	// CanWrite: the stored grant is write-capable (WriteCapable). A hint for
-	// the profile; Atlassian enforces the real grant on every call.
+	// CanWrite reports whether the stored grant allows writes from Parley.
 	CanWrite bool `json:"canWrite"`
 	// GrantGeneration changes on reconnect, and stays stable through refresh.
 	GrantGeneration string `json:"-"`
@@ -155,7 +157,10 @@ func (s *Store) AuthCodeURL(state, tier string) string {
 }
 
 // transport adapts the fetch guard to an http.RoundTripper for x/oauth2.
-type transport struct{ fetch Fetch }
+type transport struct {
+	fetch        Fetch
+	scopePresent *bool
+}
 
 func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	var body []byte
@@ -179,11 +184,29 @@ func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	for k, v := range r.Headers {
 		h.Set(k, v)
 	}
+	if t.scopePresent != nil {
+		*t.scopePresent = hasTokenScope(r.Body, h.Get("Content-Type"))
+	}
 	return &http.Response{StatusCode: r.Status, Status: http.StatusText(r.Status), Header: h, Body: io.NopCloser(bytes.NewReader(r.Body)), ContentLength: int64(len(r.Body)), Request: req}, nil
 }
 
-func (s *Store) ctx(ctx context.Context) context.Context {
-	return context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: transport{s.fetch}})
+// Extra conflates a missing scope with a null JSON value and with an empty form value.
+func hasTokenScope(body []byte, contentType string) bool {
+	mediaType, _, _ := mime.ParseMediaType(contentType)
+	switch mediaType {
+	case "application/x-www-form-urlencoded", "text/plain":
+		form, _ := url.ParseQuery(string(body))
+		return form.Has("scope")
+	default:
+		var fields struct {
+			Scope json.RawMessage `json:"scope"`
+		}
+		return json.Unmarshal(body, &fields) != nil || fields.Scope != nil
+	}
+}
+
+func (s *Store) ctx(ctx context.Context, scopePresent *bool) context.Context {
+	return context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: transport{fetch: s.fetch, scopePresent: scopePresent}})
 }
 
 // Reason is the only thing about an upstream failure that may be logged.
@@ -232,10 +255,13 @@ func tokenScopes(t *oauth2.Token) []string {
 	return parseScopes(raw)
 }
 
+func withoutIssueWriteScope(scopes []string) []string {
+	return slices.DeleteFunc(scopes, func(scope string) bool { return scope == "write:issue:jira" })
+}
+
 // WriteCapable reports the grant Parley asks for to set an issue field:
 // read:jira-work and granular write:issue:jira, without classic
-// write:jira-work or any delete: scope. Stored scopes are a hint; Atlassian
-// enforces the real grant on every call.
+// write:jira-work or any delete: scope. Atlassian also enforces its own grant.
 func WriteCapable(scopes []string) bool {
 	read, write := false, false
 	for _, sc := range scopes {
@@ -254,11 +280,11 @@ func WriteCapable(scopes []string) bool {
 // Connect trades the authorization code for tokens, lists the Jira sites,
 // and stores the sealed refresh token. Exactly one site is chosen for the
 // person; otherwise cloud_id waits for ChooseSite.
-func (s *Store) Connect(ctx context.Context, orgID, userID, code string) error {
+func (s *Store) Connect(ctx context.Context, orgID, userID, code, tier string) error {
 	if s.Paused() {
 		return plugin.ErrNoSecretKey
 	}
-	tok, err := s.OAuth.Exchange(s.ctx(ctx), code)
+	tok, err := s.OAuth.Exchange(s.ctx(ctx, nil), code)
 	if err != nil {
 		return fmt.Errorf("%w: %s", ErrUpstream, Reason(err))
 	}
@@ -305,6 +331,10 @@ func (s *Store) Connect(ctx context.Context, orgID, userID, code string) error {
 	if !member {
 		return ErrNotConnected
 	}
+	scopes := tokenScopes(tok)
+	if tier != TierWrite {
+		scopes = withoutIssueWriteScope(scopes)
+	}
 	// The id moves with the ciphertext on a reconnect: the seal is bound to
 	// it, and a concurrent connect waits on the unique index and overwrites
 	// both together. A re-consent keeps the chosen site while the new grant
@@ -320,7 +350,7 @@ func (s *Store) Connect(ctx context.Context, orgID, userID, code string) error {
 			sites = excluded.sites, nonce = excluded.nonce, ciphertext = excluded.ciphertext,
 			key_id = excluded.key_id, scopes = excluded.scopes, generation = gen_random_uuid(),
 			grant_generation = gen_random_uuid(), needs_reconnect = false, updated_at = now()`,
-		id, orgID, userID, cloudID, rawSites, nonce, ct, key, tokenScopes(tok))
+		id, orgID, userID, cloudID, rawSites, nonce, ct, key, scopes)
 	if err != nil {
 		return fmt.Errorf("storing the jira connection: %w", err)
 	}
@@ -418,8 +448,9 @@ func (s *Store) accessToken(ctx context.Context, orgID, userID string, force boo
 	var cloudID *string
 	var nonce, ct []byte
 	var needs bool
-	err = tx.QueryRow(ctx, "select c.id::text, c.cloud_id, c.nonce, c.ciphertext, c.key_id, c.needs_reconnect "+live+" for update of c",
-		orgID, userID).Scan(&id, &cloudID, &nonce, &ct, &key, &needs)
+	var priorScopes []string
+	err = tx.QueryRow(ctx, "select c.id::text, c.cloud_id, c.nonce, c.ciphertext, c.key_id, c.needs_reconnect, c.scopes "+live+" for update of c",
+		orgID, userID).Scan(&id, &cloudID, &nonce, &ct, &key, &needs, &priorScopes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrNotConnected
 	}
@@ -444,7 +475,8 @@ func (s *Store) accessToken(ctx context.Context, orgID, userID string, force boo
 	// From here a rotated refresh token must reach the commit even if the
 	// caller goes away; the fetch timeout still bounds the upstream call.
 	ctx = context.WithoutCancel(ctx)
-	tok, err := s.OAuth.TokenSource(s.ctx(ctx), &oauth2.Token{RefreshToken: cur.Refresh}).Token()
+	var scopePresent bool
+	tok, err := s.OAuth.TokenSource(s.ctx(ctx, &scopePresent), &oauth2.Token{RefreshToken: cur.Refresh}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
 		if errors.As(err, &re) && re.ErrorCode == "invalid_grant" {
@@ -462,12 +494,15 @@ func (s *Store) accessToken(ctx context.Context, orgID, userID string, force boo
 	if err != nil {
 		return "", "", err
 	}
-	// A refresh is the same grant: grant_generation stays. An answer without
-	// a scope string keeps the stored scopes (Atlassian may omit it); they
-	// are a hint, and Jira's 403 is the authority.
+	// Refresh keeps the grant generation and can only retain or reduce write authority.
+	scopes := tokenScopes(tok)
+	if !scopePresent {
+		scopes = priorScopes
+	} else if !WriteCapable(priorScopes) {
+		scopes = withoutIssueWriteScope(scopes)
+	}
 	if _, err := tx.Exec(ctx, `update jira_user_connections set nonce = $2, ciphertext = $3, key_id = $4,
-		scopes = case when cardinality($5::text[]) = 0 then scopes else $5 end,
-		generation = gen_random_uuid(), updated_at = now() where id = $1`, id, nonce, ct, key, tokenScopes(tok)); err != nil {
+		scopes = $5, generation = gen_random_uuid(), updated_at = now() where id = $1`, id, nonce, ct, key, scopes); err != nil {
 		return "", "", err
 	}
 	if err := tx.Commit(ctx); err != nil {

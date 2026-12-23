@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
-import { JiraConnection } from "./JiraConnection";
+import { JIRA_RETURN_KEY, JiraConnection } from "./JiraConnection";
 
 const orgs = [{ slug: "acme", name: "Acme", role: "member" as const }];
 const sites = [
@@ -17,7 +17,11 @@ function serve(status: unknown, writes: number) {
   });
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
 
 describe("JiraConnection errors", () => {
   it("a failed disconnect never mentions the Jira admin", async () => {
@@ -37,9 +41,42 @@ describe("JiraConnection errors", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Couldn't save the Jira site. Try again.");
     await waitFor(() => expect(pick.value).toBe("c1"));
   });
+
+  it("a failed disconnect restores its own trigger when focus would otherwise be lost", async () => {
+    serve({ connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: true }, 500);
+    renderApp(<JiraConnection orgs={orgs} />);
+    const disconnect = await screen.findByRole("button", { name: "Disconnect" });
+    await userEvent.click(disconnect);
+    await userEvent.click(within2(await screen.findByRole("dialog")));
+    await screen.findByRole("alert");
+    await waitFor(() => expect(document.activeElement).toBe(disconnect));
+  });
 });
 
 describe("JiraConnection busy", () => {
+  it("a slow disconnect does not move focus after switching organizations", async () => {
+    const status = { connected: true, cloudId: "c1", siteName: "acme", sites, needsReconnect: true };
+    let finishDisconnect!: (response: Response) => void;
+    const slowDisconnect = new Promise<Response>((resolve) => { finishDisconnect = resolve; });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) =>
+      init?.method === "DELETE"
+        ? slowDisconnect
+        : { status: 200, ok: true, text: async () => JSON.stringify(status) } as Response,
+    );
+    renderApp(<JiraConnection orgs={[...orgs, { slug: "beta", name: "Beta", role: "member" }]} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    await userEvent.click(within2(await screen.findByRole("dialog")));
+    const org = await screen.findByRole("combobox", { name: "Organization" });
+    org.focus();
+    await userEvent.selectOptions(org, "beta");
+    finishDisconnect({ status: 500, ok: false, text: async () => "{}" } as Response);
+    const reconnect = await screen.findByRole<HTMLButtonElement>("button", { name: "Reconnect Jira" });
+    await waitFor(() => expect(reconnect.disabled).toBe(false));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(document.activeElement).toBe(org);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("the site select refuses a second change while one is saving", async () => {
     const puts: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
@@ -68,30 +105,42 @@ describe("JiraConnection write tier", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       if ((init?.method ?? "GET") === "GET") return { status: 200, ok: true, text: async () => JSON.stringify(status) } as Response;
       posts.push(String(input));
-      // Never resolves: the page would be leaving for Atlassian.
-      return new Promise<Response>(() => {});
+      return { status: 200, ok: true, text: async () => JSON.stringify({ url: "https://auth.atlassian.com/example" }) } as Response;
     });
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
     return posts;
+  }
+
+  function expectWriteDisclosure(button: HTMLElement) {
+    const hints = button.getAttribute("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
+    expect(hints).toMatch(/permission to edit issues as you/);
+    expect(hints).toMatch(/only changes the estimate field when a facilitator chooses Write to Jira/);
+    expect(hints).toMatch(/Jira may notify issue watchers/);
   }
 
   it("a read-only connection offers to allow writing estimates, which asks Atlassian for the write tier", async () => {
     const posts = record({ connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false, canWrite: false });
     renderApp(<JiraConnection orgs={orgs} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Allow writing estimates" }));
+    const upgrade = await screen.findByRole("button", { name: "Allow writing estimates" });
+    expectWriteDisclosure(upgrade);
+    await userEvent.click(upgrade);
     expect(posts).toEqual(["/api/orgs/acme/jira/connect?tier=write"]);
+    expect(JSON.parse(sessionStorage.getItem(JIRA_RETURN_KEY)!)).toMatchObject({ org: "acme", tier: "write" });
   });
 
   it("a write-capable connection says so and offers no second grant", async () => {
     record({ connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false, canWrite: true });
     renderApp(<JiraConnection orgs={orgs} />);
-    expect(await screen.findByText("You allowed Parley to set an estimate field on Jira issues, as you.")).toBeTruthy();
+    expect(await screen.findByText("Parley can set the estimate field on Jira issues as you.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Allow writing estimates" })).toBeNull();
   });
 
   it("reconnecting keeps the write tier a person already granted, and connecting fresh asks for read", async () => {
     const posts = record({ connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: true, canWrite: true });
     const { unmount } = renderApp(<JiraConnection orgs={orgs} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Reconnect Jira" }));
+    const reconnect = await screen.findByRole("button", { name: "Reconnect Jira" });
+    expectWriteDisclosure(reconnect);
+    await userEvent.click(reconnect);
     unmount();
     vi.restoreAllMocks();
     const fresh = record({ connected: false, sites: [], needsReconnect: false });
@@ -99,5 +148,24 @@ describe("JiraConnection write tier", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Connect Jira" }));
     expect(posts).toEqual(["/api/orgs/acme/jira/connect?tier=write"]);
     expect(fresh).toEqual(["/api/orgs/acme/jira/connect"]);
+  });
+
+  it("reports when returning from a write upgrade still leaves a read-only connection", async () => {
+    sessionStorage.setItem(JIRA_RETURN_KEY, JSON.stringify({ org: "acme", at: Date.now(), tier: "write" }));
+    record({ connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false });
+    const announce = vi.fn();
+    renderApp(<JiraConnection orgs={orgs} announce={announce} />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Writing estimates is still off.");
+    expect(screen.getByRole("button", { name: "Allow writing estimates" })).toBeTruthy();
+    expect(announce).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(JIRA_RETURN_KEY)).toBeNull();
+  });
+
+  it("announces a successful write upgrade once", async () => {
+    sessionStorage.setItem(JIRA_RETURN_KEY, JSON.stringify({ org: "acme", at: Date.now(), tier: "write" }));
+    record({ connected: true, cloudId: "c1", siteName: "acme", sites: [sites[0]], needsReconnect: false, canWrite: true });
+    const announce = vi.fn();
+    renderApp(<JiraConnection orgs={orgs} announce={announce} />);
+    await waitFor(() => expect(announce.mock.calls).toEqual([["Writing estimates to Jira is enabled."]]));
   });
 });

@@ -15,7 +15,7 @@ saved estimate back is a separate, explicit action; see
 [Writing estimates to Jira](#writing-estimates-to-jira). The imported copies stay in the room, readable by everyone in
 it, until the facilitator removes the stories, even after a disconnect.
 The section is hidden unless the operator registers an Atlassian app and sets
-the two keys below. It works only with `AUTH_MODE=oidc`.
+the two keys below. It works only with `AUTH_MODE=oidc` and Jira Cloud. Jira Server and Data Center are unsupported.
 
 ## Register the Atlassian app
 
@@ -25,9 +25,9 @@ the two keys below. It works only with `AUTH_MODE=oidc`.
    Parley also asks for `offline_access`, so a connection outlives the
    one-hour access token; Atlassian grants it without a console setting.
    To let people allow estimate writing, also add the granular
-   `write:issue:jira` scope. Parley asks for it only when a person chooses
-   **Allow writing estimates** on their profile; connecting still asks for
-   read alone.
+   `write:issue:jira` scope. Connecting starts with read access. A person
+   opts in to writing separately, and reconnecting a write connection
+   requests that permission again.
 3. Under **Authorization**, set the callback URL to
    `{BASE_URL}/auth/jira/callback`, for example
    `https://parley.example.com/auth/jira/callback`. It must match `BASE_URL`
@@ -64,14 +64,22 @@ available.
 
 ## Allowing estimate writes
 
-Granting the write tier lets the person write saved estimates, as described
-below.
+Jira grants permission to edit issues as the connected person. This can
+include changing other fields, assigning issues and archiving them. Limit
+the account's Jira permissions to the projects and actions it needs.
+Parley uses the grant to write one numeric estimate field per issue.
+See [the scope limits](/security/integrations/#jira-connection) before
+enabling this option.
 
 A connected person who has only granted read sees **Allow writing estimates**
 on their profile. It sends them back to Atlassian to consent to
 `read:jira-work write:issue:jira offline_access`. Once granted, the profile
-says they allowed it, and **Reconnect Jira** asks for the same grant again. If the person declines, or consent
-fails, their existing connection stays as it was.
+shows that writing is enabled. Declining the upgrade keeps the existing
+read connection. If the returned permission is insufficient, reconnect
+through **Allow writing estimates**. A token refresh cannot enable writes.
+Existing connections keep their recorded permissions on upgrade. To ensure
+an older connection is read-only in Parley, disconnect and connect again
+after updating all replicas.
 
 If you switch Jira sites after searching, search again before importing.
 During a room reconnect, keep the dialog open to retain your selection.
@@ -97,12 +105,12 @@ can see or change it; with no Jira connection there is nothing to pick.
 
 ## Writing estimates to Jira
 
-When upgrading, finish the rollout on all replicas and reload open room
-tabs before resuming writes. Older servers cannot enforce recovery checks.
+When upgrading, drain Jira traffic on all replicas before switching versions.
+Include imports and OAuth callbacks. Older servers can enable writes during
+a read connection or token refresh, and the recorded permission survives the
+upgrade. Older servers also lack recovery checks. Reload open room tabs
+before resuming Jira activity.
 Verify any interrupted writes from before the upgrade in Jira history.
-
-After an upgrade, refresh older room tabs before importing or writing. On a
-multi-replica deployment, finish updating every replica before resuming writes.
 
 The facilitator opens **Write to Jira** in the story queue of a live room, or
 on the summary of an ended room, and writes one story or a batch of up to 50.
@@ -112,7 +120,8 @@ and accept their estimates again before writing them.
 - **What is written.** The story's saved estimate, as a number, into the
   space's chosen field on that story's Jira issue (½ is written as 0.5). A
   card that is not a number (`?`, coffee, T-shirt sizes) is refused as
-  "not a number". Nothing else on the issue changes.
+  "not a number". Parley sends only the selected field. Jira automation
+  can still run in response to the edit.
 - **Who can write.** Only the room's facilitator, signed in, never a link
   guest or an embedded session, through their own Jira connection, so Jira
   checks their permissions and records the edit as theirs.
@@ -160,14 +169,27 @@ and accept their estimates again before writing them.
 - **After a field change.** Check the field shown beside the result. Choose
   **Clear completed results** to make those stories available for a new write.
   Clearing results leaves Jira unchanged.
-- **Watchers are notified.** Parley does not turn off Jira's notifications,
-  so each write emails the issue's watchers as Jira normally does for an
-  edit by the facilitator.
+- **Notifications.** Jira may email watchers about an edit by the
+  facilitator. Parley leaves Jira's notification settings in effect.
+- **Failed writes.** The saved estimate stays in Parley. Clearing the local
+  estimate does not clear the field in Jira.
+
+### Recovering a saved estimate
+
+| What you see | Who can act | Next step |
+| --- | --- | --- |
+| No estimate field | Space owner | Choose a number field under **Space settings → Integrations**. |
+| Connection or permission required | Facilitator | Check the site on your profile and reconnect or choose **Allow writing estimates**. Ask a Jira administrator about project edit access if Jira refuses the edit. |
+| Jira is busy | Facilitator | Wait for the write button to become available and retry the remaining stories. |
+| Review required | Facilitator | Check Jira history first. Compare the issue, field and value before approving another edit. An earlier write can still arrive. |
 
 ## Disconnecting
 
 **Disconnect** on the profile deletes the tokens Parley stored for that
 organization. Parley stays authorized in the person's Atlassian account until
 they also revoke it there, under their Atlassian account's connected apps.
+Disconnecting prevents new token requests through that connection. A request
+already sent can still complete. After an upstream revocation, an issued
+access token may remain usable until expiry, typically up to an hour.
 
 How the tokens are protected is in [Integrations](/security/integrations/).

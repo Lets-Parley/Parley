@@ -5,7 +5,7 @@ description: Current outbound traffic and the security acceptance criteria for c
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/db/migrations/0080_jira_write_attempts.sql", "internal/api/jira_write_attempt.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go", "internal/jira/jira.go", "internal/jira/search.go", "internal/api/jira.go", "web/src/components/JiraImportDialog.tsx", "internal/api/custody/store.go", "internal/api/jira_estimate.go", "internal/api/jira_write.go", "internal/api/jira_write_lock.go", "internal/jira/write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
+<VerifiedStamp version="unreleased" source={["web/src/components/JiraEstimateField.tsx", "web/src/components/JiraConnection.tsx", "internal/db/migrations/0080_jira_write_attempts.sql", "internal/api/jira_write_attempt.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/hostfn.go", "internal/plugin/secrets.go", "internal/api/embed.go", "web/src/lib/meet.ts", "web/src/pages/MeetAddon.tsx", "ROADMAP.md", "docs/integrations/split-publication-contract.md", "internal/poker/publication/review.go", "internal/poker/publication/run.go", "internal/poker/publication/verify.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/connections.go", "internal/api/publication.go", "web/src/components/SplitPublication.tsx", "internal/plugin/secrets.go", "internal/jira/jira.go", "internal/jira/search.go", "internal/api/jira.go", "web/src/components/JiraImportDialog.tsx", "internal/api/custody/store.go", "internal/api/jira_estimate.go", "internal/api/jira_write.go", "internal/api/jira_write_lock.go", "internal/jira/write.go", "web/src/components/JiraWrite.tsx", "internal/poker/routes.go"]} />
 
 Meeting content, retrospectives, plans, identities, and imported issue or
 repository data can be sensitive. Self-hosting describes who runs Parley;
@@ -124,15 +124,26 @@ A person connects their own Jira Cloud account in one org over Atlassian OAuth
 may also grant a write tier, and a facilitator holding it can write saved
 estimates to Jira. Evidence against the criteria above:
 
-- **Scope (1, 2).** Connect asks for `read:jira-work offline_access`. Only
-  when the person chooses **Allow writing estimates** does it ask for
-  `read:jira-work write:issue:jira offline_access`; any other `tier` value is
+- **Scope (1, 2).** Connect asks for `read:jira-work offline_access`.
+  **Allow writing estimates** and reconnecting a write connection request
+  `read:jira-work write:issue:jira offline_access`. Unknown tiers are
   refused (`TestJiraConnectWriteTierAndCanWrite`). The tier is sealed in the
   flow cookie, so the browser cannot change it after the server chose. A
   declined write consent leaves the existing connection as it was
   (`TestJiraDeclinedWriteConsentKeepsConnection`). The status reports
   `canWrite` only for a grant `jira.WriteCapable` accepts, which excludes
-  classic `write:jira-work` and every `delete:` scope. The row is
+  classic `write:jira-work` and every `delete:` scope. A read connection
+  stays read even if the provider returns additional write scopes. A refresh
+  can narrow the effective grant but cannot promote it to write.
+- **Permission boundary.** Jira's granular `write:issue:jira` grant covers
+  more than the estimate field. Depending on Jira permissions it can also
+  allow assignment, archive and changes to version-related work. Excluding
+  `delete:` scopes does not rule out every deletion. Atlassian lists
+  `write:issue:jira` and `read:issue:jira` together for
+  [bulk deletion](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-bulk-operations/#api-rest-api-3-bulk-issues-delete-post).
+  Whether the classic read grant satisfies that granular read requirement
+  remains unverified. Parley does not send bulk edits or deletion requests.
+- **Connection ownership.** The row is
   unique per org and user; inserts require an ordinary account (`link_id is
   null`) with an unrevoked membership, and every read joins both again. A
   foreign org answers 404 (`TestJiraForeignOrgIs404`). Link guests and embedded
@@ -157,8 +168,8 @@ estimates to Jira. Evidence against the criteria above:
   (`TestRefreshRotatesOnceAcrossReplicas`); if that commit fails after Atlassian
   rotated, its 10-minute reuse window is the only recovery. A refused refresh
   marks the connection for reconnect without retrying
-  (`TestInvalidGrantNeedsReconnect`). The granted scopes are stored from each
-  token response; `grant_generation` changes on connect and reconnect, never on
+  (`TestInvalidGrantNeedsReconnect`). Parley stores effective scopes.
+  `grant_generation` changes on connect and reconnect, never on
   a refresh (`TestGrantGenerationOnlyMovesOnConnect`). Connection status
   exposes an opaque revision so the browser can discard stale approvals
   when it observes a reconnect. The server checks the grant independently.
@@ -252,8 +263,9 @@ estimates to Jira. Evidence against the criteria above:
   another room is refused. Changing a story's ref to another key drops its
   provenance
   (`TestJiraWriteForeignStoryAndRefEdit`). Jira's bodies are never shown, logged or
-  forwarded. `notifyUsers` is not sent, so the issue's watchers get Jira's
-  usual email.
+  forwarded. Parley omits `notifyUsers` from the
+  [issue edit](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-put).
+  Jira may notify watchers.
 - **Interrupted estimates.** A committed recovery record protects the
   destination across restarts. A subsequent authorized facilitator can
   review the live Jira value without seeing the originating room, user or

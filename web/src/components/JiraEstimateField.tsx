@@ -70,7 +70,7 @@ export function JiraEstimateField({ org, slug }: { org: string; slug: string }) 
     <div data-row="" data-jira-estimate="">
       <div data-row-head="">
         <h3>Jira estimate field</h3>
-        <p className="tt-hint">The Jira number field this space's saved estimates belong in. Parley does not write to Jira yet.</p>
+        <p className="tt-hint">Saving this field only sets the destination for this space. Parley sends estimates when a facilitator chooses Write to Jira.</p>
       </div>
       <div data-row-body="">
         {q.isLoading ? (
@@ -79,7 +79,7 @@ export function JiraEstimateField({ org, slug }: { org: string; slug: string }) 
           <p role="alert" className="tt-alert"><TtIcon name="alert" size={16} />{q.error instanceof ApiError ? q.error.message : "Could not load Jira fields."}</p>
         ) : null}
         {saved && (
-          <p className="tt-hint" data-jira-saved="">
+          <p className="tt-hint wrap-anywhere" data-jira-saved="">
             Saved: <b>{savedName ? `${savedName} (${saved})` : saved}</b> on site {site}.{" "}
             <button type="button" className="tt-btn tt-btn-quiet" disabled={busy} onClick={() => void put("")}>Clear</button>
           </p>
@@ -102,7 +102,7 @@ export function JiraEstimateField({ org, slug }: { org: string; slug: string }) 
           <form data-rowline="" onSubmit={save}>
             <label className="tt-field" htmlFor={selectId}>
               Number field
-              <select id={selectId} className="tt-select" value={value} onChange={(e) => setDraft(e.target.value)}>
+              <select id={selectId} className="tt-select touch-hit" value={value} onChange={(e) => setDraft(e.target.value)}>
                 <option value="">None</option>
                 {fields.map((f) => (
                   <option key={f.id} value={f.id}>{`${f.name} (${f.id})`}</option>

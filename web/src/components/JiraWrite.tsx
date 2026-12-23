@@ -38,6 +38,7 @@ function retryable(r?: JiraWriteResult) {
 
 // Every button here is quiet: the room keeps its one lead.
 const quiet = "tt-btn tt-btn-quiet tt-btn-sm touch-hit";
+const quietWithRef = quiet + " h-auto! min-h-8! max-w-full py-1! wrap-anywhere max-[760px]:min-h-(--tt-tap)!";
 // A hairline keeps a quiet button visible on the dark card.
 const line = { "data-line": "" };
 const note = "text-xs font-medium text-(color:--tt-ink-soft)";
@@ -112,6 +113,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
 
   async function send(rows: Story[], focus: string, approval?: Approval) {
     if (sending.current || paused || retryUntil > Date.now()) return;
+    const active = document.activeElement;
     const requested = new Map(rows.map((s) => [s.id, live.current.get(s.id)]));
     const items = rows.map((s) => {
       const retry = !approval && shown(s) ? results[s.id].retry : undefined;
@@ -163,13 +165,13 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
       const written = answered.filter(({ r }) => r.outcome === "written" || r.outcome === "replaced").length;
       const matched = answered.filter(({ r }) => r.outcome === "matched").length;
       setSaid(answered.length ? `${written} of ${answered.length} written to Jira${matched ? `, ${matched} already matched` : ""}` : "");
-      setFocusId(accepted.has(focus) ? focus : null);
+      setFocusId(accepted.has(focus) && document.activeElement === active ? focus : null);
     } catch (e) {
       const scope = requested.get(focus);
       if (reviewed && scope && scope === live.current.get(focus)) {
         const r: JiraWriteResult = { storyId: focus, outcome: "try_again", reason: "Review result unavailable", ...reviewed };
         setResults((prev) => ({ ...prev, [focus]: { r, scope, retry: reviewed } }));
-        setFocusId(focus);
+        setFocusId(document.activeElement === active ? focus : null);
       }
       setSetup(setupText(e));
       setSaid("");
@@ -214,7 +216,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
   /** The row's state, right-aligned: a mark and a word or two, or its button. */
   function status(s: Story, r: JiraWriteResult | undefined) {
     const mark = (icon: "check" | "alert", text: ReactNode, tone: string) => (
-      <span className={"inline-flex items-center gap-1 " + tone}>
+      <span className={"inline-flex max-w-full items-center gap-1 wrap-anywhere " + tone}>
         <TtIcon name={icon} size={16} />
         {text}
       </span>
@@ -301,10 +303,10 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
         // A story from before Parley kept its issue: show the issue, then ask.
         return (
           <>
-            <p className="text-[13px] text-(color:--tt-ink)">{r.summary}</p>
+            <p className="text-[13px] text-(color:--tt-ink) wrap-anywhere">{r.summary}</p>
             {destination}
             {target && (
-              <button {...line} className={quiet + " self-start"} {...controlState} onClick={() => void send([s], s.id, { confirm: target })}>
+              <button {...line} className={quietWithRef + " self-start"} {...controlState} onClick={() => void send([s], s.id, { confirm: target })}>
                 Write {s.estimate} to {r.key}
               </button>
             )}
@@ -332,7 +334,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
               Recheck and write
             </button>
             {r.outcome === "refused" && results[s.id]?.retry && (
-              <button {...line} className={quiet + " self-start"} disabled={busy} onClick={() => {
+              <button {...line} className={quietWithRef + " self-start"} disabled={busy} onClick={() => {
                 setResults((prev) => {
                   const next = { ...prev };
                   delete next[s.id];
@@ -353,7 +355,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
 
   return (
     <details data-jira-write="" className="group border-t border-(color:--tt-line) pt-2">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-(--tt-r-control) px-1.5 hover:bg-(color:--tt-sunken) focus-visible:shadow-(--tt-focus-ring) focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+      <summary className="touch-hit flex cursor-pointer list-none items-center gap-2 rounded-(--tt-r-control) px-1.5 hover:bg-(color:--tt-sunken) focus-visible:shadow-(--tt-focus-ring) focus-visible:outline-none [&::-webkit-details-marker]:hidden">
         <span className="text-(color:--tt-ink-soft)"><TtIcon name="upload" size={16} /></span>
         <span className="mr-auto text-sm font-semibold text-(color:--tt-ink)">Write to Jira</span>
         {tally && <span className={mute}>{tally}</span>}
@@ -377,7 +379,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
                 <div className="flex min-h-8 items-center gap-3">
                   <span className={mono + " min-w-0 text-[12px] break-all text-(color:--tt-ink-soft)"}>{s.ref}</span>
                   <span className="text-sm font-bold text-(color:--tt-ink)">{s.estimate}</span>
-                  <span id={`jira-result-${s.id}`} tabIndex={-1} className="ml-auto min-w-0 text-right text-xs font-medium outline-none">{status(s, r)}</span>
+                  <span id={`jira-result-${s.id}`} tabIndex={-1} className="ml-auto min-w-0 text-right text-xs font-medium outline-none has-[>button]:shrink-0">{status(s, r)}</span>
                 </div>
                 {more && <div className="flex flex-col gap-2">{more}</div>}
               </li>
@@ -387,7 +389,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
         {/* One row left with its own button needs no second one. */}
         {(pending > 1 || (pending === 1 && !many)) && (
           // Focus lands on the first row's result, not on body, when this button goes.
-          <button {...line} className={quiet + " w-full justify-center"} {...controlState} onClick={() => void send(batch, batch[0].id)}>
+          <button {...line} className={(many ? quiet : quietWithRef) + " w-full justify-center"} {...controlState} onClick={() => void send(batch, batch[0].id)}>
             {busy ? "Writing…" : !many ? `Write ${batch[0].ref}` : pending > batch.length ? `Write next ${batch.length}` : pending === writable.length ? `Write all ${pending}` : `Write the other ${pending}`}
           </button>
         )}
