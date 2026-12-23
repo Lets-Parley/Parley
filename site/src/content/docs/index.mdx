@@ -7,7 +7,7 @@ hero:
   tagline: >-
     For teams that already work together. Join with a name and a link, or sign
     in through your identity provider. One Go binary and a Postgres database —
-    no seat count, no credit card.
+    no seat count, no credit card. Votes stay on the server until the round is revealed, not just hidden in the browser.
   image:
     alt: A revealed planning poker round in Parley
     light: ../../assets/poker.png
@@ -153,6 +153,8 @@ link and type a name.
     A story queue with real ticket references. Four built-in decks —
     Fibonacci, modified Fibonacci, T-shirt, powers of two — each carrying `?`
     and a coffee card, plus any deck a space saves of its own.
+    [Split a story](/features/planning-poker/#inline-splitting-and-refinement) mid-session into
+    child stories with their own estimates and "blocked by" links.
     <Screenshot
       light={storyLight}
       dark={storyDark}
@@ -235,6 +237,8 @@ All of them are on one page, each with its workaround, because the gaps
 are the reason to believe the rest.
 
 [Known limitations](/known-limitations/)
+
+[How Parley compares with Thunderdome, Parabol and Skrüm →](/compare/)
 
 ## In production
 
