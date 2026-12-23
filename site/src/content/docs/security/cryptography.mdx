@@ -45,10 +45,8 @@ testing mode, not a production requirement of the Security Policy. EdDSA
 (Ed25519) is approved in this module — certificate #5247 lists EDDSA — so an
 IdP that signs ID tokens with it is fine. RS256 and ES256 are approved too.
 
-NIST 800-171 3.13.11 asks for FIPS-validated cryptography to protect CUI
-confidentiality on the legs you own. Pulling `-fips` is how Parley meets that
-on the legs it owns. It is not a certificate that the rest of the deployment
-is FIPS.
+The `-fips` image links Go Cryptographic Module v1.0.0 (CMVP #5247). It covers
+the legs listed below and nothing else in your deployment.
 
 ## What the FIPS image covers
 
