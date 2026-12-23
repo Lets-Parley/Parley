@@ -2776,6 +2776,65 @@ describe("StandupRoom facilitator controls", () => {
     expect(btn.disabled).toBe(false);
   });
 
+  const offlineSince = (at: string) => ({ facilitatorConnected: false, facilitatorOfflineSince: at });
+  const asyncRoom = (over: Partial<Envelope> = {}) =>
+    envelope({ phase: "gathering", state: { ...filledState(null), mode: "async", commitments: [] } as unknown as Envelope["state"], ...over });
+  const claimButton = () => screen.queryByRole("button", { name: /claim/i });
+
+  it("an async standup swaps the claim card for a quiet action below the digest", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(answering(new Response(null, { status: 204 })));
+    renderApp(<StandupRoom env={asyncRoom(offlineSince("2026-08-18T09:58:00.000Z"))} me={me} />);
+    expect(document.querySelector("[data-claim]")).toBeNull();
+    expect(screen.queryByText(/lost connection/)).toBeNull();
+
+    const btn = screen.getByRole("button", { name: "Claim facilitator" });
+    expect(btn.hasAttribute("data-lead")).toBe(false);
+    const form = screen.getByLabelText("yesterday");
+    expect(form.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(btn);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/sessions/sess-1/facilitator/claim",
+      expect.objectContaining({ method: "POST" }),
+    );
+    fetchSpy.mockRestore();
+  });
+
+  it("an async standup offers the claim only once the grace period is over, with no countdown", () => {
+    vi.useFakeTimers();
+    try {
+      renderApp(<StandupRoom env={asyncRoom(offlineSince("2026-08-18T09:59:02.000Z"))} me={me} />);
+      expect(claimButton()).toBeNull();
+      expect(screen.queryByText(/lost connection/)).toBeNull();
+      for (let i = 0; i < 2; i++) act(() => { vi.advanceTimersByTime(1000); });
+      expect(claimButton()).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an async standup offers no claim the server would refuse", () => {
+    const stranded = offlineSince("2026-08-18T09:58:00.000Z");
+    const none = (ui: Parameters<typeof renderApp>[0]) => {
+      const { unmount } = renderApp(ui);
+      expect(claimButton()).toBeNull();
+      expect(document.querySelector("[data-claim]")).toBeNull();
+      unmount();
+    };
+    none(<StandupRoom env={asyncRoom()} me={me} />);
+    none(<StandupRoom env={asyncRoom(stranded)} me={dana} />);
+    none(<StandupRoom env={asyncRoom(stranded)} me={me} guest />);
+    none(<StandupRoom env={asyncRoom({ ...stranded, endedAt: "2026-08-18T10:00:00.000Z" })} me={me} />);
+    none(<StandupRoom env={asyncRoom(stranded)} me={me} status="reconnecting" />);
+    setBearer("embedded");
+    try {
+      none(<StandupRoom env={asyncRoom(stranded)} me={me} />);
+    } finally {
+      setBearer("");
+    }
+  });
+
   it("keeps the claim inert while the facilitator is still connected", () => {
     renderApp(<StandupRoom env={envelope()} me={me} />);
     expect(screen.queryByRole("button", { name: /^Claim/ })).toBeNull();

@@ -236,6 +236,23 @@ export const LeadClaim: Story = { globals: wide, args: { env: room(offline), me:
 export const LeadClaimDark: Story = { globals: { ...wide, theme: "dark" }, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
 export const LeadClaimPhone: Story = { globals: phone, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
 export const LeadClaimPhoneDark: Story = { globals: { ...phone, theme: "dark" }, args: { env: room(offline), me: yolanda }, play: lead(/^Claim facilitator/) };
+/** An async standup's facilitator is often away: no card, only a quiet claim below the digest. */
+const asyncClaim = (globals: Story["globals"]): Story => {
+  const e = { ...env("lobby"), ...offline };
+  Object.assign(e.state as object, { mode: "async", commitments: [] });
+  return {
+    globals,
+    args: { env: e, me: yolanda },
+    play: async ({ canvasElement }) => {
+      await expect(within(canvasElement).getByRole("button", { name: "Claim facilitator" })).toBeVisible();
+      await expect(canvasElement.querySelector("[data-claim]")).toBeNull();
+    },
+  };
+};
+export const AsyncClaim: Story = asyncClaim(wide);
+export const AsyncClaimDark: Story = asyncClaim({ ...wide, theme: "dark" });
+export const AsyncClaimPhone: Story = asyncClaim(phone);
+export const AsyncClaimPhoneDark: Story = asyncClaim({ ...phone, theme: "dark" });
 /** End standup asks first: the dialog is the document's one lead, and the page's has dropped its edge on the first frame. */
 const confirmEnd = (globals: Story["globals"]): Story => ({
   globals,
