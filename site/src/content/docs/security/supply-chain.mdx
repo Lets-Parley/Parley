@@ -171,6 +171,22 @@ Report anything new through
 (enabled on this repository) or email
 [security@letsparley.io](mailto:security@letsparley.io).
 
+## Third-party notices
+
+Releases after v0.37.0 carry the notices for the web app's fonts, art and bundled npm
+packages. A running install serves them without any outside request:
+`/third-party-notices/NOTICE.txt`, `/third-party-notices/javascript-licenses.md` and
+`/third-party-notices/fonts.tsv`, which names the license file for each font. Both
+images also hold them as files, so you can read them without starting Parley:
+
+```sh
+docker create --name parley-notices ghcr.io/lets-parley/parley:%VERSION%
+docker cp parley-notices:/third-party-notices .
+docker rm parley-notices
+```
+
+They cover the web app only. For Go modules and base-image packages, use the SBOMs.
+
 ## Release inventory and plugin trust
 
 For releases that run the inventory verifier, open the final

@@ -33,3 +33,11 @@ and the migration are covered in
 `src/lib/links.ts` keeps a signed link's token in the URL fragment rather than
 the query string, since a query string reaches the `Referer` header and every
 access log along the way.
+
+## Third-party notices
+
+`npm run build` writes `dist/third-party-notices/`: the root `NOTICE`, the licenses
+of the bundled npm packages, the font licenses, and `fonts.tsv`, which maps every
+font in the build to its license. The build fails on a font it cannot map; add the
+package to `scripts/write-third-party-notices.mjs`. A running install serves the
+files under `/third-party-notices/`, and the image holds them in the same path.
