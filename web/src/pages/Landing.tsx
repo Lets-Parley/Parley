@@ -867,7 +867,7 @@ export function Landing() {
             and their list should not sit below an advertisement for it. */}
         {!settling && stranger && !guestRoomId && !arrivedFrom && (
           <p className="max-w-[68ch] text-pretty text-center text-(color:--tt-ink-soft)">
-            Planning poker, daily standups and kudos for your team, at your table.
+            Planning poker, daily standups, retrospectives and kudos for your team, at your table.
           </p>
         )}
 
