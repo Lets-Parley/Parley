@@ -12,6 +12,10 @@ test_repo=$(mktemp -d)
 trap 'rm -rf "$test_repo"' EXIT HUP INT TERM
 
 git -C "$test_repo" init -q
+# git commit can leave maintenance running in the background, and anything it
+# writes under .git while the trap is removing the tree fails the cleanup.
+git -C "$test_repo" config gc.auto 0
+git -C "$test_repo" config maintenance.auto false
 git -C "$test_repo" config user.name "Test Contributor"
 git -C "$test_repo" config user.email "contributor@example.com"
 
