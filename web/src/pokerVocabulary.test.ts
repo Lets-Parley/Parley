@@ -28,10 +28,10 @@ const APP = [
 ];
 const RETIRED = [
   // "session" as a word of prose; paths, keys and identifiers are not copy.
-  /(?<![/\w"'`.-])[Ss]essions?\b(?![\w"'`:(.\]/-]| ?=)/,
+  /(?<![/\w"'`.-])[Ss]essions?\b(?![\w"`:(\]/-]|'(?!s\b)|\.\w| ?=)/,
   /\bReset(ting)?\b/,
   /(?<!Leave |Left |[A-Za-z])[Uu]nestimated/,
-  /\b(not|never)\W+dealt\b|undealt/i,
+  /\b(not|never)(\W+yet)?\W+dealt\b|undealt/i,
   /Table antics|\bAntics\b/,
   /\bcelebrations\b/,
   /\bPAT\b/,
@@ -57,8 +57,8 @@ describe("the poker room's words", () => {
   });
 
   it("catches the same words written another way", () => {
-    const evasions = ['<button>{"Reset"}</button>', 'title="End the session?"', 'say("The session is over")', '"never " + "dealt"', "<b>Undealt</b>"];
-    expect(evasions.map((line) => hits(line, RETIRED).length > 0)).toEqual([true, true, true, true, true]);
+    const evasions = ['<button>{"Reset"}</button>', 'title="End the session?"', 'say("The session is over")', '"never " + "dealt"', "<b>Undealt</b>", "<p>End this session.</p>", "<h2>This session's results</h2>", "Not yet dealt"];
+    expect(evasions.map((line) => hits(line, RETIRED).length > 0)).toEqual(evasions.map(() => true));
     expect(hits('api("DELETE", `/api/sessions/${env.id}`); qc.invalidateQueries({ queryKey: ["session", id] }); <button>Leave unestimated</button>', RETIRED)).toEqual([]);
   });
 });
