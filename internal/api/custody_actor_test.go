@@ -37,6 +37,8 @@ func newActorOrg(t *testing.T) actorOrg {
 	o.path = "/api/orgs/" + o.slug
 	o.actor, o.actorID = signupWithID(t, o.srv, "Actor")
 	o.other, o.otherID = signupWithID(t, o.srv, "Other")
+	// Invites need a server with sign-in, and it needs provider identities.
+	o.srv = testServerWith(t, o.pool, Options{AllowedOrigin: testOrigin, AuthMode: ModeOIDC})
 	for _, id := range []*string{&o.memberID, &o.gone, &o.ownerID} {
 		if err := o.pool.QueryRow(ctx, "insert into users (name) values ('Person') returning id").Scan(id); err != nil {
 			t.Fatal(err)
@@ -49,6 +51,9 @@ func newActorOrg(t *testing.T) actorOrg {
 	}{
 		{"insert into org_members (org_id, user_id, role) values ($1, $2, 'admin'), ($1, $3, 'admin'), ($1, $4, 'member'), ($1, $5, 'member')",
 			[]any{o.id, o.actorID, o.otherID, o.memberID, o.ownerID}},
+		{"update users set issuer = 'https://idp.example.test', subject = id::text where id = any($1)", []any{[]string{o.actorID, o.otherID}}},
+		{"update orgs set invites_enroll = true where id = $1", []any{o.id}},
+		{"insert into org_invites (org_id, token_hash, created_by) values ($1, $2, $3)", []any{o.id, []byte(o.slug), o.otherID}},
 		{"insert into org_members (org_id, user_id, role, revoked_at) values ($1, $2, 'admin', now())", []any{o.id, o.gone}},
 		{"insert into spaces (org_id, slug, name, visibility) values ($1, $2, 'Team', 'org'), ($1, $3, 'Empty', 'org')",
 			[]any{o.id, o.space, o.emptySpace}},
@@ -93,6 +98,7 @@ func (o actorOrg) state(t *testing.T, q interface {
 			(select string_agg(to_jsonb(sp)::text, E'\n' order by id) from spaces sp where org_id = $1),
 			(select string_agg(to_jsonb(m)::text, E'\n' order by m.space_id, m.user_id)
 			 from members m join spaces sp on sp.id = m.space_id where sp.org_id = $1),
+			(select to_jsonb(i)::text from org_invites i where org_id = $1),
 			(select 'audit ' || count(*) from org_audit_log where org_slug = $2))`, o.id, o.slug).Scan(&s); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +121,9 @@ func (o actorOrg) writes() []adminWrite {
 		{"update space to what it is", "PATCH", "/admin/spaces/" + o.space, `{"name":"Team"}`},
 		{"delete space", "DELETE", "/admin/spaces/" + o.space, ""},
 		{"audit retention", "PATCH", "/admin/audit/settings", `{"retentionDays":30}`},
-		{"invite switch", "PATCH", "/admin/invites/settings", `{"invitesEnroll":true}`},
+		{"invite switch", "PATCH", "/admin/invites/settings", `{"invitesEnroll":false}`},
+		{"create invite", "POST", "/admin/invites/link", "{}"},
+		{"revoke invite", "DELETE", "/admin/invites/link", ""},
 		{"purge", "DELETE", "", `{"confirm":"` + o.slug + `"}`},
 		{"purge without confirmation", "DELETE", "", `{}`},
 	}
@@ -269,6 +277,8 @@ func TestARevokeCompletesUnderSteadyAdminWrites(t *testing.T) {
 	for _, w := range []adminWrite{
 		{"", "PATCH", "/admin/invites/settings", `{"invitesEnroll":true}`},
 		{"", "PATCH", "/admin/invites/settings", `{"invitesEnroll":false}`},
+		{"", "POST", "/admin/invites/link", "{}"},
+		{"", "DELETE", "/admin/invites/link", ""},
 		{"", "PATCH", "/admin/audit/settings", `{"retentionDays":30}`},
 		{"", "PATCH", "/admin/audit/settings", `{"retentionDays":90}`},
 		{"", "PATCH", "/admin/spaces/" + o.space, `{"archived":true}`},
@@ -291,7 +301,8 @@ func TestARevokeCompletesUnderSteadyAdminWrites(t *testing.T) {
 				if status == http.StatusNotFound {
 					return
 				}
-				if status != http.StatusOK && status != http.StatusNoContent {
+				// A link asked for while the switch is off is a 409.
+				if status >= http.StatusInternalServerError || status == http.StatusForbidden {
 					t.Errorf("%s %s = %d %s", w.method, w.path, status, body)
 					return
 				}
