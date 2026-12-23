@@ -3,9 +3,11 @@ import { test } from "node:test";
 import { renderRoadmap, verifyRoadmapIssues } from "./roadmap.mjs";
 
 const source = "# Roadmap\n\n" +
-  "## Now\n\n### In flight\n\n- Tracking: [#101](https://github.com/lets-parley/parley/issues/101)\n\n" +
+  "## Now\n\n### In flight\n\n- Status: In Progress\n" +
+  "- Tracking: [#101](https://github.com/lets-parley/parley/issues/101)\n\n" +
   "## Next\n\nSee [the guide](CONTRIBUTING.md).\n\n" +
-  "## Completed\n\nOlder changes.\n";
+  "## Completed\n\n### Older changes\n\n" +
+  "- Tracking: [#100](https://github.com/lets-parley/parley/issues/100)\n";
 
 test("generates the same priority sections and resolves source-relative links", () => {
   const generated = renderRoadmap(source);
@@ -15,12 +17,21 @@ test("generates the same priority sections and resolves source-relative links", 
   assert.doesNotMatch(generated, /Older changes/);
 });
 
-test("flags a closed current tracker and treats unavailable data as unverified", async () => {
-  assert.equal(await verifyRoadmapIssues(source, async (number) => ({ number, state: "open" })), 1);
+test("flags a closed current tracker and ignores completed history", async () => {
+  const checked = [];
+  const count = await verifyRoadmapIssues(source, async (number) => {
+    checked.push(number);
+    return { number, state: "open" };
+  });
+  assert.equal(count, 1);
+  assert.deepEqual(checked, [101]);
   await assert.rejects(
     verifyRoadmapIssues(source, async (number) => ({ number, state: "closed" })),
     /#101 is closed but still tracked under Now/,
   );
+});
+
+test("treats unavailable issue data as unverified", async () => {
   await assert.rejects(
     verifyRoadmapIssues(source, async () => { throw new Error("HTTP 503"); }),
     /Could not verify #101 against GitHub: HTTP 503/,
