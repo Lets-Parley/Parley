@@ -68,10 +68,12 @@ The multi-architecture image is built for `linux/amd64` and `linux/arm64` in a
 job with no registry write permission. That job creates an immutable OCI
 artifact with maximum BuildKit provenance and BuildKit SBOM attestations. A separate
 publisher job, scoped to the named `release` environment, writes the artifact to
-a run-specific staging tag, verifies that registry digest against the build
-digest, re-checks that the release tag still resolves to the validated commit,
-and only then assigns the final version, minor, and `latest` tags. It creates a
-GitHub build-provenance attestation for that final digest.
+a run-specific tag in a separate, private staging package, verifies that registry
+digest against the build digest, and re-checks that the release tag still
+resolves to the validated commit. It then copies that digest to the public
+package, reads every platform back without credentials, and only then assigns the
+final version, minor, and `latest` tags. It creates a GitHub build-provenance
+attestation for that final digest in the public package.
 
 The workflow file shows the environment boundary and permissions; it does not
 prove that external environment reviewers or other GitHub protection settings
