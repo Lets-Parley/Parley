@@ -94,9 +94,6 @@ sit at.
 
 ### Retrospectives
 
-Native Retro requires a build that includes migration 0076. In v0.33.1,
-Retro is available only as a plugin.
-
 Write notes with authors hidden until reveal, group them, vote and agree on
 actions. Follow up on open items in the next retro in the same space. Available
 in every organization and in open mode without installing a plugin.
