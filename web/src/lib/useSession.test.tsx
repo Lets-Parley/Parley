@@ -6,10 +6,10 @@ import type { ConnectionStatus } from "./socket";
 import { useSession } from "./useSession";
 
 const hub = {
-  onState: (_: unknown) => {},
+  onState: (() => {}) as (s: unknown) => void,
   accepted: undefined as boolean | void,
-  onStatus: (_: ConnectionStatus) => {},
-  onEmote: (_: { id: string; from: string; to: string; emote: string }) => {},
+  onStatus: (() => {}) as (s: ConnectionStatus) => void,
+  onEmote: (() => {}) as (r: { id: string; from: string; to: string; emote: string }) => void,
   stopped: 0,
   retry: vi.fn(),
 };
