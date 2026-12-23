@@ -6,9 +6,13 @@ import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "../lib/ui";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
-import { api, type Me } from "../lib/api";
+import { api, NetworkError, type Me } from "../lib/api";
 import { Landing } from "./Landing";
+import { createSpacePath } from "../lib/paths";
 import { expectNoViolations } from "../test/axe";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
 // A link guest: GET /api/me succeeds for them too, but linkSessionId is what
@@ -36,7 +40,7 @@ vi.mock("../lib/api", async () => {
     await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
-    api: vi.fn(async (method: string, path: string) => {
+    api: vi.fn(async (method: string, path: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal) => {
       if (path === "/api/me") {
         if (method === "POST") {
           signedIn = true;
@@ -46,8 +50,13 @@ vi.mock("../lib/api", async () => {
         return signedIn ? me : null;
       }
       if (path === "/api/auth") return { mode: authMode };
+      if (path === "/api/orgs" && method === "POST") {
+        const b = body as { name: string; slug: string };
+        return { slug: b.slug, name: b.name, claimValue: "" };
+      }
       if (path === "/api/orgs") return myOrgs;
       if (path === "/api/spaces" && method === "GET") {
+        if (useRealList) return actual.api(method, path, body, headers, signal);
         if (holdList) await holdList;
         if (listFails) throw new Error("Could not list your spaces.");
         return mySpaces;
@@ -55,9 +64,11 @@ vi.mock("../lib/api", async () => {
       if (path === "/api/spaces") {
         if (holdCreate) await holdCreate;
         if (createFails) throw new Error("Could not create the space.");
+        if (createReply) return actual.api(method, path, body, headers, signal);
         return createResult;
       }
       if (path.includes("/plugins/panels")) return [];
+      if (path === "/api/join-codes/lookup") return lookup();
       if (/^\/api\/orgs\/[^/]+\/spaces\/[^/]+$/.test(path) && method === "GET") {
         if (detailFails) throw new Error("Space not found.");
         return spaceDetail;
@@ -68,6 +79,7 @@ vi.mock("../lib/api", async () => {
 });
 
 let signedIn = true;
+let lookup: () => unknown = () => ({ org: "acme", space: "platform-team", path: "/elsewhere", handle: "h-123" });
 let asGuest = false;
 let authMode: "open" | "oidc" = "oidc";
 let createFails = false;
@@ -94,10 +106,19 @@ const createdSpace = {
   orgSlug: "acme",
   protected: false,
 };
-// What POST /api/spaces resolves with. Normally the new space; a test sets it
-// to undefined to stand in for a 2xx with an empty or unparseable body, which
-// lib/api resolves as undefined.
+// What the mock POST /api/spaces resolves with, including missing fields.
 let createResult: unknown = createdSpace;
+let createReply = false;
+let useRealList = false;
+
+function hideAbortSignalHelpers() {
+  vi.stubGlobal("AbortSignal", new Proxy(AbortSignal, {
+    get(target, property, receiver) {
+      if (property === "any" || property === "timeout") return undefined;
+      return Reflect.get(target, property, receiver);
+    },
+  }));
+}
 
 const pendingKey = "parley:pending-space";
 const stash = (name: string, at = Date.now()) =>
@@ -111,6 +132,23 @@ const listCalls = () =>
     (c) => c[1] === "/api/spaces" && c[0] === "GET",
   );
 
+/** The create field, once the page has settled. */
+async function openCreate() {
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Start a space" }) ?? screen.queryByPlaceholderText(/Platform Team/)).not.toBeNull(),
+  );
+  const start = screen.queryByRole("button", { name: "Start a space" });
+  if (start) await userEvent.click(start);
+}
+const createField = async () => {
+  await openCreate();
+  return screen.getByPlaceholderText(/Platform Team/);
+};
+const createButton = async () => {
+  await openCreate();
+  return screen.getByRole("button", { name: "Create a space" });
+};
+
 beforeEach(() => {
   signedIn = true;
   asGuest = false;
@@ -122,6 +160,8 @@ beforeEach(() => {
   holdList = null;
   spaceDetail = { slug: "platform-team", name: "Platform Team", protected: true, members: [], sessions: [] };
   createResult = createdSpace;
+  createReply = false;
+  useRealList = false;
   myOrgs = [{ slug: "acme", name: "Acme", role: "member" }];
   mySpaces = [];
   sessionStorage.clear();
@@ -191,6 +231,44 @@ describe("Landing, signed in with spaces", () => {
     );
   });
 
+  it("opens the create form focused on the org Start a space came from", async () => {
+    myOrgs = [
+      { slug: "acme", name: "Acme", role: "member" },
+      { slug: "harbour-labs", name: "Harbour Labs", role: "member" },
+    ];
+    renderApp(<Landing />, { route: createSpacePath("harbour-labs") });
+
+    const field = await screen.findByPlaceholderText(/Platform Team/);
+    expect(document.activeElement).toBe(field);
+    expect((screen.getByRole("combobox", { name: "Org" }) as HTMLSelectElement).value).toBe("harbour-labs");
+    expect(screen.getByRole("heading", { name: "Start a space in Harbour Labs" })).toBeTruthy();
+    expect(screen.queryByText(/Joining a teammate/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Back to Harbour Labs spaces" }).getAttribute("href")).toBe("/o/harbour-labs");
+
+    await userEvent.type(field, "New Crew");
+    await userEvent.click(screen.getByRole("button", { name: /create a space/i }));
+    await waitFor(() =>
+      expect(spaceCalls()).toContainEqual(["POST", "/api/spaces", { name: "New Crew", org: "harbour-labs" }]),
+    );
+  });
+
+  it.each(["", "?create=", "?create=elsewhere"])("ignores an unusable create intent %j", async (q) => {
+    myOrgs = [
+      { slug: "acme", name: "Acme", role: "member" },
+      { slug: "harbour-labs", name: "Harbour Labs", role: "member" },
+    ];
+    renderApp(<Landing />, { route: "/" + q });
+
+    await screen.findByRole("button", { name: "Harbour Labs" });
+    expect(screen.queryByRole("link", { name: /^Back to/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Start a space in/ })).toBeNull();
+    await userEvent.type(screen.getByPlaceholderText(/Platform Team/), "New Crew");
+    await userEvent.click(screen.getByRole("button", { name: /create a space/i }));
+    await waitFor(() =>
+      expect(spaceCalls()).toContainEqual(["POST", "/api/spaces", { name: "New Crew", org: "acme" }]),
+    );
+  });
+
   // A yes/no in the note's own words, never a count: two waiting in one space
   // read exactly like one.
   it("says a thank-you is waiting, without a number", async () => {
@@ -213,7 +291,7 @@ describe("Landing, signed in with spaces", () => {
 
   // spaces[0] is the hero and the likeliest to hold the letter, so the table
   // you sat at last says it too, in the same words and still without a number.
-  it("says a thank-you is waiting on the table you sat at last, only when one is", async () => {
+  it("says a thank-you is waiting on the space you were in last, only when one is", async () => {
     mySpaces = [
       { slug: "platform-team", name: "Platform Team", orgSlug: "acme", protected: false, kudoWaiting: true },
     ];
@@ -238,14 +316,14 @@ describe("Landing, signed in with spaces", () => {
 
     const list = await screen.findByRole("list", { name: /your spaces/i });
     const links = within(list).getAllByRole("link");
-    expect(within(links[0]).queryByText(/room code/i)).not.toBeNull();
-    expect(within(links[1]).queryByText(/room code/i)).toBeNull();
+    expect(within(links[0]).queryByText(/join code/i)).not.toBeNull();
+    expect(within(links[1]).queryByText(/join code/i)).toBeNull();
   });
 
   it("opts the space-name field out of payment autofill", async () => {
     renderApp(<Landing />);
 
-    const field = await screen.findByPlaceholderText(/Platform Team/);
+    const field = await createField();
     expect(field.getAttribute("name")).toBe("space-name");
     expect(field.getAttribute("autocomplete")).toBe("off");
   });
@@ -292,7 +370,7 @@ describe("Landing", () => {
 
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(true),
     );
@@ -300,10 +378,25 @@ describe("Landing", () => {
     expect(screen.queryByRole("list", { name: /your spaces/i })).toBeNull();
   });
 
+  it("draws the demo cast with Avataaars faces, not voxel portraits", async () => {
+    const { container } = renderApp(<Landing />);
+
+    await createButton();
+    const avataaars = (el: Element | null | undefined) => el?.querySelector("[data-avatar-disc] img")?.getAttribute("src") ?? "";
+    const seats = [...container.querySelectorAll("[data-dseat]")];
+    for (const name of ["Kyle", "Yolanda", "Derek", "Meghan", "Carrie"]) {
+      const seat = seats.find((s) => s.querySelector("[data-dname]")?.textContent === name);
+      expect(avataaars(seat), name).toMatch(/^data:image\/svg\+xml/);
+    }
+    const strip = [...container.querySelectorAll("[data-steps-card] [data-avatar-disc]")];
+    expect(strip).toHaveLength(4);
+    for (const disc of strip) expect(disc.querySelector("img")?.getAttribute("src") ?? "").toMatch(/^data:image\/svg\+xml/);
+  });
+
   it("falls back to the create-first view when I am in no spaces", async () => {
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(0));
     expect(screen.queryByRole("list", { name: /your spaces/i })).toBeNull();
   });
@@ -334,7 +427,7 @@ describe("Landing", () => {
 
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(
         true,
@@ -356,7 +449,7 @@ describe("Landing", () => {
 
     renderApp(<Landing />);
 
-    const field = await screen.findByPlaceholderText(/Platform Team/);
+    const field = await createField();
     await userEvent.type(field, "Platform Team");
     const open = screen.getByRole("button", { name: "Create a space" });
     await userEvent.click(open);
@@ -382,7 +475,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -395,7 +488,7 @@ describe("Landing", () => {
   it("creates nothing on a plain signed-in visit with nothing pending", async () => {
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(
         true,
@@ -414,7 +507,7 @@ describe("Landing", () => {
 
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(
         true,
@@ -439,7 +532,7 @@ describe("Landing", () => {
     vi.mocked(api).mockClear();
     renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
+    await createButton();
     await waitFor(() =>
       expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(
         true,
@@ -458,7 +551,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -471,7 +564,7 @@ describe("Landing", () => {
     createResult = undefined;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    await screen.findByText(/couldn't open it/i);
+    await screen.findByText(/may have been created/i);
     expect(spaceCalls()).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
@@ -485,7 +578,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -528,7 +621,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -587,16 +680,14 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     const open = screen.getByRole("button", { name: "Create a space" });
     await userEvent.click(open);
 
-    // The space exists; only the navigate blew up, on a body with no slug.
-    // What the reader is told is that the space was made and is in their list —
-    // the exception names a field, which is for the console, not for them.
-    await screen.findByText(/couldn't open it/i);
+    // A response missing the address leaves the result uncertain.
+    await screen.findByText(/may have been created/i);
     expect(screen.queryByText(/slug/)).toBeNull();
     expect(spaceCalls()).toHaveLength(1);
     expect(navigate).not.toHaveBeenCalled();
@@ -610,6 +701,194 @@ describe("Landing", () => {
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(1));
   });
 
+  it("refreshes spaces after a committed create with an unreadable HTTP response", async () => {
+    createReply = true;
+    const post = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      mySpaces = [createdSpace];
+      return new Response("<html>private upstream page</html>", { status: 201, headers: { "Content-Type": "text/html" } });
+    });
+    try {
+      renderApp(<Landing />);
+      await userEvent.type(await createField(), "Platform Team");
+      await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
+      await screen.findByText(/may have been created/i);
+      expect(screen.queryByText(/private upstream page/i)).toBeNull();
+      await within(await screen.findByRole("list", { name: /your spaces/i })).findByText("Platform Team");
+      await userEvent.click(screen.getByRole("button", { name: "Refresh your spaces" }));
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(spaceCalls()).toHaveLength(1);
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      post.mockRestore();
+    }
+  });
+
+  it.each([
+    ["object envelope", () => new Response("{}")],
+    ["invalid row", () => new Response('[{"name":11}]')],
+    ["HTML", () => new Response("<html>private upstream page</html>")],
+    ["empty 200", () => new Response(null)],
+    ["204", () => new Response(null, { status: 204 })],
+  ] as const)("retains the prior list when the reconciliation read receives %s", async (_, reply) => {
+    mySpaces = [{ ...createdSpace, name: "Existing space" }];
+    createReply = true;
+    let goodList = false;
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, init) => {
+      if (init?.method === "POST") {
+        useRealList = true;
+        return new Response("broken response", { status: 201 });
+      }
+      return goodList ? new Response(JSON.stringify(mySpaces)) : reply();
+    });
+    try {
+      renderApp(<Landing />);
+      await userEvent.type(await createField(), "Attempted space");
+      await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
+      await screen.findByText(/couldn't load your spaces/i);
+      expect(within(screen.getByRole("list", { name: /your spaces/i })).getByText("Existing space")).toBeTruthy();
+      expect(screen.queryByText(/private upstream page/i)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry the same create" })).toBeNull();
+      expect(spaceCalls()).toHaveLength(1);
+
+      goodList = true;
+      await userEvent.click(screen.getByRole("button", { name: "Refresh your spaces" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Done checking" }));
+      expect(screen.queryByText(/may have been created/i)).toBeNull();
+      expect((await createField() as HTMLInputElement).value).toBe("");
+      expect(spaceCalls()).toHaveLength(1);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  it("forwards a query cancellation that predates the membership read", async () => {
+    hideAbortSignalHelpers();
+    mySpaces = [createdSpace];
+    const { queryClient } = renderApp(<Landing />);
+    await within(await screen.findByRole("list", { name: /your spaces/i })).findByText("Platform Team");
+    const queryKey = ["my-spaces"];
+    const read = queryClient.getQueryCache().find({ queryKey, exact: true })?.options.queryFn;
+    if (typeof read !== "function") throw new Error("missing membership query");
+
+    useRealList = true;
+    const query = new AbortController();
+    const reason = new Error("query canceled");
+    query.abort(reason);
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, init) => {
+      if (init?.signal?.aborted) throw init.signal.reason;
+      return new Response("[]");
+    });
+    try {
+      await expect(read({ client: queryClient, queryKey, signal: query.signal, meta: undefined })).rejects.toBeInstanceOf(NetworkError);
+      expect(wire.mock.calls[0][1]?.signal).toMatchObject({ aborted: true, reason });
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  it("times out a stalled recovery read and lets the reader refresh again without signal helpers", async () => {
+    createReply = true;
+    hideAbortSignalHelpers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let pendingSignal: AbortSignal | null | undefined;
+    let refreshedSignal: AbortSignal | null | undefined;
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation((_path, init) => {
+      if (init?.method === "POST") {
+        useRealList = true;
+        return Promise.resolve(new Response("broken response", { status: 201 }));
+      }
+      if (pendingSignal) {
+        refreshedSignal = init?.signal;
+        return Promise.resolve(new Response(JSON.stringify([createdSpace])));
+      }
+      pendingSignal = init?.signal;
+      return new Promise((_resolve, reject) => {
+        pendingSignal?.addEventListener("abort", () => reject(pendingSignal?.reason), { once: true });
+      });
+    });
+    try {
+      renderApp(<Landing />);
+      await user.type(await createField(), "Attempted space");
+      await user.click(screen.getByRole("button", { name: "Create a space" }));
+      const refresh = await screen.findByRole("button", { name: "Refresh your spaces" }) as HTMLButtonElement;
+      await waitFor(() => expect(refresh.disabled).toBe(true));
+      expect(pendingSignal?.aborted).toBe(false);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      await waitFor(() => expect(refresh.disabled).toBe(false));
+      expect(pendingSignal?.aborted).toBe(true);
+
+      await user.click(refresh);
+      await within(await screen.findByRole("list", { name: /your spaces/i })).findByText("Platform Team");
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(refreshedSignal?.aborted).toBe(false);
+      expect(spaceCalls()).toHaveLength(1);
+    } finally {
+      wire.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("replaces a stale list read after a resumed create without signal helpers", async () => {
+    hideAbortSignalHelpers();
+    stash("Platform Team");
+    useRealList = true;
+    createReply = true;
+    let firstSignal: AbortSignal | null | undefined;
+    let reads = 0;
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation((_path, init) => {
+      if (init?.method === "POST") return Promise.resolve(new Response("broken response", { status: 201 }));
+      if (++reads > 1) return Promise.resolve(new Response(JSON.stringify([createdSpace])));
+      firstSignal = init?.signal;
+      return new Promise((_resolve, reject) => {
+        firstSignal?.addEventListener("abort", () => reject(firstSignal?.reason), { once: true });
+      });
+    });
+    try {
+      renderApp(<Landing />);
+      await screen.findByRole("button", { name: "Done checking" });
+      expect(firstSignal?.aborted).toBe(true);
+      expect(reads).toBe(2);
+      expect(spaceCalls()).toHaveLength(1);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  it("retries only the original name and org by hand and reconciles a slug conflict", async () => {
+    createReply = true;
+    const posts: unknown[] = [];
+    const wire = vi.spyOn(globalThis, "fetch").mockImplementation(async (_path, init) => {
+      if (init?.method === "POST") {
+        useRealList = true;
+        posts.push(JSON.parse(String(init.body)));
+        if (posts.length === 1) throw new TypeError("connection ended after sending");
+        return new Response('{"error":"that space name is taken — pick another"}', { status: 409 });
+      }
+      return new Response(JSON.stringify(posts.length === 1 ? [] : [createdSpace]));
+    });
+    try {
+      renderApp(<Landing />);
+      const field = await createField();
+      await userEvent.type(field, "Platform Team");
+      await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
+      await screen.findByText(/may have been created/i);
+      const retry = await screen.findByRole("button", { name: "Retry the same create" });
+      expect(posts).toEqual([{ name: "Platform Team", org: "acme" }]);
+
+      await userEvent.clear(field);
+      await userEvent.type(field, "Changed input");
+      await userEvent.click(retry);
+      await screen.findByText(/name is already in use in the same org/i);
+      await within(await screen.findByRole("list", { name: /your spaces/i })).findByText("Platform Team");
+      expect(posts).toEqual([{ name: "Platform Team", org: "acme" }, { name: "Platform Team", org: "acme" }]);
+      expect(screen.queryByRole("button", { name: "Retry the same create" })).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
   // The latch is an in-flight guard, not a permanent seal: after a successful
   // create it releases. In the app the navigate unmounts this screen; the test
   // holds it mounted to pin that a later press is allowed to create again.
@@ -617,7 +896,7 @@ describe("Landing", () => {
     renderApp(<Landing />);
 
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     const open = screen.getByRole("button", { name: "Create a space" });
@@ -655,7 +934,7 @@ describe("Landing, a pending create raced by both paths", () => {
   async function stashViaTheForm() {
     const view = renderApp(<Landing />);
     await userEvent.type(
-      await screen.findByPlaceholderText(/Platform Team/),
+      await createField(),
       "Platform Team",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
@@ -783,7 +1062,7 @@ describe("Landing, signed out on an OIDC server", () => {
     authMode = "open";
     renderApp(<Landing />);
 
-    await screen.findByPlaceholderText(/Platform Team/);
+    await createField();
     expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
   });
 });
@@ -806,7 +1085,7 @@ describe("Landing, signed in on an OIDC server", () => {
     authMode = "open";
     renderApp(<Landing />);
 
-    await screen.findByPlaceholderText(/Platform Team/);
+    await createField();
     expect(screen.queryByRole("button", { name: /sign out/i })).toBeNull();
     expect(screen.queryByText(/signed in as/i)).toBeNull();
   });
@@ -924,9 +1203,37 @@ describe("Landing across orgs", () => {
     renderApp(<Landing />);
 
     const dead = await screen.findByRole("region", { name: "No org yet" });
-    expect(within(dead).getByText(/ask an administrator/i)).toBeTruthy();
     expect(within(dead).getByText("Marcus Okonjo")).toBeTruthy();
     expect(screen.queryByPlaceholderText(/Platform Team/)).toBeNull();
+  });
+
+  // Anyone signed in through OIDC may make their own org: no claim value (only
+  // the operator may set one), and they land in it as its admin.
+  it("offers an account in no org to create one, without a claim value", async () => {
+    myOrgs = [];
+    mySpaces = [];
+    renderApp(<Landing />);
+
+    const dead = await screen.findByRole("region", { name: "No org yet" });
+    expect(within(dead).queryByText(/ask an administrator/i)).toBeNull();
+    await userEvent.click(within(dead).getByRole("button", { name: "Create an org" }));
+    expect(screen.queryByRole("textbox", { name: "Claim value" })).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Night Shift");
+    await userEvent.click(screen.getByRole("button", { name: "Create organization" }));
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/o/night-shift"));
+    const posts = vi.mocked(api).mock.calls.filter((c) => c[0] === "POST" && c[1] === "/api/orgs");
+    expect(posts.map((c) => c[2])).toEqual([{ name: "Night Shift", slug: "night-shift" }]);
+  });
+
+  it("offers no org create in open mode", async () => {
+    authMode = "open";
+    myOrgs = [];
+    mySpaces = [];
+    renderApp(<Landing />);
+
+    const dead = await screen.findByRole("region", { name: "No org yet" });
+    expect(within(dead).queryByRole("button", { name: "Create an org" })).toBeNull();
   });
 
   // The resume runs on its own, with no click behind it, so a caller in no org
@@ -953,6 +1260,8 @@ describe("Landing across orgs", () => {
 
     const browse = await screen.findByRole("link", { name: /browse acme/i });
     expect(browse.getAttribute("href")).toBe("/o/acme");
+    // No header bar for an unnamed, empty panel: the door is in the copy.
+    expect(browse.closest("p")?.textContent).toMatch(/^No spaces of yours here yet\. Browse to find/);
   });
 
   it("offers a directory door for every org, and narrows with the switcher", async () => {
@@ -1028,13 +1337,13 @@ describe("Landing, coming back to the table", () => {
 
   // The list is most-recently-active first, so its head is the table this
   // person last sat at — and it is the page's heading, not a row among rows.
-  it("leads with the table you sat at last", async () => {
+  it("leads with the space you were in last", async () => {
     renderApp(<Landing />);
 
     const h1 = await screen.findByRole("heading", { level: 1 });
     expect(h1.textContent).toBe("Platform Team");
     expect(
-      screen.getByRole("link", { name: "Go to Platform Team" }).getAttribute("href"),
+      screen.getByRole("link", { name: "Open Platform Team" }).getAttribute("href"),
     ).toBe("/o/acme/s/platform-team");
   });
 
@@ -1055,19 +1364,19 @@ describe("Landing, coming back to the table", () => {
     };
     renderApp(<Landing />);
 
-    const open = within(await screen.findByRole("list", { name: "Rounds open now" }));
+    const open = within(await screen.findByRole("list", { name: "Rooms open now" }));
     const join = open.getByRole("link");
     expect(join.getAttribute("href")).toBe("/session/s1");
     // Two named from the roster; the third socket is a link guest the roster
     // does not carry, counted rather than dropped.
-    expect(within(join).getByText("Ben, Nina and 1 other at the table")).toBeTruthy();
+    expect(within(join).getByText("Ben Alvarez, Nina Kowalski, and 1 other at the table")).toBeTruthy();
     expect(open.queryByText("Monday")).toBeNull();
   });
 
   it("says the table is quiet when no round is open", async () => {
     renderApp(<Landing />);
-    expect(await screen.findByText(/No round open/)).toBeTruthy();
-    expect(screen.queryByRole("list", { name: "Rounds open now" })).toBeNull();
+    expect(await screen.findByText(/No room open/)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Rooms open now" })).toBeNull();
   });
 
   // `data ?? []` read a list still in flight as "no spaces", so every signed-in
@@ -1079,12 +1388,12 @@ describe("Landing, coming back to the table", () => {
     renderApp(<Landing />);
 
     await waitFor(() => expect(listCalls()).toHaveLength(1));
-    expect(screen.queryByText(/Name a table/)).toBeNull();
+    expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
     expect(screen.queryByText(/Self-hosted: one binary/)).toBeNull();
 
     release();
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Platform Team");
-    expect(screen.queryByText(/Name a table/)).toBeNull();
+    expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
   });
 
   // The switcher is the page saying which org it is showing; a create sent to
@@ -1141,11 +1450,11 @@ describe("Landing, coming back to the table", () => {
     };
     renderApp(<Landing />);
 
-    const open = within(await screen.findByRole("list", { name: "Rounds open now" }));
+    const open = within(await screen.findByRole("list", { name: "Rooms open now" }));
     const [busy, empty] = open.getAllByRole("link");
     expect(within(busy).getByText("Join")).toBeTruthy();
-    expect(within(empty).getByText("Open")).toBeTruthy();
-    expect(within(empty).queryByText("Join")).toBeNull();
+    expect(within(empty).getByText("Join")).toBeTruthy();
+    expect(within(empty).queryByText("Open")).toBeNull();
     expect(empty.getAttribute("href")).toBe("/session/s2");
   });
 
@@ -1223,8 +1532,9 @@ describe("Landing, coming back to the table", () => {
     renderApp(<Landing />);
     await screen.findByRole("list", { name: /your spaces/i });
     const label = screen.getByText("New space");
-    expect(label.className).toContain("text-[11px]");
-    expect(label.className).not.toMatch(/text-\[(9|10)px\]/);
+    // Sentence case at 14px now; never the old 9-10px mono.
+    expect(label.className).toContain("text-sm");
+    expect(label.className).not.toMatch(/text-\[(9|10)px\]|uppercase/);
   });
 
   // Below sm the word is hidden; the kind's object has to say poker or
@@ -1239,7 +1549,7 @@ describe("Landing, coming back to the table", () => {
     };
     renderApp(<Landing />);
 
-    const row = within(await screen.findByRole("list", { name: "Rounds open now" })).getByRole("link");
+    const row = within(await screen.findByRole("list", { name: "Rooms open now" })).getByRole("link");
     const small = row.querySelector<HTMLElement>(".sm\\:hidden")!;
     expect(within(small).getByRole("img", { name: "Standup" })).toBeTruthy();
   });
@@ -1274,7 +1584,7 @@ describe("Landing, coming back to the table", () => {
   it("names a locked space and its passcode as two words", async () => {
     renderApp(<Landing />);
     const list = within(await screen.findByRole("list", { name: /your spaces/i }));
-    expect(list.getByRole("link", { name: /^Platform Team\W+room code$/i })).toBeTruthy();
+    expect(list.getByRole("link", { name: /^Platform Team\W+join code$/i })).toBeTruthy();
   });
 
   // The load used to lay out the stranger's narrow centered column and snap to
@@ -1304,9 +1614,9 @@ describe("Landing, coming back to the table", () => {
 
     await screen.findByText(/couldn't load your spaces/i);
     await screen.findByRole("region", { name: "Acme" });
-    expect(screen.queryByText(/Name a table/)).toBeNull();
+    expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
     expect(screen.queryByText(/Self-hosted: one binary/)).toBeNull();
-    expect(screen.queryByText(/No tables of yours/)).toBeNull();
+    expect(screen.queryByText(/No spaces of yours/)).toBeNull();
   });
 
   // One unbroken name used to widen the grid past a 390px viewport.
@@ -1319,7 +1629,7 @@ describe("Landing, coming back to the table", () => {
     expect(h1.className).toContain("[overflow-wrap:anywhere]");
     const row = within(screen.getByRole("list", { name: /your spaces/i })).getByText(long);
     expect(row.className).toContain("[overflow-wrap:anywhere]");
-    expect(screen.getByRole("link", { name: `Go to ${long}` }).className).toContain("[overflow-wrap:anywhere]");
+    expect(screen.getByRole("link", { name: `Open ${long}` }).className).toContain("[overflow-wrap:anywhere]");
     expect(container.querySelector("main .grid")!.className).toContain("grid-cols-[minmax(0,1fr)]");
   });
 
@@ -1343,11 +1653,11 @@ describe("Landing, coming back to the table", () => {
     renderApp(<Landing />);
 
     const list = within(await screen.findByRole("list", { name: /your spaces/i }));
-    const busy = list.getByRole("link", { name: /^Platform Team, round open, 3 at the table\W+room code$/ });
-    expect(busy.querySelector(".bg-card-back")).not.toBeNull();
-    const empty = list.getByRole("link", { name: "Design Guild, round open" });
+    const busy = list.getByRole("link", { name: /^Platform Team, room open, 3 at the table\W+join code$/ });
+    expect(busy.querySelector(".bg-\\(--tt-card-back\\)")).not.toBeNull();
+    const empty = list.getByRole("link", { name: "Design Guild, room open" });
     expect(empty.querySelector(".border-dashed")).not.toBeNull();
-    expect(empty.querySelector(".bg-card-back")).toBeNull();
+    expect(empty.querySelector(".bg-\\(--tt-card-back\\)")).toBeNull();
     const quiet = list.getByRole("link", { name: "Research" });
     expect(quiet.querySelector("[aria-hidden]")).toBeNull();
   });
@@ -1370,7 +1680,7 @@ describe("Landing, coming back to the table", () => {
       };
       localStorage.setItem("parley:theme", theme);
       const { container } = renderApp(<Landing />);
-      await screen.findByRole("list", { name: "Rounds open now" });
+      await screen.findByRole("list", { name: "Rooms open now" });
       await expectNoViolations(container);
     });
   }
@@ -1383,7 +1693,7 @@ describe("Landing passcode tags", () => {
     ];
     renderApp(<Landing />);
     const list = await screen.findByRole("list", { name: /your spaces/i });
-    expect(within(list).queryByText(/room code/i)).toBeNull();
+    expect(within(list).queryByText(/join code/i)).toBeNull();
   });
 });
 });
@@ -1403,8 +1713,8 @@ describe("Landing, first-run and onboarding polish", () => {
   it("previews the invite and keeps the self-hosting line in the footer", async () => {
     const { container } = renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
-    expect(screen.getByText("You’ll get a link and a passcode to share.")).toBeTruthy();
+    await createButton();
+    expect(screen.getByText("You’ll get a link and a join code to share.")).toBeTruthy();
     expect(screen.queryByText(/no seat counts/)).toBeNull();
     expect(within(container.querySelector("footer")!).getByText(/Self-hosted/)).toBeTruthy();
   });
@@ -1413,7 +1723,8 @@ describe("Landing, first-run and onboarding polish", () => {
     const { container } = renderApp(<Landing />);
 
     const hint = await screen.findByText(/Joining a teammate\?/);
-    const form = container.querySelector("form")!;
+    await openCreate();
+    const form = container.querySelector("form[data-create]")!;
     expect(hint.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -1421,7 +1732,7 @@ describe("Landing, first-run and onboarding polish", () => {
     renderApp(<Landing />);
 
     const invite = `${window.location.origin}/o/acme/s/platform-team#ABC123`;
-    await userEvent.type(await screen.findByPlaceholderText(/Platform Team/), invite);
+    await userEvent.type(await createField(), invite);
     await userEvent.click(screen.getByRole("button", { name: "Open that space" }));
 
     expect(navigate).toHaveBeenCalledWith("/o/acme/s/platform-team#ABC123");
@@ -1436,10 +1747,11 @@ describe("Landing, first-run and onboarding polish", () => {
     it(`refuses ${label} rather than naming a space after it`, async () => {
       renderApp(<Landing />);
 
-      await userEvent.type(await screen.findByPlaceholderText(/Platform Team/), link);
+      await userEvent.type(await createField(), link);
       await userEvent.click(screen.getByRole("button", { name: /create a space|open that space/i }));
 
-      expect((await screen.findByRole("alert")).textContent).toMatch(/not a Parley space link/);
+      // The join-code box keeps its own empty live region; the refusal is the one with words.
+      expect((await screen.findByText(/not a Parley space link/)).closest('[role="alert"]')).not.toBeNull();
       expect(spaceCalls()).toHaveLength(0);
       expect(navigate).not.toHaveBeenCalled();
     });
@@ -1448,30 +1760,32 @@ describe("Landing, first-run and onboarding polish", () => {
   it("clears the refusal when the field changes", async () => {
     renderApp(<Landing />);
 
-    const field = await screen.findByPlaceholderText(/Platform Team/);
+    const field = await createField();
     await userEvent.type(field, "https://example.com/x");
     await userEvent.click(screen.getByRole("button", { name: "Create a space" }));
-    await screen.findByRole("alert");
+    await screen.findByText(/not a Parley space link/);
     await userEvent.type(field, "y");
 
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByRole("alert").filter((a) => a.textContent)).toEqual([]);
   });
 
-  it("keeps one short product line on phones", async () => {
+  it("says the same product line at every width", async () => {
     const { container } = renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
-    expect(within(container.querySelector("main")!).getByText("Planning poker and standups for your team.").className).toContain("sm:hidden");
+    const line = await within(container.querySelector("main")!).findByText(
+      "Planning poker, daily standups, retrospectives and kudos for your team, at your table.",
+    );
+    expect(line.className).not.toMatch(/hidden/);
+    expect(within(container.querySelector("main")!).queryByText("Planning poker and standups for your team.")).toBeNull();
   });
 
-  it("hides the lilac numeral below sm, where it pushes the form off the screen", async () => {
-    mySpaces = [];
+  it("puts the pitch and the join code before the demo in reading order", async () => {
     const { container } = renderApp(<Landing />);
 
-    await screen.findByRole("button", { name: "Create a space" });
-    const stamp = container.querySelector<HTMLElement>('[style*="stamp-in"]')!;
-    expect(stamp.className).toMatch(/\bhidden\b/);
-    expect(stamp.className).toContain("sm:block");
+    const join = await screen.findByRole("heading", { name: "Have a join code?" });
+    const demo = container.querySelector("[data-demo-wrap]")!;
+    expect(join.compareDocumentPosition(demo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).compareDocumentPosition(demo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   describe("returning", () => {
@@ -1492,7 +1806,7 @@ describe("Landing, first-run and onboarding polish", () => {
       };
       renderApp(<Landing />);
 
-      expect(await screen.findByText("You, Ben and 1 other at the table")).toBeTruthy();
+      expect(await screen.findByText("You, Ben Alvarez, and 1 other at the table")).toBeTruthy();
     });
 
     it("says you are at the table when nobody else is", async () => {
@@ -1520,15 +1834,18 @@ describe("Landing, first-run and onboarding polish", () => {
       };
       renderApp(<Landing />);
 
-      await screen.findByRole("list", { name: "Rounds open now" });
-      expect(screen.getByRole("link", { name: "Go to Platform Team" }).className).not.toContain("bg-accent");
+      await screen.findByRole("list", { name: "Rooms open now" });
+      expect(screen.getByRole("link", { name: "Open Platform Team" }).className).not.toContain("tt-btn-piece");
+      // Exactly one edged lead: the open round's own Join (#1183).
+      const edged = [...document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal):not(.tt-btn-flat, :disabled)")];
+      expect(edged.map((e) => e.textContent)).toEqual(["Join"]);
     });
 
     it("keeps Go to as the main door when no round is open", async () => {
       renderApp(<Landing />);
 
-      await screen.findByText(/No round open/);
-      expect(screen.getByRole("link", { name: "Go to Platform Team" }).className).toContain("bg-accent");
+      await screen.findByText(/No room open/);
+      expect(screen.getByRole("link", { name: "Open Platform Team" }).className).toContain("tt-btn-piece");
     });
 
     it("shows no org name on a one-org instance for a member, and shows it to an admin", async () => {
@@ -1540,5 +1857,231 @@ describe("Landing, first-run and onboarding polish", () => {
       renderApp(<Landing />);
       expect((await screen.findByRole("heading", { name: "Acme" })).className).not.toContain("sr-only");
     });
+  });
+});
+
+describe("Landing, a stranger with a join code", () => {
+  beforeEach(() => {
+    signedIn = false;
+    // `path` is ignored on purpose: the page builds the address itself.
+    lookup = () => ({ org: "acme", space: "platform-team", path: "/elsewhere", handle: "h-123" });
+  });
+
+  it("finds the space by its code, parks the handle and opens the space", async () => {
+    renderApp(<Landing />);
+    await screen.findByRole("heading", { name: "Have a join code?" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDE-FGHJ");
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/o/acme/s/platform-team"));
+    expect(vi.mocked(api).mock.calls.filter((c) => c[1] === "/api/join-codes/lookup")).toEqual([
+      ["POST", "/api/join-codes/lookup", { code: "ACDEFGHJ" }],
+    ]);
+    const parked = JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}");
+    expect([parked.handle, parked.org, parked.slug]).toEqual(["h-123", "acme", "platform-team"]);
+  });
+
+  it("says one thing for a code that finds nothing, and parks nothing", async () => {
+    const { ApiError } = await import("../lib/api");
+    lookup = () => {
+      throw new ApiError(404, "no space has that join code");
+    };
+    renderApp(<Landing />);
+    await screen.findByRole("heading", { name: "Have a join code?" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+
+    expect(await screen.findByText("No space has that join code. Check it, or paste the invite link.")).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("parley:pending-invite")).toBeNull();
+  });
+
+  for (const [status, copy] of [
+    [429, "Too many tries from here. Wait an hour, then try again."],
+    [500, "Couldn’t check that code just now. Try again in a moment."],
+  ] as const) {
+    it(`says what a ${status} means, not that the code is wrong`, async () => {
+      const { ApiError } = await import("../lib/api");
+      lookup = () => {
+        throw new ApiError(status, "server words");
+      };
+      renderApp(<Landing />);
+      await screen.findByRole("heading", { name: "Have a join code?" });
+      await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+
+      expect(await screen.findByText(copy)).toBeTruthy();
+      expect(screen.queryByText(/No space has that join code/)).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+  }
+
+  it("shows the demo result as the people strip: Most, Median, Mean, Min and Max labeled", async () => {
+    renderApp(<Landing />);
+    // The hand is 3, 5, 5, 8, 5.
+    // Most 5 (three of five), median 5, mean (3+5+5+8+5)/5 = 5.2, min 3, max 8; no "Revealed" line.
+    const strip = (await screen.findByText("Median")).closest<HTMLElement>("[data-vote-distribution]")!;
+    expect(strip.querySelector("[data-vd-hero]")?.textContent).toBe("5");
+    expect(strip.querySelector("[data-vd-hero-lab]")?.textContent).toBe("Most 3 of 5No consensus");
+    expect([...strip.querySelectorAll("[data-vd-mk]")].map((e) => e.textContent)).toEqual(["Median 5", "Mean 5.2"]);
+    expect([...strip.querySelectorAll("[data-vd-axis] small")].map((e) => `${e.textContent} ${e.parentElement?.firstChild?.textContent}`)).toEqual(["Min 3", "Max 8"]);
+    // Deck 1 2 3 5 8 13: Meghan on 3, Carrie, Kyle and Derek on 5, Yolanda on 8.
+    expect([...strip.querySelectorAll("[data-vd-col]")].map((c) => c.querySelectorAll("[data-vd-dot]").length)).toEqual([0, 0, 1, 3, 1, 0]);
+    // Shown once: the strip's numeral, no second card on the table.
+    expect(document.querySelector("[data-dres]")).toBeNull();
+    expect(screen.queryByText(/Revealed/)).toBeNull();
+    expect(screen.getByRole("img", { name: /Most 5, 3 of 5 votes\. Median 5, mean 5\.2, min 3, max 8\.$/ })).toBeTruthy();
+  });
+
+  it("holds every moving layer of the demo on Pause and lets them all go on Play", async () => {
+    renderApp(<Landing />);
+    await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
+    const layers = Array.from(document.querySelectorAll<HTMLElement>("[data-demo-wrap] [style*='animation']"));
+    // 5 deals + 5 faces + 5 backs + 6 voting steps + Carrie's hand card.
+    expect(layers.length).toBe(22);
+    expect(layers.filter((l) => l.style.animationPlayState !== "paused")).toEqual([]);
+    expect(layers.some((l) => /infinite/.test(l.style.animation))).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(layers.filter((l) => l.style.animationPlayState !== "running")).toEqual([]);
+  });
+
+  it("slides a far card for longer than a near one", async () => {
+    renderApp(<Landing />);
+    await screen.findByText("Carrie", { selector: "[data-dname]" });
+    const deal = (who: string) =>
+      screen.getByText(who, { selector: "[data-dname]" }).closest("[data-dseat]")!.querySelector<HTMLElement>("[data-deal]")!.style.animation;
+    // t = 80 * sqrt(distance in felt percent) from (50, 96):
+    // Carrie's leaves her hand at (50, 112): 32 away -> 453ms. Kyle at (20, 22)
+    // is ~79.85 away -> 715ms.
+    expect(deal("Carrie")).toMatch(/^tt-demo-hand-deal 453ms /);
+    expect(deal("Kyle")).toMatch(/^tt-demo-deal 715ms /);
+  });
+
+  it("refuses a lookup answer whose address is not slug-shaped", async () => {
+    lookup = () => ({ org: "../evil", space: "platform-team", handle: "h-123" });
+    renderApp(<Landing />);
+    await screen.findByRole("heading", { name: "Have a join code?" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+
+    expect(await screen.findByText("Couldn’t check that code just now. Try again in a moment.")).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("parley:pending-invite")).toBeNull();
+  });
+
+  it("turns Pause into Replay in the same place once the strip settles, and Replay plays again", async () => {
+    // jsdom has no Web Animations: every piece of the strip "finishes" when its settle promise resolves.
+    let settle = () => {};
+    const settled = new Promise<void>((done) => (settle = done));
+    const real = Element.prototype.animate;
+    Element.prototype.animate = (() => ({ finished: settled, cancel() {} })) as unknown as typeof real;
+    try {
+      renderApp(<Landing />);
+      const toggle = await screen.findByRole("button", { name: "Pause" });
+      expect(toggle.textContent).toBe("Pause");
+      settle();
+      await waitFor(() => expect(toggle.textContent).toBe("Replay"));
+    } finally {
+      Element.prototype.animate = real;
+    }
+    const toggle = screen.getByRole("button", { name: "Replay" });
+    const hand = document.querySelector("[data-dhand]");
+    await userEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Pause" })).toBe(toggle);
+    // The hand restarts with the felt, so the 5 is back in Carrie's hand.
+    expect(document.querySelector("[data-dhand]")).not.toBe(hand);
+    expect(document.querySelectorAll("[data-demo]")).toHaveLength(1);
+  });
+
+  it("draws the demo at rest with no control under Calm", async () => {
+    localStorage.setItem("parley:calm", "1");
+    renderApp(<Landing />);
+    await screen.findByText("Median");
+    expect(screen.queryByRole("button", { name: /^(Pause|Play|Replay)$/ })).toBeNull();
+    expect(document.querySelector("[data-demo-back]")).toBeNull();
+    expect(document.querySelector<HTMLElement>("[data-demo-face]")!.style.animation).toBe("");
+  });
+
+  it("draws the demo at rest with no control under reduced motion", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("reduced-motion") || q.includes("min-width") })) as typeof window.matchMedia;
+    try {
+      renderApp(<Landing />);
+      await screen.findByText("Median");
+      expect(screen.queryByRole("button", { name: /^(Pause|Play|Replay)$/ })).toBeNull();
+      expect(document.documentElement.classList.contains("reduce")).toBe(true);
+    } finally {
+      window.matchMedia = real;
+    }
+  });
+});
+
+describe("Landing, signed in with no spaces yet", () => {
+  beforeEach(() => {
+    mySpaces = [];
+    myOrgs = [{ slug: "acme", name: "Acme", role: "member" }];
+  });
+
+  it("puts the create form first when Start a space brought them here", async () => {
+    const { container } = renderApp(<Landing />, { route: createSpacePath("acme") });
+
+    const field = await screen.findByPlaceholderText(/Platform Team/);
+    expect(document.activeElement).toBe(field);
+    expect(screen.getByRole("link", { name: "Back to Acme spaces" }).getAttribute("href")).toBe("/o/acme");
+    expect(screen.getByRole("heading", { level: 1, name: "Start a space in Acme" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Have a join code?" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Character 1 of 8" })).toBeNull();
+    // The only join-code words on the page are the create form's promise.
+    expect(screen.getAllByText(/join code/i).map((e) => e.textContent)).toEqual(["You’ll get a link and a join code to share."]);
+    expect(screen.queryByText(/Name a space\. Share/)).toBeNull();
+    expect(container.querySelector("[data-steps]")).toBeNull();
+    expect(container.querySelector("[data-demo], [data-felt-demo]")).toBeNull();
+    expect(container.querySelector('form[data-create="panel"]')).not.toBeNull();
+    // The directory card would repeat "name one" under the form that does exactly that.
+    expect(screen.queryByText(/name one/)).toBeNull();
+  });
+
+  it("keeps join-first on plain /", async () => {
+    const { container } = renderApp(<Landing />);
+
+    await screen.findByText(/Name a space/);
+    expect(screen.getAllByText(/join code/i).length).toBeGreaterThan(0);
+    expect(container.querySelector("[data-steps]")).not.toBeNull();
+  });
+});
+
+describe("Landing, a returning member with a join code", () => {
+  beforeEach(() => {
+    mySpaces = [{ slug: "design-guild", name: "Design Guild", orgSlug: "acme", protected: false }];
+    lookup = () => ({ org: "globex", space: "platform-team", path: "/elsewhere", handle: "h-9" });
+  });
+
+  it("offers the join-code box and lands through the org-scoped space entry", async () => {
+    renderApp(<Landing />);
+    await screen.findByRole("heading", { name: "Have a join code?" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/o/globex/s/platform-team"));
+    const parked = JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}");
+    expect([parked.handle, parked.org, parked.slug]).toEqual(["h-9", "globex", "platform-team"]);
+  });
+
+});
+
+describe("Landing, a stranger deciding", () => {
+  beforeEach(() => {
+    signedIn = false;
+  });
+
+  it("names a space in the hero and shows the create field beside the join box", async () => {
+    renderApp(<Landing />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Name a space. Share the link. Start the round." })).toBeTruthy();
+    expect(screen.getByLabelText("Name your space")).toBeTruthy();
+    expect(screen.getByText("You’ll get a link and a join code to share.")).toBeTruthy();
+    expect(screen.queryByText(/passcode/i)).toBeNull();
+  });
+
+  it("makes Create the one lead once a name is typed, and none before", async () => {
+    const { container } = renderApp(<Landing />);
+    const field = await screen.findByLabelText("Name your space");
+    expect(container.querySelectorAll("[data-lead]")).toHaveLength(0);
+    await userEvent.type(field, "Platform Team");
+    expect([...container.querySelectorAll("[data-lead]")].map((e) => e.textContent)).toEqual(["Create a space"]);
   });
 });

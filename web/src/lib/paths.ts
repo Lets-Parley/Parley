@@ -8,9 +8,12 @@
  * was missed would 404.
  */
 
-/** The SPA route for a space. */
+/**
+ * The SPA route for a space. A slug read from the route arrives decoded, so
+ * both halves are encoded to stay one segment each.
+ */
 export function spacePath(org: string, slug: string): string {
-  return `/o/${org}/s/${slug}`;
+  return `/o/${encodeURIComponent(org)}/s/${encodeURIComponent(slug)}`;
 }
 
 /** The SPA route for a space's settings. */
@@ -20,7 +23,7 @@ export function spaceSettingsPath(org: string, slug: string): string {
 
 /** The API base for one space. Sub-resources append to it. */
 export function spaceApi(org: string, slug: string): string {
-  return `/api/orgs/${org}/spaces/${slug}`;
+  return `/api/orgs/${encodeURIComponent(org)}/spaces/${encodeURIComponent(slug)}`;
 }
 
 /** The API for a space's saved decks. One deck appends its id. */
@@ -31,6 +34,11 @@ export function decksApi(org: string, slug: string): string {
 /** The SPA route for an org's directory of spaces. */
 export function orgPath(org: string): string {
   return `/o/${org}`;
+}
+
+/** The landing page with its create form open, aimed at one org. */
+export function createSpacePath(org: string): string {
+  return `/?create=${encodeURIComponent(org)}`;
 }
 
 /**
@@ -100,6 +108,15 @@ export function standupTrendApi(org: string, slug: string): string {
 export function awayApi(id = ""): string {
   return id ? `/api/me/away/${encodeURIComponent(id)}` : "/api/me/away";
 }
+
+/** POST creates an org (instance operator only); GET lists the caller's orgs. */
+export const orgsApi = "/api/orgs";
+
+/** Where an org's invite link opens. The token is in the fragment and names the org, so the path does not. */
+export const orgInvitePath = "/invite";
+
+/** Preview or accept an org invite; the token goes in the body. */
+export const orgInvitesApi = "/api/org-invites/redeem";
 
 /** The SPA route for the instance plugin catalog. It belongs to no org. */
 export const catalogPath = "/catalog";

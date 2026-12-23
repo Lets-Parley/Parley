@@ -1,3 +1,5 @@
+// Package api provides the HTTP router and handlers for Parley's web and API
+// routes, including identity, spaces, sessions, and room codes.
 package api
 
 import (

@@ -1,4 +1,4 @@
-import { getBearer } from "./api";
+import { getBearer, type Envelope } from "./api";
 
 export type ConnectionStatus = "live" | "reconnecting" | "stale" | "removed" | "kicked";
 
@@ -15,14 +15,25 @@ const CLOSE_POLICY_VIOLATION = 1008;
 // 123 bytes a control frame can hold.
 const CLOSE_REMOVED_FROM_SESSION = 4001;
 
+/** The fixed seat-emote set; the server refuses anything else. */
+export const SEAT_EMOTES = ["thumbs-up", "party", "laugh", "thinking", "heart"] as const;
+export type SeatEmote = (typeof SEAT_EMOTES)[number];
+
+/** One reaction: `to` equals `from` for a self emote. `id` is the server's, minted once. */
+/** `throwsOn`: the room's throws switch as the server read it when it accepted this; absent means on. */
+export type Reaction = { id: string; from: string; to: string; emote: SeatEmote; throwsOn?: boolean };
+
 type Options = {
   sessionId: string;
-  onState: (state: unknown) => void;
+  /** Return false when the snapshot is older than the state already displayed. */
+  onState: (state: Envelope) => boolean | void;
   /**
    * Somebody else was removed from this room. An event, not a snapshot: the
    * envelope says who is present, never who just stopped being.
    */
   onKick?: (userId: string) => void;
+  /** Somebody in the room emoted on their seat or threw at someone. An event, not stored. */
+  onEmote?: (reaction: Reaction) => void;
   /** `reason` is set only for a terminal close that carries one. */
   onStatus: (status: ConnectionStatus, reason?: string) => void;
 };
@@ -34,7 +45,7 @@ const STALE_AFTER_MS = 10_000;
 // Connects to /ws and keeps reconnecting with jittered capped exponential
 // backoff — a naive fixed-interval loop would synchronize every client in the
 // room into a reconnect stampede after a deploy.
-export function connectSession({ sessionId, onState, onKick, onStatus }: Options): () => void {
+export function connectSession({ sessionId, onState, onKick, onEmote, onStatus }: Options) {
   let ws: WebSocket | null = null;
   let attempts = 0;
   let closed = false;
@@ -45,17 +56,18 @@ export function connectSession({ sessionId, onState, onKick, onStatus }: Options
   const url = `${proto}//${location.host}/ws?session=${encodeURIComponent(sessionId)}`;
 
   function open() {
+    retryTimer = undefined;
     if (closed) return;
     // A framed page has no cookie; it offers its token as a subprotocol,
     // which is the one credential a browser WebSocket lets it set.
     const token = getBearer();
-    ws = token ? new WebSocket(url, ["parley.embed", token]) : new WebSocket(url);
-    ws.onopen = () => {
-      attempts = 0;
-      clearTimeout(staleTimer);
-      onStatus("live");
+    const socket = token ? new WebSocket(url, ["parley.embed", token]) : new WebSocket(url);
+    ws = socket;
+    socket.onopen = () => {
+      if (ws === socket && staleTimer === undefined) onStatus("live");
     };
-    ws.onmessage = (ev) => {
+    socket.onmessage = (ev) => {
+      if (ws !== socket) return;
       let frame: unknown;
       try {
         frame = JSON.parse(ev.data);
@@ -71,37 +83,71 @@ export function connectSession({ sessionId, onState, onKick, onStatus }: Options
         if (typeof kick.userId === "string" && kick.userId) onKick?.(kick.userId);
         return;
       }
-      onState(frame);
-    };
-    ws.onclose = (ev: CloseEvent) => {
-      if (closed) return;
-      if (ev?.code === CLOSE_POLICY_VIOLATION || ev?.code === CLOSE_REMOVED_FROM_SESSION) {
-        // Terminal: reconnecting would loop forever behind a banner that only
-        // ever said "stale", which is not what happened.
-        closed = true;
-        clearTimeout(retryTimer);
+      const emote = (frame as { emote?: { id?: unknown; userId?: unknown; emote?: unknown; to?: unknown; throwsOn?: unknown } } | null)?.emote;
+      if (emote) {
+        const name = emote.emote as SeatEmote;
+        const { id, userId, to } = emote;
+        if (typeof id === "string" && id && typeof userId === "string" && userId && SEAT_EMOTES.includes(name) && (to === undefined || typeof to === "string")) {
+          onEmote?.({ id, from: userId, to: to || userId, emote: name, throwsOn: emote.throwsOn !== false });
+        }
+        return;
+      }
+      const snapshot = frame as Envelope | null;
+      if (snapshot?.id !== sessionId || !Number.isFinite(snapshot.version)) return;
+      const accepted = onState(snapshot);
+      if (ws === socket && staleTimer !== undefined && accepted !== false) {
+        // A transport handshake alone says nothing about the room state.
         clearTimeout(staleTimer);
+        staleTimer = undefined;
+        attempts = 0;
+        onStatus("live");
+      }
+    };
+    socket.onclose = (ev: CloseEvent) => {
+      if (ws !== socket) return;
+      ws = null;
+      if (ev.code === CLOSE_POLICY_VIOLATION || ev.code === CLOSE_REMOVED_FROM_SESSION) {
+        stop();
         if (ev.code === CLOSE_REMOVED_FROM_SESSION) onStatus("kicked", ev.reason ?? "");
         else onStatus("removed");
         return;
       }
-      onStatus("reconnecting");
-      clearTimeout(staleTimer);
-      staleTimer = window.setTimeout(() => onStatus("stale"), STALE_AFTER_MS);
+      // Keep the timer handle until recovery, including after it has fired.
+      const firstFailure = staleTimer === undefined;
+      if (firstFailure) {
+        staleTimer = window.setTimeout(() => onStatus("stale"), STALE_AFTER_MS);
+      }
       const backoff = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** attempts);
       const delay = backoff / 2 + Math.random() * (backoff / 2);
       attempts += 1;
       retryTimer = window.setTimeout(open, delay);
+      if (firstFailure) onStatus("reconnecting");
     };
-    ws.onerror = () => ws?.close();
+    socket.onerror = () => {
+      if (ws === socket) socket.close();
+    };
   }
 
-  open();
+  function closeSocket() {
+    const socket = ws;
+    ws = null;
+    socket?.close();
+  }
 
-  return () => {
+  function stop() {
     closed = true;
     clearTimeout(retryTimer);
     clearTimeout(staleTimer);
-    ws?.close();
-  };
+    closeSocket();
+  }
+
+  function retry() {
+    if (closed || staleTimer === undefined) return;
+    clearTimeout(retryTimer);
+    closeSocket();
+    open();
+  }
+
+  open();
+  return { stop, retry };
 }

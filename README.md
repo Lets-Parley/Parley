@@ -1,7 +1,7 @@
 # Parley
 
-**Planning poker, daily standups and kudos for your team, at your table — plus a
-retrospective as a plugin.** Self-hosted and open source: one Go binary and
+**Planning poker, daily standups, retrospectives and kudos for your team, at your table.**
+Self-hosted and open source: one Go binary and
 Postgres. No account needed in open mode; sign in through OIDC when you want one.
 
 [![ci](https://github.com/lets-parley/parley/actions/workflows/ci.yml/badge.svg)](https://github.com/lets-parley/parley/actions/workflows/ci.yml)
@@ -61,6 +61,7 @@ sit at.
   created. A saved deck is a template — a session copies the cards, so editing
   or deleting a deck never changes a room that is already dealing them.
 - **Hidden votes.** Nobody sees a value until the facilitator hits **Reveal**.
+  Votes stay on the server until the round is revealed, not just hidden in the browser.
   Teams that prefer the last vote to open the round turn on **auto-reveal**.
 - **Open voting** for a team that is not all in the room at once: the round
   waits for everyone who has been in *this* room rather than only whoever is
@@ -92,12 +93,21 @@ sit at.
   stuck, which is a fact about the work and not a mark against a name.
 - **Blockers roundup** at the end, ready to copy into a channel.
 
+### Retrospectives
+
+Write notes with authors hidden until reveal, group them, vote and agree on
+actions. Follow up on open items in the next retro in the same space. Available
+in every organization and in open mode without installing a plugin.
+
+Existing plugin rooms remain separate. See the
+[upgrade and optional test cleanup guide](https://www.letsparley.io/features/retrospective/#upgrading).
+
 ### Spaces
 
 - **One memorable link per team.** `/o/acme/s/platform-team`, and that's the URL
   you paste in chat. A space lives inside an organization, so its address always
   names both.
-- **Protected by default.** New spaces get a six-character room code. People
+- **Protected by default.** New spaces get an 8-character room code. People
   enter the code, pick a name, and they're in. The space page shows the code
   and a one-click invite; an owner can mint a new code from
   `/o/<org>/s/<slug>/settings`, or open the space so the link alone is the invite.
@@ -121,7 +131,8 @@ sit at.
   already redeemed it, on the spot. Their votes stay in the meeting they took
   part in. Guests vote fully in a poker room, and in a standup take a place in
   the round and get the turn when it comes round to them; starting, advancing
-  and skipping the round stay with the facilitator.
+  and skipping the round stay with the facilitator. In a retro, guests can
+  contribute to the current board. Follow-ups stay with space members.
 
 ### Everything else
 
@@ -131,7 +142,8 @@ sit at.
 - **Live for everyone.** WebSocket-backed, with shared-store session
   revalidation at least every 30 seconds and a reconnect banner that tells the
   truth about the connection instead of silently going stale.
-- **CSV export** for any session: estimates, votes per person, standup entries.
+- **CSV export** for any session: estimates, votes per person, standup entries
+  and retro reports.
   Cells that start with `=` are escaped, so an export can't run formulas in a
   spreadsheet.
 - **Handing the room over.** The facilitator can pass the role to anyone on the
@@ -156,20 +168,58 @@ sit at.
 
 ### On your own machine
 
-Two files, no checkout. Publishing an exact semantic-version GitHub Release
-builds a multi-arch image (amd64 and arm64) at
-`ghcr.io/lets-parley/parley`, and the compose file pulls it.
+Install Docker Engine with the Compose plugin (`docker compose`), plus
+`curl`, `jq`, `shasum` and `openssl`. Run this from a directory where you can
+create a new `parley` folder. It downloads the manifest and sample from one
+release, verifies the manifest and the pinned app image against the
+published release metadata, then waits for readiness.
 
 ```sh
-mkdir parley && cd parley
-base=https://raw.githubusercontent.com/lets-parley/parley/main
-curl -fsSLo docker-compose.yml $base/docker-compose.yml
-curl -fsSLo .env $base/.env.example   # set POSTGRES_PASSWORD to anything
-docker compose up -d
+(
+  set -eu
+  umask 077
+  tag=v0.37.0
+  repo=Lets-Parley/Parley
+  asset="parley-$tag-compose.yml"
+  image=ghcr.io/lets-parley/parley
+  mkdir parley
+  cd parley
+  trap 'rm -f release.json docker-compose.yml .env.example .env; cd ..; rmdir parley' EXIT
+
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/$repo/releases/tags/$tag" -o release.json
+  checksum=$(jq -er --arg name "$asset" '
+    .assets[] | select(.name == $name) | .digest | strings |
+    select(test("^sha256:[a-f0-9]{64}$"))
+  ' release.json) || { printf 'Missing verified asset %s\n' "$asset" >&2; exit 1; }
+  digest=$(jq -er --arg tag_image "$image:${tag#v}" '
+    .body | split("\n")[] |
+    select(startswith("- image `" + $tag_image + "` @ `")) |
+    split("`")[3] | select(test("^sha256:[a-f0-9]{64}$"))
+  ' release.json) || { printf 'Missing published image digest for %s\n' "$tag" >&2; exit 1; }
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://github.com/$repo/releases/download/$tag/$asset" -o docker-compose.yml
+  printf '%s  %s\n' "${checksum#sha256:}" docker-compose.yml | shasum -a 256 -c -
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://raw.githubusercontent.com/$repo/$tag/.env.example" -o .env.example
+  password=$(openssl rand -hex 24)
+  sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$password/" .env.example > .env
+
+  actual=$(docker compose config --format json | jq -er .services.app.image)
+  if [ "$actual" != "$image@$digest" ]; then
+    printf 'Expected image %s@%s; got %s\n' "$image" "$digest" "$actual" >&2
+    exit 1
+  fi
+  trap - EXIT
+  if [ "${PARLEY_PREPARE_ONLY:-0}" = 1 ]; then
+    printf 'Verified %s in %s\n' "$actual" "$PWD"
+    exit 0
+  fi
+  docker compose up -d --wait --wait-timeout 120
+  curl -fsS http://localhost:8080/readyz
+)
 ```
 
-To build from source instead, clone the repo and swap the commented `build:`
-line into `docker-compose.yml` for the `image:` line above it.
+For source development, install Git and follow the
+[contributor setup](CONTRIBUTING.md). For a deployed instance, follow the
+[upgrade and restore guide](https://www.letsparley.io/operations/upgrading/).
 
 Open http://localhost:8080 — you should see the Parley landing page. Name a
 space, share nothing yet: it's bound to localhost.
@@ -194,16 +244,20 @@ abuse controls at the ingress.
 
 ### Against a Postgres you already run
 
-Skip compose entirely and point the image at your own database:
+**Template for your own Postgres.** Set the existing Docker network, the
+reachable database hostname, database credentials and the CA path on your
+host. The hostname must match the database certificate. For a fresh local
+Docker test, use the [two-container example](https://www.letsparley.io/quickstart/#try-docker-run-locally).
 
 ```sh
-docker run -d --name parley -p 8080:8080 \
-  -e DATABASE_URL='postgres://parley:secret@db:5432/parley?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca.pem' \
-  -e BASE_URL='https://parley.example.com' \
-  ghcr.io/lets-parley/parley:0.22.0
+docker run -d --name parley --network database-net -p 127.0.0.1:8080:8080 \
+  --mount type=bind,src=/absolute/path/to/postgres-ca.pem,dst=/etc/ssl/certs/parley-db-ca.pem,readonly \
+  -e DATABASE_URL='postgres://parley:secret@db.example.com:5432/parley?sslmode=verify-full&sslrootcert=/etc/ssl/certs/parley-db-ca.pem' \
+  -e BASE_URL='http://localhost:8080' \
+  ghcr.io/lets-parley/parley:0.37.0
 ```
 
-Pin a version rather than `latest` — 0.22.0 is the current release. 0.2.2 is the
+Pin a version rather than `latest` — 0.37.0 is the current release. 0.2.2 is the
 security floor: every earlier release can be crashed remotely by a disconnecting
 client.
 
@@ -265,10 +319,10 @@ location / {
 }
 ```
 
-Set `BASE_URL=https://parley.example.com` to match. If the proxy is the only
-path to Parley, set both `TRUST_PROXY_HEADERS=true` and
-`TRUSTED_PROXY_CIDRS=127.0.0.1/32` for the same-host examples above. Use the
-actual proxy network instead when it connects from another address.
+Use the [proxy environment example](https://www.letsparley.io/operations/reverse-proxy/#configure-parley-for-the-proxy)
+to set `BASE_URL` and both trust settings. Docker can present a host proxy
+as the Compose bridge gateway. Use the address Parley sees, and keep the
+default `TRUST_PROXY_HEADERS=false` for direct access.
 
 Get this one the right way round, because it is wrong in both directions:
 
@@ -310,7 +364,7 @@ Then:
 kubectl create secret generic parley \
   --from-literal=database-url='postgres://parley:secret@host:5432/parley?sslmode=require'
 
-helm install parley oci://ghcr.io/lets-parley/charts/parley --version 0.22.0 \
+helm install parley oci://ghcr.io/lets-parley/charts/parley --version 0.37.0 \
   --set database.existingSecret=parley \
   --set baseURL=https://parley.example.com
 ```
@@ -348,7 +402,7 @@ pods that boot together serialize their migrations behind an advisory lock. The
 chart defaults to one replica, so an upgrade never doubles a running install's
 pods behind your back; `--set replicaCount=2` opts in. This needs **chart 0.4.1 or
 newer** — every published chart before it refuses `replicaCount > 1` at render
-time, so pass `--version 0.22.0` when you scale up. Above one replica the
+time, so pass `--version 0.37.0` when you scale up. Above one replica the
 chart also renders a PodDisruptionBudget and a topology spread constraint — a
 budget in front of a single pod would deadlock the drain it was meant to
 survive. Each replica opens up to 10 pooled Postgres connections plus one for
@@ -402,13 +456,11 @@ Two things worth knowing before you switch a running instance:
 - **The anonymous door closes.** With a provider configured, the endpoint that
   mints a nameless identity is refused outright — otherwise signing in would be
   optional and therefore pointless.
-- **Everyone is signed out.** Sessions created while the instance was open stop
-  being accepted the moment it starts in `oidc` mode — otherwise turning
-  sign-in on would change nothing for anyone already holding a cookie. Their
-  accounts and rooms stay in the database, untouched and unmigrated, but the
-  people behind them come back as new federated accounts. There is no account
-  linking yet, so old votes and entries remain attributed to the old display
-  records. Federated users can rejoin an existing space with its room code.
+- **Ordinary anonymous sessions stop working under OIDC.** Switching back
+  to open mode can restore access for unexpired sessions. Signed-link guests
+  retain their scoped access, so review outstanding links. New federated
+  accounts can rejoin an existing space with its room code. Prior votes and
+  entries stay with the original records.
 
 Names come from the provider's claims — `name`, then `preferred_username`, then
 the local part of `email` — and refresh on every sign-in, so a rename upstream
@@ -428,16 +480,16 @@ Room codes work the same either way. Identity says who you are; the code says
 which room you may enter. Signing in does not by itself get anyone into a
 space — per-user and per-team access to a space is still on the roadmap.
 
-Room codes are six characters from a 25-character alphabet, and wrong guesses
+New room codes are 8 characters from a 25-character alphabet (older 6-character codes keep working at the space door), and wrong guesses
 are throttled per client address. They are stored **readable** in the database
 on purpose: a room code is meant to be read off the space page by any member
 and passed on, the way a Meet or Zoom code is, so hashing it would only mean
 nobody could ever see it again. Treat a database dump as disclosing the room
 codes of every space — but not any member's identity. Session cookies remain
 opaque random tokens stored hashed, so a backup still contains no credentials
-that impersonate a person. The server lets any member mint a new code
-(retiring the old one) or open the space entirely; the controls that do so are
-offered to owners, on the space's settings page.
+that impersonate a person. Any member can read and share the code;
+only an owner can mint a new one (retiring the old one), add one to an open
+space, or open the space entirely.
 
 What Parley does enforce: acting in a space requires having joined it; a
 protected space refuses joins without the code; session existence is never
@@ -471,18 +523,25 @@ docker compose up -d
 
 ## Upgrading
 
-**Parley:** back up the database first — migrations are forward-only and there
-is no down path. Then bump the tag in `docker-compose.yml` and `docker compose
-pull && docker compose up -d`. Migrations run automatically at boot. Rolling *back* an image is only safe if the newer
-version didn't add migrations — if it did, Parley refuses to start with a
-message telling you so; restore from backup instead.
+**Compose:** follow the [verified upgrade procedure](https://www.letsparley.io/operations/upgrading/#upgrade-a-tagged-compose-install).
+Back up Postgres and your deployment files, verify the new release manifest, and
+replace it in the existing project directory. The example covers the default
+named Postgres volume with no Compose overrides. Keep the existing `.env` and
+project name. If the upgrade ran migrations and you need to roll back, restore
+the matching backup.
+Merge the release's Compose sign-in mappings and review previously ignored auth
+and bootstrap settings first. Remove stale `AUTH_MODE=open` from the shell and
+project `.env` if a service `env_file` or mounted file should require sign-in.
+After the upgrade, verify the mode at `/api/auth` and test sign-in before
+opening access. See the
+[Compose upgrade and secret mount guide](https://www.letsparley.io/security/authentication/#compose-sign-in-and-upgrades).
 
 **On Kubernetes:** re-run the install as an upgrade, pinning the new chart
 version and keeping the values you set the first time, then confirm the pods
 actually rolled rather than assuming they did:
 
 ```sh
-helm upgrade parley oci://ghcr.io/lets-parley/charts/parley --version 0.22.0 \
+helm upgrade parley oci://ghcr.io/lets-parley/charts/parley --version 0.37.0 \
   --reuse-values
 kubectl rollout status deploy/parley
 helm test parley
@@ -516,7 +575,7 @@ an existing volume.
   the other cause is that this instance lost its listener for cross-instance
   session changes; it reconnects on its own, and the log line naming the
   reconnect says so.
-- **"that room code doesn't match this space".** Codes are six characters and
+- **"that room code doesn't match this space".** Codes are 8 characters (older spaces may keep a 6-character code) and
   case-insensitive; spaces and hyphens are ignored. After eight wrong tries
   from one address, wait a minute before trying again.
 - **Nobody can start the standup.** The rotation is built from whoever has the
@@ -552,7 +611,7 @@ parallel makes them fight over the schema. See
 |---|---|
 | `cmd/parley` | main — config, boot, graceful shutdown |
 | `internal/api` | HTTP router, identity, spaces, sessions, room codes |
-| `internal/poker`, `internal/standup` | the session kinds |
+| `internal/poker`, `internal/standup`, `internal/retro` | the session kinds |
 | `internal/session` | the registry the kinds plug into, plus CSV |
 | `internal/hub` | WebSocket fan-out and presence |
 | `internal/store` | Postgres queries |
@@ -567,12 +626,11 @@ migration seeding its `session_kinds` row, and an entry in
 
 ## Roadmap
 
-Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) has the
-direction — Now, Next, Later, and what is still only being explored — and the
-[project board](https://github.com/orgs/Lets-Parley/projects/1) has the detail.
-
-Next up is making session kinds a real extension point, so the ceremonies after
-poker and standup are code someone adds rather than surgery on the core.
+Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) is the
+maintained roadmap, and the
+[site roadmap](https://www.letsparley.io/project/roadmap/) is generated from it.
+See the [project board](https://github.com/orgs/Lets-Parley/projects/1) and
+linked issues for live status.
 
 ## Contributing
 
@@ -581,6 +639,9 @@ Questions and early designs belong in
 accepted, actionable work. Pull requests are welcome. See
 [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), and the
 [Code of Conduct](CODE_OF_CONDUCT.md).
+
+For a first contribution, browse the [issues tagged `good first issue`](https://github.com/Lets-Parley/Parley/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+A label can outlast a claim or pull request. Ask a maintainer to confirm an issue is available before starting.
 
 A few things that make review quick:
 

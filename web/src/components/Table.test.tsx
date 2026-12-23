@@ -1,13 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
-import { Table, faceOf, celebrationBeats, planCelebration } from "./Table";
-import { PILE_ON_EMOJI, hopStartsAt, CARD_HOP_MS } from "../lib/motion";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { HAND_LEAVE_MS, Table, faceOf, celebrationBeats, planCelebration } from "./Table";
+import { PILE_ON_EMOJI, hopStartsAt, CARD_HOP_MS, revealSettledAt } from "../lib/motion";
 import { makePerson } from "../test/render";
 import { notificationAudio } from "../lib/notificationAudio";
 
 describe("reveal entrance", () => {
   const props = { votedUserIds: ["dana"], votes: new Map([["dana", "5"]]) };
   const face = () => seat("Dana").getByRole("img", { name: "voted 5" });
+
+  it("breaks a long custom face onto two lines on its card, named in a title", () => {
+    renderTable({ votedUserIds: ["dana"], votes: new Map([["dana", "SizeFFFF"]]), revealed: true }, true);
+    const card = seat("Dana").getByRole("img", { name: "voted SizeFFFF" });
+    expect(card.className).toContain("tt-face-long");
+    expect(card.className).toContain("overflow-hidden");
+    expect(card.getAttribute("title")).toBe("SizeFFFF");
+    expect(card.querySelector("span")?.innerHTML).toBe("Size<wbr>FFFF");
+  });
 
   // Reloading a revealed room used to replay the turn-over for every card.
   it("does not replay the flip for a room that was already revealed on load", () => {
@@ -24,7 +33,92 @@ describe("reveal entrance", () => {
       <Table seated={[dana]} spectators={[]} online={new Set(["dana"])} votedUserIds={["dana"]}
         votes={new Map([["dana", "5"]])} revealed consensus={false} facilitatorId="dana" meId="dana" />,
     );
-    expect(face().style.animation).toContain("flip-in");
+    // Seat 0: its back turns out from 0ms for 100ms, the face turns in from 100ms for 200ms.
+    expect(face().style.animation).toBe("card-turn-in 200ms linear 100ms both");
+    const back = face().parentElement!.querySelector<HTMLElement>("[data-turning-back]");
+    expect(back?.style.animation).toBe("card-turn-out 100ms linear 0ms both");
+  });
+
+  it("turns each seat's back out in its own stagger slot, the face following from the edge", () => {
+    renderTable({ votedUserIds: ["dana", "marcus"], votes: new Map([["dana", "5"], ["marcus", "8"]]), revealed: true });
+    // Seat 1 (Marcus): his own gap, round(70 * 0.85) = 60ms, and his own turn,
+    // round(300 * 1.15) = 345ms, a third of it (115ms) the back turning out.
+    const card = seat("Marcus").getByRole("img", { name: "voted 8" });
+    expect(card.parentElement!.querySelector<HTMLElement>("[data-turning-back]")?.style.animation).toBe("card-turn-out 115ms linear 60ms both");
+    expect(card.style.animation).toBe("card-turn-in 230ms linear 175ms both");
+    // Priya never voted: no card to turn. Her outline fades over her own turn
+    // (round(300 * 0.85) = 255ms) from her start, 60 + round(70 * 0.9) = 123ms.
+    const empty = seat("Priya").getByRole("img", { name: "no card" });
+    expect(empty.parentElement!.querySelector("[data-turning-back]")).toBeNull();
+    expect(empty.style.animation).toBe("fade-out 255ms ease-in 123ms both");
+  });
+});
+
+describe("felt growth", () => {
+  // jsdom has no layout or Web Animations: the field is 375px tall until the
+  // center mounts, then 708px, and animate() is recorded.
+  function grow(reduce: boolean) {
+    const animate = vi.fn(() => ({ cancel() {}, finished: new Promise(() => {}) }) as unknown as Animation);
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const h = this.dataset.testid === "table-field" ? (this.querySelector("[data-table-center]") ? 708 : 375) : 0;
+      return { height: h } as DOMRect;
+    });
+    Object.defineProperty(Element.prototype, "animate", { value: animate, configurable: true, writable: true });
+    document.documentElement.classList.toggle("reduce", reduce);
+    try {
+      const r = renderTable();
+      r.rerender(
+        <Table seated={[dana, marcus, priya]} spectators={[]} online={new Set(["dana", "marcus", "priya"])}
+          votedUserIds={[]} votes={new Map()} revealed consensus={false} facilitatorId="dana" meId="dana" center={<p>result</p>} />,
+      );
+      return animate.mock.contexts.flatMap((el, i) =>
+        el === field() && "height" in (animate.mock.calls[i] as unknown as [object])[0] ? [animate.mock.calls[i]] : [],
+      );
+    } finally {
+      rect.mockRestore();
+      delete (Element.prototype as { animate?: unknown }).animate;
+      document.documentElement.classList.remove("reduce");
+    }
+  }
+
+  it("eases the field from its old px height to the new one once the hand has gone", () => {
+    expect(grow(false)).toEqual([[
+      { height: ["375px", "708px"] },
+      { duration: 480, delay: HAND_LEAVE_MS, easing: "cubic-bezier(.45,0,.2,1)", fill: "backwards" },
+    ]]);
+  });
+
+  it("jumps straight to the new height under reduced motion", () => {
+    expect(grow(true)).toEqual([]);
+  });
+
+  it("grows from the voting height a mid-round joiner made, not the round's first one", () => {
+    // 375px with three seats, 520px once a fourth joins, 708px with the result.
+    const animate = vi.fn(() => ({ cancel() {}, finished: new Promise(() => {}) }) as unknown as Animation);
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.testid !== "table-field") return { height: 0 } as DOMRect;
+      if (this.querySelector("[data-table-center]")) return { height: 708 } as DOMRect;
+      return { height: this.querySelectorAll("[data-seat-user]").length > 3 ? 520 : 375 } as DOMRect;
+    });
+    Object.defineProperty(Element.prototype, "animate", { value: animate, configurable: true, writable: true });
+    const kai = makePerson({ userId: "kai", name: "Kai Moreno" });
+    const ui = (revealed: boolean, seated = [dana, marcus, priya, kai]) => (
+      <Table seated={seated} spectators={[]} online={new Set(seated.map((p) => p.userId))}
+        votedUserIds={[]} votes={new Map()} revealed={revealed} consensus={false} facilitatorId="dana" meId="dana"
+        center={revealed ? <p>result</p> : undefined} />
+    );
+    try {
+      const r = render(ui(false, [dana, marcus, priya]));
+      r.rerender(ui(false));
+      r.rerender(ui(true));
+      const heights = animate.mock.contexts.flatMap((el, i) =>
+        el === field() && "height" in (animate.mock.calls[i] as unknown as [object])[0] ? [(animate.mock.calls[i] as unknown as [{ height: string[] }])[0].height] : [],
+      );
+      expect(heights).toEqual([["520px", "708px"]]);
+    } finally {
+      rect.mockRestore();
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
   });
 });
 
@@ -101,8 +195,8 @@ function seat(firstName: string, userId?: string) {
     if (!container) throw new Error(`could not find seat container for userId "${userId}"`);
     return within(container as HTMLElement);
   }
-  const nameNode = screen.getByText(firstName);
-  const container = nameNode.closest("[data-seat-user]");
+  const nameNode = [...document.querySelectorAll("[data-seat-name]")].find((n) => n.textContent?.split(/\s/)[0] === firstName);
+  const container = nameNode?.closest("[data-seat-user]");
   if (!container) throw new Error(`could not find seat container for "${firstName}"`);
   return within(container as HTMLElement);
 }
@@ -118,8 +212,8 @@ describe("Table", () => {
     });
     // Both seats say "Dana" — the marker has to land on the impostor's seat
     // specifically, and must not also land on the real member's.
-    expect(seat("Dana", "guest").getByTestId("seat-tells").textContent).toBe("guest");
-    expect(seat("Dana", "dana").getByTestId("seat-tells").textContent).toBe("you");
+    expect(seat("Dana", "guest").getByTestId("seat-state").textContent).toBe("guest");
+    expect(seat("Dana", "dana").getByTestId("seat-state").textContent).toBe("you");
   });
 
   // jsdom does no layout, so this cannot observe whether the marker is
@@ -135,7 +229,7 @@ describe("Table", () => {
       ["Dana", "dana"],
       ["A", "guest"],
     ] as const) {
-      const tells = seat(firstName, userId).getByTestId("seat-tells");
+      const tells = seat(firstName, userId).getByTestId("seat-state");
       expect(tells.textContent).not.toBe("");
       expect(tells.closest(".truncate")).toBeNull();
       expect(tells.querySelector(".truncate")).toBeNull();
@@ -156,8 +250,8 @@ describe("Table", () => {
     });
 
     const mine = seat("skippy", "me");
-    const name = mine.getByText("skippy");
-    const tells = mine.getByTestId("seat-tells");
+    const name = mine.getByText("skippy", { exact: false });
+    const tells = mine.getByTestId("seat-state");
 
     // Both tells survive, and the guest one especially: it is a defense, not
     // a decoration — any name is available to a link guest.
@@ -169,6 +263,7 @@ describe("Table", () => {
     const nameRow = name.parentElement;
     if (!nameRow) throw new Error("the name has no row");
     expect(nameRow.textContent).toBe("skippy");
+    expect(nameRow.contains(tells)).toBe(false);
     expect(tells.contains(name)).toBe(false);
     // And nothing in the tells row can be eaten by an ellipsis.
     expect(tells.closest(".truncate")).toBeNull();
@@ -191,9 +286,9 @@ describe("Table", () => {
       ["Marcus", "marcus"],
       ["skippy", "me"],
     ] as const) {
-      expect(seat(firstName, userId).getByTestId("seat-tells")).toBeTruthy();
+      expect(seat(firstName, userId).getByTestId("seat-state")).toBeTruthy();
     }
-    expect(seat("Marcus", "marcus").getByTestId("seat-tells").textContent).toBe("");
+    expect(seat("Marcus", "marcus").getByTestId("seat-state").textContent).toBe("");
   });
 
   /**
@@ -234,8 +329,9 @@ describe("Table", () => {
     expect(wrapperOf("dana").querySelector("img")).toBeTruthy();
     expect(wrapperOf("me").querySelector("img")).toBeNull();
 
-    expect(wrapperOf("dana").style.height).toBe("46px");
-    expect(wrapperOf("me").style.height).toBe(wrapperOf("dana").style.height);
+    const disc = (userId: string) => wrapperOf(userId).querySelector<HTMLElement>("[data-avatar-disc]")!;
+    expect(disc("dana").style.height).toBe("46px");
+    expect(disc("me").style.height).toBe(disc("dana").style.height);
   });
 
   it("counts votes against who could still vote while hidden", () => {
@@ -269,13 +365,14 @@ describe("Table", () => {
     // made "0 / 1 voted" beside three seats read as a bug. Name the absence.
     renderTable({ online: new Set(["dana", "marcus"]) });
     expect(screen.queryByText("zzz")).toBeNull();
-    expect(seat("Priya").getByTestId("seat-tells").textContent).toBe("away");
-    expect(seat("Priya").getByRole("img", { name: "no card yet" })).toBeTruthy();
-    expect(seat("Priya").getByTestId("seat-away-dim").className).toContain("opacity-45");
+    expect(seat("Priya").getByTestId("seat-state").textContent).toBe("away");
+    expect(seat("Priya").queryByRole("img", { name: "no card yet" })).toBeNull();
+    expect(seat("Marcus").getByRole("img", { name: "no card yet" })).toBeTruthy();
+    expect(document.querySelector('[data-seat-user="priya"] [data-avatar-disc][data-dim]')).toBeTruthy();
     // Present seats are untouched, and the name itself is never dimmed.
-    expect(seat("Marcus").getByTestId("seat-tells").textContent).toBe("");
-    expect(seat("Marcus").queryByTestId("seat-away-dim")).toBeNull();
-    expect(seat("Priya").getByText("Priya").closest("[class*='opacity']")).toBeNull();
+    expect(seat("Marcus").getByTestId("seat-state").textContent).toBe("");
+    expect(document.querySelector('[data-seat-user="marcus"] [data-dim]')).toBeNull();
+    expect(document.querySelector('[data-seat-user="priya"] [data-seat-name]')!.closest("[class*='opacity'], [data-dim]")).toBeNull();
   });
 
   it("counts the seats the tally left out, beside the tally", () => {
@@ -285,32 +382,33 @@ describe("Table", () => {
 
   it("does not dim an away seat that already voted, but still says away", () => {
     renderTable({ online: new Set(["dana", "marcus"]), votedUserIds: ["priya"] });
-    expect(seat("Priya").getByTestId("seat-tells").textContent).toBe("away");
-    expect(seat("Priya").queryByTestId("seat-away-dim")).toBeNull();
+    expect(seat("Priya").getByTestId("seat-state").textContent).toBe("away");
+    expect(document.querySelector('[data-seat-user="priya"] [data-dim]')).toBeNull();
   });
 
-  it("gives the coffee and question-mark cards one wobble as they land, and no other card", () => {
+  // Seat 0 lands at 300ms, seat 1 at 300 + 70 + its 35ms spread = 405ms (hopStartsAt).
+  it("rocks the ? and coffee cards from the moment they land, and no other card", () => {
     const votes = new Map([["dana", "?"], ["marcus", "coffee"], ["priya", "5"]]);
     revealLive({ votes, votedUserIds: ["dana", "marcus", "priya"] });
-    const anim = (name: string) => seat(name).getByRole("img", { name: /^voted / }).getAttribute("style") ?? "";
-    // Starts as the flip ends: 300ms for seat 0, plus 70ms per seat after it.
-    // Dana (seat 0) plays "?", Marcus (seat 1) plays coffee. Hand-computed:
-    // hop start = seat*70 + 300, duration 420, no fill keyword.
-    expect(anim("Dana")).toContain("card-wobble-question 420ms linear 300ms");
-    expect(anim("Dana")).toContain("--wobble: 7deg");
-    expect(anim("Marcus")).toContain("card-wobble-coffee 420ms linear 370ms");
-    expect(anim("Marcus")).toContain("--wobble: 3.5deg");
-    expect(anim("Dana")).not.toMatch(/card-wobble-question 420ms linear 300ms (both|forwards|backwards)/);
-    expect(anim("Marcus")).not.toMatch(/card-wobble-coffee 420ms linear 370ms (both|forwards|backwards)/);
+    const anim = (name: string) => seat(name).getByRole("img", { name: /^voted / }).style.animation;
+    expect(anim("Dana")).toContain("card-wobble-question 340ms linear 300ms");
+    expect(anim("Marcus")).toContain("card-wobble-coffee 340ms linear 405ms");
     expect(anim("Priya")).not.toContain("card-wobble");
   });
 
-  it("leaves the wobble out when the whole table agrees and is already hopping", () => {
-    const votes = new Map([["dana", "coffee"], ["marcus", "coffee"], ["priya", "coffee"]]);
-    revealLive({ consensus: true, votes, votedUserIds: ["dana", "marcus", "priya"] });
-    const style = seat("Dana").getByRole("img", { name: /^voted / }).getAttribute("style");
-    expect(style).toContain("card-hop");
-    expect(style).not.toContain("card-wobble");
+  // Only the turn, the hop and the ?/coffee settle play on a landed card: anything else could turn it once it is down.
+  it("plays only the turn, the hop and the personality settle on a landed card", () => {
+    for (const consensus of [false, true]) {
+      cleanup();
+      const votes = new Map([["dana", "?"], ["marcus", "coffee"], ["priya", "5"]]);
+      revealLive({ consensus, votes, votedUserIds: ["dana", "marcus", "priya"] });
+      for (const name of ["Dana", "Marcus", "Priya"]) {
+        const animation = seat(name).getByRole("img", { name: /^voted / }).style.animation;
+        const names = animation.split(", ").map((a) => a.split(" ")[0]);
+        const settle = !consensus && name !== "Priya" ? [name === "Dana" ? "card-wobble-question" : "card-wobble-coffee"] : [];
+        expect(names).toEqual(consensus ? ["card-turn-in", "card-hop"] : ["card-turn-in", ...settle]);
+      }
+    }
   });
 
   it("shows card faces only once revealed", () => {
@@ -336,39 +434,41 @@ describe("Table", () => {
 
   it("marks which seat is yours by first name", () => {
     renderTable();
-    expect(screen.getByText("Dana")).toBeTruthy();
-    expect(seat("Dana", "dana").getByTestId("seat-tells").textContent).toBe("you");
+    expect(seat("Dana", "dana").getByTestId("seat-state").textContent).toBe("you");
+    expect(document.querySelectorAll("[data-seat-dot]")).toHaveLength(1);
+    expect(document.querySelector('[data-seat-user="dana"] [data-seat-dot]')).toBeTruthy();
   });
 
   it("lists spectators separately and keeps them out of the count", () => {
     const nina = makePerson({ userId: "nina", name: "Nina Kowalski", spectator: true });
     renderTable({ spectators: [nina], votedUserIds: ["dana"] });
-    expect(screen.getByText("spectators")).toBeTruthy();
+    expect(screen.getByText("Spectators")).toBeTruthy();
     expect(screen.getByText("1 of 3 voted")).toBeTruthy();
   });
 
   it("hides the spectator rail when there are none", () => {
     renderTable();
-    expect(screen.queryByText("spectators")).toBeNull();
+    expect(screen.queryByText("Spectators")).toBeNull();
   });
 
   it("gives every seat state a text equivalent on the card, tied to the right seat", () => {
     renderTable({ online: new Set(["dana", "marcus"]), votedUserIds: ["dana"] });
     // dana: seated + online + voted -> back ("voted")
     // marcus: seated + online + not voted -> empty ("no card yet")
-    // priya: seated + offline -> empty, the same as any seat yet to vote
+    // priya: seated + offline, nothing played -> no card is owed, none drawn
     expect(seat("Dana").getByRole("img", { name: "voted" })).toBeTruthy();
     expect(seat("Marcus").getByRole("img", { name: "no card yet" })).toBeTruthy();
-    expect(seat("Priya").getByRole("img", { name: "no card yet" })).toBeTruthy();
+    expect(seat("Priya").queryByRole("img")).toBeNull();
   });
 
-  it("turns a departed seat's card over at the reveal like everybody else's", () => {
+  it("turns nothing over at the reveal for a departed seat that played nothing", () => {
     renderTable({
       online: new Set(["dana", "marcus"]), // priya has gone
       revealed: true,
       votes: new Map([["dana", "5"]]),
     });
-    expect(seat("Priya").getByRole("img", { name: "no card" })).toBeTruthy();
+    expect(seat("Priya").queryByRole("img")).toBeNull();
+    expect(seat("Marcus").getByRole("img", { name: "no card" })).toBeTruthy();
   });
 
   it("still turns a present seat's empty card face-up at the reveal", () => {
@@ -398,7 +498,9 @@ describe("Table", () => {
   it("announces the tally without repeating a person's name per seat", () => {
     renderTable();
     expect(screen.getByRole("status").textContent).toBe("0 of 3 voted");
-    expect(screen.getAllByRole("img", { name: "Dana Whitfield" })).toHaveLength(1);
+    // The seat's name is its text; the avatar beside it is decoration.
+    expect(screen.queryAllByRole("img", { name: "Dana Whitfield" })).toHaveLength(0);
+    expect(screen.getAllByText("Dana Whitfield", { exact: false })).toHaveLength(1);
   });
 
   it("reports 0 of 0 for an empty table rather than crashing", () => {
@@ -408,32 +510,16 @@ describe("Table", () => {
 
   // Criterion 7. One live region, or two voices talk over each other.
   it("keeps the count in a single status element", () => {
-    renderTable({ votedUserIds: ["dana"], cueState: "first-light" });
+    renderTable({ votedUserIds: ["dana"] });
     const live = screen.getAllByRole("status");
     expect(live).toHaveLength(1);
     expect(live[0].textContent).toBe("1 of 3 voted");
   });
 
-  // The cue is a wash of color, and its step names are internal codenames.
-  // Printing them told a user nothing the "n of m voted" line does not.
-  it("never spells the cue's codename out on screen", () => {
-    for (const state of ["overcast", "first-light", "daybreak", "day"] as const) {
-      const { container, unmount } = renderTable({ votedUserIds: ["dana"], cueState: state });
-      expect(container.textContent).not.toMatch(/overcast|first light|daybreak/i);
-      unmount();
-    }
-  });
-
-  it("says nothing about the light when the light is cut", () => {
-    renderTable({ votedUserIds: ["dana"], cueState: null });
-    expect(screen.getByRole("status").textContent).toBe("1 of 3 voted");
-    expect(field().getAttribute("style")).not.toContain("--cue-");
-  });
-
   // Criterion 8. A helper that finds something is not a helper that scopes.
   it("scopes each seat to its own marks and nobody else's", () => {
     renderTable({ online: new Set(["dana", "marcus"]), votedUserIds: ["dana"] });
-    expect(seat("Priya").getByRole("img", { name: "no card yet" })).toBeTruthy();
+    expect(seat("Marcus").getByRole("img", { name: "no card yet" })).toBeTruthy();
     expect(seat("Dana").queryByRole("img", { name: "no card yet" })).toBeNull();
   });
 
@@ -459,47 +545,10 @@ describe("Table", () => {
     expect(container.querySelector(".overflow-x-auto")).toBeNull();
   });
 
-  // Criterion 3. The animating ground touches exactly one element, and every
-  // mark sits on a fixed-luminance token instead.
-  it("keeps every mark off the animating field", () => {
-    const { container } = renderTable({ votedUserIds: ["dana"], cueState: "daybreak" });
-    const cued = container.querySelectorAll('[style*="--cue-"]');
-    expect(cued).toHaveLength(1);
-    expect(cued[0]).toBe(field());
-    expect(seat("Dana").getByRole("img", { name: "voted" }).className).toContain("bg-card-back");
-    expect(container.querySelector('[class*="ring-"], [class*="bg-card-back"]')).toBeTruthy();
-  });
-
-  // Criterion 4. There is no JS interpolation to stop — the arc is a CSS
-  // transition, which tokens.css's reduced-motion rule already kills. What
-  // this proves is that nothing schedules frames behind its back.
-  it("lands straight on the target state under reduced motion", () => {
-    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
-    vi.spyOn(window, "matchMedia").mockReturnValue({
-      matches: true,
-      media: "(prefers-reduced-motion: reduce)",
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    } as unknown as MediaQueryList);
-    renderTable({ votedUserIds: ["dana", "marcus"], cueState: "daybreak" });
-    expect(field().getAttribute("data-cue")).toBe("daybreak");
-    expect(field().getAttribute("style")).toContain("--cue-daybreak");
-    expect(raf).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
-  });
-
-  it("names the field state for each step of the arc", () => {
-    for (const state of ["overcast", "first-light", "daybreak", "day"] as const) {
-      const { unmount } = renderTable({ cueState: state });
-      expect(field().getAttribute("style")).toContain(`var(--cue-${state})`);
-      unmount();
-    }
-  });
-
   it("carries the waiting count on the field, and says it only once", () => {
     // It shipped at 11px under the field — unreadable from across the room
     // it is projected into. Big on the field, spoken once by the live region.
-    renderTable({ votedUserIds: ["dana"], cueState: "first-light" });
+    renderTable({ votedUserIds: ["dana"] });
     const big = screen.getByTestId("waiting-count");
     // Pinned exact: votedCount and canVote sit on either side of the slash,
     // so a swap between them would read as plausible if only substrings were
@@ -517,8 +566,11 @@ describe("Table", () => {
   });
 
   it("hands the field back to the seats once the votes are up", () => {
-    renderTable({ votedUserIds: ["dana"], revealed: true, cueState: "day" });
-    expect(screen.queryByTestId("waiting-count")).toBeNull();
+    renderTable({ votedUserIds: ["dana"], revealed: true });
+    // Fades out but still holds its height, so the seats do not rise at the reveal.
+    expect(screen.getByTestId("waiting-count").style.animation).toBe("fade-out 220ms ease-in both");
+    // The words do not change under the fade: still the pre-reveal line.
+    expect(screen.getByTestId("waiting-count").textContent).toBe("1 / 3voted");
     // The seats stay put on reveal — this test's name promises exactly that.
     expect(screen.getByTestId("seat-ranks").children.length).toBe(3);
     // After reveal the count is spoken only: the results panel prints the
@@ -540,15 +592,15 @@ describe("celebrationBeats", () => {
   /* Literal, for the same reason as lib/motion/plan.test.ts: asserting that
      start (defined as cardsLand + 60) exceeds cardsLand is trivially true for
      any value of CARD_HOP_MS, negative ones included. The numbers below are
-     (n-1)*70 + 780, worked out by hand. */
+     the latest landing among the first n seats (plan.test.ts lists them) + 480, worked out by hand. */
   it("waits out the slowest card at every table size", () => {
     expect(celebrationBeats(1, 1).start).toBe(780);
-    expect(celebrationBeats(2, 1).start).toBe(850);
-    expect(celebrationBeats(6, 3).start).toBe(1130);
-    expect(celebrationBeats(15, 8).start).toBe(1760);
+    expect(celebrationBeats(2, 1).start).toBe(885);
+    expect(celebrationBeats(6, 3).start).toBe(1184);
+    expect(celebrationBeats(15, 8).start).toBe(1756);
     // ...and it is always after the last card has stopped bouncing.
     for (const n of [1, 2, 6, 15]) {
-      const cardsLand = hopStartsAt(n - 1) + CARD_HOP_MS;
+      const cardsLand = Math.max(...Array.from({ length: n }, (_, i) => hopStartsAt(i))) + CARD_HOP_MS;
       expect(celebrationBeats(n, Math.ceil(n / 2)).start).toBeGreaterThan(cardsLand);
     }
   });
@@ -669,10 +721,68 @@ describe("the consensus high-five", () => {
     expect(after).toEqual(before);
   });
 
+  // Each bit falls under one g: fall = 850 px/s^2 * T^2 / 2 for its own T.
+  // A 700ms bit falls 425 * 0.49 = 208.25 px below its straight line.
+  it("throws every confetti bit on a parabola under the confetti gravity", () => {
+    renderTable(agreed);
+    const bits = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='highfive-burst'] [style*='--fall']"));
+    expect(bits.length).toBeGreaterThan(0);
+    for (const bit of bits) {
+      const ms = Number(bit.style.animation.match(/highfive-confetti (\d+)ms/)![1]);
+      expect(Number.parseFloat(bit.style.getPropertyValue("--fall"))).toBeCloseTo(425 * (ms / 1000) ** 2, 0);
+    }
+  });
+
   it("stays still when the table did not agree", () => {
     renderTable({ ...agreed, consensus: false });
     expect(screen.queryByTestId("highfive-burst")).toBeNull();
     expect(field().querySelector("[style*='highfive']")).toBeNull();
+  });
+
+  it("leaves a no-card seat empty under reduced motion, as full motion does", () => {
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: true,
+      media: "(prefers-reduced-motion: reduce)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as MediaQueryList);
+    try {
+      renderTable({ votedUserIds: ["dana"], votes: new Map([["dana", "5"]]), revealed: true });
+      const empty = seat("Priya").getByRole("img", { name: "no card" });
+      expect(empty.textContent).toBe("");
+      expect(empty.querySelector("[data-reduced-card-face]")?.classList.contains("opacity-0")).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("cross-fades face cards without movement and briefly marks a live reveal under reduced motion", () => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: true,
+      media: "(prefers-reduced-motion: reduce)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as MediaQueryList);
+    try {
+      revealLive(agreed);
+      const vote = seat("Dana").getByRole("img", { name: /^voted / });
+      const face = vote.querySelector("[data-reduced-card-face]");
+      expect(face?.classList.contains("opacity-100")).toBe(true);
+      expect(vote.querySelector("[data-reduced-card-back]")?.classList.contains("opacity-0")).toBe(true);
+      expect(vote.getAttribute("style")).toBeNull();
+      // Same end state as full motion: the count gone (its height kept), and
+      // a seat with no card shows no card, not a dash.
+      expect(screen.getByTestId("waiting-count").style.visibility).toBe("hidden");
+      expect(field().hasAttribute("data-reveal-ring")).toBe(true);
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(field().hasAttribute("data-reveal-ring")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 
   it("waits for the reveal before celebrating", () => {
@@ -683,6 +793,16 @@ describe("the consensus high-five", () => {
 
   // The global reduced-motion rule only cancels animations; it cannot remove
   // 14 particle nodes per pair, so the celebration is never built at all.
+  it("builds no celebration at all under the in-app reduce toggle alone", () => {
+    document.documentElement.classList.add("reduce");
+    try {
+      renderTable(agreed);
+      expect(screen.queryByTestId("highfive-burst")).toBeNull();
+    } finally {
+      document.documentElement.classList.remove("reduce");
+    }
+  });
+
   it("builds no celebration at all under prefers-reduced-motion", () => {
     const real = window.matchMedia;
     window.matchMedia = ((q: string) =>
@@ -720,8 +840,19 @@ describe("the emoji pile-on", () => {
     // Seen happening, not loaded already revealed.
     const result = render(ui(false));
     result.rerender(ui(true));
+    settle();
     return result;
   }
+
+  // The volley is measured once the reveal has re-laid the table out, so
+  // nothing exists in the overlay until then.
+  const settle = () => {
+    act(() => {
+      vi.advanceTimersByTime(revealSettledAt(room.length));
+    });
+  };
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
   const flying = () =>
     Array.from(screen.getByTestId("pileon-layer").children, (c) => c.textContent);
@@ -744,6 +875,33 @@ describe("the emoji pile-on", () => {
     unmount();
     expect(cancel).toHaveBeenCalled();
     vi.restoreAllMocks();
+  });
+
+  it("aims once the reveal has settled, not at the reveal", () => {
+    // The reveal re-lays the table out; a target read at the reveal is where
+    // the seat used to be (500px off on a 1440x900 laptop).
+    const ui = (revealed: boolean) => (
+      <Table
+        seated={room}
+        spectators={[]}
+        online={online}
+        votedUserIds={room.map((p) => p.userId)}
+        votes={new Map(room.map((p, i) => [p.userId, i === 4 ? "8" : "5"]))}
+        revealed={revealed}
+        consensus={false}
+        facilitatorId="ana"
+        meId="ana"
+      />
+    );
+    render(ui(false)).rerender(ui(true));
+    act(() => {
+      vi.advanceTimersByTime(revealSettledAt(room.length) - 1);
+    });
+    expect(flying()).toHaveLength(0);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(flying()).toHaveLength(room.length - 1);
   });
 
   it("stays out of the way of the consensus high-five", () => {
@@ -773,6 +931,7 @@ describe("the emoji pile-on", () => {
       />
     );
     render(ui(false)).rerender(ui(true));
+    settle();
     expect(flying()).toHaveLength(odd.length - 1);
   });
 
@@ -1057,7 +1216,7 @@ describe("the kick", () => {
       // Contact: the seat is cloned into the overlay and held, invisible, in
       // the row. The row must NOT have closed.
       act(() => vi.advanceTimersByTime(400));
-      expect(layer().querySelector("[aria-hidden='true'] .truncate")).not.toBeNull();
+      expect(layer().querySelector("[aria-hidden='true'] [data-seat-name]")).not.toBeNull();
       expect(seatOf("priya")).not.toBeNull();
 
       // And once it is gone, the row closes.
@@ -1117,10 +1276,12 @@ describe("the kick", () => {
       expect(layer().textContent).toContain("🥾");
 
       // Past the boot's own ending, but before the seat is gone.
-      act(() => vi.advanceTimersByTime(720));
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
       expect(layer().textContent).not.toContain("🥾");
       // The seat's flight and the row's reflow are untouched by that.
-      expect(layer().querySelector("[aria-hidden='true'] .truncate")).not.toBeNull();
+      expect(layer().querySelector("[aria-hidden='true'] [data-seat-name]")).not.toBeNull();
       expect(seatOf("priya")).not.toBeNull();
     } finally {
       rects.mockRestore();
@@ -1235,6 +1396,7 @@ describe("the kick", () => {
           rec.canceled = true;
         },
         finish: () => {},
+        finished: new Promise(() => {}),
       } as unknown as Animation;
     };
     const restore = () => {
@@ -1268,6 +1430,9 @@ describe("the kick", () => {
       );
       const r = render(ui(null, false));
       r.rerender(ui(null));
+      act(() => {
+        vi.advanceTimersByTime(revealSettledAt(quartet.length));
+      });
       const pileon = screen.getByTestId("pileon-layer");
       const before = pileon.children.length;
       expect(before).toBeGreaterThan(0);
@@ -1409,7 +1574,7 @@ describe("gravity cards", () => {
   const at = (antics: boolean, revealed = true) => (
     <Table seated={[dana]} spectators={[]} online={new Set(["dana"])} votedUserIds={["dana"]} votes={new Map([["dana", "13"]])} revealed={revealed} consensus={false} facilitatorId="dana" meId="dana" antics={antics} roundVersion={3} deck={deck} />
   );
-  const slot = () => (screen.getByRole("img", { name: /voted/ }).parentElement as HTMLElement).style.top;
+  const slot = () => (screen.getByRole("img", { name: /voted/ }).closest("[data-seat-slot]") as HTMLElement).style.transform;
   const reducedMotion = () =>
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("prefers-reduced-motion"),
@@ -1422,7 +1587,7 @@ describe("gravity cards", () => {
     reducedMotion();
     try {
       render(at(true));
-      expect(slot()).toBe("14px");
+      expect(slot()).toBe("translateY(14px)");
       expect(screen.getByTestId("felt-dent")).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
@@ -1441,9 +1606,19 @@ describe("gravity cards", () => {
       act(() => {
         vi.advanceTimersByTime(5000);
       });
-      expect(slot()).toBe("14px");
+      expect(slot()).toBe("translateY(14px)");
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("rests a fractional depth on a whole pixel: a 5 of 1-2-3-5-8-13 sinks 14 x 3/5 = 8.4px, shown at 8px", () => {
+    reducedMotion();
+    try {
+      render(<Table seated={[dana]} spectators={[]} online={new Set(["dana"])} votedUserIds={["dana"]} votes={new Map([["dana", "5"]])} revealed consensus={false} facilitatorId="dana" meId="dana" antics roundVersion={3} deck={deck} />);
+      expect(slot()).toBe("translateY(8px)");
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
@@ -1466,5 +1641,15 @@ describe("gravity cards", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("your seat on a phone", () => {
+  it("comes first however the roster sorts, so the hand never covers it", () => {
+    renderTable({ meId: "priya" });
+    const seats = [...document.querySelectorAll("[data-seat-user]")];
+    expect(seats.map((s) => s.getAttribute("data-seat-user"))).toEqual(["dana", "marcus", "priya"]);
+    expect(seats[2].className.split(/\s+/)).toContain("max-[760px]:order-first");
+    expect(seats.slice(0, 2).some((s) => s.className.includes("order-first"))).toBe(false);
   });
 });

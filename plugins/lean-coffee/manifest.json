@@ -1,0 +1,129 @@
+{
+  "manifest": 1,
+  "kind": "plugin",
+  "name": "lean-coffee",
+  "version": "0.1.1",
+  "quotaBytes": 1048576,
+  "capabilities": [
+    {
+      "capability": "kv",
+      "scope": "meeting"
+    },
+    {
+      "capability": "session:read"
+    },
+    {
+      "capability": "session:act"
+    }
+  ],
+  "kinds": [
+    {
+      "kind": "lean-coffee",
+      "display": "Lean Coffee",
+      "icon_png": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAABfVBMVEVMaXFWMyVXMiVaLS1XMyVXMiZXMyVXMyZmMzNWMyVWMyVZMClVNCdXMyZWMyZWMyVVMihWMiZXMiZWMyVVKipWMyZWMiZWMyVWMyZYMSc/Pz9WMyZWMiZXMiVVNSVWMyZWMyVWMyZWMiVWNCZXMyZWMyNWMiVWNChWMiVXNShXMiVXMSVXMiVVOCpXMyb/9t7/0IDSp2jBll9nQi/tv3ZYNCbjtnFlQzX27NX+9NxiQDJiPzKslYP169OOcmL269Tf0ruMcWGhiXf68NnYrGv9z37yxHm4jlq0iljJnWOqgVJlQS5lQC6heE7lt3LdsG5aNSdYNSf5y3xpRDD0xXpbNyj+9d3Esp6giHbj1b/v48z68Nj579eagXCdhXNaNijay7Xe0Lnu4stYNShjQDPJt6NxUULArZn78dr47dZkQjSxm4itloT88tufh3bj1r/It6KumIWVe2r889zf0brz6dGrlIJ2V0jKuKOCZVXSwq1uTj+ehXRyU0TGs591oEJtAAAALnRSTlMA13UR87u+/gW9vCUnd8L0M5OSlgb9upS5NASz8XQw1to7xTV4MtksvybyKdgSpM8K8QAAAAlwSFlzAAALEwAACxMBAJqcGAAAAehJREFUSImdludbE0EQhychIV2aNJUiKIplZrzQe5EmCCgd7KACdkGl/+0+Zy48O5vb3J3vp9/cznvPJrncLIBDOpMMlaErZaFkJg2S+gR60HJTaY9Xxbz6EWO18Xz/w7voi9IS5/6lysWsZWVlULhy9Z9QpVxafMxsiSCosPtb1f0/YafvMghi5QCgbgg7mCeXRJBEAe6r9bMJ5mkRdNJwS9QLzMuzImiEISnqp8w8JYJGDTSLeqWLuaNTDRoPICLq7Dzz8041aERA1hYzz4igUyh0zYngIRR9MtwEb+C/BTKzN/KjO5BARMNDAQVaHQoo0HC3XwGx/+s4EX3WhF+G/hf24joRjWjCG4Pwzl7sI6IeTfhoEL7Zizsuwk+DsGYvjhHRoSb0f3EXXiH2je0S0YAm4HcqyqD+teKHg2L9vaP6D4f4qdj9RwseDcTt94bunrcD+4UPHyK+/t0rO8dfKquu/4fjk1Vl20d/0EtAPF+/2Njc2trcWDs7dWlHhHsYiBvQFkwIQTQXstYjE5b6+qiDTC7YLy4TliI0QCqY0A6QCLKlKAA0Vvv/yDF7ZEGtf6EyN3Y9TwF5nLELJWIumkk4gx0gXuHj6FBdeU05bdy57tUfva2dZ1LhmpAcX5dEmurCqXzfXxWElGomiC+ZAAAAAElFTkSuQmCC",
+      "actions": [
+        {
+          "name": "add-topic",
+          "verb": "POST"
+        },
+        {
+          "name": "edit-topic",
+          "verb": "POST"
+        },
+        {
+          "name": "delete-topic",
+          "verb": "POST"
+        },
+        {
+          "name": "set-ballot",
+          "verb": "POST"
+        },
+        {
+          "name": "set-check",
+          "verb": "POST"
+        },
+        {
+          "name": "add-outcome",
+          "verb": "POST"
+        },
+        {
+          "name": "edit-outcome",
+          "verb": "POST"
+        },
+        {
+          "name": "delete-outcome",
+          "verb": "POST"
+        },
+        {
+          "name": "set-action-done",
+          "verb": "POST"
+        },
+        {
+          "name": "moderate-topic",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "open-voting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "close-voting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "start-topic",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "timer",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "open-check",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "close-check",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "extend-topic",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "complete-topic",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "moderate-outcome",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "finish-meeting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "resume-meeting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        },
+        {
+          "name": "clear-meeting",
+          "verb": "POST",
+          "facilitatorOnly": true
+        }
+      ]
+    }
+  ]
+}

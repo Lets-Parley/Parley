@@ -6,7 +6,7 @@ import { expectNoViolations } from "../test/axe";
 import { FanHarness } from "../test/FanHarness";
 import { adoptedSplit, childStory, edge, parentStory, splitRoom } from "../test/splitFixtures";
 import { action, api } from "../lib/api";
-import { CardMenu } from "./StoryDependencies";
+import { CardMenu } from "./CardMenu";
 
 vi.mock("../lib/api", async (original) => ({
   ...(await original<typeof import("../lib/api")>()),
@@ -118,6 +118,21 @@ it("closes on Escape and gives focus back to the card's own control", async () =
   expect(action).not.toHaveBeenCalled();
 });
 
+it("roves its choices with the arrow keys, wrapping at both ends", async () => {
+  const user = userEvent.setup();
+  renderApp(<FanHarness room={fourStories()} />);
+  await user.click(screen.getByRole("button", { name: "Set what Docs is blocked by" }));
+  const choice = (name: string) => within(menuFor("Docs")).getByRole("checkbox", { name });
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(choice("API"));
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(choice("UI"));
+  await user.keyboard("{ArrowUp}{ArrowLeft}");
+  expect(document.activeElement).toBe(choice("Auth"));
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(choice("API"));
+});
+
 it("closes when something outside the card is pressed", async () => {
   const user = userEvent.setup();
   renderApp(<FanHarness room={fourStories()} />);
@@ -147,8 +162,8 @@ it("never reads an unavailable blocker as ready, and drops it only when it is un
   vi.mocked(api).mockResolvedValue({ ...splitRoom(stories, { dependencies: [edge("Docs", "UI")] }), version: 2 });
   renderApp(<FanHarness room={room} />);
   const stale = within(cardOf("UI")).getByText("waits on API · needs review");
-  expect(stale.className).toContain("is-unavailable");
-  expect(within(cardOf("UI")).getByText("waits on Docs").className).not.toContain("is-unavailable");
+  expect(stale.hasAttribute("data-unavailable")).toBe(true);
+  expect(within(cardOf("UI")).getByText("waits on Docs").hasAttribute("data-unavailable")).toBe(false);
   await user.click(screen.getByRole("button", { name: "Set what UI is blocked by" }));
   await user.click(within(menuFor("UI")).getByRole("checkbox", { name: /^API/ }));
   expect(action).toHaveBeenCalledWith(

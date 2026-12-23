@@ -1,6 +1,6 @@
 ---
 title: Guest links
-description: A link into one room, good for a day and 25 redemptions, and nothing else.
+description: A guest link admits whoever opens it to one room, up to 25 redemptions, for 24 hours, never as facilitator.
 ---
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
@@ -9,21 +9,25 @@ import Screenshot from "../../../components/Screenshot.astro";
 import linksLight from "../../../assets/guest-links-light.png";
 import linksDark from "../../../assets/guest-links-dark.png";
 
-<VerifiedStamp version="unreleased" source={["internal/api/links.go", "internal/api/router.go", "internal/store/links.go", "internal/api/link_routes_test.go", "web/src/components/LinkPanel.tsx", "web/src/pages/LinkPage.tsx", "web/src/lib/links.ts"]} />
+<VerifiedStamp version="unreleased" source={["internal/retro/routes.go", "internal/retro/board/state.go", "internal/api/links.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/links.go", "internal/api/link_routes_test.go", "web/src/components/LinkPanel.tsx", "web/src/components/RevokeLinkConfirm.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/pages/LinkPage.tsx", "web/src/lib/links.ts"]} />
 
 A contractor needs to size two stories. Somebody from another team wants to vote
 on the one story that touches their service. Neither of them should have to be
 added to your space, hold your room code, or become a user the instance
 remembers afterwards.
 
-A guest link is the answer: one URL, bound to **one room**, that expires by
-itself. Whoever opens it types a name and sits down at that table. They are not
-a member of the space, and when the link runs out they are not anything at all.
+A guest link is the answer: one URL that admits whoever opens it to **one
+room**, up to 25 redemptions, for 24 hours, never as facilitator. They type a
+name and sit down at that table. They are not a member of the space, and when
+the link runs out they are not anything at all.
 
 ## Minting one
 
 In the room header, open **Invite** and choose **Guest links for outsiders…**.
-On a phone, find it under **More**. Only the facilitator can open the panel.
+On a phone, find it under **More**. Only the room's facilitator or an owner of
+the space can create and revoke links: the facilitator from that panel, an
+owner for any open room from the space's settings, under **Guest links**.
+Revoking asks first in both places, with the same confirmation.
 
 <Screenshot
   light={linksLight}
@@ -40,18 +44,21 @@ not saved to browser storage. The server keeps only a hash, so after closing
 the panel an uncopied link is unrecoverable: revoke it and mint another.
 
 Rooms that have ended cannot mint new links. Existing links to an ended room
-still open it, read-only — the same view a member gets, minus the CSV export,
-which is never a guest's to take.
+still open the guest view, read-only, without CSV export, but their join page
+does not name the room.
+Settings still lists a live link to an ended
+room, and you can revoke it there.
 
 ## What the guest gets, and what they do not
 
 The link is a capability for one room. Redeeming it creates an ordinary user —
-a name and a seat color, present on the roster, attributed in the CSV export
-the room's members can take — flagged as link-bound. They cannot pick a
-portrait, because that is one of the identity routes they are refused.
+a name and a seat color, present on the roster — flagged as link-bound. They pick their own
+face when they join, from the thirty portraits, after typing their name. A
+guest has no profile page: `/profile` sends them back to their room.
 
 That flag is the whole of their authorization. A guest may read the room the
-link names, take part in it, and read their own identity. Every other route
+link names, take part in it, read their own identity, pick their own avatar,
+and end their own session. Every other route
 refuses them, including routes anonymous callers are welcome on: renaming
 themselves (the initial redemption name is not checked, so the roster marks
 every guest seat regardless), the space page, the CSV
@@ -78,12 +85,15 @@ would not be allowed to answer.
 A guest is never the facilitator, and never becomes one — the abandoned-seat
 claim is refused for them at the middleware and again in the `UPDATE` behind it.
 
-Both kinds of room work the same way for a guest. In poker they vote, and the
+In poker guests vote, and the
 table waits on their vote before it reveals. In a standup they write an update
 the room sees, take a place in the round-robin order like anybody else, and get
-the turn when it comes round to them. What a guest never gets in either is the
-facilitator's controls: starting, advancing and skipping the round stay with
-the facilitator, as does selecting and revealing a story.
+the turn when it comes round to them.
+
+In a [retrospective](/features/retrospective/) guests can add notes, group,
+vote, place stickers and manage current actions. Revealing shows only authors
+on the guest's visible roster. Guests cannot see or decide previous actions,
+reveal authors, moderate the board or run the timer.
 
 ## The URL is the credential
 
@@ -91,6 +101,11 @@ There is no second factor and no invitation to accept. **Anyone holding the
 link is the holder** — forward it and you have handed the seat on. Share it the
 way you would share a password, to one person, over a channel you would send a
 password over.
+
+Whoever opens a working link sees the room's title before joining, so they can
+check it is the right meeting. That does not count as a redemption, and it shows
+nothing else about the room. Keep anything a link holder should not read out of
+the title.
 
 Two things reduce the blast radius, and neither of them changes that sentence:
 

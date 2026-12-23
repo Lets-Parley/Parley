@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/store"
@@ -23,6 +24,9 @@ func (a *app) handleCreateSessionLink(w http.ResponseWriter, r *http.Request) {
 
 	plain, hash := store.NewToken()
 	link, err := a.links.Create(r.Context(), sess.ID, p.UserID, hash, time.Now().Add(store.LinkLifetime), a.limits.LinksPerSession)
+	if linkManagerRefused(w, err) {
+		return
+	}
 	if errors.Is(err, store.ErrQuotaExceeded) {
 		http.Error(w, `{"error":"link limit reached for this room"}`, http.StatusConflict)
 		return
@@ -51,7 +55,11 @@ func (a *app) handleListSessionLinks(w http.ResponseWriter, r *http.Request) {
 // handleRevokeSessionLink is idempotent: revoking a link that is already
 // revoked is a 204, so a retried request never reads as a failure.
 func (a *app) handleRevokeSessionLink(w http.ResponseWriter, r *http.Request) {
-	revoked, err := a.links.Revoke(r.Context(), sessionFrom(r.Context()).ID, chi.URLParam(r, "linkId"))
+	p, _ := PrincipalFrom(r.Context())
+	revoked, err := a.links.Revoke(r.Context(), sessionFrom(r.Context()).ID, p.UserID, chi.URLParam(r, "linkId"))
+	if linkManagerRefused(w, err) {
+		return
+	}
 	if errors.Is(err, store.ErrNoLink) {
 		http.Error(w, `{"error":"no such link"}`, http.StatusNotFound)
 		return
@@ -97,7 +105,7 @@ func (a *app) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := clientKey(r) + "|link"
+	key := linkAttemptKey(r)
 	if !a.passcodeAttempts.take(r.Context(), key) {
 		http.Error(w, `{"error":"too many tries — wait a minute, then open the link again"}`, http.StatusTooManyRequests)
 		return
@@ -148,4 +156,70 @@ func (a *app) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 		"expiresAt": link.ExpiresAt,
 		"me":        toMeResponse(u),
 	})
+}
+
+// linkAttemptKey names the one budget of wrong link tokens an address has.
+// Preview and redeem both charge it, so asking at one door never buys extra
+// guesses at the other.
+func linkAttemptKey(r *http.Request) string { return clientKey(r) + "|link" }
+
+// handlePreviewLink tells the holder of a live link which room it opens, by
+// title and nothing else, before they spend a redemption on it. It mints no
+// identity, sets no cookie and leaves the link untouched.
+//
+// Every refusal is the same 404 and keeps its charge, the ended room included:
+// a refund that only some dead links got would tell them apart.
+func (a *app) handlePreviewLink(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
+	key := linkAttemptKey(r)
+	if !a.passcodeAttempts.take(r.Context(), key) {
+		writeError(w, http.StatusTooManyRequests, "too many tries — wait a minute, then open the link again")
+		return
+	}
+	hash, err := store.HashToken(body.Token)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "this link is not valid")
+		return
+	}
+	title, err := a.links.PreviewTitle(r.Context(), hash, store.LinkRedemptionCap)
+	if errors.Is(err, store.ErrNoLink) {
+		writeError(w, http.StatusNotFound, "this link is not valid")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not open the link")
+		return
+	}
+	a.passcodeAttempts.refund(r.Context(), key)
+	writeJSON(w, http.StatusOK, map[string]string{"title": title})
+}
+
+// linkManagerRefused answers the outcomes of the in-transaction role recheck:
+// a caller who lost their membership (or a room that is gone) gets the same
+// 404 as any non-member, a demoted caller gets 403, a mint into a room that
+// closed meanwhile gets rejectEnded's 409, and a write that finds a row locked
+// (NOWAIT, or past the 2s lock_timeout) is a retryable 503 rather than a 500.
+func linkManagerRefused(w http.ResponseWriter, err error) bool {
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, store.ErrNoSession):
+		http.Error(w, `{"error":"no such session"}`, http.StatusNotFound)
+	case errors.Is(err, store.ErrSessionEnded):
+		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
+	case errors.Is(err, store.ErrNotLinkManager):
+		http.Error(w, `{"error":"only the facilitator or a space owner can do that"}`, http.StatusForbidden)
+	case errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "55P03"):
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, `{"error":"busy, try again"}`, http.StatusServiceUnavailable)
+	default:
+		return false
+	}
+	return true
 }

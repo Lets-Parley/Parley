@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -161,6 +162,37 @@ func (p *Presence) InSession(ctx context.Context, sessionID string) ([]string, e
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// ThrowTarget reads, in one statement, whether throwerID holds a live seat
+// in a session and whether targetID can be thrown at: connected on any
+// replica, seated, and not a spectator. accepts is the target's own opt-out,
+// meaningful only when targetPresent is true. Ids are compared as uuid; a
+// malformed or noncanonical target id is sent as null, so it costs the same query and answers
+// "not present" like any other.
+func (p *Presence) ThrowTarget(ctx context.Context, sessionID, throwerID, targetID string) (throwerSeated, targetPresent, accepts bool, err error) {
+	var thrower, target pgtype.UUID
+	_ = thrower.Scan(throwerID)
+	// Only the canonical spelling names a person: Scan also accepts uppercase,
+	// braces and urn: forms, which main's text compare never matched.
+	if target.Scan(targetID) == nil {
+		if v, _ := target.Value(); v != targetID {
+			target.Valid = false
+		}
+	}
+	err = p.Pool.QueryRow(ctx, `
+		select coalesce(bool_or(pr.user_id = $2), false),
+		       coalesce(bool_or(pr.user_id = $3), false),
+		       coalesce(bool_or(pr.user_id = $3 and sp.accepts_throws), false)
+		from session_presence pr
+		join sessions s on s.id = pr.session_id
+		join session_participants sp on sp.session_id = pr.session_id and sp.user_id = pr.user_id
+		left join members m on m.user_id = pr.user_id and m.space_id = s.space_id
+		where pr.session_id = $1 and pr.user_id in ($2, $3)
+		  and pr.seen_at > now() - $4::interval
+		  and not coalesce(m.spectator, false)`,
+		sessionID, thrower, target, p.Window.String()).Scan(&throwerSeated, &targetPresent, &accepts)
+	return throwerSeated, targetPresent, accepts, err
 }
 
 // InSessions answers InSession for several sessions at once, so a page that

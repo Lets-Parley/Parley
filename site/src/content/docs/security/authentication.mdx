@@ -6,7 +6,7 @@ description: Anonymous and OpenID Connect sign-in, cookies, tokens, and how long
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import SpecTable from "../../../components/SpecTable.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/auth/oidc.go", "internal/api/auth.go", "internal/api/principal.go", "internal/api/me.go", "internal/store/users.go", "internal/hub/hub.go", "internal/api/ics.go", "internal/standup/ics.go", "internal/api/embed.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/embed.go", "internal/api/spaces.go", "web/src/components/NameGate.tsx"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/configfile.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/auth.go", "internal/api/principal.go", "internal/api/me.go", "internal/store/users.go", "internal/hub/hub.go", "internal/api/ics.go", "internal/standup/ics.go", "internal/api/embed.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/embed.go", "internal/api/spaces.go", "web/src/components/NameGate.tsx", "web/src/lib/invite.ts"]} />
 
 Parley runs in one of two modes, set by `AUTH_MODE` and fixed at boot.
 
@@ -46,13 +46,63 @@ audience, expiry and nonce are all verified before an account is touched.
 mints a nameless identity is refused outright — otherwise signing in would be
 optional and therefore pointless.
 
-**Everyone is signed out.** Sessions created while the instance was open stop
-being accepted the moment it starts in `oidc` mode. Accounts and rooms stay in
-the database, untouched and unmigrated, but the people behind them come back as
-new federated accounts. There is no account linking: earlier votes and entries
-remain attributed to the old display records. Federated users can rejoin an
-existing space with its room code.
+**Ordinary anonymous sessions stop working in OIDC mode.** Switching modes
+does not delete those sessions. Returning to open mode can make unexpired
+sessions usable again. Signed-link guests can still join their assigned session.
+Review outstanding links and revoke unwanted access before reopening ingress.
+
+Existing accounts, votes and entries stay with the old display records. People
+signing in through the provider get separate federated accounts and can rejoin
+an existing space with its room code.
 :::
+
+### Compose sign-in and upgrades
+
+Use the Compose file and sample from the same release as the image. On an
+upgrade, merge the new `services.app.environment` mappings into your deployment.
+Changing only the image tag leaves the old mappings in place.
+
+Restrict ingress and back up the database before upgrading. Earlier Compose
+files could ignore sign-in and bootstrap settings. Remove stale entries,
+especially `PARLEY_BOOTSTRAP_ADMIN`. Check each source in order.
+
+1. Unset stale shell variables, including empty ones. Compose uses the shell
+   ahead of the project `.env` or `--env-file`.
+2. Remove any old `AUTH_MODE=open` from the project file if another source
+   should require sign-in. Nonempty project settings become container
+   `environment` entries and **override** a service-level `env_file`. Check
+   explicit `environment` entries in your override files too.
+3. A service `env_file` can supply omitted settings. Parley then fills empty
+   or missing values from the file named by `PARLEY_CONFIG_FILE` inside the
+   container.
+
+If no source sets a mode, Parley starts in open mode. Selecting OIDC without
+an issuer or client ID stops startup.
+
+For a confidential client, keep the secret outside the checkout. Put
+`OIDC_CLIENT_SECRET=...` in a protected file readable by the container user
+(UID 65532), set `PARLEY_CONFIG_FILE=/run/secrets/parley.conf` in `.env`,
+and leave `OIDC_CLIENT_SECRET` out of the environment. Mount the file in
+`docker-compose.override.yml`.
+
+```yaml
+services:
+  app:
+    volumes:
+      - /etc/parley/parley.conf:/run/secrets/parley.conf:ro
+```
+
+Run `docker compose up -d` with both files while ingress is restricted.
+If you use explicit `-f` flags, include the override last. Check
+`curl -fsS http://127.0.0.1:8080/api/auth` on the host and confirm the expected
+`mode`. For OIDC, finish a sign-in in a fresh browser and confirm a second
+signed-out browser requires sign-in before restoring access. Avoid sharing
+rendered Compose output because it can contain credentials.
+
+If an earlier installation was unexpectedly open, review prior access and
+membership changes privately. Keep ingress restricted through any
+[rollback or database restore](/operations/upgrading/). Preserve the corrected
+mappings and repeat both checks before reopening access.
 
 ## Names
 
@@ -60,6 +110,12 @@ Taken from the provider's claims — `name`, then `preferred_username`, then the
 local part of `email`, then the subject, and finally the literal "Someone" if a
 provider supplies none of them. Refreshed on every sign-in, so a rename upstream
 follows the person onto the roster. Trimmed to 64 characters.
+
+A claim that cannot be decoded, such as a `name` sent as a number, does not stop
+the sign-in. Parley uses the claims it could read and logs one warning,
+`could not decode every claim in the id_token`. Its `claim` field is `name`,
+`preferred_username`, `email` or `unknown`. The warning never includes the
+claim's value, the subject, the name or the email address.
 
 ## Signing out
 
@@ -87,10 +143,17 @@ provider and back. So under a provider the browser trades the code at
 that across the round trip instead: an opaque token the server issues only to a
 caller who already presented the right room code, stored as a sha256 digest the
 way guest-link tokens are, bound to one space, expiring in five minutes, and
-consumed by the first join that spends it. The room code itself is never written
-to browser storage. The mint route is a room code attempt like any other and
+consumed by the first join that spends it. The tab keeps it in `sessionStorage`,
+so reloading the sign-in page does not lose it, and drops it when a join presents
+it or succeeds. The room code itself is never written to browser storage. The mint route is a room code attempt like any other and
 spends from the same per-address budget, so it cannot be used to guess a code
 any faster than the join door can.
+
+An org's own invite link has no short-lived handle to trade for, so its token
+itself waits in the tab's `sessionStorage` while someone signs in. It is removed
+when the page comes back and ignored after ten minutes, the same limit the
+sign-in has. Someone who abandons the sign-in leaves it there until the tab
+closes.
 
 
 ## Cookies

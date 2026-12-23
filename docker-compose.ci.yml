@@ -5,3 +5,7 @@ services:
   app:
     image: parley:ci
     pull_policy: never
+  db:
+    # CI pulls the same digest from Parley's GHCR mirror (.github/mirror);
+    # the runners' anonymous pulls elsewhere are refused at times.
+    image: ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685

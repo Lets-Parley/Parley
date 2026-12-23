@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -832,20 +833,16 @@ func TestQueuedActionsDoNotStarveTheStateBuildAfterEachAction(t *testing.T) {
 	if len(r.errs) != 0 {
 		t.Fatalf("%d of %d state builds failed while actions were queued; the first: %v", len(r.errs), len(rooms)*each, r.errs[0])
 	}
-	// The stored value only grows, so the longest state any client was sent
-	// is the newest, and it has to be the value the burst left behind.
+	// The guest's read-modify-write is not atomic across rooms, so a slow
+	// writer can overwrite a longer value with a shorter one: the longest state
+	// sent is not necessarily the newest. The state build after the last write
+	// to finish reads what the burst left behind, so some client got it.
 	final, err := h.kindState(ctx, in.ID, "k", store.Session{ID: "one"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	newest := ""
-	for _, s := range r.states {
-		if len(s) > len(newest) {
-			newest = s
-		}
-	}
-	if want := string(final.(json.RawMessage)); newest != want {
-		t.Fatalf("the newest state broadcast is not the state the burst left:\n got %s\nwant %s", newest, want)
+	if want := string(final.(json.RawMessage)); !slices.Contains(r.states, want) {
+		t.Fatalf("no state broadcast carried the state the burst left:\nwant %s\nsent %q", want, r.states)
 	}
 }
 

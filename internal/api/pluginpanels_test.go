@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,7 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/lets-parley/parley/internal/plugin"
+	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/store"
 )
 
@@ -245,12 +249,17 @@ func TestPluginPanelsCarryDeclaredChromeSlots(t *testing.T) {
 	writePluginUI(t, dir, "toolbar-only", "1.0.0", []string{"toolbar"})
 	writePluginUI(t, dir, "silent", "1.0.0", []string{})
 	writePluginUI(t, dir, "legacy", "1.0.0", nil)
+	writePluginUI(t, dir, "broken", "1.0.0", nil)
+	if err := os.WriteFile(filepath.Join(dir, "broken-1.0.0.slots.json"), []byte("["), 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	pool := testPool(t)
 	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin, PluginDir: dir})
 	installPlugin(t, pool, "toolbar-only", true)
 	installPlugin(t, pool, "silent", true)
 	installPlugin(t, pool, "legacy", true)
+	installPlugin(t, pool, "broken", true)
 
 	dana := signup(t, srv, "Dana")
 	createSpace(t, srv, "Alpha Squad", dana)
@@ -259,6 +268,9 @@ func TestPluginPanelsCarryDeclaredChromeSlots(t *testing.T) {
 	rows := readPanelRows(t, srv, sess, dana)
 	if got := slotsOf(t, rows, "toolbar-only"); !equalStrings(got, []string{"toolbar"}) {
 		t.Fatalf("toolbar-only slots = %v, want [toolbar]", got)
+	}
+	if contains(readPanels(t, srv, sess, dana), "broken") {
+		t.Fatal("malformed slots exposed a panel")
 	}
 	if contains(readPanels(t, srv, sess, dana), "silent") {
 		t.Fatalf("a plugin that declared no slots was listed: %v", rows)
@@ -435,5 +447,72 @@ func TestOrgPluginPanelsListOnlyNavSlotsForAMember(t *testing.T) {
 	}
 	if contains(names, "roomy") {
 		t.Fatalf("a panel-only plugin was listed on org nav chrome: %v", names)
+	}
+}
+
+// A session:read grant scoped to one session is listed with a panel only in
+// that room; elsewhere the bridge would otherwise build the panel a view of a
+// room the grant never covered.
+func TestAScopedSessionReadGrantIsListedOnlyInItsRoom(t *testing.T) {
+	dir := t.TempDir()
+	writePluginUI(t, dir, "scoped", "1.0.0", nil)
+	writePluginUI(t, dir, "open", "1.0.0", nil)
+	pool := testPool(t)
+	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin, PluginDir: dir})
+	installPlugin(t, pool, "scoped", true)
+	installPlugin(t, pool, "open", true)
+	dana := signup(t, srv, "Dana")
+	createSpace(t, srv, "Alpha Squad", dana)
+	roomA := newPokerSession(t, srv, dana)
+	roomB := newPokerSession(t, srv, dana)
+	org := defaultOrgID(t, pool)
+	for name, scope := range map[string]string{"scoped": roomA, "open": ""} {
+		if _, err := pool.Exec(context.Background(),
+			`insert into plugin_grants (install_id, capability, scope)
+			 select id, 'session:read', $3 from plugin_installs where org_id = $1 and name = $2`,
+			org, name, scope); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grants := func(room, name string) string {
+		for _, p := range readPanelRows(t, srv, room, dana) {
+			if p.Name == name {
+				return strings.Join(p.Grants, ",")
+			}
+		}
+		t.Fatalf("no %s panel in %s", name, room)
+		return ""
+	}
+	if got := grants(roomA, "scoped"); got != "session:read" {
+		t.Fatalf("in the scoped room the grants are %q, want session:read", got)
+	}
+	if got := grants(roomB, "scoped"); got != "" {
+		t.Fatalf("outside the scope the grants are %q, want none", got)
+	}
+	for _, room := range []string{roomA, roomB} {
+		if got := grants(room, "open"); got != "session:read" {
+			t.Fatalf("an unscoped grant in %s is %q, want session:read", room, got)
+		}
+	}
+}
+
+func TestLivePluginFailureNeverRestoresSnapshotGrants(t *testing.T) {
+	pool := testPool(t)
+	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin})
+	dana := signup(t, srv, "Dana")
+	createSpace(t, srv, "Alpha Squad", dana)
+	id := newPokerSession(t, srv, dana)
+	r := session.NewRegistry()
+	unavailable := errors.New("live grants unavailable")
+	if err := r.Register(session.Kind{
+		Name:       "poker",
+		State:      func(context.Context, *pgxpool.Pool, store.Session) (any, error) { return nil, nil },
+		Plugin:     &session.PluginUI{Name: "retro", Grants: []string{"session:read"}},
+		LivePlugin: func(context.Context, string) (*session.PluginUI, error) { return nil, unavailable },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if env, err := r.BuildEnvelope(t.Context(), pool, &store.Presence{Pool: pool}, &store.Sessions{Pool: pool}, id); !errors.Is(err, unavailable) || env.Plugin != nil {
+		t.Fatalf("stale plugin %v, error %v", env.Plugin, err)
 	}
 }

@@ -34,6 +34,9 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"GET /api/sessions/{id}/publication/reviews":                     {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/preview":                    {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/approve":                    {status: http.StatusForbidden},
+	"POST /api/sessions/{id}/jira/search":                            {status: http.StatusForbidden},
+	"POST /api/sessions/{id}/jira/import":                            {status: http.StatusForbidden},
+	"POST /api/sessions/{id}/jira/write":                             {status: http.StatusForbidden},
 	"GET /api/sessions/{id}/publication/reviews/{reviewId}/receipts": {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/run":     {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/verify":  {status: http.StatusForbidden},
@@ -64,6 +67,16 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"POST /api/embed/*":         {status: http.StatusNotFound},
 	"GET /auth/login":           {status: http.StatusNotFound},
 	"GET /auth/callback":        {status: http.StatusNotFound},
+	// The Jira connection, off on this instance. Enabled, the /api routes
+	// refuse a link guest 403 and the callback 401 (TestJiraRefusesLinkGuest).
+	"GET /auth/jira/callback":                  {status: http.StatusNotFound},
+	"POST /api/orgs/{org}/jira/connect":        {status: http.StatusNotFound},
+	"GET /api/orgs/{org}/jira/connection":      {status: http.StatusNotFound},
+	"DELETE /api/orgs/{org}/jira/connection":   {status: http.StatusNotFound},
+	"PUT /api/orgs/{org}/jira/connection/site": {status: http.StatusNotFound},
+	// Enabled, 403 (TestJiraEstimateFieldOwnerOnly).
+	"GET /api/orgs/{org}/spaces/{slug}/jira-estimate-field/": {status: http.StatusNotFound},
+	"PUT /api/orgs/{org}/spaces/{slug}/jira-estimate-field/": {status: http.StatusNotFound},
 	// The socket is not an HTTP status, so it is exercised by the WebSocket
 	// tests instead: a guest connects to the bound room, and expiry and
 	// revocation both sever it.
@@ -73,6 +86,17 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// another identity bound to whichever room that token names, never a
 	// wider one. With no token in the body it is simply a bad request.
 	"POST /api/links/redeem": {status: http.StatusBadRequest},
+	// The room's title for whoever holds a live link, open to the same callers
+	// as redeeming. It answers for the token in the body, never for the
+	// guest's own seat, so an empty body is a link that is not valid.
+	"POST /api/links/preview": {status: http.StatusNotFound, body: "{}"},
+	// An org invite makes its holder an org member, so a link guest is refused
+	// at the door (and again in SQL).
+	"POST /api/org-invites/redeem": {status: http.StatusForbidden},
+	// The join-code lookup: the code is the capability, as with the invite
+	// handle it mints, so a link guest reaches the handler. A miss is 404;
+	// TestJoinCodeLookupAllowsALinkGuest covers a hit.
+	"POST /api/join-codes/lookup": {status: http.StatusNotFound, body: `{"code":"ZZZZZZZZ"}`},
 
 	// Identity. A link guest may read its own — that is how a browser with no
 	// local storage finds its way back into the room — but may not reshape it:
@@ -92,8 +116,10 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// on this instance it is not there to serve.
 	"GET /plugin-ui/{name}/{version}": {status: http.StatusNotFound},
 	"DELETE /api/me":                  {status: http.StatusNoContent},
-	"PATCH /api/me/avatar":            {status: http.StatusForbidden},
-	"PATCH /api/me/settings":          {status: http.StatusForbidden},
+	// A guest picks its own avatar: the write touches only the caller's own
+	// users row and never the name. TestLinkGuestCanSetOwnAvatar pins that.
+	"PATCH /api/me/avatar":   {status: http.StatusOK, body: `{"icon":"fox"}`},
+	"PATCH /api/me/settings": {status: http.StatusForbidden},
 	// The calendar feed is an account credential. A link guest has no account,
 	// so minting, reading and revoking one are refused before any token is
 	// written. The feed itself is not a cookie route: a bad token is 404,
@@ -127,13 +153,17 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// would turn those 401s into 404s. The owner routes answer 404, formerly
 	// from requireSpaceOwner's slug lookup and now from requireOrgMember one
 	// step earlier: a link guest belongs to no org.
-	"GET /api/orgs":    {status: http.StatusUnauthorized},
+	"GET /api/orgs": {status: http.StatusUnauthorized},
+	// Creating an org is the instance operator's; RequireUser turns a link
+	// guest away first, and requireInstanceOperator refuses one again.
+	"POST /api/orgs":   {status: http.StatusUnauthorized},
 	"GET /api/spaces":  {status: http.StatusUnauthorized},
 	"POST /api/spaces": {status: http.StatusUnauthorized},
 	// The catalog is for accounts in an org; a link guest belongs to none.
-	"GET /api/catalog":          {status: http.StatusUnauthorized},
-	"POST /api/catalog/bundles": {status: http.StatusUnauthorized},
-	"GET /api/catalog/loaded":   {status: http.StatusUnauthorized},
+	"GET /api/catalog":            {status: http.StatusUnauthorized},
+	"DELETE /api/catalog/bundles": {status: http.StatusUnauthorized},
+	"POST /api/catalog/bundles":   {status: http.StatusUnauthorized},
+	"GET /api/catalog/loaded":     {status: http.StatusUnauthorized},
 	// The org directory. A link guest belongs to no org, so it gets nothing
 	// here — and specifically 401 from RequireUser rather than 404 from
 	// requireOrgMember, because RequireUser is mounted first. That ordering is
@@ -148,6 +178,9 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// wider than the grant. rejectLinkPrincipal refuses it at the door, the
 	// same 403 the public space read answers, before any passcode is compared.
 	"POST /api/orgs/{org}/spaces/{slug}/invite": {status: http.StatusForbidden},
+	// Enrolling is the invite's widest grant, so a link guest is refused at
+	// the door (and again in SQL).
+	"POST /api/orgs/{org}/spaces/{slug}/enroll": {status: http.StatusForbidden},
 	"PATCH /api/orgs/{org}/spaces/{slug}":       {status: http.StatusNotFound},
 	// Owner-only, and behind requireOrgMember, which a link guest fails first:
 	// 404, the same answer the other owner routes give it.
@@ -223,6 +256,11 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"GET /api/orgs/{org}/admin/audit":                     {status: http.StatusUnauthorized},
 	"GET /api/orgs/{org}/admin/audit/settings":            {status: http.StatusUnauthorized},
 	"PATCH /api/orgs/{org}/admin/audit/settings":          {status: http.StatusUnauthorized},
+	"GET /api/orgs/{org}/admin/invites/settings":          {status: http.StatusUnauthorized},
+	"PATCH /api/orgs/{org}/admin/invites/settings":        {status: http.StatusUnauthorized},
+	"GET /api/orgs/{org}/admin/invites/link":              {status: http.StatusUnauthorized},
+	"POST /api/orgs/{org}/admin/invites/link":             {status: http.StatusUnauthorized},
+	"DELETE /api/orgs/{org}/admin/invites/link":           {status: http.StatusUnauthorized},
 
 	// The bound room. Reading it and taking part in it is the whole grant.
 	"GET /api/sessions/{id}/": {status: http.StatusOK},
@@ -246,6 +284,12 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"CONNECT /api/sessions/{id}/actions/{action}": {status: http.StatusMethodNotAllowed},
 	"OPTIONS /api/sessions/{id}/actions/{action}": {status: http.StatusMethodNotAllowed},
 	"TRACE /api/sessions/{id}/actions/{action}":   {status: http.StatusMethodNotAllowed},
+	// A seat emote is participation: shown, never stored.
+	"POST /api/sessions/{id}/emote": {status: http.StatusNoContent, body: `{"emote":"party"}`},
+	// Opting out of throws writes only the guest's own participant row. This
+	// guest has no socket yet, so it has no row: the handler's 409, past every
+	// link gate, is the allowed answer here.
+	"PUT /api/sessions/{id}/throw-pref": {status: http.StatusConflict, body: `{"acceptsThrows":false}`},
 
 	// …and everything else inside it, each shut explicitly. Spectating is a
 	// member flag with no row for a guest to write, so it is refused rather
@@ -258,6 +302,7 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"GET /api/sessions/{id}/standup-suggestion": {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/facilitator/claim": {status: http.StatusForbidden},
 	"POST /api/sessions/{id}/facilitator":       {status: http.StatusForbidden},
+	"PUT /api/sessions/{id}/throws":             {status: http.StatusForbidden},
 	// Removing someone from the room is the facilitator's, and a link guest
 	// can never hold that role — the claim route above refuses it too.
 	"POST /api/sessions/{id}/participants/{userId}/remove": {status: http.StatusForbidden},

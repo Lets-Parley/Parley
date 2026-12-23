@@ -45,10 +45,31 @@ func (w *statusRecorder) Write(b []byte) (int, error) {
 //
 // Reads are never audited: a GET changes nothing, and a record per poll would
 // bury the writes it exists to show.
+//
+// Before any of that, an action a plugin proposed is refused unless the room
+// runs a ceremony that install provides: the consent screen promises a plugin
+// cannot touch a poker or standup room, or another plugin's. The header is
+// the only thing that tells a frame's action apart from the user's own, so
+// the check keys on it; dropping the header is not a way past it, because the
+// frame never holds the request.
 func (a *app) pluginRouteAudit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		plugin := r.Header.Get(pluginRouteHeader)
-		if plugin == "" || r.Method == http.MethodGet || r.Method == http.MethodHead {
+		if plugin == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		provides, err := a.pluginProvidesKind(r.Context(), plugin, sessionFrom(r.Context()).Kind)
+		if err != nil {
+			slog.Error("could not check the plugin named on an action", "plugin", plugin, "error", err)
+			http.Error(w, `{"error":"internal error"}`, http.StatusInternalServerError)
+			return
+		}
+		if !ownsKind(provides) {
+			http.Error(w, `{"error":"a plugin may act only in its own rooms"}`, http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -78,15 +99,6 @@ func (a *app) recordPluginAction(r *http.Request, plugin string) {
 		slog.Error("could not resolve the org for a plugin action", "error", err)
 		return
 	}
-	installed, err := a.pluginInstalled(ctx, org.ID, plugin)
-	if err != nil {
-		slog.Error("could not check the plugin named on an action", "plugin", plugin, "error", err)
-		return
-	}
-	if !installed {
-		slog.Warn("an action named a plugin this org does not run", "plugin", plugin, "org", org.Slug)
-		return
-	}
 	p, _ := PrincipalFrom(ctx)
 	scope := custody.Scope{OrgID: org.ID, OrgSlug: org.Slug, ActorID: p.UserID}
 	// The session id stays out: org admins read this log, and custody is
@@ -103,14 +115,18 @@ func (a *app) recordPluginAction(r *http.Request, plugin string) {
 	}
 }
 
-// pluginInstalled asks whether *this org* runs the named plugin. A name is
-// unique inside an org and not across the instance since 0034, so an unscoped
-// check would let a plugin any tenant installed vouch for an action in every
-// other tenant's room.
-func (a *app) pluginInstalled(ctx context.Context, orgID, name string) (bool, error) {
-	var exists bool
-	err := a.pool.QueryRow(ctx,
-		`select exists (select 1 from plugin_installs where name = $1 and org_id = $2 and enabled)`,
-		name, orgID).Scan(&exists)
-	return exists, err
+// pluginProvidesKind asks whether the named install provides the room's kind.
+// A kind name is unique across the instance and its row carries the org of
+// the install that provides it, so the join on org is the tenant boundary: a
+// same-named plugin in another org provides nothing here. A core kind is
+// provider 'core' with no org, and so is provided by no install at all.
+func (a *app) pluginProvidesKind(ctx context.Context, name, kind string) (bool, error) {
+	var ok bool
+	err := a.pool.QueryRow(ctx, `
+		select exists (
+			select 1 from session_kinds k
+			join plugin_installs p on p.name = k.provider and p.org_id = k.org_id
+			where k.provider = $1 and k.kind = $2 and k.retired_at is null and p.enabled)`,
+		name, kind).Scan(&ok)
+	return ok, err
 }

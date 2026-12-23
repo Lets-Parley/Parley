@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, render } from "@testing-library/react";
 import { ResultsPanel, heroOf } from "./ResultsPanel";
 import type { Results } from "../lib/api";
 
@@ -163,167 +163,66 @@ describe("heroOf", () => {
   });
 });
 
-describe("ResultsPanel entrance", () => {
-  const r = () => results({ consensus: true, histogram: [{ value: "8", count: 3 }] });
-  const hero = (c: HTMLElement) => c.querySelector<HTMLElement>('[style*="--text-num-result"]')!;
-
-  it("stamps the median in for a reveal seen live", () => {
-    const { container } = render(<ResultsPanel results={r()} deck={fib} />);
-    expect(hero(container).style.animation).toContain("stamp-in");
+describe("ResultsPanel arrival", () => {
+  it("holds the vote strip hidden until the last face lands", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(
+        <ResultsPanel
+          results={results({ histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }] })}
+          deck={fib}
+          seats={6}
+          vote={{ votes: { a: "3", b: "8" }, voterIds: ["a", "b"], person: (id) => ({ name: id, hue: 0 }) }}
+        />,
+      );
+      const wrap = container.querySelector<HTMLElement>("[data-vote-distribution]")!.parentElement!;
+      act(() => {
+        vi.advanceTimersByTime(703);
+      });
+      expect(wrap.style.visibility).toBe("hidden");
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(wrap.style.visibility).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  // A reload of a revealed room left the number invisible, then stamped it.
-  it("does not stamp it again on a reload", () => {
-    const { container } = render(<ResultsPanel results={r()} deck={fib} still />);
-    expect(hero(container).style.animation).toBe("");
-  });
-});
-
-describe("ResultsPanel", () => {
-  it("celebrates a consensus round", () => {
-    render(<ResultsPanel results={results({ consensus: true, histogram: [{ value: "8", count: 3 }] })} deck={fib} />);
-    expect(screen.getByText("Consensus — nice.")).toBeTruthy();
-    expect(screen.getByText("consensus")).toBeTruthy();
-  });
-
-  it("stays quiet on a split round", () => {
-    render(
-      <ResultsPanel
-        results={results({
-          histogram: [
-            { value: "3", count: 1 },
-            { value: "8", count: 1 },
-          ],
-          median: 5.5,
-        })}
-        deck={fib}
-      />,
-    );
-    expect(screen.queryByText("Consensus — nice.")).toBeNull();
+  it("shows the vote strip as the faces come up under reduced motion, at full opacity with no fade", () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("reduced-motion") })) as typeof window.matchMedia;
+    const animate = vi.fn();
+    const realAnimate = Element.prototype.animate;
+    Element.prototype.animate = animate as unknown as typeof realAnimate;
+    try {
+      const { container } = render(
+        <ResultsPanel
+          results={results({ histogram: [{ value: "3", count: 1 }, { value: "8", count: 1 }] })}
+          deck={fib}
+          seats={6}
+          vote={{ votes: { a: "3", b: "8" }, voterIds: ["a", "b"], person: (id) => ({ name: id, hue: 0 }) }}
+        />,
+      );
+      // Not after the full-motion 704ms clock: at once.
+      const wrap = container.querySelector<HTMLElement>("[data-results-shown]")!;
+      expect(wrap.style.visibility).toBe("");
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      window.matchMedia = real;
+      Element.prototype.animate = realAnimate;
+    }
   });
 
-  it("draws one labeled stack per distinct card", () => {
-    render(
-      <ResultsPanel
-        results={results({
-          histogram: [
-            { value: "3", count: 1 },
-            { value: "coffee", count: 2 },
-          ],
-          median: 3,
-        })}
-        deck={fib}
-      />,
-    );
-    expect(screen.getByText("3 ×1")).toBeTruthy();
-    expect(screen.getByText("☕ ×2 · most picked")).toBeTruthy();
-  });
-
-  it("marks the mode with text, not brass alone", () => {
-    render(
-      <ResultsPanel
-        results={results({
-          histogram: [
-            { value: "3", count: 1 },
-            { value: "8", count: 2 },
-          ],
-          median: 8,
-        })}
-        deck={fib}
-      />,
-    );
-    expect(screen.getByText(/^8 ×2 · most picked/)).toBeTruthy();
-    expect(screen.queryByText(/^3 ×1 · most picked/)).toBeNull();
-  });
-
-  it("labels no card most picked when everyone picked the same one", () => {
-    render(<ResultsPanel results={results({ consensus: true, histogram: [{ value: "5", count: 3 }] })} deck={fib} />);
-    expect(screen.getByText("5 ×3")).toBeTruthy();
-    expect(screen.queryByText(/most picked/)).toBeNull();
-  });
-
-  it("uses no pink: the settled hue is gone from the stacks and the label", () => {
+  it("shows at once when the reveal is already over", () => {
     const { container } = render(
       <ResultsPanel
-        results={results({ histogram: [{ value: "3", count: 1 }, { value: "8", count: 2 }], median: 8 })}
+        results={results({ histogram: [{ value: "3", count: 1 }] })}
         deck={fib}
+        still
+        vote={{ votes: { a: "3" }, voterIds: ["a"], person: (id) => ({ name: id, hue: 0 }) }}
       />,
     );
-    expect(container.innerHTML).not.toContain("--color-settled");
-  });
-
-  it("tints a consensus stack with the agreement color", () => {
-    const { container } = render(
-      <ResultsPanel results={results({ consensus: true, histogram: [{ value: "8", count: 2 }] })} deck={fib} />,
-    );
-    expect(container.querySelector("[aria-hidden='true'] span")?.getAttribute("style")).toContain("--color-go");
-  });
-
-  it("shows ½ for a half-point median when given the modified-fibonacci deck", () => {
-    // Without the deck, heroOf would String(0.5) and the panel would print "0.5"
-    // while Save (which already passes the deck) offered "½".
-    render(
-      <ResultsPanel
-        results={results({
-          histogram: [
-            { value: "0", count: 1 },
-            { value: "1", count: 1 },
-          ],
-          median: 0.5,
-          average: 0.5,
-        })}
-        deck={modifiedFib}
-      />,
-    );
-    expect(screen.getByText("½")).toBeTruthy();
-    expect(screen.queryByText("0.5")).toBeNull();
-    expect(screen.getByText("median")).toBeTruthy();
-  });
-});
-
-describe("ResultsPanel spread", () => {
-  const split = results({
-    histogram: [
-      { value: "5", count: 1 },
-      { value: "8", count: 1 },
-      { value: "13", count: 1 },
-    ],
-    median: 8,
-    average: 8.7,
-  });
-
-  it("leads with the spread, in the tension color, and tags the low and high cards", () => {
-    render(<ResultsPanel results={split} deck={fib} />);
-    const spread = screen.getByText("Spread 5 to 13 (2 steps)");
-    // One tension hue for spread, amber (brass) rather than the destructive red.
-    expect(spread.getAttribute("style")).toContain("--color-brass");
-    expect(spread.getAttribute("style")).not.toContain("--color-stop");
-    expect(screen.getByText(/5 ×1.* · low$/)).toBeTruthy();
-    expect(screen.getByText(/13 ×1.* · high$/)).toBeTruthy();
-  });
-
-  it("shows no spread on consensus", () => {
-    render(
-      <ResultsPanel results={results({ consensus: true, histogram: [{ value: "5", count: 3 }] })} deck={fib} />,
-    );
-    expect(screen.queryByText(/Spread/)).toBeNull();
-  });
-});
-
-describe("ResultsPanel most picked", () => {
-  it("does not crown a card when every pick is a tie of one", () => {
-    render(
-      <ResultsPanel
-        results={results({
-          histogram: [
-            { value: "3", count: 1 },
-            { value: "8", count: 1 },
-          ],
-          median: 5,
-        })}
-        deck={fib}
-      />,
-    );
-    expect(screen.queryByText(/most picked/)).toBeNull();
+    expect(container.querySelector<HTMLElement>("[data-results-shown]")!.style.visibility).toBe("");
   });
 });

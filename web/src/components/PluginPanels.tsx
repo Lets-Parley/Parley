@@ -1,22 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import { action, api, type Envelope } from "../lib/api";
+import { action, type Envelope } from "../lib/api";
+import { usePluginPanels } from "../lib/usePluginPanels";
 import { PluginPanel } from "./PluginPanel";
 
-/** One installed plugin that ships UI, as the room's panel list reports it. */
-export type Panel = { name: string; version: string; grants: string[]; slots?: string[] };
+export type { Panel } from "../lib/usePluginPanels";
 
-/** Whether this install asked to appear in a given piece of chrome. */
-export function panelHasSlot(p: Panel, slot: string): boolean {
-  return (p.slots ?? ["panel"]).includes(slot);
-}
-
-/**
- * Every plugin panel a room should show.
- *
- * The list is fetched once and cached; an instance with no plugins gets an
- * empty array and renders nothing at all, which is what keeps the sandbox off
- * the page for everyone who is not running plugins.
- */
 export function PluginPanels({
   env,
   selfId,
@@ -28,17 +15,7 @@ export function PluginPanels({
   /** True while any host modal is open — every frame is marked inert. */
   modalOpen?: boolean;
 }) {
-  // Keyed by the room, because the list is the room's org's own: the server
-  // resolves the tenant from the session rather than from the caller, so a
-  // cache shared across rooms would be a cache shared across orgs.
-  const { data } = useQuery({
-    queryKey: ["plugin-panels", env.id],
-    queryFn: () => api<Panel[]>("GET", `/api/sessions/${encodeURIComponent(env.id)}/plugins/panels`),
-    staleTime: Infinity,
-    retry: false,
-  });
-  if (!data?.length) return null;
-  const nested = data.filter((p) => panelHasSlot(p, "panel"));
+  const nested = usePluginPanels("panel", env);
   if (!nested.length) return null;
   return (
     <>
@@ -46,7 +23,9 @@ export function PluginPanels({
         <PluginPanel
           key={p.name}
           name={p.name}
+          display={p.display}
           version={p.version}
+          bundle={p.bundle}
           grants={p.grants}
           env={env}
           selfId={selfId}

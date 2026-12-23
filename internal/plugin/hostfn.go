@@ -54,6 +54,7 @@ type callKey struct{}
 // hostile fixture asserts on: a guest is free to ignore a refusal, so the
 // refusal has to be visible to the host as well as to the guest.
 type callInfo struct {
+	exporting bool
 	installID string
 	mode      CallMode
 	// room, when set, is the session whose action lock the call runs under,
@@ -128,6 +129,9 @@ func (h *Host) hostFunctions(installID string) []extism.HostFunction {
 					info = &callInfo{installID: installID}
 				}
 				out, err := func() (any, error) {
+					if info.exporting {
+						return nil, ErrNotGranted
+					}
 					raw, err := p.ReadBytes(stack[0])
 					if err != nil {
 						return nil, fmt.Errorf("reading the %s request: %w", name, err)
@@ -364,7 +368,7 @@ func (h *Host) emit(ctx context.Context, st State, _ *callInfo, raw json.RawMess
 	// The topic a plugin emits on is namespaced by its install, so it cannot
 	// publish an event that reads as one of the core's.
 	topic := fmt.Sprintf("plugin.%s.%s", st.Install.Name, req.Topic)
-	if err := h.Bus.Publish(ctx, Event{Topic: topic, Payload: req.Payload}); err != nil {
+	if err := h.Bus.Publish(ctx, Event{OrgID: st.Install.OrgID, Topic: topic, Payload: req.Payload}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"topic": topic}, nil

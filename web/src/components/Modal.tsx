@@ -85,7 +85,11 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      /* A nested dialog's cancel and close reach this one through React;
+         only this dialog's own events are its dismissal. */
+      onClose={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
       /* Escape fires cancel and then, once the dialog actually closes, close.
          Reporting both handed the caller one dismissal twice — a duplicate
          write under commit-on-close — so cancel only performs the close, and
@@ -93,8 +97,12 @@ export function Modal({
 
          With no onClose there is no ✕ and nowhere for a dismissal to be
          reported, so closing would only strand the user behind a blank page.
-         Such a modal is simply not dismissable: cancel the cancel. */
+         Such a modal is simply not dismissable. Cancelling the cancel is not
+         enough on its own: Chromium ignores it on a second Escape, so
+         closedby="none" turns the request off where it is supported. */
+      closedby={onClose ? undefined : "none"}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (onClose) e.currentTarget.close();
       }}
@@ -117,18 +125,20 @@ export function Modal({
         }
       }}
       aria-labelledby={titleId}
+      data-modal={opaque ? "opaque" : ""}
+      data-anchor={anchor}
       className={
-        "relative rounded-panel border border-line bg-surface text-ink shadow-lift " +
+        "relative rounded-panel border border-(color:--tt-line) bg-(color:--tt-raised) text-(color:--tt-ink) shadow-lift " +
         (anchor === "side" ? "p-0 " : "p-6 ") +
         (anchor === "top"
-          ? "mx-auto mb-auto mt-[12dvh] max-h-[calc(100dvh-12dvh-1rem)] "
+          ? "mx-auto mb-auto mt-[12dvh] max-h-[calc(100dvh-12dvh-1rem)] overflow-y-auto "
           : anchor === "side"
             ? /* Below md, a bottom sheet: edge to edge, square at the bottom. */
               "mx-0 mb-0 mt-auto max-h-[90dvh] w-full max-w-full overflow-y-auto max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:w-full md:mr-0 md:ml-auto md:my-0 md:h-dvh md:max-h-dvh md:w-(--modal-w) "
             : "m-auto ") +
         (opaque
-          ? "backdrop:bg-surface backdrop:backdrop-blur-none"
-          : "backdrop:bg-card-back/50")
+          ? "backdrop:bg-(color:--tt-ground) backdrop:backdrop-blur-none"
+          : "backdrop:bg-(color:--tt-scrim)")
       }
       style={{
         ...(anchor === "side" ? { "--modal-w": `min(92vw, ${width})` } : { width: `min(92vw, ${width})` }),
@@ -139,7 +149,7 @@ export function Modal({
         <>
           {/* A side panel scrolls, so its title and ✕ sit on a solid bar the
               content passes under, rather than scrolling away. */}
-          <div className="sticky top-0 z-10 flex items-center gap-2 bg-surface px-6 pb-2 pt-4">
+          <div data-dialog-head="" className="sticky top-0 z-10 flex items-center gap-2 bg-(color:--tt-raised) px-6 pb-2 pt-4">
             <h2 id={titleId} className="min-w-0 flex-1 text-[19px] font-bold tracking-tight">
               {title}
             </h2>
@@ -148,9 +158,9 @@ export function Modal({
                 onClick={onClose}
                 aria-label="Close"
                 data-autofocus={focusClose || undefined}
-                className={`${TOUCH_HIT} flex shrink-0 items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
+                className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon shrink-0`}
               >
-                ✕
+                <CloseIcon />
               </button>
             )}
           </div>
@@ -158,7 +168,7 @@ export function Modal({
         </>
       ) : (
         <>
-      <h2 id={titleId} className="mb-1 text-[19px] font-bold tracking-tight">
+      <h2 id={titleId} className={`mb-1 text-[19px] font-bold tracking-tight ${onClose ? "pr-10" : ""}`}>
         {title}
       </h2>
       {onClose && (
@@ -166,9 +176,9 @@ export function Modal({
           onClick={onClose}
           aria-label="Close"
           data-autofocus={focusClose || undefined}
-          className={`${TOUCH_HIT} absolute right-2 top-2 flex items-center justify-center text-[13px] text-ink-faint hover:text-ink`}
+          className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon absolute right-2 top-2`}
         >
-          ✕
+          <CloseIcon />
         </button>
       )}
       {children}
@@ -178,20 +188,28 @@ export function Modal({
   );
 }
 
-/* Pills, not rectangles — every control on the table is a chip you could pick up. */
-export const buttonPrimary =
-  "touch-hit rounded-full bg-accent px-5 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
-export const buttonQuiet =
-  "touch-hit rounded-full border border-line-strong px-4 py-2 text-sm font-bold text-ink-soft transition hover:bg-felt-deep disabled:opacity-50 disabled:hover:bg-transparent disabled:active:translate-y-0 active:translate-y-px aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:active:translate-y-0";
-export const buttonDanger =
-  "touch-hit rounded-full bg-stop px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
-export const buttonGo =
-  "touch-hit rounded-full bg-go px-4 py-2 text-sm font-bold text-accent-ink shadow-rest transition hover:shadow-lift disabled:opacity-50 disabled:shadow-rest disabled:hover:shadow-rest disabled:active:translate-y-0 active:translate-y-px active:shadow-none aria-disabled:opacity-60 aria-disabled:shadow-rest aria-disabled:hover:shadow-rest aria-disabled:active:translate-y-0";
-export const inputClass =
-  "min-h-11 w-full rounded-chip border border-line-strong bg-surface-hi px-3.5 py-2.5 text-sm text-ink focus-visible:border-accent";
+/** The one drawn close mark: 16px, in the text color. */
+export function CloseIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+      <path d="m4 4 8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
+/* Bridge constants: every call site that imports these draws the Tabletop
+   control (tabletop.css, inside the data-world scope). touch-hit keeps the
+   44px tap floor on phones. */
+export const buttonPrimary = "tt-btn tt-btn-piece tt-btn-flat touch-hit";
+export const buttonQuiet = "tt-btn tt-btn-quiet touch-hit";
+export const buttonDanger = "tt-btn tt-btn-danger tt-btn-flat touch-hit";
+export const buttonGo = "tt-btn tt-btn-go tt-btn-flat touch-hit";
+/* The one primary of a view: the only button that wears the piece edge. */
+export const buttonLead = "tt-btn tt-btn-piece touch-hit";
+export const inputClass = "tt-input tt-input-lg";
 /* The label spec itself, with no spacing opinion — for labels that sit inside
    a flex column where the stack, not the margin, owns the rhythm. */
-export const labelText = "font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint";
+export const labelText = "font-sans text-[13px] font-semibold text-(color:--tt-ink)";
 export const labelClass = "mb-2 mt-4 block " + labelText;
 
 /** What failed, where it failed, and how to try it again. */
@@ -206,29 +224,33 @@ export function ErrorRow({
   fail,
   onDismiss,
   onRetry,
+  retryLocked,
+  retryDescribedBy,
 }: {
   fail: Fail;
   onDismiss: () => void;
   onRetry?: () => void;
+  retryLocked?: boolean;
+  retryDescribedBy?: string;
 }) {
   return (
     <div
       role="alert"
-      className="flex items-center gap-2 rounded-chip px-3 py-2 text-[13px] font-bold text-stop"
-      style={{ background: "color-mix(in oklab, var(--color-stop) 12%, var(--color-surface))" }}
+      className="flex items-center gap-2 rounded-chip px-3 py-2 text-[13px] font-bold text-(color:--tt-stop)"
+      style={{ background: "var(--tt-stop-wash)" }}
     >
       <span className="min-w-0 flex-1">{fail.msg}</span>
       {fail.retry && onRetry && (
-        <button onClick={onRetry} className="touch-hit -my-2 inline-flex shrink-0 items-center font-bold underline hover:no-underline">
+        <button onClick={retryLocked ? undefined : onRetry} aria-disabled={retryLocked || undefined} aria-describedby={retryDescribedBy} className="tt-link touch-hit -my-2 inline-flex shrink-0 items-center">
           Try again
         </button>
       )}
       <button
         onClick={onDismiss}
         aria-label="Dismiss error"
-        className="touch-hit -my-2 -mr-2 inline-flex shrink-0 items-center justify-center text-ink-faint hover:text-ink"
+        className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-2 -mr-2 shrink-0"
       >
-        ✕
+        <CloseIcon />
       </button>
     </div>
   );

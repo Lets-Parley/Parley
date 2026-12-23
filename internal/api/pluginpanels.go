@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 
 	"github.com/lets-parley/parley/internal/plugin"
 )
@@ -13,7 +14,9 @@ import (
 // panel is one installed plugin that ships UI, as the room needs it: what to
 // frame, and what it was granted so the bridge knows what to redact against.
 type panel struct {
+	Bundle  string   `json:"bundle,omitempty"`
 	Name    string   `json:"name"`
+	Display string   `json:"display,omitempty"`
 	Version string   `json:"version"`
 	Grants  []string `json:"grants"`
 	Slots   []string `json:"slots,omitempty"`
@@ -46,7 +49,7 @@ func (a *app) handlePluginPanels(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"could not list plugins"}`, http.StatusInternalServerError)
 		return
 	}
-	panels, err := a.pluginPanels(r.Context(), org.ID)
+	panels, err := a.pluginPanels(r.Context(), org.ID, sessionFrom(r.Context()).ID)
 	if err != nil {
 		slog.Error("could not list plugin panels", "error", err)
 		http.Error(w, `{"error":"could not list plugins"}`, http.StatusInternalServerError)
@@ -74,7 +77,9 @@ func (a *app) handleOrgPluginPanels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	org := orgFrom(r.Context())
-	panels, err := a.pluginPanels(r.Context(), org.ID)
+	// No room here, so only an unscoped session:read is listed: a nav frame
+	// is never handed a room to read.
+	panels, err := a.pluginPanels(r.Context(), org.ID, "")
 	if err != nil {
 		slog.Error("could not list plugin panels", "error", err)
 		http.Error(w, `{"error":"could not list plugins"}`, http.StatusInternalServerError)
@@ -91,15 +96,22 @@ func (a *app) handleOrgPluginPanels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (a *app) pluginPanels(ctx context.Context, orgID string) ([]panel, error) {
+// pluginPanels lists orgID's panels for one room. A session:read grant
+// scoped to another session is left off, so the bridge builds that panel no
+// view of this room; sessionID "" keeps only an unscoped grant.
+func (a *app) pluginPanels(ctx context.Context, orgID, sessionID string) ([]panel, error) {
 	rows, err := a.pool.Query(ctx, `
 		select i.name, i.version, coalesce(array_agg(g.capability) filter (where g.capability is not null), '{}'),
-			bool_or(i.bundle_digest is not null)
+			exists (select 1 from plugin_installs pin where pin.name = i.name and pin.bundle_digest is not null),
+			coalesce(b.digest || '/' || b.key_id, '')
 		from plugin_installs i
+		left join plugin_bundles b on b.digest = i.bundle_digest and b.key_id = i.bundle_key_id
+			and b.version = i.version
 		left join plugin_grants g on g.install_id = i.id
+			and (g.capability <> 'session:read' or g.scope = '' or g.scope = $2)
 		where i.enabled and i.org_id = $1
-		group by i.name, i.version
-		order by i.name`, orgID)
+		group by i.name, i.version, b.digest, b.key_id
+		order by i.name`, orgID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +120,7 @@ func (a *app) pluginPanels(ctx context.Context, orgID string) ([]panel, error) {
 	var installed []panel
 	for rows.Next() {
 		var p panel
-		if err := rows.Scan(&p.Name, &p.Version, &p.Grants, &p.pinned); err != nil {
+		if err := rows.Scan(&p.Name, &p.Version, &p.Grants, &p.pinned, &p.Bundle); err != nil {
 			return nil, err
 		}
 		installed = append(installed, p)
@@ -121,7 +133,7 @@ func (a *app) pluginPanels(ctx context.Context, orgID string) ([]panel, error) {
 		// An install with no UI bundle is not a panel. Checking the bundle
 		// rather than a database column keeps "has UI" a fact about what is
 		// deployed, which is the thing the frame route will answer for.
-		stored, err := a.bundles.Stored(ctx, p.Name, p.Version)
+		stored, err := a.bundles.UIBundle(ctx, p.Name, p.Version, p.Bundle)
 		if errors.Is(err, plugin.ErrBundleUntrusted) {
 			continue
 		}
@@ -133,8 +145,15 @@ func (a *app) pluginPanels(ctx context.Context, orgID string) ([]panel, error) {
 				continue
 			}
 			p.Slots = declaredSlots(stored.Slots, stored.Slots != nil)
+			// A single signed ceremony gives an unambiguous label for the install.
+			var pkg pluginPackage
+			if stored.KeyID != "" && json.Unmarshal(stored.Manifest, &pkg) == nil && len(pkg.Kinds) == 1 {
+				if display := pkg.Kinds[0].Display; len(display) <= 64 {
+					p.Display = display
+				}
+			}
 		} else {
-			// A pinned install never takes UI from a loose file.
+			// The public frame has no org, so any pin on this name rules out loose UI.
 			if p.pinned || a.bundles.Dir == "" || !plugin.DirBundles(a.bundles.Dir).HasUI(p.Name, p.Version) {
 				continue
 			}
@@ -157,6 +176,9 @@ var allowedUISlots = map[string]bool{
 // sidecar is the historical nested panel; an empty list is an explicit nowhere.
 func readDeclaredSlots(dir, name, version string) []string {
 	body, err := plugin.DirBundles(dir).ReadSlots(name, version)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	return declaredSlots(body, err == nil)
 }
 
@@ -164,9 +186,17 @@ func declaredSlots(body []byte, present bool) []string {
 	if !present {
 		return []string{"panel"}
 	}
-	var slots []string
-	if err := json.Unmarshal(body, &slots); err != nil {
-		return []string{"panel"}
+	var raw []any
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil
+	}
+	slots := make([]string, 0, len(raw))
+	for _, v := range raw {
+		slot, ok := v.(string)
+		if !ok {
+			return nil
+		}
+		slots = append(slots, slot)
 	}
 	return uniqueAllowedSlots(slots)
 }

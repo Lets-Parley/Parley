@@ -22,9 +22,11 @@ import (
 	"github.com/lets-parley/parley/internal/auth"
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/hub"
+	"github.com/lets-parley/parley/internal/jira"
 	"github.com/lets-parley/parley/internal/plugin"
 	"github.com/lets-parley/parley/internal/poker"
 	"github.com/lets-parley/parley/internal/poker/publication"
+	"github.com/lets-parley/parley/internal/retro"
 	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/standup"
 	"github.com/lets-parley/parley/internal/store"
@@ -33,12 +35,14 @@ import (
 
 type app struct {
 	// casts orders each room's broadcasts; see broadcastLocal.
-	casts     roomCasts
-	pool      *pgxpool.Pool
-	users     *store.Users
-	spaces    *store.Spaces
-	sessions  *store.Sessions
-	schedules *standup.Schedules
+	casts           roomCasts
+	deliveryCtx     context.Context
+	deliveryRetries [roomDeliveryPaths]roomRetries
+	pool            *pgxpool.Pool
+	users           *store.Users
+	spaces          *store.Spaces
+	sessions        *store.Sessions
+	schedules       *standup.Schedules
 	// webhooks is nil unless PLUGIN_SECRET_KEY is set: a signing secret
 	// that cannot be stored encrypted is not stored at all.
 	publications *publication.Connections
@@ -69,7 +73,12 @@ type app struct {
 	oidc     *auth.Provider
 	// passcodeAttempts throttles room-code guessing at the join door.
 	passcodeAttempts *attemptLimiter
-	limits           Limits
+	// lookupAttempts throttles the join-code lookup on its own, smaller budget.
+	lookupAttempts    *attemptLimiter
+	joinCodeLookupOff bool
+	// emotes spaces out seat emotes; per pod, see emoteLimiter.
+	emotes emoteLimiter
+	limits Limits
 	// instanceID names this replica so it can ignore the echo of its own
 	// notifications; listenerUp is what /readyz reads to decide whether this
 	// replica can still hear the others.
@@ -84,6 +93,8 @@ type app struct {
 	// bootstrapAdmin is the (issuer, subject) pair an operator granted admin
 	// of the default org from configuration.
 	bootstrapAdmin BootstrapAdmin
+	// maxOrgsPerUser is Options.MaxOrgsPerUser, or its default.
+	maxOrgsPerUser int
 	orgMu          sync.Mutex
 	defaultOrg     store.Org
 	// custody is the org admin's surface over the org's spaces. It lives in
@@ -108,6 +119,9 @@ type app struct {
 	// means every embed route is 404 and no bearer token is ever read.
 	embedProviders []EmbedProvider
 	embedHandoffs  *store.EmbedHandoffs
+	// jira is nil unless the Jira connection is enabled; see Options.JiraOAuth.
+	jira           *jira.Store
+	jiraWriteSlots chan struct{}
 }
 
 type Options struct {
@@ -124,6 +138,9 @@ type Options struct {
 	// BootstrapAdmin, when set, is granted admin of the default org the first
 	// time that identity signs in. Ignored outside ModeOIDC.
 	BootstrapAdmin BootstrapAdmin
+	// MaxOrgsPerUser caps the orgs one user other than the instance operator
+	// may create (PARLEY_MAX_ORGS_PER_USER). Zero means DefaultMaxOrgsPerUser.
+	MaxOrgsPerUser int
 	// Version is the build's version string; "dev" when left unset.
 	Version string
 	// TrustProxyHeaders reads X-Forwarded-For only from hops in
@@ -152,9 +169,16 @@ type Options struct {
 	// MetricsEnabled mounts an unauthenticated Prometheus exposition at
 	// /metrics. Off by default: the route does not exist unless this is set.
 	MetricsEnabled bool
+	// DisableJoinCodeLookup turns POST /api/join-codes/lookup into a 404 for
+	// every code (JOIN_CODE_LOOKUP=false). Invite links keep working.
+	DisableJoinCodeLookup bool
 	// EmbedProviders are the meeting clients Parley may run inside
 	// (EMBED_PROVIDERS). Empty turns the embedded session off entirely.
 	EmbedProviders []EmbedProvider
+	// JiraOAuth is the operator's Atlassian app (JIRA_OAUTH_CLIENT_ID and
+	// JIRA_OAUTH_CLIENT_SECRET). The Jira routes answer 404 unless it is set
+	// and AuthMode is ModeOIDC, and 503 while PLUGIN_SECRET_KEY is missing.
+	JiraOAuth jira.Config
 
 	// Context bounds the cross-replica notification listener. Leave it nil
 	// outside of tests: the listener then lives as long as the process.
@@ -253,7 +277,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	// only be a programming error — fail the process rather than serve a
 	// registry that is missing a kind.
 	kinds := session.NewRegistry()
-	for _, k := range []session.Kind{poker.Kind(), standup.Kind()} {
+	for _, k := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind()} {
 		if err := kinds.Register(k); err != nil {
 			panic(fmt.Sprintf("wiring session kinds: %v", err))
 		}
@@ -295,12 +319,16 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		version:        cmp.Or(opts.Version, "dev"),
 
 		passcodeAttempts: newAttemptLimiter(pool),
-		limits:           opts.Limits.withDefaults(),
-		instanceID:       newInstanceID(),
-		plugins:          opts.Plugins,
-		pluginHost:       opts.PluginHost,
-		now:              opts.Now,
-		embedProviders:   opts.EmbedProviders,
+		lookupAttempts: &attemptLimiter{
+			pool: pool, limit: lookupAttemptLimit, window: lookupAttemptWindow, now: time.Now,
+		},
+		joinCodeLookupOff: opts.DisableJoinCodeLookup,
+		limits:            opts.Limits.withDefaults(),
+		instanceID:        newInstanceID(),
+		plugins:           opts.Plugins,
+		pluginHost:        opts.PluginHost,
+		now:               opts.Now,
+		embedProviders:    opts.EmbedProviders,
 	}
 	a.bundles = opts.PluginBundles
 	if a.bundles == nil && opts.PluginDir != "" {
@@ -317,7 +345,8 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	// goroutine and nothing has a socket yet.
 	a.hub.MaxPerToken = a.limits.WSMaxPerToken
 	a.custody = &custody.Handlers{
-		Store: &custody.Store{Pool: pool},
+		Store:      &custody.Store{Pool: pool, NewPasscode: func() string { return passcodeSource() }, NewInviteToken: store.NewToken},
+		InvitesOff: mode != ModeOIDC,
 		// An org revoke drops every space the person held in that org, so the
 		// sockets they already have open have to go too — here, and on every
 		// other replica, which is what the notification is for. One space at a
@@ -334,6 +363,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		a.oidc = opts.OIDC
 		a.bootstrapAdmin = opts.BootstrapAdmin
 	}
+	a.maxOrgsPerUser = cmp.Or(opts.MaxOrgsPerUser, DefaultMaxOrgsPerUser)
 	listenCtx := opts.Context
 	if listenCtx == nil {
 		listenCtx = context.Background()
@@ -363,14 +393,12 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		}
 	}
 
-	// Router tolerates a nil pool — /version answers without a database, and
-	// tests use that. Nothing below here may assume otherwise.
-	if pool != nil {
-		go a.listen(listenCtx)
-		go a.sweepPresence(listenCtx)
-	}
 	bgCtx, stopBackground := context.WithCancel(listenCtx)
 	background := &sync.WaitGroup{}
+	a.deliveryCtx = bgCtx
+	for path := range a.deliveryRetries {
+		a.deliveryRetries[path].pending = make(map[string]roomRetry)
+	}
 	if a.pluginReconcile != nil {
 		background.Go(func() { a.runPluginReconcile(bgCtx) })
 	}
@@ -380,6 +408,13 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		})
 	}
 	a.webhookHosts = opts.StandupWebhookHosts
+	if opts.JiraOAuth.ClientID != "" && mode == ModeOIDC {
+		a.jira = jira.New(pool, opts.Plugins, opts.JiraOAuth, opts.AllowedOrigin+"/auth/jira/callback") // RedirectURL, when set, wins
+		if pool != nil {
+			// The lock transactions leave connections for Jira OAuth and other traffic.
+			a.jiraWriteSlots = make(chan struct{}, max(0, min(2, pool.Config().MaxConns-2)))
+		}
+	}
 	if pool != nil && opts.Plugins != nil && opts.Plugins.Cipher != nil {
 		a.publications = &publication.Connections{Pool: pool, Secrets: opts.Plugins}
 		a.webhooks = &standup.Webhooks{
@@ -433,6 +468,17 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	if opts.MetricsEnabled {
 		a.metrics = newMetrics(pool, a.hub)
 		a.passcodeAttempts.onThrottled = a.metrics.incPasscodeThrottled
+		a.lookupAttempts.onThrottled = a.metrics.incJoinCodeLookupThrottled
+		a.hub.OnTextWrite = a.metrics.observeTextWrite
+	}
+
+	// Set up the hub and metrics before background delivery can use them.
+	// A nil pool still supports /version without starting database work.
+	if pool != nil {
+		background.Go(func() { a.listen(bgCtx) })
+		background.Go(func() { a.sweepPresence(bgCtx) })
+		background.Go(func() { a.runRoomRetries(bgCtx, roomSnapshot) })
+		background.Go(func() { a.runRoomRetries(bgCtx, roomNotify) })
 	}
 
 	root := chi.NewRouter()
@@ -530,6 +576,10 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	r.Route("/auth", func(r chi.Router) {
 		r.Get("/login", a.handleAuthLogin)
 		r.Get("/callback", a.handleAuthCallback)
+		// The Jira connection's return hop. Its CSRF story is the state in
+		// the sealed parley_jira_connect cookie, bound to the signed-in user
+		// and the org; the handler resolves and checks the principal itself.
+		r.With(a.requireJira, resolvePrincipal(a.users, true, nil)).Get("/jira/callback", a.handleJiraCallback)
 	})
 
 	// The top-level half of the embedded-session handoff: an ordinary Parley
@@ -573,6 +623,19 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		// one /api route that neither requires an identity nor rejects a link
 		// one. Everything it mints is scoped to a single room.
 		r.Post("/links/redeem", a.handleRedeemLink)
+		// The same door's window: the room's title for the holder of a live
+		// link, before they spend a redemption. Open to the same callers.
+		r.Post("/links/preview", a.handlePreviewLink)
+		// An org invite link (#1397). The token in the body names the org, so
+		// the route carries no org and never calls orgFrom. A link guest is
+		// refused at the door and again in SQL; an embedded session by the
+		// allow-list.
+		r.With(rejectLinkPrincipal, RequireUser).Post("/org-invites/redeem", a.handleRedeemOrgInvite)
+		// The landing page's join-code box. Anonymous by purpose, and open to
+		// a link guest for the same reason the invite handle it mints is: the
+		// code, not the caller, is the capability. Embedded sessions are
+		// refused by the allow-list — a side panel never navigates out.
+		r.Post("/join-codes/lookup", a.handleJoinCodeLookup)
 
 		// The identity routes sit outside RequireUser — they are where an
 		// identity comes from — so link guests are turned away here
@@ -580,13 +643,15 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		// facilitator's name on the roster is the cheapest impersonation in
 		// the product.
 		r.With(rejectLinkPrincipal).Post("/me", a.handlePostMe)
-		// Open to a link guest: the only identity route that is. It hands
+		// Open to a link guest: the only identity read that is. It hands
 		// back what the guest already has — its own name, avatar and bound
 		// room — so a browser with no local storage can recover instead of
-		// being stranded in the name gate. Writing identity stays shut.
+		// being stranded in the name gate. Name and settings writes stay
+		// shut; the avatar (PATCH /me/avatar below) is the one exception.
 		r.Get("/me", a.handleGetMe)
-		// Open to a link guest too, and the only write on its identity that
-		// is: it spends the credential rather than reshaping it. A guest on a
+		// Open to a link guest too, and beside the avatar the only write on
+		// its identity that is: it spends the credential rather than
+		// reshaping it. A guest on a
 		// borrowed browser otherwise has no way to stop the cookie outliving
 		// the visit. It deletes the caller's own session_tokens row and
 		// nothing else — votes, standup entries and CSV attribution survive
@@ -594,8 +659,11 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		r.Delete("/me", a.handleDeleteMe)
 		// Its own route, and permitted under both auth modes: choosing an
 		// avatar is not choosing a name, so the provider owning names in OIDC
-		// mode does not reach it. It answers 401 itself.
-		r.With(rejectLinkPrincipal).Patch("/me/avatar", a.handlePatchMeAvatar)
+		// mode does not reach it. It answers 401 itself. Open to a link guest:
+		// it writes only the caller's own users.avatar_icon, never the name,
+		// so it cannot be used to impersonate anyone on the roster. An expired
+		// or revoked link resolves as no principal and gets that 401.
+		r.Patch("/me/avatar", a.handlePatchMeAvatar)
 		r.With(rejectLinkPrincipal).Patch("/me/settings", a.handlePatchMeSettings)
 		// The personal calendar feed. The plaintext token is returned once,
 		// from the mint, and is not recoverable after that. A link guest has
@@ -615,6 +683,10 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// orgs and spaces does this cookie reach", which is the question
 			// the landing page asks before it knows an org to ask within.
 			r.Get("/orgs", a.handleListMyOrgs)
+			// Any signed-in OIDC user may create an org; only the instance
+			// operator may give it a claim value. Open mode is refused before
+			// anything reads the store.
+			r.With(a.refuseOpenMode).Post("/orgs", a.handleCreateOrg)
 			r.Get("/spaces", a.handleListMySpaces)
 			r.Post("/spaces", a.handleCreateSpace)
 			// The instance plugin catalog. Reading it takes membership of
@@ -622,8 +694,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// org's admins. Its CSRF story is rejectCrossSite plus the upload's
 			// non-safelisted Content-Type, which forces a preflight.
 			r.Get("/catalog", a.handleCatalog)
-			r.With(a.requireInstanceCurator).Post("/catalog/bundles", a.handleUploadBundle)
-			r.With(a.requireInstanceCurator).Get("/catalog/loaded", a.handleLoadedBundles)
+			r.With(a.requireInstanceOperator).Post("/catalog/bundles", a.handleUploadBundle)
+			r.With(a.requireInstanceOperator).Delete("/catalog/bundles", a.handleRemoveBundle)
+			r.With(a.requireInstanceOperator).Get("/catalog/loaded", a.handleLoadedBundles)
 		})
 
 		// Everything that resolves a space slug hangs off an org, because a
@@ -643,6 +716,22 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// link guest is refused: its capability is one room, and a handle
 			// on the space around it is not something it may mint.
 			r.With(rejectLinkPrincipal).Post("/spaces/{slug}/invite", a.handleMintInviteHandle)
+			// An invite enrolling its holder into the org (#1395). Outside
+			// requireOrgMember because the caller is not a member yet, so the
+			// handler never calls orgFrom. A link guest is refused at the
+			// door and again in SQL; an embedded session by the allow-list.
+			r.With(rejectLinkPrincipal, RequireUser).Post("/spaces/{slug}/enroll", a.handleEnroll)
+
+			// The caller's own Jira connection in this org. Off (404) unless
+			// configured; a link guest is refused, and an embedded session is
+			// refused by the allow-list.
+			r.Route("/jira", func(r chi.Router) {
+				r.Use(a.requireJira, rejectLinkPrincipal, RequireUser, a.requireOrgMember)
+				r.Post("/connect", a.handleJiraConnect)
+				r.Get("/connection", a.handleJiraStatus)
+				r.Delete("/connection", a.handleJiraDisconnect)
+				r.Put("/connection/site", a.handleJiraSite)
+			})
 
 			r.Group(func(r chi.Router) {
 				r.Use(RequireUser)
@@ -658,7 +747,7 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 				r.Get("/plugins/panels", a.handleOrgPluginPanels)
 				r.Post("/spaces/{slug}/join", a.handleJoinSpace)
 				r.Post("/spaces/{slug}/seen", a.handleMarkSpaceSeen)
-				r.Post("/spaces/{slug}/passcode", a.handleSetPasscode)
+				r.With(a.requireSpaceOwner).Post("/spaces/{slug}/passcode", a.handleSetPasscode)
 				r.Post("/spaces/{slug}/sessions", a.handleCreateSession)
 			})
 
@@ -739,6 +828,16 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 				r.Delete("/", a.handleDeleteStandupWebhook)
 			})
 
+			// The Jira number field a space's estimates map to. Owner-only:
+			// the list is read through the owner's own connection, and
+			// nothing is written to Jira. Off (404) unless Jira is
+			// configured; a link guest is refused 403 before any lookup.
+			r.Route("/spaces/{slug}/jira-estimate-field", func(r chi.Router) {
+				r.Use(a.requireJira, rejectLinkPrincipal, RequireUser, a.requireOrgMember, a.requireSpaceOwner)
+				r.Get("/", a.handleGetJiraEstimateField)
+				r.Put("/", a.handlePutJiraEstimateField)
+			})
+
 			// Org custody. An org admin may manage any space in the org,
 			// including a private one they are not in, and may read nothing
 			// said inside it. The gate is three deep on purpose: RequireUser
@@ -795,8 +894,9 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 		r.Route("/sessions/{id}", func(r chi.Router) {
 			r.Use(a.requireSessionMember)
 			// A plugin panel proposes; this performs, as the user. The
-			// header names the plugin so the change is attributable — it
-			// authorizes nothing, and the gates above have already run.
+			// header names the plugin so the change is attributable, and it
+			// only ever narrows: a plugin's action outside its own rooms is
+			// refused. It grants nothing the gates above did not.
 			r.Use(a.pluginRouteAudit)
 			r.Get("/", a.handleGetSession)
 			r.Group(func(r chi.Router) {
@@ -811,6 +911,14 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 				r.Get("/publication/reviews/{reviewId}/receipts", a.publicationHandler("receipts"))
 				r.With(rejectEnded).Post("/publication/reviews/{reviewId}/run", a.publicationHandler("run"))
 				r.Post("/publication/reviews/{reviewId}/verify", a.publicationHandler("verify"))
+				// Reading Jira as the facilitator, and copying chosen issues
+				// into the queue. The org is the room's; the connection is
+				// the caller's in that org.
+				r.With(rejectEnded, a.requireJira).Post("/jira/search", a.handleJiraSearch)
+				r.With(rejectEnded, a.requireJira).Post("/jira/import", a.handleJiraImport)
+				// Writing saved estimates to Jira, as the facilitator. Ended
+				// rooms too: a room saved and ended is still written afterwards.
+				r.With(a.requireJira).Post("/jira/write", a.handleJiraWrite)
 			})
 			// What has UI to frame in this room. Open to anyone in it,
 			// guests included: it names installs and their grants, and a
@@ -843,20 +951,31 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			// one — the toggle has no row to write. Refused rather than
 			// silently accepted, so nobody builds on an answer that lied.
 			r.With(rejectEnded, rejectLinkPrincipal).Post("/spectator", a.handleSetSpectator)
+			// A seat emote is a participate action: open to link guests and
+			// embedded sessions, never stored, rate limited per person.
+			r.With(rejectEnded).Post("/emote", a.handleEmote)
+			// Whether others may throw at the caller. Open to link guests and
+			// embedded sessions too: it writes only the caller's own row.
+			r.With(rejectEnded).Put("/throw-pref", a.handleThrowPref)
 			// Signed links. Any member may see how many links a room has and
-			// how often they have been used; only the facilitator may mint or
-			// revoke one, and only while the room is still open.
+			// how often they have been used; only the facilitator or an owner of
+			// the room's space may mint or revoke one, and minting only while
+			// the room is still open.
 			// A link guest never sees the links to its own room, minted or
 			// otherwise: how many exist and how often they have been used is
 			// the room's business, not its guests'.
 			r.With(rejectLinkPrincipal).Get("/links", a.handleListSessionLinks)
-			r.With(rejectEnded, rejectLinkPrincipal, requireFacilitator).Post("/links", a.handleCreateSessionLink)
-			r.With(rejectLinkPrincipal, requireFacilitator).Delete("/links/{linkId}", a.handleRevokeSessionLink)
+			r.With(rejectEnded, rejectLinkPrincipal, a.requireFacilitatorOrSpaceOwner).Post("/links", a.handleCreateSessionLink)
+			r.With(rejectLinkPrincipal, a.requireFacilitatorOrSpaceOwner).Delete("/links/{linkId}", a.handleRevokeSessionLink)
 			r.Group(func(r chi.Router) {
 				r.Use(rejectEnded)
 				r.Use(rejectLinkPrincipal)
 				r.Use(requireFacilitator)
 				r.Post("/facilitator", a.handleTransferFacilitator)
+				// The room's throws switch. A link guest is never the
+				// facilitator, and an embedded client is refused like the
+				// other facilitator controls.
+				r.Put("/throws", a.handleThrowsEnabled)
 				// Ejection from this meeting only. It is the facilitator's
 				// hammer, and a much smaller one than the space-level
 				// removal, which is the owner's.

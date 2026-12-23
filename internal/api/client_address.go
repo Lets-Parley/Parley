@@ -106,3 +106,17 @@ func addressInPrefixes(addr netip.Addr, prefixes []netip.Prefix) bool {
 	}
 	return false
 }
+
+// throttleKey is clientKey with an IPv6 address cut to its /64. One ordinary
+// IPv6 assignment is a whole /64, so a budget keyed on the full address would
+// hand one subscriber 2^64 budgets. IPv4 addresses are kept whole.
+func throttleKey(r *http.Request) string {
+	addr, ok := parseClientAddress(r.RemoteAddr)
+	if !ok {
+		return r.RemoteAddr
+	}
+	if addr.Is6() {
+		return netip.PrefixFrom(addr, 64).Masked().String()
+	}
+	return addr.String()
+}

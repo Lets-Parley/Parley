@@ -1,10 +1,11 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { TouchHint } from "../components/Throws";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
-import { cueFor, useCueAccumulator, useRoundEpoch } from "../lib/cue";
+import { useRoundEpoch } from "../lib/roundEpoch";
 import type { RoomProps } from "../lib/kinds";
-import { voteTally, isPlanningStory, sessionTally } from "../lib/derive";
-import { useToast } from "../lib/ui";
+import { voteTally, isPlanningStory } from "../lib/derive";
+import { useMediaQuery, useToast } from "../lib/ui";
 import { focusNeutral, swallowHeldActivation } from "../lib/neutralFocus";
 import {
   FacilitatorClaim,
@@ -12,7 +13,8 @@ import {
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
 import { Hand, HandStrip } from "../components/Hand";
-import { ErrorRow, Modal, buttonDanger, buttonGo, buttonPrimary, buttonQuiet, inputClass, type Fail } from "../components/Modal";
+import { ErrorRow, Modal, buttonDanger, buttonGo, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelClass, type Fail } from "../components/Modal";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ResultsPanel, heroOf } from "../components/ResultsPanel";
 import { PluginPanels } from "../components/PluginPanels";
 import { PluginChrome } from "../components/PluginChrome";
@@ -20,24 +22,58 @@ import { getBearer } from "../lib/api";
 import { SplitStrip, StoryTree } from "../components/StoryTree";
 import { DependencyChips } from "../components/StoryDependencies";
 import { EmptyTable } from "../components/EmptyTable";
+import { Felt } from "../components/Felt";
+import { MenuSwitch, RoomToolbar } from "../components/RoomToolbar";
+import { useCardThrow } from "../lib/cardThrow";
 import { StoryQueue } from "../components/StoryQueue";
-import { Table, faceOf } from "../components/Table";
-import { EndedBanner, useJustEnded } from "../components/EndedBanner";
+import { TtIcon } from "../components/TtIcon";
+import { PokerSummary } from "../components/PokerSummary";
+import { HAND_LEAVE_MS, Table, faceOf } from "../components/Table";
+import { useJustEnded } from "../components/EndedBanner";
+import { FRAME_MS, leaveDelays } from "../lib/motion";
+
+const LEAVE_MS = 420;
+const LEAVE_STAGGER_MS = 50;
+const LEAVE_REDUCED_MS = 160;
+/** The summary starts rising this long before the last piece has fallen. */
+const ENTER_LEAD_MS = 200;
+const LEAVE_SETTLE_MS = 34;
+
+/**
+ * When the summary comes in (`overlap`) and when the live stage is gone
+ * (`done`), for a stage of `pieces` children: the last piece starts after
+ * every stagger before it. Reduced motion is one crossfade.
+ */
+export function leaveTimes(pieces: number, reduced: boolean): { overlap: number; done: number } {
+  if (reduced) return { overlap: 0, done: LEAVE_REDUCED_MS + LEAVE_SETTLE_MS };
+  // Two frames past the last landing: animations start on the next frame, and nothing may unmount before it reaches 0.
+  const done = LEAVE_MS + Math.max(0, pieces - 1) * LEAVE_STAGGER_MS + LEAVE_SETTLE_MS;
+  return { overlap: Math.max(0, done - ENTER_LEAD_MS), done };
+}
+/** Free fall from rest under GRAVITY, no tip: nothing applies a torque. It fades only over its last third. */
+function dropFrames(): Keyframe[] {
+  const n = Math.round(LEAVE_MS / FRAME_MS);
+  return Array.from({ length: n + 1 }, (_, k) => {
+    const t = (k / n) * (LEAVE_MS / 1000);
+    const y = 0.5 * GRAVITY * t * t;
+    return { transform: `translateY(${y.toFixed(1)}px)`, opacity: Math.min(1, 3 * (1 - k / n)) };
+  });
+}
+
 import { spacePath } from "../lib/paths";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import {
   TRAY_CLEARANCE_PX,
   TRAY_SETTLE_MS,
   bringRoundIntoView,
-  primaryRoundControl,
   scrollRoundBy,
   trayFreeArea,
   useClearOfTray,
   useFanReflow,
   useMotionHold,
 } from "../lib/fanMotion";
-import { revealSettledAt } from "../lib/motion";
+import { GRAVITY, motionReduced, revealSettledAt } from "../lib/motion";
 import {
   blockerLinks,
   canBeSplit,
@@ -56,18 +92,34 @@ import {
   estimateRequest,
   focusedParentId,
   hasParkedDrafts,
+  indexStoryRelationships,
   parkedDraftsOf,
+  nextDeal,
   splitFanOf,
-  splitParents,
+  queueParts,
   undoneSentence,
+  queueDealIds,
 } from "../lib/splitFan";
 import { useRefreshedEnvelope } from "../lib/useRefreshedEnvelope";
 
 const CELEBRATION_ALLOWANCE_MS = 2400;
 const FOCUS_HANDOFF_MS = 2000;
-const RESULTS_HEAD_PX = 160;
 const FINISH_TYPING = "Add or clear what you typed first";
 const FINISH_RENAMING = "Save or cancel the rename first";
+
+/**
+ * The one control that leads the poker view (#1151, #1225), in priority order:
+ * an open split panel, the parent-estimate question, the round verdict, then a
+ * Deal. Nothing else wears the piece edge; each candidate takes its `lead`.
+ */
+function pokerLead(view: { facilitator: boolean; ended: boolean; queuePane: boolean; splitPanel: boolean; question: boolean; verdict: boolean }) {
+  if (!view.facilitator) return null;
+  if (view.ended) return "summary";
+  if (view.queuePane) return "deal";
+  if (view.splitPanel) return "split";
+  if (view.question) return "question";
+  return view.verdict ? "verdict" : "deal";
+}
 
 function readSplitShown(storageKey: string): boolean {
   try {
@@ -111,40 +163,72 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const [reopenedQuestionParentId, setReopenedQuestionParentId] = useState<string | null>(null);
   const [lastTableStoryId, setLastTableStoryId] = useState<string | null>(liveEnv.state.currentStoryId ?? null);
   const [undoSlot, setUndoSlot] = useState<HTMLElement | null>(null);
+  const liveRelationships = indexStoryRelationships(liveEnv.state.stories);
   const room = useRefreshedEnvelope(
     liveEnv,
     status,
-    draftingParentId !== null || splitParents(liveEnv.state).length > 0,
+    draftingParentId !== null || liveRelationships.parents.length > 0,
     revokeReading,
   );
   const env = room.env;
   const st = env.state;
   const planningStories = st.stories.filter(isPlanningStory);
+  const relationships = st.stories === liveEnv.state.stories ? liveRelationships : indexStoryRelationships(st.stories);
+  const queue = queueParts(planningStories, relationships);
   const isFacilitator = !guest && env.facilitatorId === me.id;
   const current: Story | undefined = st.stories.find((s) => s.id === st.currentStoryId);
   const currentParent = st.stories.find(s => s.id === current?.parentId);
   const self = env.participants.find((p) => p.userId === me.id);
   const facilitatorParticipant = env.participants.find((p) => p.userId === env.facilitatorId);
   const facilitatorName = facilitatorParticipant ? safeDisplayName(facilitatorParticipant.name) : "the facilitator";
-  const ended = env.endedAt !== null;
   const justEnded = useJustEnded(env.endedAt);
+  // Watched the room end: the live table plays its exit first, still drawn
+  // as live (and inert), then the summary enters. Opened ended, no exit.
+  // `overlap`: the last pieces are still falling while the summary rises in over them.
+  const [exit, setExit] = useState<"none" | "exiting" | "overlap" | "done">("none");
+  // The summary comes in on the first exit frame, over the falling table, so it leads from that frame on (#1325).
+  if (env.endedAt !== null && justEnded && exit === "none") setExit("overlap");
+  else if (env.endedAt === null && exit !== "none") setExit("none");
+  const exiting = exit === "exiting" || exit === "overlap";
+  const overlap = exit === "overlap";
+  const ended = env.endedAt !== null && !exiting;
 
   const [selected, setSelected] = useState<string | null>(null);
   // Tagged with where it happened: an error belongs beside the control that
   // raised it, not in one shared line in the middle of the page.
-  const [fail, setFail] = useState<(Fail & { where: "room" | "queue" }) | null>(null);
+  const [fail, setFail] = useState<(Fail & { where: "room" | "queue" | "deal" | "review"; what?: string }) | null>(null);
   useEffect(() => {
     if (status === "live" && !wasLive.current) setFail(null);
     wasLive.current = status === "live";
   }, [status]);
+  const reconnectingId = useId();
+  const tableAddReasonId = useId();
   const [confirmReset, setConfirmReset] = useState(false);
   const [dealReview, setDealReview] = useState<{story: Story; round: number | undefined; currentId: string | null} | null>(null);
   const [estimateEditor, setEstimateEditor] = useState<Story | null>(null);
   const [estimateCard, setEstimateCard] = useState("");
+  // The inline deck after a reveal, keyed to its round so a new round closes it.
+  const [override, setOverride] = useState<{round: number | undefined; value: string} | null>(null);
+  const overrideToggle = useRef<HTMLButtonElement>(null);
+  const overrideId = useId();
   const [scopeEditor, setScopeEditor] = useState<{story: Story; round: number | undefined} | null>(null);
   const [scopeTitle, setScopeTitle] = useState("");
   const [scopeNotes, setScopeNotes] = useState("");
   const [confirmEnd, setConfirmEnd] = useState(false);
+  // One close point for the room's dialogs: once the room ends, none can act, so none stays to hold the view's only
+  // edge from the summary (#1325). A dropped connection closes the confirms too; the editors keep what was typed.
+  const roomEnded = exiting || env.endedAt !== null;
+  if ((roomEnded || status !== "live") && (confirmEnd || confirmReset || dealReview)) {
+    setConfirmEnd(false);
+    setConfirmReset(false);
+    setDealReview(null);
+  }
+  if (roomEnded && (estimateEditor || scopeEditor || isComposingStory)) {
+    setEstimateEditor(null);
+    setScopeEditor(null);
+    setComposingStory(false);
+  }
+  const [treeLeads, setTreeLeads] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
   // Who is about to be shown the door, and what to say on the way out.
   const [confirmRemove, setConfirmRemove] = useState<Person | null>(null);
@@ -160,7 +244,24 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const results = env.revealed ? current?.results : undefined;
   // Revealed before this mount: a reload, so the hero number does not stamp in again.
   const revealedOnLoad = useRef(env.revealed);
+  // At the reveal the hand sinks out of the dock before the strip takes its
+  // place, rather than cutting to it in one frame.
+  const verdictFocus = useRef(false);
+  const [handGone, setHandGone] = useState(env.revealed);
+  if (!env.revealed && handGone) setHandGone(false);
+  useEffect(() => {
+    if (!env.revealed || handGone) return;
+    const id = setTimeout(() => {
+      // Focus on the temporary row's Save follows it to the docked Save, which replaces it (#1325).
+      if (document.activeElement?.closest("[data-dock-act]")) verdictFocus.current = true;
+      setHandGone(true);
+    }, motionReduced() ? 0 : HAND_LEAVE_MS);
+    return () => clearTimeout(id);
+  }, [env.revealed, handGone]);
   if (!env.revealed) revealedOnLoad.current = false;
+  // Revealed, a phone's hand sits after the results in the flow, never over the chart.
+  const docked = env.revealed && handGone;
+
   const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
   // it is optimistic state the reveal clears, and it is gone after a reload.
@@ -176,22 +277,59 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   }
   const pick = selected ?? storedPick;
   const handHadFocus = useRef(false);
+  const handView = {
+    values: st.deck.values,
+    deckName: st.deck.name,
+    openVoting: st.openVoting,
+    selected: pick,
+    played: myVote,
+    disabled: false,
+    spectating: self?.spectator ?? false,
+    canSpectate: !guest,
+    status,
+  };
+  const leavingHand = useRef(handView);
+  if (!env.revealed) leavingHand.current = handView;
+  // Whether a card had focus when the reveal came: the hand is disabled while
+  // it leaves, which drops that focus before the strip mounts to take it.
+  const focusAtReveal = useRef(false);
+  // Reveal pressed from the keyboard: its button is swapped out, so focus
+  // moves to what replaces it (Save, or Vote again) rather than to the body.
+  const revealByKey = useRef(false);
+  const wasRevealed = useRef(env.revealed);
+  if (env.revealed !== wasRevealed.current) {
+    wasRevealed.current = env.revealed;
+    verdictFocus.current = env.revealed && revealByKey.current;
+    revealByKey.current = false;
+    focusAtReveal.current = env.revealed && handHadFocus.current;
+  }
   // Computed once so the render guard, the click handler and the label can
   // never disagree about which value is offered — three separate calls used
   // to drift out of sync and post an estimate the deck would reject.
   const hero = results ? heroOf(results, st.deck.values) : undefined;
+  const estimateCards = st.deck.values.filter((card) => card !== "?" && card !== "coffee");
+  const overrideValue = override && override.round === st.roundVersion ? override.value : null;
+  const closeOverrideOnEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || overrideValue == null) return;
+    e.stopPropagation();
+    setOverride(null);
+    overrideToggle.current?.focus();
+  };
   const tally = voteTally(seated, online, current?.votedUserIds ?? [], votes);
   // Who the round is still waiting for, by name. A count alone tells the room
   // that somebody is missing but not whether it is waiting on the one person
   // who has already left for the day. Taken straight from the tally so this
   // line and the count above it cannot disagree about who is in the round.
-  const waitingOn = tally.waiting.map((p) => safeDisplayName(p.name));
+  // You first, as "you": the person reading the line spots that it is them.
+  const waitingOn = [...tally.waiting]
+    .sort((a, b) => Number(b.userId === me.id) - Number(a.userId === me.id))
+    .map((p) => (p.userId === me.id ? "you" : safeDisplayName(p.name)));
+  const waitingOnMe = tally.waiting.some((p) => p.userId === me.id);
   const awayNames = seated.filter((p) => !online.has(p.userId) && !tally.voted.has(p.userId)).map((p) => safeDisplayName(p.name));
 
   // The round boundary, found client-side. NOT env.version — the server bumps
   // that on every vote too. See useRoundEpoch.
   const epoch = useRoundEpoch(st.currentStoryId, env.revealed, tally.votedCount);
-  const cueState = useCueAccumulator(epoch, cueFor(tally.votedCount, tally.canVote, env.revealed));
 
   // A new story or a fresh round means a fresh hand — never carry a stale pick.
   // Keyed on the epoch, not on [currentStoryId, revealed]: a pre-reveal Reset
@@ -209,8 +347,23 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const canPin = (parentId: string | null) =>
     isShowableSplit(parentId) && (!isSetAside(parentId) || hasRetainedDraft || parentId === continuingParentId);
   const pinnedParentId = [draftingParentId, peekedParentId].find(canPin) ?? null;
-  const focusedFan = splitFanOf(st, focusedParentId(st, pinnedParentId));
+  const focusedFan = splitFanOf(st, focusedParentId(st, pinnedParentId, relationships));
   const fan = focusedFan && focusedFan.parent.id !== undoneParentId ? focusedFan : null;
+  useEffect(() => {
+    if (!env.revealed || !verdictFocus.current) return;
+    // A split's table region takes focus itself, never a control that commits.
+    if (fan) {
+      verdictFocus.current = false;
+      return;
+    }
+    // On a phone the verdict rides in the departing hand, which is inert:
+    // wait for the settled dock to mount it again.
+    const target = document.querySelector<HTMLElement>("[data-after-reveal]");
+    if (!target || target.closest("[inert]")) return;
+    verdictFocus.current = false;
+    target.focus({ preventScroll: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [env.revealed, handGone]);
   const parkedDraftCount = fan ? 0 : parkedDraftsOf(st, current).length;
   const canWriteSplit = isFacilitator && !ended && status === "live" && !room.isRefreshing;
   const canSplitCurrent = canWriteSplit && !fan && canBeSplit(current);
@@ -335,18 +488,41 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const isRevealed = env.revealed;
   useEffect(() => {
     if (!isRevealed || !tableStoryId) return;
-    const timer = window.setTimeout(() => {
+    let live = true;
+    const settle = () => {
       const shown = resultsArea.current;
-      if (!shown) return;
+      if (!live || !shown) return;
       const box = shown.getBoundingClientRect();
       const free = trayFreeArea();
       const hidden = Math.max(0, box.bottom - free.bottom);
-      // The hand collapses to a strip on reveal, so nothing covers the result;
-      // once its headline (label, numeral, spread) is on screen, leave the page be.
-      if (hidden <= 0 || box.top + RESULTS_HEAD_PX <= free.bottom) return;
-      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, [primaryRoundControl() ? null : (tableHeading.current ?? nowOnTable.current)]);
+      // The whole strip (numeral, axis, lane, Median and Mean) comes clear of
+      // the collapsed tray, not only its headline.
+      if (hidden <= 0) return;
+      // Smooth, and before the strip drops in (it lands at the last face), so
+      // the page never jumps under it. Only on a phone does the strip outweigh
+      // keeping Save and focus on screen; the top of the result always stays.
+      // Wider, the story title stays in view too (the scroll stops short).
+      const isPhone = window.matchMedia("(max-width: 639px)").matches;
+      // A focused control (Save after a keyboard Reveal) is always kept.
+      scrollRoundBy(hidden + TRAY_CLEARANCE_PX, isPhone ? [shown] : [shown, tableHeading.current], true, true, !isPhone);
+    };
+    // On a phone the scroll waits for the strip to finish dropping, so the
+    // page never moves under a falling disc.
+    const afterDrop = () => {
+      if (!window.matchMedia("(max-width: 639px)").matches) return settle();
+      const dropping = resultsArea.current?.getAnimations?.({ subtree: true }) ?? [];
+      void Promise.all(dropping.map((a) => a.finished)).then(settle, settle);
+    };
+    // On the ring the field grows to hold the result once the hand has gone;
+    // measure where it ends, not halfway.
+    const timer = window.setTimeout(() => {
+      const growing = resultsArea.current?.closest('[data-testid="table-field"]')?.getAnimations?.() ?? [];
+      void Promise.all(growing.map((a) => a.finished)).then(afterDrop, afterDrop);
     }, TRAY_SETTLE_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
   }, [isRevealed, tableStoryId]);
 
   const isMotionHeld = useMotionHold(
@@ -354,11 +530,51 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     revealSettledAt(seated.length) + CELEBRATION_ALLOWANCE_MS,
   );
   const stage = useRef<HTMLDivElement>(null);
+  // Below lg the hand is fixed over the page's end; reserve what it measures.
+  const [handHeight, setHandHeight] = useState<number | null>(null);
+  // A phone shows the table or the queue, one at a time, so the felt and your
+  // seat fit above the hand; the room's primary moves down into the hand dock.
+  const phone = useMediaQuery("(max-width: 760px)");
+  const dealNext = isFacilitator && !ended && !overlap && status === "live" ? nextDeal(queue, st.currentStoryId) : undefined;
+  const [pane, setPane] = useState<"table" | "queue">("table");
+  const measureHand = useCallback((el: HTMLDivElement | null) => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setHandHeight(el.offsetHeight));
+    ro.observe(el);
+    // No hand, nothing to reserve: a stale height would pad the page's end.
+    return () => {
+      ro.disconnect();
+      setHandHeight(0);
+    };
+  }, []);
+  useEffect(() => {
+    if (!exiting) return;
+    // The summary arrives with the exit and leads from its first frame: it is not one of the falling pieces.
+    const parts = ([...(stage.current?.children ?? [])] as HTMLElement[]).filter((el) => !el.hasAttribute("data-summary-slot"));
+    const drops: Animation[] = [];
+    const delays = leaveDelays(parts.length, LEAVE_STAGGER_MS);
+    for (const [i, el] of parts.entries()) {
+      if (typeof el.animate !== "function") continue;
+      // Each piece drops off the table under gravity, about a beat after the one above it.
+      drops.push(el.animate(motionReduced() ? [{ opacity: 1 }, { opacity: 0 }] : dropFrames(), {
+        duration: motionReduced() ? LEAVE_REDUCED_MS : LEAVE_MS, delay: motionReduced() ? 0 : delays[i], easing: "linear", fill: "forwards",
+      }));
+    }
+    const at = leaveTimes(parts.length, motionReduced());
+    const a = window.setTimeout(() => setExit((x) => (x === "exiting" ? "overlap" : x)), at.overlap);
+    const b = window.setTimeout(() => setExit((x) => (x === "overlap" ? "done" : x)), at.done);
+    return () => {
+      clearTimeout(a);
+      clearTimeout(b);
+      // The pieces the summary replaced have unmounted by now; whatever stays keeps no leftover fill.
+      drops.forEach((d) => d?.cancel?.());
+    };
+  }, [exiting]);
   const reflowFan = useFanReflow(stage, isMotionHeld);
 
   async function run(
     fn: () => Promise<unknown>,
-    opts: { where?: "room" | "queue"; retry?: boolean; refreshOnConflict?: boolean } = {},
+    opts: { where?: "room" | "queue" | "deal" | "review"; retry?: boolean; refreshOnConflict?: boolean; what?: string } = {},
   ) {
     try {
       setFail(null);
@@ -368,29 +584,32 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       if (opts.refreshOnConflict && e instanceof ApiError && e.status === 409) void room.refresh().catch(() => undefined);
       setFail({
         where: opts.where ?? "room",
-        msg: plainErrorText(e),
+        // Name the action, so nobody wonders whether it went through.
+        msg: opts.what ? `Couldn't ${opts.what}. ${plainErrorText(e)}` : plainErrorText(e),
         // Only offer a retry where re-running the call is harmless.
         retry: opts.retry ? fn : undefined,
+        what: opts.what,
       });
       return false;
     }
   }
 
+  const throwCard = useCardThrow(`${current?.id}:${st.roundVersion ?? 0}`, me.id, env.revealed);
   async function castVote(value: string) {
     if (!current || env.revealed || ended) return;
     const prev = selected;
     setSelected(value); // Optimistic: the card lifts before the round-trip.
+    void throwCard(value); // Cosmetic: the vote below goes out now, not when the card lands.
     if (await run(() => action(env.id, "vote", { storyId: current.id, value, expectedRoundVersion: st.roundVersion }))) {
       try { sessionStorage.setItem(pickKey, value); } catch { /* storage off: the pick just won't survive a reload */ }
     } else {
       setSelected(prev);
+      void throwCard(prev); // The room never took the new card: the old one goes back down, or home.
     }
   }
 
   // Next skips the current story without inferring completion.
   const unfinished = planningStories.filter((s) => !s.estimate || s.estimateNeedsReview);
-  const endTally = sessionTally(st.stories);
-  const estimated = endTally.estimated;
   if (st.currentStoryId && st.currentStoryId !== lastTableStoryId) setLastTableStoryId(st.currentStoryId);
   const lastTableStory = st.stories.find((s) => s.id === lastTableStoryId);
   const lastTableFan = lastTableStory ? splitFanOf(st, lastTableStory.parentId ?? lastTableStory.id) : null;
@@ -432,7 +651,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const canCollapseSplit = Boolean(
     fan &&
       fan.isAdopted &&
-      fan.drafted.length === 0 &&
       draftingParentId !== fan.parent.id &&
       !ended &&
       current?.parentId === fan.parent.id &&
@@ -520,28 +738,46 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // socket said so with its own close code, and this is its own screen. It
   // replaces the room outright: everything below it belongs to a table this
   // person is no longer at.
-  if (status === "removed" || isTreeAccessRevoked) return <p role="alert" className="p-6 text-sm">Your access to this room was removed.</p>;
+  // Off the table, the header still keeps its theme and Calm.
+  const exitTools = <RoomToolbar kind="poker" presentHref="" present={false} canManage={false} canExport={false} onAction={() => {}} />;
+  if (status === "removed" || isTreeAccessRevoked) return <><p role="alert" className="p-6 text-sm">Your access to this room was removed.</p>{exitTools}</>;
 
-  if (status === "kicked") return <ShownTheDoor message={kickReason} env={env} guest={guest} />;
+  if (status === "kicked") return <><ShownTheDoor message={kickReason} env={env} guest={guest} />{exitTools}</>;
 
+  // The save's confirmation reads under the title, as text, never in the action row (P26, #1376).
+  const savedLine = env.revealed && acceptedThisRound && current?.estimate ? (
+    <p data-saved="" className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
+      <span className="text-(color:--tt-go)"><TtIcon name="check" size={16} /></span>
+      <span>Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}</span>
+    </p>
+  ) : null;
+  const splitThis = current && canSplitCurrent && parkedDraftCount === 0 && (
+    <button
+      ref={splitEntry}
+      type="button"
+      data-neutral-control=""
+      className="tt-btn tt-btn-ghost tt-btn-sm touch-hit -ml-2.5 mt-1"
+      onClick={() => setDraftingParentId(current.id)}
+    >
+      Split this story
+    </button>
+  );
   const storyOnTable = current ? (
-    <div className="min-w-0 flex-1 basis-[280px]">
-      <div className="flex items-center gap-2">
-        <span
-          className={"font-mono text-[13px] text-ink-faint" + (current.ref || currentOrdinal >= 0 ? "" : " italic")}
-        >
-          {currentOrdinal >= 0 && currentFamily
-            ? `${currentOrdinal + 1} of ${currentFamily.planning.length}${current.ref ? ` · ${current.ref}` : ""}`
-            : current.ref || "ad hoc · no ticket"}
-        </span>
-      </div>
+    <div className="min-w-0 flex-1 basis-[280px] max-[760px]:basis-auto">
+      {(current.ref || (currentOrdinal >= 0 && currentFamily)) && (
+        <p data-ticket-line="" className="flex items-center gap-2 text-[13px]">
+          {currentOrdinal >= 0 && currentFamily && <span>{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</span>}
+          {current.ref && <span className="tt-mono">{current.ref}</span>}
+        </p>
+      )}
       <h2 ref={tableHeading} tabIndex={-1} className="mt-0.5 line-clamp-2 text-xl font-bold tracking-tight text-balance wrap-anywhere sm:text-2xl">
         {current.title || current.ref || "ad hoc round"}
       </h2>
-      {current.parentId && !isCurrentInFan && <p className="mt-1 text-sm text-ink-soft">Child of {currentParent?.title || currentParent?.ref || "parent story"}</p>}
-      {current.estimateNeedsReview ? <p className="mt-1 text-sm text-ink-soft">Needs review · previous estimate {current.estimate}</p> : current.estimate && <p className="mt-1 text-sm text-ink-soft">Accepted {faceOf(current.estimate)} · {provenanceText(current.estimateProvenance)}</p>}
+      {current.parentId && !isCurrentInFan && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Child of {currentParent?.title || currentParent?.ref || "parent story"}</p>}
+      {current.estimateNeedsReview ? <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Needs review · previous estimate {current.estimate}</p> : current.estimate && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">{[`Accepted ${faceOf(current.estimate)}`, provenanceText(current.estimateProvenance)].filter(Boolean).join(" · ")}</p>}
+      {savedLine}
       {current.notes && (
-        <p className="mt-0.5 text-xs text-ink-faint">{current.notes}</p>
+        <p className="mt-0.5 text-xs text-(color:--tt-ink-mute)">{current.notes}</p>
       )}
       {fan && isCurrentInFan && (
         <div className="mt-2">
@@ -549,7 +785,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         </div>
       )}
       {parkedDraftCount > 0 && (
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-ink-soft">
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-(color:--tt-ink-soft)">
           <span>{draftStoriesText(parkedDraftCount)}</span>
           {canSplitCurrent && (
             <>
@@ -557,7 +793,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               <button
                 ref={splitEntry}
                 type="button"
-                className="inline-flex min-h-[44px] items-center rounded-chip font-semibold text-accent hover:underline"
+                className="tt-btn tt-btn-ghost tt-btn-sm touch-hit"
                 onClick={() => void setDraftsParked(current.id, false)}
               >
                 Continue splitting
@@ -566,73 +802,183 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           )}
         </p>
       )}
-      {canSplitCurrent && parkedDraftCount === 0 && (
-        <button
-          ref={splitEntry}
-          type="button"
-          data-neutral-control=""
-          className="mt-1 inline-flex min-h-[44px] items-center gap-2 rounded-chip text-[13px] font-semibold text-accent hover:underline"
-          onClick={() => setDraftingParentId(current.id)}
-        >
-          Split this story
-        </button>
-      )}
+      {!phone && splitThis}
     </div>
   ) : ended ? null : (
-    <p className="flex-1 text-[15px] font-semibold text-ink-faint">No story on the table</p>
+    <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">No story on the table</p>
   );
 
+  const lead = pokerLead({
+    facilitator: isFacilitator,
+    // The summary leads from the frame it comes in, while the old table is still falling, so the exit never paints none or two (#1325).
+    ended: ended || overlap,
+    queuePane: phone && pane === "queue",
+    splitPanel: Boolean(fan) && treeLeads,
+    question: Boolean(questionFan),
+    // An empty table's Next story leads on a phone, or on a desktop whose queue draws no Deal beside it (#1223, #1265).
+    verdict: Boolean(current || (status === "live" && (phone || !dealNext) && fan && !questionFan && nextStory)),
+  });
+  // Reconnecting, no verdict control can act, so none wears the edge, as Next story does (#1265).
+  const verdictLeads = lead === "verdict" && status === "live";
+  const leadClass = (on: boolean) => (on ? buttonLead : buttonQuiet);
+  const tableAddLeads = lead === "deal" && status === "live";
+  const tableAdd = (
+    <>
+      <button
+        type="button"
+        data-lead={tableAddLeads || undefined}
+        className={leadClass(tableAddLeads)}
+        aria-disabled={status !== "live" || undefined}
+        aria-describedby={status !== "live" ? tableAddReasonId : undefined}
+        onClick={() => {
+          if (status !== "live") return;
+          if (phone && fan) setPane("queue");
+          setComposingStory(true);
+        }}
+      >
+        Add a story
+      </button>
+      <span id={tableAddReasonId} aria-live="polite" className="text-[13px] font-semibold text-(color:--tt-ink-mute) empty:hidden">{status !== "live" ? "Reconnecting…" : ""}</span>
+    </>
+  );
   // One line, the ticket first: a long title in the loudest element wrapped to two.
   const nextStoryLabel = nextStory && (nextStory.ref && nextStory.title ? `${nextStory.ref} · ${nextStory.title}` : storyName(nextStory));
   const nextStoryButton = nextStory && (
     <button
       key="next-story"
-      className={buttonPrimary + " block max-w-full truncate text-left"}
+      data-after-reveal=""
+      data-lead={verdictLeads || undefined}
+      className={leadClass(verdictLeads) + " inline-flex min-w-0 max-w-full text-left lg:max-w-[14rem]"}
       title={nextStoryLabel}
-      aria-disabled={isAnswerPending || undefined}
+      data-pending={(isAnswerPending && status === "live") || undefined}
+      aria-disabled={isAnswerPending || status !== "live" || undefined}
       onClick={() => requestDeal(nextStory)}
     >
-      Next story: {nextStoryLabel}
+      <span className="min-w-0 truncate">Next story: {nextStoryLabel}</span>
     </button>
   );
+  // The quiet override: the room's deck inline, opened on `anchor` (the consensus, or the value
+  // already saved), so keeping it is no click and changing it is two.
+  // A committed parent takes only the team's Poker estimate (the server refuses facilitator-set).
+  const canOverride = current?.planningRole !== "context";
+  const overrideControls = (anchor: string, mark: "consensus" | "saved", label: string) => {
+    return (
+      <>
+        <button
+          ref={overrideToggle}
+          type="button"
+          className={buttonQuiet + " min-h-[44px]"}
+          aria-expanded={overrideValue != null}
+          aria-controls={overrideValue != null ? overrideId : undefined}
+          onClick={() => setOverride(overrideValue != null ? null : { round: st.roundVersion, value: anchor })}
+          onKeyDown={closeOverrideOnEscape}
+        >
+          {label}
+        </button>
+        {overrideValue != null && (
+          // Its own row under the verdict, so nothing in that row moves when it opens.
+          <div
+            id={overrideId}
+            role="group"
+            aria-label="Choose a different estimate"
+            data-override-deck=""
+            className="order-last flex basis-full flex-wrap items-center justify-start gap-2 pb-5 max-sm:justify-center"
+            onKeyDown={closeOverrideOnEscape}
+          >
+            <div data-hand-fan="" style={{ containerType: "normal", justifyContent: "inherit", padding: 0 }}>
+            {estimateCards.map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={v === overrideValue}
+                data-consensus={v === anchor || undefined}
+                className="hand-card relative flex items-center justify-center"
+                style={{ "--w": "44px", fontSize: v.length > 3 ? ".75rem" : v.length > 2 ? ".9rem" : v.length > 1 ? "1.1rem" : "1.25rem" } as CSSProperties}
+                onClick={() => setOverride({ round: st.roundVersion, value: v })}
+              >
+                {faceOf(v)}
+                {v === anchor && <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap text-[12px] font-semibold text-(color:--tt-ink-soft)"><span className="sr-only">, </span>{mark}</span>}
+              </button>
+            ))}
+            </div>
+            {overrideValue !== anchor && (
+              <button
+                type="button"
+                className={buttonQuiet + " min-h-[44px]"}
+                data-pending={(isAnswerPending && status === "live") || undefined}
+                aria-disabled={isAnswerPending || undefined}
+                onClick={() => {
+                  const value = overrideValue;
+                  const story = current!;
+                  void answerOnce(async () => {
+                    if (await run(() => action(env.id, "story", estimateRequest(story, value, st, true)), { refreshOnConflict: true, what: `save ${faceOf(value)} to ${story.ref || storyName(story)}` })) {
+                      setOverride(null);
+                      setAnnounceKey((k) => k + 1);
+                      setQuestionAnnouncement(`Estimate ${faceOf(value)} set by the facilitator`);
+                    }
+                  });
+                }}
+              >
+                Save {faceOf(overrideValue)} instead
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    );
+  };
   const roundVerdict = isFacilitator && !ended && current && (
     <>
       {!env.revealed ? (
         <button
           key="reveal"
-          className={buttonPrimary}
+          data-lead={verdictLeads || undefined}
+          className={leadClass(verdictLeads)}
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
-          disabled={!current || (current.votedUserIds.length === 0)}
-          aria-disabled={isAnswerPending || undefined}
-          onClick={() => void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true }))}
+          disabled={!current}
+          data-pending={(isAnswerPending && status === "live") || undefined}
+          aria-disabled={isAnswerPending || status !== "live" || undefined}
+          aria-describedby={status !== "live" ? reconnectingId : undefined}
+          // With no votes yet Reveal stays the lead, so the view keeps its one edge; a press only says why it waits.
+          onClick={(e) => { if (isAnswerPending || status !== "live") return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
         >
           Reveal
         </button>
-      ) : (
+      ) : null}
+      {/* Always mounted, so the reason is announced once when it appears. */}
+      {!env.revealed && <span id={reconnectingId} aria-live="polite" className="text-[13px] font-semibold text-(color:--tt-ink-mute) empty:hidden">{status !== "live" ? "Reconnecting…" : ""}</span>}
+      {!env.revealed ? null : (
         (acceptedThisRound && current?.estimate ? (
           // The round is written down. The button used to stay put and
           // still say "Save", so the only evidence of the save expired
           // with the toast and a second click looked like the first.
           <>
-            <span className="max-w-full rounded-full border border-go px-4 py-2 font-mono text-sm font-bold text-go wrap-anywhere">
-              Saved {faceOf(current.estimate)} to {current.ref || (current.parentId ? current.title : "") || "the ad-hoc round"}
-            </span>
-            {nextStoryButton}
+            {/* Nothing left to deal: ending the room is what is left to do. */}
+            {nextStoryButton || (!questionFan && (
+              <button key="end" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => setConfirmEnd(true)}>
+                End room
+              </button>
+            ))}
+            {canOverride && estimateCards.includes(current.estimate) && overrideControls(current.estimate, "saved", "Change the saved value")}
           </>
         ) : (
           // Nothing to offer when the room only played "?" or coffee:
           // there is no estimate in that round to write down.
           <>
           {results && hero && (hero.save ? (
+            <>
             <button
               key="save"
-              className={buttonGo}
+              data-after-reveal=""
+              data-lead={verdictLeads || undefined}
+              className={verdictLeads ? buttonGo.replace(" tt-btn-flat", "") : buttonQuiet}
               aria-label={current?.parentId ? `Save Poker estimate ${hero.value} to ${current.title || current.ref}` : undefined}
+              data-pending={(isAnswerPending && status === "live") || undefined}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => {
                 const value = hero.save!;
                 void answerOnce(async () => {
-                  if (await run(() => action(env.id, "story", { storyId: current!.id, estimate: value, expectedRevision: current!.contentRevision, acceptanceMode: "poker", expectedScopeRevision: current!.scopeRevision ?? 0, expectedRoundVersion: st.roundVersion }))) {
+                  if (await run(() => action(env.id, "story", { storyId: current!.id, estimate: value, expectedRevision: current!.contentRevision, acceptanceMode: "poker", expectedScopeRevision: current!.scopeRevision ?? 0, expectedRoundVersion: st.roundVersion }), { retry: true, what: `save ${hero.value} to ${current!.ref || storyName(current!)}` })) {
                     // The "Saved" chip is the visible confirmation, so this one is
                     // spoken only: a toast on top of it made two.
                     setAnnounceKey((k) => k + 1);
@@ -643,18 +989,20 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             >
               Save {hero.value} to story
             </button>
+            {canOverride && overrideControls(hero.save, "consensus", "Save a different value")}
+            </>
           ) : (
             hero.label === "median" && (
               // A silent gap here reads as a missing button with no
               // reason, and a screen reader gets nothing at all. Say
               // why, inside a live region so it is announced.
-              <p role="status" aria-live="polite" className="text-[13px] font-semibold text-ink-faint">
+              <p role="status" aria-live="polite" className="text-[13px] font-semibold text-(color:--tt-ink-mute)">
                 {hero.value} isn't a card in this deck — vote again to settle on one.
               </p>
             )
           ))}
           {current && !hero?.save && (nextStoryButton || (
-            <button key="vote-again" className={buttonPrimary} onClick={() => setConfirmReset(true)}>
+            <button key="vote-again" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => setConfirmReset(true)}>
               Vote again
             </button>
           ))}
@@ -673,12 +1021,16 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
 
   // The revealed round that settled on no card already offers Vote again as
-  // its primary; a Reset beside it was the same action under a second name.
+  // its primary; a second Vote again in the menu would repeat it.
   const isVoteAgainShown = Boolean(env.revealed && current && !(acceptedThisRound && current.estimate) && !hero?.save && !nextStoryButton);
   // The drafting table is tucked and inert, so its round controls stay out of
   // the menu until the drafts are parked or adopted.
   const isRoundMenuOpen = isFacilitator && !ended && !isDraftingOnTable;
   const roundItems: ReactNode[] = [];
+  // A phone has one row for the story's controls, so Split rides in the round menu.
+  if (phone && current && canSplitCurrent && parkedDraftCount === 0) {
+    roundItems.push(<button key="split" className={menuItem + " min-h-[44px]"} onClick={() => setDraftingParentId(current.id)}>Split this story</button>);
+  }
   if (isRoundMenuOpen && current) {
     if (current.parentId) {
       roundItems.push(
@@ -690,7 +1042,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     if (!isVoteAgainShown) {
       roundItems.push(
         <button key="reset" className={menuItem} aria-disabled={isAnswerPending || undefined} onClick={() => (env.revealed ? setConfirmReset(true) : reset())}>
-          Reset
+          Vote again
         </button>,
       );
     }
@@ -709,16 +1061,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         describedBy="open-voting-hint"
         onToggle={() => run(() => action(env.id, "config", { openVoting: !st.openVoting }), { retry: true })}
       />
-      <RoundSwitch
-        label="Table antics"
-        isOn={st.antics ?? false}
-        onToggle={() => run(() => action(env.id, "config", { antics: !st.antics }), { retry: true })}
-      />
       {/* The one thing people get wrong about this switch: it is not a
           second Reveal. Say so where a screen reader will read it with
           the switch, and in sight while it is on. */}
-      <span id="open-voting-hint" className="max-w-60 px-3 pb-1 text-xs text-ink-faint">
-        Doesn't reveal anything — the round waits for everyone who has joined, even if they've stepped away.
+      <span id="open-voting-hint" className="max-w-60 px-3 pb-1 text-xs text-(color:--tt-ink-mute)">
+        When on, auto-reveal also waits for people who stepped away.
       </span>
     </span>
   );
@@ -726,14 +1073,15 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // Everything that is not the round's next move lives behind one button:
   // the strip used to spend two rows on controls a facilitator touches a
   // few times a session.
+  const roomMenuShown = !ended && (roundItems.length > 0 || Boolean(roundSettings));
   const roomMenu = (
     <>
       <PluginChrome slot="export-menu" env={env} />
-      {!ended && (
+      {roomMenuShown && (
         <ActionMenu
-          label={isFacilitator ? "Round and session actions" : "Session actions"}
+          label="Round actions"
           triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"}
-          trigger={<><span>Session actions</span><MoreGlyph /></>}
+          trigger={<><span>Round</span><MoreGlyph /></>}
         >
           {(close) => (
             <>
@@ -748,28 +1096,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                   {roundSettings}
                 </>
               )}
-              {(roundItems.length > 0 || roundSettings) && <MenuDivider />}
-              <a href={`/session/${env.id}/present`} target="_blank" rel="noopener" className={menuItem} onClick={close}>
-                Present on a big screen
-              </a>
-              {/* A link guest is refused the export, and the whole room's
-                  votes are more than its capability anyway. */}
-              {!guest && (
-                <a href={`/api/sessions/${env.id}/export.csv`} download className={menuItem} onClick={close}>
-                  Export CSV
-                </a>
-              )}
-              {isFacilitator && (
-                <>
-                  <button type="button" className={menuItem} onClick={() => { close(); setHandoffOpen(true); }}>
-                    Hand the room to someone…
-                  </button>
-                  <MenuDivider />
-                  <button type="button" className={menuItem + " text-stop hover:text-stop"} onClick={() => { close(); setConfirmEnd(true); }}>
-                    End session
-                  </button>
-                </>
-              )}
             </>
           )}
         </ActionMenu>
@@ -778,29 +1104,107 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   );
 
   const isPeeking = Boolean(fan && current && !isCurrentInFan);
+  // In a split the on-table slip is the ticket; the round controls ride in the header.
+  const isTicketInRail = Boolean(fan && current && !ended && !isDraftingOnTable && current.parentId === fan.parent.id);
+  const isNowCardShown = Boolean(fan && current && !ended && !isDraftingOnTable && !isTicketInRail);
   const canParkDrafts = canWriteSplit && isDraftingOnTable && Boolean(fan?.drafted.length);
   const canGoBackToTable = isPeeking || canParkDrafts;
-  const stripActions = fan && (
+  // An ended room keeps the header tools: Invite and the export stay useful.
+  const claim = (
+    <FacilitatorClaim
+      env={env}
+      isFacilitator={isFacilitator}
+      guest={guest}
+      compact={phone && Boolean(current) && !ended}
+      onClaim={() => run(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`))}
+    />
+  );
+  const toolbar = (
+    <RoomToolbar
+      kind="poker"
+      presentHref={`/session/${env.id}/present?kind=poker`}
+      canManage={isFacilitator && !ended}
+      canExport={!guest}
+      menuLabel={roomMenuShown ? "Room" : undefined}
+      settings={
+        isRoundMenuOpen && (
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            className={menuItem}
+            aria-checked={st.antics ?? false}
+            onClick={() => run(() => action(env.id, "config", { antics: !st.antics }), { retry: true })}
+          >
+            Table effects
+            <MenuSwitch />
+          </button>
+        )
+      }
+      onAction={(a) => {
+        if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
+        else if (a === "handoff") setHandoffOpen(true);
+        else if (a === "end") setConfirmEnd(true);
+      }}
+    />
+  );
+  // During a round, and always on a phone, the split's quieter controls fold into one menu so the table keeps the screen.
+  // Folded, the split names its waiting drafts wherever it can be opened from.
+  const draftCue = fan && isSplitCollapsed && fan.drafted.length ? ` · ${draftStoriesText(fan.drafted.length)}` : "";
+  const splitToggleButton = fan && canCollapseSplit && (
+    <button
+      type="button"
+      className={buttonQuiet + " min-h-[44px]"}
+      aria-expanded={!isSplitCollapsed}
+      aria-controls={`story-tree-${fan.parent.id}`}
+      ref={splitToggle}
+      data-neutral-control=""
+      onClick={() => showSplit(isSplitCollapsed)}
+    >
+      {isSplitCollapsed ? `Show the split${draftCue}` : "Hide the split"}
+    </button>
+  );
+  const splitExtras = fan && (
     <>
-      {canCollapseSplit && (
+      {isSplitCollapsed && canWriteSplit && fan.removed.length > 0 && (
         <button
           type="button"
           className={buttonQuiet + " min-h-[44px]"}
-          aria-expanded={!isSplitCollapsed}
-          aria-controls={`story-tree-${fan.parent.id}`}
-          ref={splitToggle}
-          data-neutral-control=""
-          onClick={() => showSplit(isSplitCollapsed)}
+          aria-label={`Show the split and its ${fan.removed.length === 1 ? "1 removed story" : `${fan.removed.length} removed stories`}`}
+          onClick={() => {
+            showSplit(true);
+            window.setTimeout(() => focusNeutral([splitToggle.current]), 0);
+          }}
         >
-          {isSplitCollapsed ? "Show the split" : "Hide the split"}
+          {fan.removed.length} removed
         </button>
       )}
-      <span ref={setUndoSlot} className="contents" />
       {canWriteSplit && fan.isAdopted && fan.drafted.length === 0 && draftingParentId !== fan.parent.id && (
         <button type="button" className={buttonQuiet + " min-h-[44px]"} onClick={() => setDraftingParentId(fan.parent.id)}>
           Add stories
         </button>
       )}
+    </>
+  );
+  const isSplitExtrasShown = Boolean(fan && canWriteSplit && fan.isAdopted);
+  const stripActions = fan && (
+    <>
+      {(!phone || !isSplitExtrasShown) && splitToggleButton}
+      {(phone || isSplitCollapsed) && isSplitExtrasShown ? (
+        <ActionMenu
+          label={`Split${draftCue} options`}
+          triggerClassName={buttonQuiet + " touch-hit inline-flex items-center gap-2"}
+          trigger={<><span>Split{draftCue}</span><MoreGlyph /></>}>
+          {(close) => (
+            <div className="flex flex-col" onClick={close}>
+              {phone && splitToggleButton}
+              {splitExtras}
+            </div>
+          )}
+        </ActionMenu>
+      ) : (
+        splitExtras
+      )}
+      <span ref={setUndoSlot} className="contents" />
       {canGoBackToTable && (
         <button type="button" className={buttonQuiet + " min-h-[44px]"} onClick={goBackToTable}>
           Back to the table
@@ -810,6 +1214,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         <button
           type="button"
           className={buttonQuiet + " min-h-[44px]"}
+          data-pending={(isAnswerPending && status === "live") || undefined}
           aria-disabled={isAnswerPending || undefined}
           onClick={() => void recordTotalFor(fan)}
         >
@@ -839,14 +1244,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       aria-labelledby="parent-estimate-question"
       tabIndex={-1}
       data-fan-item="question"
-      className="fan-now"
+      data-split-now=""
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.stopPropagation();
         void leaveParentUnestimated(questionFan);
       }}
     >
-      <span className="fan-plate" data-fan-plate aria-hidden="true" />
       <div className="grid gap-2 px-5 py-4">
         <p id="parent-estimate-question" className="text-[15px] font-bold">
           {questionText}
@@ -855,7 +1259,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           {questionTotal !== null && (
             <button
               type="button"
-              className={buttonQuiet + " min-h-[44px]"}
+              data-lead={lead === "question" || undefined}
+              className={leadClass(lead === "question") + " min-h-[44px]"}
+              data-pending={(isAnswerPending && status === "live") || undefined}
               aria-disabled={isAnswerPending || undefined}
               onClick={() => void recordTotalFor(questionFan)}
             >
@@ -864,7 +1270,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           )}
           <button
             type="button"
-            className={buttonQuiet + " min-h-[44px]"}
+            data-lead={(lead === "question" && questionTotal === null) || undefined}
+            className={(lead === "question" && questionTotal === null ? buttonLead : buttonQuiet) + " min-h-[44px]"}
+            data-pending={(isAnswerPending && status === "live") || undefined}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => {
               if (isAnswerInFlight.current) return;
@@ -878,6 +1286,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             ref={leaveChoice}
             type="button"
             className={buttonQuiet + " min-h-[44px]"}
+            data-pending={(isAnswerPending && status === "live") || undefined}
             aria-disabled={isAnswerPending || undefined}
             onClick={() => void leaveParentUnestimated(questionFan)}
           >
@@ -888,43 +1297,137 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     </section>
   );
 
+  const resultsPanel = results && (
+    <div ref={resultsArea} data-poker-results>
+      <ResultsPanel
+        results={results}
+        deck={st.deck.values}
+        still={revealedOnLoad.current}
+        seats={seated.length}
+        vote={{
+          votes: Object.fromEntries(votes),
+          voterIds: seated.map((p) => p.userId),
+          me: me.id,
+          ordinal: st.deck.ordinal,
+          person: (id) => {
+            const p = env.participants.find((q) => q.userId === id);
+            return { name: safeDisplayName(p?.name ?? "someone"), hue: p?.avatarHue ?? 0, icon: p?.avatarIcon };
+          },
+        }}
+      />
+    </div>
+  );
   const isTableTucked = isDraftingOnTable;
   const isEmptyTableShown = !current && !ended && !fan;
   const isTableAreaShown = Boolean((current && !ended) || isEmptyTableShown || (results && !ended));
+  // One table. Before a story is dealt it keeps the seats and drops the
+  // cards, so the room shows who is here without looking like a round.
+  const roomTable = (hasRound: boolean) => (
+    <Table
+      seated={seated}
+      spectators={spectators}
+      online={online}
+      votedUserIds={hasRound ? (current?.votedUserIds ?? []) : []}
+      votes={hasRound ? votes : new Map()}
+      revealed={hasRound && env.revealed}
+      consensus={hasRound && (results?.consensus ?? false)}
+      facilitatorId={env.facilitatorId}
+      meId={me.id}
+      status={status}
+      kicked={hasRound ? kicked : null}
+      onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}
+      antics={hasRound && (st.antics ?? false)}
+      roundVersion={st.roundVersion ?? 0}
+      deck={st.deck.values}
+      hasRound={hasRound}
+      center={hasRound && !ended ? resultsPanel : undefined}
+      waiting={
+        !hasRound || ended || env.revealed
+          ? undefined
+          : !isFacilitator
+          ? // A member hears only about themselves: who else is slow is the facilitator's business.
+            waitingOnMe && "Waiting on you"
+          : // Deliberately not a live region: the cue line already announces
+            // "n of m voted" on every change.
+            waitingOn.length > 0 &&
+            `Waiting on ${listNames(waitingOn.length > 5 ? [...waitingOn.slice(0, 5), `${waitingOn.length - 5} more`] : waitingOn)}${
+              tally.away > 0 ? ` · ${awayNames.length === 1 ? `${awayNames[0]} is away` : `${tally.away} away`}` : ""
+            }`
+      }
+    />
+  );
 
   return (
-    // pb-36 (pb-24 once the hand is a strip) is on the page, not the left column: the story queue is a sibling
+    // The hand's reserve (measured; 9rem before the first measure) is on the page, not the left column: the story queue is a sibling
     // of that column and stacks below it on a phone, so with the reserve on
     // the column alone, tabbing into the queue put focus under the fixed hand
     // tray (WCAG 2.2 AA 2.4.11).
     <div
-      className={`flex flex-col gap-6 ${env.revealed ? "pb-24" : "pb-36"} lg:pb-0 lg:flex-row lg:flex-wrap lg:items-start p-5 pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] sm:p-7 sm:pl-[max(1.75rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))]`}
+      data-world="tabletop"
+      data-room-leaving={exiting || undefined}
+      inert={exiting}
+      style={handHeight === null ? undefined : ({ "--hand-reserve": `${docked ? 0 : handHeight}px` } as CSSProperties)}
+      className={`flex flex-col gap-6 pb-[calc(var(--hand-reserve,9rem)+1.25rem)] lg:pb-0 lg:flex-row lg:flex-wrap lg:items-start p-5 pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] sm:p-7 sm:pl-[max(1.75rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))]`}
       onFocusCapture={(event) => {
         lastFocused.current = event.target;
       }}
       onKeyDownCapture={swallowHeldActivation}
     >
-      <div ref={stage} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
+      {phone && !ended && (
+        <div role="group" aria-label="Pane" data-pane-seg="" className="flex gap-1">
+          {(["table", "queue"] as const).map((p) => (
+            <button key={p} type="button" className={buttonQuiet + " flex-1"} aria-pressed={pane === p} onClick={() => setPane(p)}>
+              {p === "table" ? "Table" : "Queue"}
+            </button>
+          ))}
+        </div>
+      )}
+      {phone && fail?.where === "deal" && (
+        <div className="w-full">
+          <ErrorRow fail={fail} onDismiss={() => setFail(null)} onRetry={fail.retry && (() => void run(fail.retry!, { where: "deal", retry: true, what: fail.what }))} />
+        </div>
+      )}
+      <div ref={stage} hidden={phone && !ended && !overlap && pane === "queue"} data-fan-scope className="relative flex min-w-0 w-full flex-1 flex-col gap-5 lg:basis-[560px]">
+        {!ended && (
         <header
           data-fan-item="strip"
           data-fan-strip={fan ? "slim" : "ticket"}
-          className={"fan-strip flex flex-wrap items-center gap-x-4 px-5 " + (fan ? "gap-y-1 py-2" : "gap-y-4 py-4")}
+          data-fan-origin=""
+          className={"flex flex-wrap items-center gap-x-4 px-5 max-[760px]:flex-col max-[760px]:items-stretch " + (fan ? "gap-y-1 py-2" : "gap-y-4 py-4")}
         >
-          <span className="fan-plate" data-fan-plate data-fan-origin aria-hidden="true" />
-          {fan ? <SplitStrip fan={fan} /> : storyOnTable}
+          {fan ? <><SplitStrip fan={fan} />{savedLine}</> : storyOnTable}
 
-          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+          <div data-strip-acts="" className="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-[760px]:ml-0 max-[760px]:empty:hidden">
             {stripActions}
-            {!fan && roundVerdict && (
-              <span className="contents" data-round-verdict>
+            {/* A phone shows the table pane, not the queue: the next Deal leads
+                here, at the top, unless a split's own Next story already does. */}
+            {phone && !current && !fan && dealNext && (
+              <button type="button" data-lead={lead === "deal" || undefined} className={leadClass(lead === "deal") + " min-w-0 max-w-full"} onClick={() => requestDeal(dealNext)}>
+                <span className="min-w-0 text-left [overflow-wrap:anywhere]">Deal {dealNext.title || dealNext.ref || "the next story"}</span>
+              </button>
+            )}
+            {!fan && roundVerdict && !phone && (
+              // On a phone the verdict takes its own row before and after the
+              // reveal, so Reveal turning into Save never re-wraps the header.
+              <span className="contents max-sm:flex max-sm:w-full max-sm:flex-wrap max-sm:gap-2" data-round-verdict>
                 {roundVerdict}
               </span>
             )}
-            {!(fan && current && !ended && !isDraftingOnTable) && roomMenu}
+            {isTicketInRail && current && (
+              <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" className="flex flex-wrap items-center gap-2">
+                <h2 ref={tableHeading} tabIndex={-1} className="sr-only">{current.title || current.ref || "ad hoc round"}</h2>
+                {currentOrdinal >= 0 && currentFamily && <p className="sr-only">{`${currentOrdinal + 1} of ${currentFamily.planning.length}`}</p>}
+                {roundVerdict && !phone && <span className="contents" data-round-verdict>{roundVerdict}</span>}
+                {roomMenu}
+              </section>
+            )}
+            {!isNowCardShown && !isTicketInRail && roomMenu}
+            {!ended && toolbar}
           </div>
         </header>
+        )}
 
-        {fan && (
+        {fan && !ended && (
           <StoryTree
             key={fan.parent.id}
             env={env}
@@ -939,11 +1442,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             onRetryRefresh={room.retryRefresh}
             onReflow={reflowFan}
             onDeal={requestDeal}
+            onLeadChange={setTreeLeads}
+            mayLead={!overlap}
             estimateCards={st.deck.values.filter(card => card !== "?" && card !== "coffee")}
             onSetEstimate={async (story, estimate) => {
               try {
                 await action(env.id, "story", estimateRequest(story, estimate, st, env.revealed));
-                say("Facilitator-set estimate accepted");
+                say("Estimate set by the facilitator");
                 return "";
               } catch (problem) {
                 if (problem instanceof ApiError && problem.status === 409) void room.refresh().catch(() => undefined);
@@ -971,10 +1476,6 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             onBackToTable={canGoBackToTable ? goBackToTable : undefined}
             undoSlot={undoSlot}
             isCollapsed={isSplitCollapsed}
-            onExpand={() => {
-              showSplit(true);
-              window.setTimeout(() => focusNeutral([splitToggle.current]), 0);
-            }}
             onUndoStart={() => setPeekedParentId(fan.parent.id)}
             onUndone={() => {
               setDraftingParentId(null);
@@ -989,91 +1490,41 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           />
         )}
 
-        {fail?.where === "room" && (
+        {(fail?.where === "room" || (!phone && fail?.where === "deal")) && (
           <ErrorRow
             fail={fail}
             onDismiss={() => setFail(null)}
-            onRetry={fail.retry && (() => run(fail.retry!, { retry: true }))}
+            onRetry={fail.retry && (() => { void run(fail.retry!, { where: fail.where, retry: true, what: fail.what }); })}
           />
         )}
 
-        {ended && (
-          <EndedBanner
+        {(ended || overlap) && (
+          <div data-summary-slot className={overlap ? "absolute inset-x-0 top-0 z-10" : undefined}>
+          <PokerSummary
             env={env}
+            stories={planningStories}
             guest={guest}
             isFacilitator={isFacilitator}
+            paused={status !== "live"}
             announce={justEnded}
+            enter={exit !== "none"}
+            ready={!exiting}
+            lead={lead === "summary"}
+            tools={ended ? toolbar : undefined}
             onReopen={() => run(() => api("POST", `/api/sessions/${env.id}/reopen`))}
-          >
-            <p className="mt-3 text-[15px] font-semibold">
-              {endTally.line}
-            </p>
-            {!guest && (
-              <a href={`/api/sessions/${env.id}/export.csv`} download className={buttonQuiet + " mt-3 inline-flex min-h-[44px] items-center"}>
-                Export CSV
-              </a>
-            )}
-            {estimated.length > 0 && (
-              <div className="mt-5 text-left">
-                <h2 id="poker-estimated" className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-                  Estimated
-                </h2>
-                <ul aria-labelledby="poker-estimated" className="mt-2 flex flex-col gap-1">
-                  {estimated.map((s) => (
-                    <li key={s.id} className="flex justify-between gap-3 text-[13px] font-semibold">
-                      <span className="min-w-0 wrap-anywhere">{s.title || s.ref || "ad hoc round"}</span>
-                      <span className="font-mono">{faceOf(s.estimate!)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {unfinished.length > 0 ? (
-              <div className="mt-5 text-left">
-                <h2
-                  id="poker-unfinished"
-                  className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint"
-                >
-                  Not estimated
-                </h2>
-                <ul aria-labelledby="poker-unfinished" className="mt-2 flex flex-col gap-1">
-                  {[...new Set(unfinished.map(s => s.parentId || s.id))].map(id => {
-                    const parent = st.stories.find(s => s.id === id);
-                    const children = unfinished.filter(s => s.parentId === id);
-                    return <li key={id} className="text-[13px] font-semibold">
-                      {children.length > 0 ? <>
-                        <p>{parent?.title || parent?.ref || "Original ticket"} · Parent context</p>
-                        <ul className="ml-4 mt-1 list-disc">
-                          {children.map(s => <li key={s.id}>
-                            <span>{s.title || s.ref} · {s.estimateNeedsReview ? `Needs review · previous ${s.estimate}` : "Unestimated"}</span>
-                            {(st.dependencies ?? []).filter(d => d.dependentId === s.id && !d.retiredAt).map(d => <p key={d.id} className="font-normal text-ink-soft">Blocked by {st.stories.find(b => b.id === d.blockerId)?.title || "Unavailable sibling"} · {d.reviewState === "planning" ? "Planning dependency · Completion not checked" : "Needs review · blocker unavailable or changed"}</p>)}
-                          </li>)}
-                        </ul>
-                      </> : parent?.title || parent?.ref || "ad hoc round"}
-                    </li>;
-                  })}
-                </ul>
-              </div>
-            ) : (
-              <p className="mt-5 text-[13px] text-ink-soft">Every story was estimated.</p>
-            )}
-          </EndedBanner>
+          />
+          </div>
         )}
 
-        <FacilitatorClaim
-          env={env}
-          isFacilitator={isFacilitator}
-          guest={guest}
-          onClaim={() => run(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`))}
-        />
+        {/* A phone docks the claim in the hand, so your seat stays above it. */}
+        {!(phone && current && !ended) && claim}
 
-        {fan && current && !ended && !isDraftingOnTable && (
-          <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" data-fan-enter="rise" className="fan-now">
-            <span className="fan-plate" data-fan-plate aria-hidden="true" />
+        {isNowCardShown && (
+          <section ref={nowOnTable} tabIndex={-1} aria-label="On the table" data-fan-item="now" data-fan-enter="rise" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               {storyOnTable}
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2" data-round-verdict={roundVerdict ? "" : undefined}>
-                {roundVerdict}
+                {!phone && roundVerdict}
                 {roomMenu}
               </div>
             </div>
@@ -1082,11 +1533,19 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
 
         {parentQuestion}
 
-        {fan && !current && !ended && !questionFan && nextStoryButton && isFacilitator && (
-          <section tabIndex={-1} aria-label="On the table" data-fan-item="now" className="fan-now">
-            <span className="fan-plate" data-fan-plate aria-hidden="true" />
+        {/* A finished split with nothing queued: a phone has no queue beside it, so Add a story leads here (#1270). */}
+        {phone && fan && !current && !ended && !questionFan && !nextStory && lead === "deal" && (
+          <section aria-label="On the table" data-fan-item="now" data-split-now="">
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
-              <p className="flex-1 text-[15px] font-semibold text-ink-faint">No story on the table</p>
+              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">{queueDealIds(queue, st.currentStoryId).length > 0 ? "More to deal in the queue" : "Nothing left to deal"}</p>
+              {tableAdd}
+            </div>
+          </section>
+        )}
+        {fan && !current && !ended && !questionFan && nextStoryButton && isFacilitator && (
+          <section tabIndex={-1} aria-label="On the table" data-fan-item="now" data-split-now="">
+            <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+              <p className="flex-1 text-[15px] font-semibold text-(color:--tt-ink-mute)">No story on the table</p>
               <span className="contents" data-round-verdict>
                 {nextStoryButton}
               </span>
@@ -1095,70 +1554,36 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )}
 
         {isTableAreaShown && (
-        <div className="fan-tuck flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
+        <div data-tuck="" className="flex flex-col gap-5" data-tucked={isTableTucked || undefined} inert={isTableTucked}>
         {current && !ended ? (
-          <Table
-            seated={seated}
-            spectators={spectators}
-            online={online}
-            votedUserIds={current.votedUserIds}
-            votes={votes}
-            revealed={env.revealed}
-            consensus={results?.consensus ?? false}
-            facilitatorId={env.facilitatorId}
-            meId={me.id}
-            cueState={cueState}
-            status={status}
-            kicked={kicked}
-            onRemove={isFacilitator && !ended ? setConfirmRemove : undefined}
-            antics={st.antics ?? false}
-            roundVersion={st.roundVersion ?? 0}
-            deck={st.deck.values}
-          />
+          <><Felt>{roomTable(true)}</Felt><TouchHint /></>
         ) : isEmptyTableShown ? (
-          <EmptyTable
-            heading={!isFacilitator ? `Waiting on ${facilitatorName}` : st.stories.length === 0 ? "Deal the first story" : "Nothing on the table"}
-            body={
-              !isFacilitator
-                ? "Your hand opens as soon as a story is dealt. Nothing to do until then."
-                : st.stories.length === 0
-                ? "Add a story to the queue and start pointing. Keep the numbers wherever you already track them."
-                : "Pick a story from the queue and the table opens for votes."
-            }
-            footnote={
-              isFacilitator && st.stories.length === 0
-                ? "No ticket number needed — name it in a word and read the result off the table."
-                : undefined
-            }
-            actions={
-              isFacilitator && !ended && st.stories.length === 0 ? (
-                <button className={buttonPrimary} onClick={() => setComposingStory(true)}>
-                  Add a story
-                </button>
-              ) : undefined
-            }
-          />
+          <>
+            {(seated.length > 0 || spectators.length > 0) && <><Felt>{roomTable(false)}</Felt><TouchHint /></>}
+            <EmptyTable
+              heading={!isFacilitator ? `Waiting on ${facilitatorName}` : st.stories.length === 0 ? "Deal the first story" : "Nothing on the table"}
+              body={
+                !isFacilitator
+                  ? "Your hand opens as soon as a story is dealt. Nothing to do until then."
+                  : st.stories.length === 0
+                  ? "Add a story to the queue and start pointing. Keep the numbers wherever you already track them."
+                  : dealNext
+                  ? "Pick a story from the queue and the table opens for votes."
+                  : "Every story has an estimate. Add a story to keep going."
+              }
+              footnote={
+                isFacilitator && st.stories.length === 0
+                  ? "No ticket number needed — name it in a word and read the result off the table."
+                  : undefined
+              }
+              actions={
+                // A phone Table with no Deal to draw leads with Add a story too (#1270).
+                isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? tableAdd : undefined
+              }
+            />
+          </>
         ) : null}
 
-        {isFacilitator && current && !ended && !env.revealed && waitingOn.length > 0 && (
-          // Deliberately not a live region: the cue line above already
-          // announces "n of m voted" on every change, and a second live
-          // region reciting the same round twice is noise, not detail.
-          <p className="mt-3 text-center text-[13px] text-ink-faint">
-            Waiting on{" "}
-            {waitingOn.length > 5
-              ? `${waitingOn.slice(0, 5).join(", ")} and ${waitingOn.length - 5} more`
-              : waitingOn.join(", ")}
-            {tally.away > 0 &&
-              ` · ${awayNames.length === 1 ? `${awayNames[0]} is away` : `${tally.away} away`}`}
-          </p>
-        )}
-
-        {results && !ended && (
-          <div ref={resultsArea} data-poker-results>
-            <ResultsPanel results={results} deck={st.deck.values} still={revealedOnLoad.current} />
-          </div>
-        )}
         </div>
         )}
 
@@ -1166,20 +1591,24 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           // Fixed on a phone so the hand stays thumb-reachable while the
           // story queue scrolls beneath the column; sticky inside lg where
           // the aside sits beside us and the document tail is short.
-          <div onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={"fixed inset-x-0 bottom-0 z-10 bg-felt pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-auto lg:bg-transparent lg:pb-0 lg:sticky lg:bottom-0" + (env.revealed ? " [@media(max-height:820px)]:lg:static" : "")}>
-            {env.revealed ? (
-              <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={handHadFocus.current} />
+          <div ref={measureHand} onFocus={() => (handHadFocus.current = true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) handHadFocus.current = false; }} data-poker-hand data-tucked={isTableTucked || undefined} inert={isTableTucked} className={(docked ? "static" : "fixed inset-x-0 bottom-0 z-10") + " bg-(--tt-ground) pt-2 pb-[var(--safe-bottom)] pl-[max(0px,var(--safe-left))] pr-[max(0px,var(--safe-right))] lg:static lg:inset-x-auto lg:z-20 lg:bg-transparent lg:pb-0" + (docked ? "" : " lg:sticky lg:bottom-0")}>
+            {phone && claim}
+            {env.revealed && handGone ? (
+              <div style={{ animation: "dock-in 240ms var(--ease-settle) both" }}>
+                <HandStrip played={myVote} spectating={self?.spectator ?? false} takeFocus={focusAtReveal.current || handHadFocus.current} />
+                {phone && roundVerdict && (
+                  <div data-dock-act="" className="flex flex-wrap items-center justify-center gap-2 px-3 pt-2">
+                    {roundVerdict}
+                  </div>
+                )}
+              </div>
             ) : (
+            // While it leaves, the hand is the one you last saw, exactly: the
+            // reveal's own changes (no pick, "Votes revealed") never show in it.
+            <div inert={env.revealed} style={env.revealed ? { animation: `${phone ? "hand-drop" : "hand-leave"} ${HAND_LEAVE_MS}ms ease-in both` } : undefined}>
             <Hand
-              values={st.deck.values}
-              deckName={st.deck.name}
-              openVoting={st.openVoting}
-              selected={pick}
-              played={myVote}
-              disabled={env.revealed}
-              spectating={self?.spectator ?? false}
-              canSpectate={!env.revealed && !guest}
-              status={status}
+              {...(env.revealed ? leavingHand.current : handView)}
+              action={phone && !env.revealed ? roundVerdict : undefined}
               onPick={(v) => (pick === v ? undefined : castVote(v))}
               onToggleSpectate={() =>
                 run(() =>
@@ -1187,23 +1616,39 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                 )
               }
             />
+            </div>
+            )}
+            {/* The verdict, the lead, stays in view while the old hand drops away under it (#1325), its edge clear of the screen bottom. */}
+            {phone && env.revealed && !handGone && roundVerdict && (
+              <div data-dock-act="" className="relative z-[1] flex flex-wrap items-center justify-center gap-2 bg-(--tt-ground) px-3 py-2">
+                {roundVerdict}
+              </div>
             )}
           </div>
         )}
       </div>
 
+      {/* An ended phone room reads its stories once, in the summary above. */}
+      <div className="contents" hidden={phone && (ended || pane === "table")}>
       <StoryQueue
         sessionId={env.id}
         stories={planningStories}
-        allStories={st.stories}
-        currentStoryId={ended ? null : st.currentStoryId}
-        shownSplitId={ended ? null : (fan?.parent.id ?? null)}
+        queue={queue}
+        currentStoryId={ended || overlap ? null : st.currentStoryId}
+        leadDeal={lead === "deal" && (!phone || pane === "queue")}
+        // With no Deal drawn, the queue's Add story leads; a desktop's empty table has its own.
+        leadAdd={lead === "deal" && (phone ? pane === "queue" : st.stories.length > 0)}
+        ended={ended || overlap}
+        shownSplitId={ended || overlap ? null : (fan?.parent.id ?? null)}
         onShowSplit={(parent) => {
           setUndoneParentId(null);
           setPeekedParentId(parent.id);
         }}
         onContinueSplit={(parent) => void setDraftsParked(parent.id, false)}
-        isFacilitator={isFacilitator && !ended && status === "live"}
+        isFacilitator={isFacilitator && !ended && !overlap}
+        paused={status !== "live"}
+        orgSlug={env.orgSlug}
+        spaceSlug={env.spaceSlug}
         onQuickRound={quickRound}
         composing={isComposingStory}
         onComposingChange={setComposingStory}
@@ -1212,6 +1657,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         onFail={(msg, retry) => setFail({ where: "queue", msg, retry })}
         onDismiss={() => setFail(null)}
       />
+      </div>
 
       {/* Plugin UI, each in its own sandboxed frame. Frames are marked inert
           while a modal is open so focus cannot tab underneath the overlay. */}
@@ -1223,33 +1669,33 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       {dealReview && (
         <Modal title={dealReview.story.votedUserIds.length > 0 ? `Start a fresh round on ${storyName(dealReview.story)}?` : "Review next child round"} onClose={() => setDealReview(null)}>
           {dealReview.story.votedUserIds.length > 0 ? (
-            <p className="mt-2 text-sm text-ink-soft">
+            <p className="mt-2 text-sm text-(color:--tt-ink-soft)">
               {storyName(dealReview.story)} still holds votes from an earlier round. They are cleared when it is dealt;
               every other story keeps its votes and its estimate.
             </p>
           ) : (
-            <p className="mt-2 text-sm text-ink-soft">
+            <p className="mt-2 text-sm text-(color:--tt-ink-soft)">
               {dealReview.story.parentId && <>Parent: {reviewParent?.title || reviewParent?.ref || "Original ticket"}. </>}
               {dealReview.story.title} will be on the table. Earlier votes stay with their story and are never transferred.{" "}
               Only this child is dealt; sibling estimates and parent history stay independent.
             </p>
           )}
-          {fail?.where === "queue" && <ErrorRow fail={fail} onDismiss={() => setFail(null)} />}
+          {fail?.where === "review" && <ErrorRow fail={fail} onDismiss={() => setFail(null)} />}
           <div className="mt-5 flex flex-wrap gap-2">
             <button data-autofocus className={buttonQuiet + " min-h-[44px]"} onClick={() => setDealReview(null)}>
               {current ? "Keep working on this round" : "Cancel"}
             </button>
-            <button className={buttonPrimary + " min-h-[44px]"} disabled={!isFacilitator || ended || status !== "live"} onClick={async () => { if (await deal(dealReview.story, true, dealReview)) setDealReview(null); }}>{dealReview.story.votedUserIds.length > 0 ? "Start fresh round" : "Switch to children"}</button>
+            <button data-lead={(isFacilitator && !ended && status === "live") || undefined} className={(isFacilitator && !ended && status === "live" ? buttonLead : buttonPrimary) + " min-h-[44px]"} disabled={!isFacilitator || ended || status !== "live"} onClick={async () => { if (await deal(dealReview.story, true, dealReview)) setDealReview(null); }}>{dealReview.story.votedUserIds.length > 0 ? "Start fresh round" : "Switch to children"}</button>
           </div>
         </Modal>
       )}
       {estimateEditor && (
         <Modal title={`Set estimate for ${estimateEditor.title || estimateEditor.ref}`} onClose={() => setEstimateEditor(null)}>
-          <p className="mt-2 text-sm text-ink-soft">
-            This records a Facilitator-set estimate, without claiming Poker consensus.
+          <p className="mt-2 text-sm text-(color:--tt-ink-soft)">
+            This records the estimate as set by the facilitator, not as a team vote.
           </p>
           {estimateEditor.id === st.currentStoryId && !env.revealed && (
-            <p className="mt-2 text-sm text-ink-soft">This round ends when you accept. Its votes are discarded.</p>
+            <p className="mt-2 text-sm text-(color:--tt-ink-soft)">This round ends when you accept. Its votes are discarded.</p>
           )}
           <label className="mt-4 block text-sm">
             Estimate card
@@ -1262,20 +1708,21 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={buttonQuiet + " min-h-[44px]"} onClick={() => setEstimateEditor(null)}>Cancel</button>
             <button
+              data-lead=""
               className={buttonPrimary + " min-h-[44px]"}
               disabled={!estimateCard || !isFacilitator || ended || status !== "live"}
               onClick={async () => {
-                if (await run(() => action(env.id, "story", estimateRequest(estimateEditor, estimateCard, st, env.revealed)), { refreshOnConflict: true })) { setEstimateEditor(null); say("Facilitator-set estimate accepted"); }
+                if (await run(() => action(env.id, "story", estimateRequest(estimateEditor, estimateCard, st, env.revealed)), { refreshOnConflict: true })) { setEstimateEditor(null); say("Estimate set by the facilitator"); }
               }}
             >
-              Accept facilitator-set estimate
+              Accept estimate
             </button>
           </div>
         </Modal>
       )}
       {scopeEditor && current && (
         <Modal title={`Review scope for ${scopeEditor.story.title || scopeEditor.story.ref}`} onClose={() => setScopeEditor(null)}>
-          <p className="mt-2 text-sm text-ink-soft">
+          <p className="mt-2 text-sm text-(color:--tt-ink-soft)">
             Changing the title or notes restarts this child's voting round. A previous accepted estimate remains
             Needs review until deliberately accepted again.
           </p>
@@ -1291,6 +1738,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={buttonQuiet + " min-h-[44px]"} onClick={() => setScopeEditor(null)}>Cancel</button>
             <button
+              data-lead=""
               className={buttonPrimary + " min-h-[44px]"}
               disabled={!scopeTitle.trim() || !isFacilitator || ended}
               onClick={async () => {
@@ -1315,28 +1763,21 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         />
       )}
       {confirmEnd && (
-        <Modal title="End this session?" onClose={() => setConfirmEnd(false)}>
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-            This ends the round for everyone at the table right now. The results stay in{" "}
-            the space and you can reopen the session afterwards.
-          </p>
-          <div className="mt-5 flex justify-end gap-2.5">
-            <button className={buttonQuiet} data-autofocus onClick={() => setConfirmEnd(false)}>
-              Keep playing
-            </button>
-            <button
-              className={buttonDanger}
-              onClick={async () => {
-                setConfirmEnd(false);
-                if (await run(() => api("DELETE", `/api/sessions/${env.id}`))) {
-                  say("Session closed — members can still open the results");
-                }
-              }}
-            >
-              End session
-            </button>
-          </div>
-        </Modal>
+        <ConfirmDialog
+          title="End this room?"
+          action="End room"
+          cancel="Keep playing"
+          onCancel={() => setConfirmEnd(false)}
+          onConfirm={async () => {
+            setConfirmEnd(false);
+            if (await run(() => api("DELETE", `/api/sessions/${env.id}`))) {
+              say("Room ended — members can still open the results");
+            }
+          }}
+        >
+          This ends the round for everyone at the table right now. The results stay in{" "}
+          the space and you can reopen the room afterwards.
+        </ConfirmDialog>
       )}
 
       {confirmRemove && (
@@ -1344,11 +1785,11 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           title={`Remove ${safeDisplayName(confirmRemove.name)} from the room?`}
           onClose={() => setConfirmRemove(null)}
         >
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+          <p className="mt-2 text-sm leading-relaxed text-(color:--tt-ink-soft)">
             They lose their seat at this table right away. Their space membership is
             untouched — they can be invited back into the room whenever you like.
           </p>
-          <label className="mt-4 block text-[13px] font-semibold text-ink-soft" htmlFor="kick-message">
+          <label className={labelClass} htmlFor="kick-message">
             A message, if you want one (optional)
           </label>
           <textarea
@@ -1361,9 +1802,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             maxLength={80}
             rows={2}
             placeholder="Wrong room — see you in the retro"
-            className="mt-1.5 w-full resize-none rounded-chip border border-line bg-surface px-3 py-2 text-sm"
+            className="tt-input tt-textarea"
           />
-          <p className="mt-1 text-right font-mono text-[11px] text-ink-faint">
+          <p className="mt-1 text-right font-mono text-xs text-(color:--tt-ink-mute)">
             {removeMessage.length}/80
           </p>
           <div className="mt-5 flex justify-end gap-2.5">
@@ -1371,6 +1812,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               Keep them
             </button>
             <button
+              data-lead=""
               className={buttonDanger}
               onClick={async () => {
                 const target = confirmRemove;
@@ -1397,27 +1839,20 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
 
       {confirmReset && (
-        <Modal title="Reset this round?" onClose={() => setConfirmReset(false)}>
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-            Votes are already on the table. Resetting clears{" "}
-            {(current?.votes?.length ?? 0) === 1 ? "the 1 revealed vote" : `all ${current?.votes?.length ?? 0} revealed votes`} for this story and deals a fresh
-            round — it can't be undone.
-          </p>
-          <div className="mt-5 flex justify-end gap-2.5">
-            <button className={buttonQuiet} data-autofocus onClick={() => setConfirmReset(false)}>
-              Keep votes
-            </button>
-            <button
-              className={buttonDanger}
-              onClick={async () => {
-                setConfirmReset(false);
-                await reset();
-              }}
-            >
-              Reset votes
-            </button>
-          </div>
-        </Modal>
+        <ConfirmDialog
+          title="Vote again on this story?"
+          action="Vote again"
+          cancel="Keep votes"
+          onCancel={() => setConfirmReset(false)}
+          onConfirm={async () => {
+            setConfirmReset(false);
+            await reset();
+          }}
+        >
+          Votes are already on the table. Voting again clears{" "}
+          {(current?.votes?.length ?? 0) === 1 ? "the 1 revealed vote" : `all ${current?.votes?.length ?? 0} revealed votes`} for this story and deals a fresh
+          round — it can't be undone.
+        </ConfirmDialog>
       )}
     </div>
   );
@@ -1480,7 +1915,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     if (isAnswerInFlight.current) return false;
     let isDealt = false;
     await answerOnce(async () => {
-      isDealt = await run(() => action(env.id,"select",body),{where:"queue"});
+      // A reviewed deal answers in its dialog; any other deal above both phone
+      // panes, so switching panes never hides it (#1183).
+      isDealt = await run(() => action(env.id,"select",body),{where:reviewed ? "review" : "deal",retry:true,what:`deal ${storyName(story)}`});
     });
     if (isDealt && !story.parentId && !hasRetainedDraft) {
       setDraftingParentId(null);
@@ -1497,7 +1934,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       const isSaved = await run(() => action(env.id, "parent-estimate", parentTotalRequest(target, total)), { refreshOnConflict: true });
       if (!isSaved && !(await isParentAnswerRecorded(target.parent.id, true))) return;
       setReopenedQuestionParentId(null);
-      say(`${target.parent.ref || storyName(target.parent)} estimated at ${total} · Story total`);
+      say(`${target.parent.ref || storyName(target.parent)} estimated at ${total} · Sum of parts`);
     });
   }
 
@@ -1596,17 +2033,10 @@ function RoundSwitch({
       aria-checked={isOn}
       aria-describedby={describedBy}
       onClick={onToggle}
-      className="flex min-h-10 w-full items-center gap-2 rounded-chip px-3 text-left text-sm font-semibold text-ink-soft hover:bg-felt-deep hover:text-ink"
+      className="tt-menu-item"
     >
-      <span
-        aria-hidden="true"
-        className={"relative inline-block h-4 w-7 shrink-0 rounded-full border transition-colors " + (isOn ? "border-go bg-go" : "border-line-strong")}
-      >
-        <span
-          className={"absolute left-px top-px h-3 w-3 rounded-full transition-transform motion-reduce:transition-none " + (isOn ? "translate-x-3 bg-accent-ink" : "translate-x-0 bg-line-strong")}
-        />
-      </span>
       {label}
+      <MenuSwitch />
     </button>
   );
 }
@@ -1632,14 +2062,14 @@ function ShownTheDoor({
         🥾
       </span>
       <h2 className="font-display text-[1.75rem]">You've been shown the door</h2>
-      <p role="status" className="max-w-[420px] text-sm text-ink-soft text-pretty">
+      <p role="status" className="max-w-[420px] text-sm text-(color:--tt-ink-soft) text-pretty">
         The facilitator took your seat at {env.title}. You're still in the space — ask
         them for a nudge when the table has room again.
       </p>
       {message && (
         // Somebody else's words, so they are quoted rather than spoken in the
         // product's voice.
-        <blockquote className="max-w-[420px] rounded-panel border border-line bg-surface px-5 py-3 text-sm italic text-ink-soft shadow-rest">
+        <blockquote className="tt-card max-w-[420px] px-5 py-3 text-sm italic text-(color:--tt-ink-soft)">
           “{message}”
         </blockquote>
       )}

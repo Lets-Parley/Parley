@@ -439,9 +439,9 @@ it("counts only committed stories, in one plain sentence, while a draft is open"
     childStory("Late idea", { estimate: "8", estimateNeedsReview: true }),
   ];
   renderApp(<FanHarness room={splitRoom(stories, { currentStoryId: null })} canEdit={false} />);
-  expect(screen.getByText("3 stories. 2 estimated, 1 not estimated.")).toBeTruthy();
+  expect(screen.getByText("3 stories. 2 estimated, 1 without an estimate.")).toBeTruthy();
   expect(within(cardOf("Late idea")).getByText("Draft")).toBeTruthy();
-  expect(within(cardOf("Auth")).getByText("Not estimated")).toBeTruthy();
+  expect(within(cardOf("Auth")).getByText("To go")).toBeTruthy();
   expect(within(cardOf("Auth")).getByText("3 of 3")).toBeTruthy();
 });
 
@@ -555,6 +555,7 @@ it("deals and sets estimates through the room, not on its own", async () => {
   expect(screen.queryByRole("button", { name: "Deal API" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Deal UI" }));
   expect(onDeal).toHaveBeenCalledWith(expect.objectContaining({ id: "UI" }));
+  await user.click(screen.getByRole("button", { name: "More for UI" }));
   await user.click(screen.getByRole("button", { name: "Set estimate for UI" }));
   await user.click(screen.getByRole("button", { name: "Estimate UI at 5" }));
   expect(onSetEstimate).toHaveBeenCalledWith(expect.objectContaining({ id: "UI" }), "5");
@@ -567,16 +568,18 @@ it("asks before setting an estimate on the story whose round is live, and says t
   const onSetEstimate = vi.fn();
   const room = splitRoom(adoptedSplit([childStory("API"), childStory("UI")]), { currentStoryId: "API" });
   const view = renderApp(<FanHarness room={room} onSetEstimate={onSetEstimate} estimateCards={["3", "5", "8"]} />);
+  await user.click(screen.getByRole("button", { name: "More for API" }));
   await user.click(screen.getByRole("button", { name: "Set estimate for API" }));
   await user.click(screen.getByRole("button", { name: "Estimate API at 8" }));
   expect(onSetEstimate).not.toHaveBeenCalled();
   const question = screen.getByRole("group", { name: "Set 8 while this round is live?" });
-  expect(within(question).getByText("It is recorded as Facilitator-set. The round on API ends and its votes are discarded.")).toBeTruthy();
+  expect(within(question).getByText("It is recorded as set by the facilitator. The round on API ends and its votes are discarded.")).toBeTruthy();
   expect(document.activeElement).toBe(within(question).getByRole("button", { name: "Keep voting" }));
   await expectNoViolations(view.container);
   await user.click(within(question).getByRole("button", { name: "Keep voting" }));
   expect(screen.queryByRole("group", { name: "Set 8 while this round is live?" })).toBeNull();
   expect(onSetEstimate).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "More for API" }));
   await user.click(screen.getByRole("button", { name: "Set estimate for API" }));
   await user.click(screen.getByRole("button", { name: "Estimate API at 5" }));
   await user.click(screen.getByRole("button", { name: "Confirm estimating API at 5" }));
@@ -589,6 +592,7 @@ it("sets an estimate at once on the story on the table when its round is already
   const onSetEstimate = vi.fn();
   const room = { ...splitRoom(adoptedSplit([childStory("API"), childStory("UI")]), { currentStoryId: "API" }), revealed: true };
   renderApp(<FanHarness room={room} onSetEstimate={onSetEstimate} estimateCards={["3", "5", "8"]} />);
+  await user.click(screen.getByRole("button", { name: "More for API" }));
   await user.click(screen.getByRole("button", { name: "Set estimate for API" }));
   await user.click(screen.getByRole("button", { name: "Estimate API at 8" }));
   expect(onSetEstimate).toHaveBeenCalledWith(expect.objectContaining({ id: "API" }), "8");
@@ -599,6 +603,7 @@ it("shows a refused estimate on the card it was set on", async () => {
   const onSetEstimate = vi.fn().mockResolvedValue("story or split changed; review latest and your input before saving");
   const room = splitRoom(adoptedSplit([childStory("API"), childStory("UI")]), { currentStoryId: null });
   renderApp(<FanHarness room={room} onSetEstimate={onSetEstimate} estimateCards={["3", "5", "8"]} />);
+  await user.click(screen.getByRole("button", { name: "More for UI" }));
   await user.click(screen.getByRole("button", { name: "Set estimate for UI" }));
   await user.click(screen.getByRole("button", { name: "Estimate UI at 5" }));
   expect((await within(cardOf("UI")).findByRole("alert")).textContent).toBe("story or split changed; review latest and your input before saving");
@@ -639,11 +644,11 @@ it("removes a story that is not on the table without touching the round", async 
 it("keeps a room that has ended readable and write-free", () => {
   const room: Envelope = { ...splitRoom(adoptedSplit([childStory("API"), childStory("UI")]), { currentStoryId: null }), endedAt: "today" };
   renderApp(<FanHarness room={room} canEdit={false} />);
-  expect(screen.getByText("2 stories. 0 estimated, 2 not estimated.")).toBeTruthy();
+  expect(screen.getByText("2 stories. 0 estimated, 2 without an estimate.")).toBeTruthy();
   expect(screen.queryAllByRole("button")).toEqual([]);
 });
 
-const blankCard = () => document.querySelector<HTMLElement>(".fan-card.is-ghost");
+const blankCard = () => document.querySelector<HTMLElement>("[data-fan-ghost]");
 
 it("writes the story being typed onto the next card, as a picture only, and each story takes that card's place", async () => {
   const user = userEvent.setup();
@@ -658,7 +663,7 @@ it("writes the story being typed onto the next card, as a picture only, and each
   await user.type(composer(), "{Enter}");
   await waitFor(() => expect(cardOf("API").dataset.fanHeir).toBe("ghost:0"));
   expect(blankCard()?.dataset.fanItem).toBe("ghost:1");
-  expect(blankCard()?.textContent).toBe("from PAR-1");
+  expect(blankCard()?.textContent).toBe("");
   expect(document.activeElement).toBe(composer());
 });
 
@@ -717,6 +722,8 @@ it("undoes a committed split from a quiet strip action, after saying what happen
   const onUndone = vi.fn();
   const view = renderApp(<FanHarness room={room} onUndone={onUndone} />);
   const cardBefore = cardOf("API");
+  // Reversible, so never dressed as destruction: no stop fill beside Reveal.
+  expect(undoTrigger()!.classList.contains("tt-btn-danger")).toBe(false);
   await user.click(undoTrigger()!);
   expect(action).not.toHaveBeenCalled();
   expect(
@@ -1133,11 +1140,18 @@ it("holds a blocked-by tick where it was put until the server answers", async ()
   expect((screen.getByRole("checkbox", { name: "API" }) as HTMLInputElement).checked).toBe(true);
 });
 
-it("names the estimate control by the word it shows", () => {
+it("names the estimate control by the word it shows", async () => {
   const room = splitRoom(adoptedSplit([childStory("API", { estimate: "3" }), childStory("UI")]), { currentStoryId: null });
   renderApp(<FanHarness room={room} onSetEstimate={vi.fn()} estimateCards={["3", "5"]} />);
-  expect(within(cardOf("API")).getByRole("button", { name: "Change estimate for API" })).toBeTruthy();
-  expect(within(cardOf("UI")).getByRole("button", { name: "Set estimate for UI" })).toBeTruthy();
+  // One row action and one menu: the estimate and Blocked by are behind More.
+  const [apiCard, uiCard] = [within(cardOf("API")), within(cardOf("UI"))];
+  expect(apiCard.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["More for API"]);
+  await userEvent.click(apiCard.getByRole("button", { name: "More for API" }));
+  expect(apiCard.getByRole("button", { name: "Change estimate for API" }).textContent).toBe("Change estimate");
+  expect(apiCard.getByRole("button", { name: "Set what API is blocked by" })).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(uiCard.getByRole("button", { name: "More for UI" }));
+  expect(uiCard.getByRole("button", { name: "Set estimate for UI" }).textContent).toBe("Set estimate");
 });
 
 it("says a story that did not save in plain words", async () => {
@@ -1258,6 +1272,7 @@ it("brings the undo question, the discard question and a card's question into vi
   await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 112 }), { timeout: 2000 });
   scrolled.mockClear();
   await user.click(screen.getByRole("button", { name: "Keep the split" }));
+  await user.click(screen.getByRole("button", { name: "More for API" }));
   await user.click(screen.getByRole("button", { name: "Set estimate for API" }));
   await user.click(screen.getByRole("button", { name: "Estimate API at 3" }));
   await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 112 }), { timeout: 2000 });
@@ -1278,13 +1293,14 @@ it("brings the undo question, the discard question and a card's question into vi
 it("shows a ticket's estimate with the number set apart from the words around it", () => {
   renderApp(<SplitStrip fan={splitFanOf(splitRoom(adoptedSplit([childStory("API"), childStory("UI")], { estimate: "3.5", estimateProvenance: "story-total" })).state, "parent")!} />);
   expect(screen.getByText("3.5").className).toContain("font-mono");
-  expect(screen.getByText(/Story total/)).toBeTruthy();
+  expect(screen.getByText(/Sum of parts/)).toBeTruthy();
 });
 
 it("keeps a very long story name short inside the remove and estimate questions", async () => {
   const user = userEvent.setup();
   const long = "L".repeat(120);
   renderApp(<FanHarness room={splitRoom(adoptedSplit([childStory(long), childStory("UI"), childStory("Docs")]), { currentStoryId: long })} estimateCards={["1", "3"]} onSetEstimate={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: `More for ${long}` }));
   await user.click(screen.getByRole("button", { name: `Set estimate for ${long}` }));
   await user.click(screen.getByRole("button", { name: `Estimate ${long} at 3` }));
   const estimateQuestion = screen.getByRole("group", { name: "Set 3 while this round is live?" });
@@ -1296,4 +1312,62 @@ it("keeps a very long story name short inside the remove and estimate questions"
   const removeQuestion = screen.getByRole("group", { name: `Remove ${long}?` });
   expect(removeQuestion.textContent).toContain("L".repeat(47) + "…");
   expect(removeQuestion.textContent).not.toContain(long);
+});
+
+it("lays two to four stories out in one row, and five or more as one column", () => {
+  const row = () => screen.getByRole("list", { name: "Stories in this split" });
+  const names = ["API", "UI", "Docs", "Tests", "Deploy"];
+  const view = renderApp(<FanHarness room={splitRoom(adoptedSplit(names.slice(0, 4).map((name) => childStory(name))))} canEdit={false} />);
+  expect(row().style.getPropertyValue("--cols")).toBe("4");
+  expect(row().hasAttribute("data-stack")).toBe(false);
+  view.unmount();
+  renderApp(<FanHarness room={splitRoom(adoptedSplit(names.map((name) => childStory(name))))} canEdit={false} />);
+  expect(row().style.getPropertyValue("--cols")).toBe("1");
+  expect(row().hasAttribute("data-stack")).toBe(true);
+});
+
+it("counts the story being typed as a fifth card, so the row stacks while it is written", async () => {
+  const row = () => screen.getByRole("list", { name: "Stories in this split" });
+  const names = ["API", "UI", "Docs", "Tests"];
+  renderApp(<FanHarness room={splitRoom([parentStory, ...names.map((name) => childStory(name))])} isComposerRequested />);
+  expect(row().hasAttribute("data-stack")).toBe(false);
+  await userEvent.type(composer(), "Deploy");
+  expect(row().hasAttribute("data-stack")).toBe(true);
+});
+
+it("shows no resting summary while one of the split's stories is on the table", () => {
+  renderApp(<FanHarness room={splitRoom(adoptedSplit([childStory("API"), childStory("UI")]), { currentStoryId: "API" })} />);
+  expect(screen.getByRole("list", { name: "Stories in this split" })).toBeTruthy();
+  expect(screen.queryByText("2 stories. 0 estimated, 2 without an estimate.")).toBeNull();
+});
+
+it.each([
+  ["a title on its way", "Refunds{Enter}", "Adding “Refunds”"],
+  ["typed text", "Half a tit", null],
+])("keeps the composer and %s when another tab commits the last draft (#1266)", async (_, typed, status) => {
+  const user = userEvent.setup();
+  vi.mocked(action).mockImplementation(() => new Promise(() => {}));
+  const stories = [...adoptedSplit([childStory("API"), childStory("UI")]), childStory("Draft")];
+  const room = splitRoom(stories, { currentStoryId: null });
+  const view = renderApp(<FanHarness room={room} />);
+  await user.type(composer(), typed);
+  const committed = splitRoom(stories.map((s) => (s.id === "Draft" ? { ...s, planningRole: "planning" as const } : s)), { currentStoryId: null });
+  view.rerender(<FanHarness room={{ ...committed, version: 2 }} />);
+  await waitFor(() => expect(screen.getAllByText("Draft").length).toBeGreaterThan(0));
+  expect(composer().value).toBe(status ? "" : "Half a tit");
+  if (status) expect(screen.getByText(status)).toBeTruthy();
+});
+
+it("keeps the composer and its Adding status while a refresh briefly takes write access away (#1266)", async () => {
+  const user = userEvent.setup();
+  vi.mocked(action).mockImplementation(() => new Promise(() => {}));
+  const room = splitRoom([...adoptedSplit([childStory("API"), childStory("UI")]), childStory("Draft")], { currentStoryId: null });
+  const view = renderApp(<FanHarness room={room} />);
+  await user.type(composer(), "Refunds{Enter}");
+  expect(screen.getByText("Adding “Refunds”")).toBeTruthy();
+  view.rerender(<FanHarness room={room} canEdit={false} />);
+  expect(composer()).toBeTruthy();
+  expect(screen.getByText("Adding “Refunds”")).toBeTruthy();
+  view.rerender(<FanHarness room={room} />);
+  expect(screen.getByText("Adding “Refunds”")).toBeTruthy();
 });

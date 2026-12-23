@@ -1,53 +1,50 @@
 import { avatarSizes } from "../lib/avatar";
 import { safeDisplayName } from "../lib/displayName";
 import { avatarIcon } from "./avatarIcons";
+import { crops, discHue, discLightness, faceSrc, parseFace } from "../lib/face";
 
 const sizes = avatarSizes;
+
+let segmenter: Intl.Segmenter | null | undefined;
+/** Whole graphemes, so an emoji sequence or a combining accent is never cut; code points where the engine has no Segmenter. */
+function graphemes(s: string): string[] {
+  if (segmenter === undefined) segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  return segmenter && typeof Intl.Segmenter === "function" ? [...segmenter.segment(s)].map((g) => g.segment) : Array.from(s);
+}
+/** Uppercasing can grow a grapheme ("ß" is "SS"), and the disc holds two. */
+const two = (picked: string[]) => graphemes(picked.join("").toUpperCase()).slice(0, 2).join("");
 
 export function initialsOf(name: string): string {
   const parts = safeDisplayName(name).trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  if (parts.length === 1) return two(graphemes(parts[0]).slice(0, 2));
+  return two([graphemes(parts[0])[0], graphemes(parts[parts.length - 1])[0]]);
 }
 
 /**
- * The mark inside the disc.
- *
- * Written as early returns so the "no avatar chosen" case — still every
- * person on a fresh install — keeps its own branch and renders exactly the
- * initials it always did, rather than falling out of a conditional woven
- * through a restructured tree.
+ * The mark inside the disc: an Avataaars face, a legacy voxel portrait, or the
+ * initials. Every face surface goes through here, so the disc rule and the
+ * crop are decided once. An id this build cannot read (a newer client's, or
+ * out-of-range digits) degrades to initials rather than to a blank chip.
  */
-function face(name: string, size: keyof typeof sizes, px: number, icon?: string) {
-  // At 24px the facilitator dot leaves roughly 10px of clear area, which no
-  // portrait survives. Initials always win there.
-  if (size === "xs") return initialsOf(name);
-  const portrait = avatarIcon(icon);
-  // Unset, or an id this build does not know — a newer client's choice
-  // degrades to initials instead of to a blank chip.
-  if (!portrait) return initialsOf(name);
-  // Filling the disc rather than sitting inside it: at 38px a portrait inset
-  // to 62% is mush. Rounded to the disc, because the art is a square.
-  return (
-    <img
-      src={portrait}
-      alt=""
-      aria-hidden
-      width={px}
-      height={px}
-      draggable={false}
-      className="rounded-full"
-    />
-  );
+function faceArt(name: string, icon: string | undefined, px: number) {
+  const t = parseFace(icon);
+  const portrait = t ? faceSrc(t, px <= 48 ? crops.tight : crops.full) : avatarIcon(icon);
+  const hue = discHue(portrait ? icon : undefined, name);
+  return { portrait, hue, lightness: discLightness(t) };
 }
 
 type Props = {
   name: string;
-  hue: number;
+  /** Ignored: the disc hue now comes from the face (or the name), see lib/face. */
+  hue?: number;
   /** The chosen portrait id, opaque to the server. Unknown ids fall back to initials. */
   icon?: string;
   size?: keyof typeof sizes;
+  /** A pixel size outside the named steps: the profile stage and the join preview. */
+  px?: number;
+  /** The rounded-square plate of the stage, not a disc. */
+  square?: boolean;
   facilitator?: boolean;
   spectator?: boolean;
   /** Offline — the seat is still theirs, the chip just goes quiet. */
@@ -59,52 +56,61 @@ type Props = {
 
 export function Avatar({
   name,
-  hue,
   icon,
   size = "md",
+  px: pxOverride,
+  square,
   facilitator,
   spectator,
   dim,
   decorative,
 }: Props) {
-  const px = sizes[size];
+  const px = pxOverride ?? sizes[size];
   // Bidi overrides in a display name can flip surrounding UI chrome; the
   // chip's label and initials both go through the same neutralization.
   const shown = safeDisplayName(name);
+  const art = faceArt(shown, icon, px);
   return (
     <span
-      className="relative inline-flex select-none items-center justify-center rounded-full font-bold"
+      className="relative inline-flex shrink-0 select-none items-center justify-center rounded-full font-bold"
       style={{
+        ["--h" as string]: art.hue,
+        ["--l" as string]: `${art.lightness}%`,
         width: px,
         height: px,
-        fontSize: Math.round(px * 0.34),
-        // Identity hue folded into the maritime arc, verdigris through harbour
-        // blue to indigo — distinguishable chips that still read as one signal
-        // set, never a stray warm orange.
-        background: `oklch(0.52 0.09 ${185 + ((((hue % 360) + 360) % 360) / 360) * 105})`,
-        color: "#F4F8FB",
+        fontSize: Math.max(12, Math.round(px * 0.34)),
+        borderRadius: square ? Math.round(px * 0.16) : undefined,
+        background: `hsl(${art.hue} 52% ${art.lightness}%)`,
+        color: "#14171F",
         boxShadow:
-          "0 0 0 2px var(--color-surface), 0 0 0 3px var(--color-line)",
-        // The initials are not held to 4.5:1 — every avatar carries the name
-        // as text, in aria-label and usually beside it, so the glyphs are a
-        // redundant mark. 0.7 is a legibility floor, not a compliance one:
-        // it measures 2.90:1 light / 3.73:1 dark at the worst hue in the arc,
-        // against 2.23 / 3.05 at the old 0.55. See the contrast doc.
+          "0 0 0 2px var(--tt-surface), 0 0 0 3px var(--tt-line)",
+        // Inside the Tabletop scope [data-dim] overrides this with the quiet
+        // --tt-dim-* disc at full opacity (tabletop.css), which keeps the
+        // initials at AA; see the contrast page.
         opacity: spectator || dim ? 0.7 : 1,
       }}
+      data-avatar-disc
+      data-dim={spectator || dim || undefined}
       title={decorative ? undefined : shown}
       role={decorative ? undefined : "img"}
       aria-hidden={decorative || undefined}
       aria-label={decorative ? undefined : shown}
     >
-      {face(shown, size, px, icon)}
+      {art.portrait ? (
+        // Filling the disc rather than sitting inside it; clipped to the disc
+        // because the art is square.
+        <img src={art.portrait} alt="" aria-hidden width={px} height={px} draggable={false} style={{ borderRadius: "inherit" }} />
+      ) : (
+        initialsOf(shown)
+      )}
       {facilitator && (
         <span
-          className="absolute -right-px -bottom-px rounded-full bg-brass"
+          data-facilitator-dot
+          className="absolute -right-px -bottom-px rounded-full bg-(--tt-felt)"
           style={{
             width: Math.max(8, px * 0.26),
             height: Math.max(8, px * 0.26),
-            boxShadow: "0 0 0 2px var(--color-surface)",
+            boxShadow: "0 0 0 2px var(--tt-surface)",
           }}
           title="Facilitator"
           role="img"

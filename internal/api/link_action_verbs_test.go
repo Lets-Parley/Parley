@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lets-parley/parley/internal/poker"
+	"github.com/lets-parley/parley/internal/retro"
 	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/standup"
 )
@@ -48,6 +49,31 @@ type linkGuestVerb struct {
 // TestLinkGuestRouteTable covers the *route* `/api/sessions/{id}/actions/
 // {action}` with one representative verb; this test covers the verbs behind it.
 var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
+	"core.retro": {
+		"add-card":        {body: `{"columnId":"puzzles","text":"new"}`},
+		"delete-card":     {body: `{"cardId":"c1"}`},
+		"edit-card":       {body: `{"cardId":"c2","text":"edited"}`},
+		"group-cards":     {body: `{"cardIds":["c3","c4"]}`},
+		"move-card":       {body: `{"cardId":"c2"}`},
+		"move-group":      {body: `{"groupId":"g7"}`},
+		"vote":            {body: `{"cardId":"c2"}`},
+		"stamp":           {body: `{"cardId":"c2","x":0,"y":0,"kind":"thanks"}`},
+		"remove-stamp":    {body: `{"stampId":"s8"}`},
+		"move-stamp":      {body: `{"stampId":"s9","x":1,"y":1}`},
+		"add-action":      {body: `{"text":"new"}`},
+		"set-owner":       {body: `{"actionId":"a10","owner":"Gus"}`},
+		"set-action-done": {body: `{"actionId":"a10","done":true}`},
+		"link-action":     {body: `{"actionId":"a10","sourceId":"c2","linked":true}`},
+		"delete-action":   {body: `{"actionId":"a11"}`},
+		"set-follow-up":   {refused: true, body: `{"actionId":"a1","status":"done"}`},
+		"reveal":          {facilitatorOnly: true, refused: true},
+		"conceal":         {facilitatorOnly: true, refused: true},
+		"set-stage":       {facilitatorOnly: true, refused: true},
+		"moderate-card":   {facilitatorOnly: true, refused: true},
+		"moderate-stamp":  {facilitatorOnly: true, refused: true},
+		"order-by-votes":  {facilitatorOnly: true, refused: true},
+		"timer":           {facilitatorOnly: true, refused: true},
+	},
 	"poker": {
 		"dependencies":    {facilitatorOnly: true, refused: true},
 		"child":           {facilitatorOnly: true, refused: true},
@@ -63,21 +89,22 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 		"reveal":          {facilitatorOnly: true, refused: true},
 		"reset":           {facilitatorOnly: true, refused: true},
 		"config":          {facilitatorOnly: true, refused: true, body: `{"autoReveal":true}`},
+		"story":           {facilitatorOnly: true, refused: true, body: `{"storyId":"{storyId}","title":"Renamed"}`},
 		"vote":            {body: `{"storyId":"{storyId}","value":"5"}`},
-		// No dispatcher flag, and refused anyway: applyPatch asks
-		// store.WithActiveSession for the facilitator. Editing the backlog is
-		// the facilitator's, so the outcome is right — but the flag and the
-		// outcome disagree, and only a table that records both notices if
-		// either half is dropped.
-		"story": {refused: true, body: `{"storyId":"{storyId}","title":"Renamed"}`},
 	},
 	"standup": {
-		// next and skip are literally the same handler, so behavior alone
-		// cannot tell them apart. They are enumerated separately anyway: the
-		// point of the table is that a new verb forces a decision.
-		"start":   {facilitatorOnly: true, refused: true},
-		"next":    {facilitatorOnly: true, refused: true},
-		"skip":    {facilitatorOnly: true, refused: true},
+		"start": {facilitatorOnly: true, refused: true},
+		// next carries no dispatcher flag: the current speaker may end their
+		// own turn, a link guest included. The handler still refuses anyone
+		// else with 403, under the session row lock — that speaker/non-speaker
+		// pair is pinned by TestStandupLinkGuestEndsOwnTurn and
+		// TestStandupLinkGuestTakesATurn. Here the guest names a turn that is
+		// not current, so the handler answers 409 and nothing moves.
+		"next": {body: `{"expectedSpeakerId":"00000000-0000-0000-0000-000000000000"}`},
+		"skip": {facilitatorOnly: true, refused: true},
+		// Extending a turn that ran out of time is the facilitator's call, by the
+		// dispatcher flag, so a link guest is refused before the body is read.
+		"wrap-up": {facilitatorOnly: true, refused: true},
 		"standup": {body: `{"yesterday":"a","today":"b","blockers":""}`},
 		"ready":   {body: `{"ready":true}`},
 		// Commitments are a participate verb for the same reason an entry is:
@@ -86,10 +113,11 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 		// commitment the guest opened itself — one each, because the map is
 		// walked in whatever order Go feels like and a shared id would let
 		// remove decide whether answer sees a 404.
-		"add":    {body: `{"text":"a commitment"}`},
-		"answer": {body: `{"id":"{answerId}","done":false}`},
-		"remove": {body: `{"id":"{removeId}"}`},
-		"drop":   {body: `{"id":"{dropId}"}`},
+		"add":            {body: `{"text":"a commitment"}`},
+		"answer":         {body: `{"id":"{answerId}","done":false}`},
+		"remove":         {body: `{"id":"{removeId}"}`},
+		"drop":           {body: `{"id":"{dropId}"}`},
+		"undoCommitment": {body: `{"id":"{undoId}","closedAt":"{closedAt}"}`},
 		// The one standup verb a guest may not call. No dispatcher flag — it is
 		// not the facilitator's, any member may thank anybody — and refused all
 		// the same, by the action's own membership check: a guest holds no
@@ -117,12 +145,31 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 // selected), so pinning one number here would make the guard flaky in exchange
 // for telling us nothing extra about authorization.
 func TestLinkGuestActionVerbs(t *testing.T) {
-	for _, kind := range []session.Kind{poker.Kind(), standup.Kind()} {
+	for _, kind := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind()} {
 		t.Run(kind.Name, func(t *testing.T) {
 			srv := testServer(t)
 			fac, id, guest := mintAndRedeemKind(t, srv, "Verb Table "+kind.Name, kind.Name)
+			if kind.Name == retro.Name {
+				seed := func(name, body string) {
+					t.Helper()
+					resp, result := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/"+name, body, guest)
+					if resp.StatusCode != 204 {
+						t.Fatalf("seed %s: %d %v", name, resp.StatusCode, result)
+					}
+				}
+				for range 6 {
+					seed("add-card", `{"columnId":"puzzles","text":"note"}`)
+				}
+				seed("group-cards", `{"cardIds":["c5","c6"]}`)
+				for range 2 {
+					seed("stamp", `{"cardId":"c2","x":0,"y":0,"kind":"idea"}`)
+				}
+				for range 2 {
+					seed("add-action", `{"text":"task"}`)
+				}
+			}
 			storyID := ""
-			answerID, removeID, dropID := "", "", ""
+			answerID, removeID, dropID, undoID, closedAt := "", "", "", "", ""
 			if kind.Name == "poker" {
 				storyID = addStory(t, srv, id, "Story", fac)
 				selectStory(t, srv, id, storyID, fac)
@@ -131,9 +178,16 @@ func TestLinkGuestActionVerbs(t *testing.T) {
 				answerID = addCommitment(t, srv, id, guest, "to answer")
 				removeID = addCommitment(t, srv, id, guest, "to remove")
 				dropID = addCommitment(t, srv, id, guest, "to drop")
+				undoID = addCommitment(t, srv, id, guest, "to undo")
+				resp, receipt := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/drop",
+					`{"id":"`+undoID+`","undoReceipt":true}`, guest)
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("close with a receipt: %d, want 200", resp.StatusCode)
+				}
+				closedAt = receipt["closedAt"].(string)
 			}
 			replace := strings.NewReplacer(
-				"{storyId}", storyID, "{answerId}", answerID, "{removeId}", removeID, "{dropId}", dropID)
+				"{storyId}", storyID, "{answerId}", answerID, "{removeId}", removeID, "{dropId}", dropID, "{undoId}", undoID, "{closedAt}", closedAt)
 
 			want := linkGuestActionVerbs[kind.Name]
 			for name, act := range kind.Actions {
@@ -158,6 +212,9 @@ func TestLinkGuestActionVerbs(t *testing.T) {
 						t.Errorf("%s actions/%s as a link guest: got %d, want 403 — it is reserved for the facilitator", kind.Name, name, got)
 					}
 					continue
+				}
+				if kind.Name == retro.Name && got != 204 {
+					t.Errorf("retro guest %s returned %d", name, got)
 				}
 				switch got {
 				case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed:

@@ -4,12 +4,14 @@ import starlight from "@astrojs/starlight";
 import starlightLlmsTxt from "starlight-llms-txt";
 import { mdastVersion } from "./src/mdast-version.mjs";
 import { DESCRIPTION } from "./src/description.mjs";
+import { syncRoadmap } from "./scripts/roadmap.mjs";
 
 const description = DESCRIPTION;
 
 export default defineConfig({
   site: "https://www.letsparley.io",
   integrations: [
+    { name: "parley-roadmap", hooks: { "astro:config:setup": () => syncRoadmap() } },
     // Substitutes %VERSION% in page content. Pushed onto Astro's own markdown
     // processor rather than constructing one: astro and starlight resolve
     // different @astrojs/markdown-satteri copies, and a processor built from
@@ -36,12 +38,28 @@ export default defineConfig({
         starlightLlmsTxt({
           details:
             "Parley is open source (MIT), one Go binary plus Postgres, run by the team that uses it; there is no hosted service. " +
-            "Planning poker, daily standup and kudos are built in. The retrospective is a WebAssembly plugin: it is not in the image " +
-            "or chart, and an operator builds it and installs it into PLUGIN_DIR. There is no public plugin registry and no " +
-            "signature verification. Open mode (the default) asks only for a name; OIDC mode signs people in through an " +
+            "Planning poker, daily standup, retrospectives and kudos are built in. " +
+            "Optional plugins are signed .parley bundles (Ed25519). The operator trusts a signer's public key in PLUGIN_TRUSTED_KEYS. " +
+            "On an OIDC install, an admin of the default org uploads a bundle to the instance-wide plugin catalog, and an org admin installs it for that org. " +
+            "Open mode has no org admin, so catalog upload and install happen on an OIDC install. Every replica re-verifies a stored bundle against its own trust set before using it. " +
+            "Unsigned bundles are refused unless PLUGIN_ALLOW_UNSIGNED=true. There is no central plugin registry; the public plugin gallery lists plugins for manual installation. " +
+            "In OIDC mode a facilitator can import Jira Cloud issues into a poker room; each " +
+            "person connects their own account, and Parley does not write estimates back to Jira today. " +
+            "Open mode (the default) asks only for a name; OIDC mode signs people in through an " +
             "identity provider; a guest link admits whoever opens it to one room only, up to 25 redemptions, for 24 hours, never as facilitator. Organizations are flat: no nested " +
             "or parent/child orgs. The Google Meet add-on is deployed by the operator in their own Workspace and needs https.",
-          promote: ["index*", "quickstart*", "features/**", "known-limitations*"],
+          promote: ["index*", "quickstart*", "features/**", "plugins/**", "known-limitations*"],
+          // llms-small.txt is the product overview: what Parley does, how to
+          // run it, and its limits. The long reference, security and project
+          // pages stay in llms-full.txt and in the per-topic sets below, so an
+          // assistant can fetch one topic instead of the whole site.
+          exclude: ["reference/**", "security/**", "project/**", "operations/!(deployment|single-server)"],
+          customSets: [
+            { label: "Features", paths: ["index", "quickstart", "compare", "known-limitations", "features/**", "plugins/**"], description: "what Parley does, how it compares, and what it does not do" },
+            { label: "Operations", paths: ["operations/**"], description: "deploying, configuring, scaling, backing up and upgrading a self-hosted instance" },
+            { label: "Security", paths: ["security/**"], description: "threat model, authentication, authorization, data handling, plugin sandbox and supply chain" },
+            { label: "Reference", paths: ["reference/**"], description: "configuration, HTTP API, database schema, CSV format, limits, and the plugin API and SDK" },
+          ],
         }),
       ],
       logo: { src: "./src/assets/logo.svg" },
@@ -51,7 +69,7 @@ export default defineConfig({
         { tag: "meta", attrs: { property: "og:image", content: "https://www.letsparley.io/og.png" } },
         { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
         { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
-        { tag: "meta", attrs: { property: "og:image:alt", content: "Parley — self-hosted planning poker, standups and kudos" } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "Parley — self-hosted planning poker, standups and retros" } },
         { tag: "meta", attrs: { name: "twitter:card", content: "summary_large_image" } },
         { tag: "meta", attrs: { name: "twitter:image", content: "https://www.letsparley.io/og.png" } },
       ],
@@ -76,13 +94,19 @@ export default defineConfig({
             "features/daily-standup",
             "features/async-standup-guide",
             "features/retrospective",
+            "features/lean-coffee",
             "features/spaces-and-passcodes",
             "features/guest-links",
             "features/presenting-a-room",
             "features/kudos",
+            "features/reactions",
             "features/exports",
             "features/themes",
           ],
+        },
+        {
+          label: "Plugin marketplace",
+          items: [{ slug: "plugins", label: "Browse plugins" }, "plugins/lean-coffee"],
         },
         {
           label: "Operations",
@@ -102,6 +126,7 @@ export default defineConfig({
             "operations/plugins",
             "operations/air-gapped",
             "operations/google-meet",
+            "operations/jira",
             "operations/runbook",
           ],
         },
@@ -149,7 +174,7 @@ export default defineConfig({
         {
           label: "Project",
           collapsed: true,
-          items: ["project/roadmap", "project/releases", "project/contributing", "project/contrast"],
+          items: ["project/roadmap", "project/releases", "project/architecture", "project/contributing", "project/contrast", "project/credits"],
         },
       ],
     }),

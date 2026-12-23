@@ -12,11 +12,14 @@ export function MemberCard({
   member,
   isYou,
   activeSessionId,
+  onThank,
   onClose,
 }: {
   member: Person;
   isYou: boolean;
   activeSessionId?: string;
+  /** Opens the kudos form addressed to this person; absent where there is no wall. */
+  onThank?: () => void;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -31,9 +34,9 @@ export function MemberCard({
       : "you"
     : at
       ? here
-        ? `at this table now`
+        ? `in this room now`
         : at.title
-      : "not in a session right now";
+      : "not in a room right now";
   const name = safeDisplayName(member.name);
 
   return (
@@ -45,30 +48,38 @@ export function MemberCard({
           icon={member.avatarIcon}
           size="md"
         />
-        <p className="font-mono text-[11px] text-ink-faint">{where}</p>
+        <p className="tt-sub">{where}</p>
       </div>
 
       <div className="mt-4 flex flex-col gap-2">
         {at && !here && !isYou ? (
           <button
-            className="rounded-chip bg-accent px-3 py-2.5 text-[13px] font-bold text-accent-ink"
+            data-lead=""
+            className="tt-btn tt-btn-piece touch-hit"
             onClick={() => {
               onClose();
               navigate(`/session/${at.sessionId}`);
             }}
           >
-            Go to {at.title}
+            Join {at.title}
           </button>
         ) : (
-          <p className="rounded-chip bg-felt-deep px-3 py-2.5 text-center text-[13px] font-semibold text-ink-faint">
-            {isYou ? "That's you" : here ? "Already at this table" : "Nothing to join yet"}
+          <p className="tt-note justify-center">
+            {isYou ? "That's you" : here ? "Already in this room" : "Nothing to join yet"}
           </p>
         )}
-        <p className="text-[11px] text-ink-faint text-pretty">
-          {member.spectator
-            ? "At the rail this round — watching, no hand."
-            : "You can only open sessions in spaces you're a member of."}
-        </p>
+        {onThank && (
+          <button type="button" className="tt-btn tt-btn-quiet touch-hit" onClick={() => { onClose(); onThank(); }}>
+            Thank {name}
+          </button>
+        )}
+        {(member.spectator || (at && !here && !isYou)) && (
+          <p className="tt-sub text-pretty">
+            {member.spectator
+              ? "At the rail this round — watching, no hand."
+              : "You can only join rooms in spaces you're a member of."}
+          </p>
+        )}
       </div>
     </Modal>
   );

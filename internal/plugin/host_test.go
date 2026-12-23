@@ -95,8 +95,11 @@ func TestAHangingPluginIsStoppedByTheCallTimeout(t *testing.T) {
 	timeout := 300 * time.Millisecond
 	h, in := hosted(t, guestHang(), HostConfig{CallTimeout: timeout}, 1024)
 
+	// Bound the hang even when both production timeout guards are broken.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	started := time.Now()
-	_, err := h.Call(context.Background(), in.ID, "run", nil, ModeAsync)
+	_, err := h.Call(ctx, in.ID, "run", nil, ModeAsync)
 	elapsed := time.Since(started)
 
 	if !errors.Is(err, ErrCallTimeout) {
@@ -826,5 +829,39 @@ func TestOneInstallsPendingUpgradeIsNotAnothers(t *testing.T) {
 	}
 	if pending.Grants[0] != want.Grants[0] {
 		t.Fatalf("install a's pending grant is %+v, want %+v", pending.Grants[0], want.Grants[0])
+	}
+}
+
+func TestStaleUpgradeCannotRestoreGrantsOrApproveAReplacement(t *testing.T) {
+	s := &Store{Pool: testPool(t)}
+	ctx := t.Context()
+	in := install(t, s, Grant{Capability: CapabilityLog})
+	before, err := s.State(ctx, in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Upgrade(ctx, in.ID, "2.0.0", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.upgradeTo(ctx, asHost, before, "1.1.0", before.Grants, nil, nil); !errors.Is(err, ErrStaleUpgrade) {
+		t.Fatalf("stale upgrade = %v", err)
+	}
+	stage := func(version string) {
+		if err := s.Upgrade(ctx, in.ID, version, before.Grants, nil); !errors.Is(err, ErrUpgradePending) {
+			t.Fatalf("staging %s = %v", version, err)
+		}
+	}
+	stage("3.0.0")
+	reviewed, err := s.State(ctx, in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage("4.0.0")
+	if err := s.approveUpgrade(ctx, asHost, reviewed); !errors.Is(err, ErrStaleUpgrade) {
+		t.Fatalf("stale approval = %v", err)
+	}
+	state, err := s.State(ctx, in.ID)
+	if err != nil || state.Install.Version != "2.0.0" || state.Allows(CapabilityLog, "") {
+		t.Fatalf("stale write changed state %+v (%v)", state, err)
 	}
 }

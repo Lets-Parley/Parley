@@ -5,7 +5,7 @@ description: What an org admin can and cannot see, and the three ways someone re
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/custody/custody.go", "internal/api/pluginaudit.go", "internal/api/custody/store.go", "internal/api/org_membership.go", "internal/api/router.go", "internal/auth/oidc.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0023_org_custody.sql", "internal/db/migrations/0060_org_audit_retention.sql", "web/src/pages/OrgAdminPage.tsx"]} />
+<VerifiedStamp version="unreleased" source={["internal/api/enroll.go", "internal/store/enroll.go", "internal/db/migrations/0074_invites_enroll.sql", "internal/store/org_invites.go", "internal/db/migrations/0081_org_invites.sql", "web/src/pages/OrgInvitePage.tsx", "internal/api/custody/custody.go", "internal/api/pluginaudit.go", "internal/api/custody/store.go", "internal/api/org_membership.go", "internal/api/router.go", "internal/api/authz.go", "internal/store/links.go", "internal/auth/oidc.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0023_org_custody.sql", "internal/db/migrations/0060_org_audit_retention.sql", "web/src/pages/OrgAdminPage.tsx"]} />
 
 An organization is a tenancy boundary. Spaces belong to one, slugs are unique
 inside one rather than across the instance, and every space route on the API is
@@ -74,7 +74,7 @@ in this org, or there was no actor, and the screen then says "Unknown or removed
 account". A deleted space still shows by its stored slug.
 
 Each org keeps its records forever unless an org admin chooses otherwise.
-**Keep records for** at the top of the Audit log tab, or
+**Keep records for**, in its own Retention row at the top of the Audit log tab, or
 `PATCH /api/orgs/{org}/admin/audit/settings` with `{"retentionDays": …}`, takes
 `null` (forever, the default), `365`, `90` or `30`; anything else is a 400, and
 `GET` on the same path reads it. Shortening the window asks for confirmation
@@ -88,8 +88,8 @@ rows that still carry an org id whose window has passed. Records a purge
 orphaned (their org id is null) are never pruned and stay in Postgres until an
 operator removes them.
 
-Every custody mutation writes one record in the same transaction as the
-change, so a refused or failed action writes nothing. A rename is
+Every custody mutation reads the acting admin's role and writes one record in
+the same transaction as the change, so a refused or failed action writes nothing. A rename is
 `space.rename` with the old and new names (`<old> to <new>`), a visibility
 change is `space.visibility` with the new value, archiving is `space.archive`
 or `space.unarchive`, a role change is `member.role` with the member's user id
@@ -124,12 +124,13 @@ The custody screens, at `/o/<org>/admin` (also reached from the account menu's
 lists the org. Opening a space row shows a panel with the custody actions and
 nothing else: rename, make private (only from org-visible, never the other way),
 add an owner who is already a member, claim a space nobody is left in, and, set
-apart, archive or delete. Deleting asks for the space's name typed exactly. The
-panel never fetches anything from inside the space and never links into it.
-Opening a member row offers make admin or make member, revoke, which asks first
-and removes them from every space in the org and closes their live sessions,
-and, for a revoked member only, restore. An admin is offered none of these on
-their own row. The server still refuses a change that would leave the org with
+apart, archive or delete. Deleting asks for the space's name, typed with the
+same letters and case; spaces around it are ignored. The panel never fetches
+anything from inside the space and never links into it. Opening a member row
+offers make admin or make member, revoke, and, for a revoked member only,
+restore. Make admin asks first. Revoke asks first, then removes them from every
+space in the org and closes their live sessions. An admin is offered none of
+these on their own row. The server still refuses a change that would leave the org with
 no admin, or a revoke that would leave a space with no owner, and the panel
 shows that refusal in its own words.
 Read together they look like a census of everyone who can reach a room's
@@ -137,9 +138,90 @@ contents. **They are not**, and this is the row that gets missed:
 
 | Path | How they got there | What an org admin sees | Can an admin revoke it? |
 | --- | --- | --- | --- |
-| **Org membership** | A claim in their `id_token` matched the org's registered value at their last sign-in — or, in open mode, they simply signed in | Their name and role on the org members screen | Yes. Revoking removes them from the org and from every space in it, and closes their WebSockets in that org's spaces |
+| **Org membership** | A claim in their `id_token` matched the org's registered value at their last sign-in; in open mode, they simply signed in; or, under an identity provider, a space or room invite, or the org's own invite link, enrolled them (see below) | Their name and role on the org members screen | Yes. Revoking removes them from the org and from every space in it, and closes their WebSockets in that org's spaces |
 | **Space membership** | They joined a space with its room code, or with an invite handle from someone who held the room code | That the space has *n* members, and the user ids of its owners. Not the roster | Only through an org revoke, which is org-wide. There is no per-space eviction in the custody API — the space's owner manages its members |
 | **A redeemed signed link** | A facilitator sent them a link to one room, and they opened it | **Nothing.** These identities belong to no org and no space. They are not on the members screen, they are not in the space's member count, and there is no route that lists them | **No.** Org member revocation cannot reach them, because they have no org membership to revoke |
+
+### Invites that enroll
+
+Under an identity provider, a space or room invite can make a signed-in person
+a member of the space's org as well as the space, through
+`POST /api/orgs/{org}/spaces/{slug}/enroll`:
+
+- **Only a full-strength invite.** An eight-character join code, or a handle
+  the space's own invite door minted from one. A six-character legacy code, an
+  open space and a handle from the join-code lookup still seat existing org
+  members, and never enroll anyone.
+- **Which orgs.** A self-service org (no claim value) enrolls. A claimed org
+  and the default org enroll only after an org admin sets *Invite links add
+  people to* on the members tab; it is off by default. Open mode never enrolls.
+- **Asked, never automatic.** The page asks "Join *org name*?" and enrolls only when
+  the person presses the button.
+- **What membership grants.** The org's listed spaces, entry to its open
+  spaces, creating listed spaces and connecting Jira. Not org admin or plugin
+  admin. The member row shows `enrolledVia: "invite"`, and the audit log
+  records `member.enroll` naming the space, never the code.
+- **Revocation sticks.** A revoked person is refused, with the same answer an
+  outsider gets. Revoking someone also gives a new join code to every protected
+  space they are a member of at that moment, and drops those spaces' pending
+  invite handles, so a code they read there stops working for a second account.
+  Open spaces have no code to change.
+- **What a revoke does not rotate.** A space they left, or were removed from,
+  before the revoke keeps its code: Parley keeps no record of past space
+  membership to find it by. If that matters, an owner of that space should set
+  a new code by hand. Rotating those too would need a record written when
+  someone leaves a space; there is none today.
+- **Shared links stop working.** Every invite link already sent for a rotated
+  space stops working, and nobody is notified: the change is in the org audit
+  log as `space.passcode.rotate`. Send the space's new link to anyone still
+  waiting to join. Any owner changing or removing a code retires that space's
+  pending invite handles the same way.
+- **Not for link guests or meeting embeds.** Both are refused, and the insert
+  itself requires an account that is not a link guest.
+- **Bounded.** Code guesses spend the join door's budget, and an org takes at
+  most 100 enrollments an hour.
+
+### The org invite link
+
+An org can also have one invite link of its own, which adds people to the org
+and to no space. An org admin makes it on the members tab. It opens
+`/invite#t=…`, and `POST /api/org-invites/redeem` answers it.
+
+- **Shown once.** Parley stores a sha256 digest, so only the admin who makes the
+  link sees it, only then. The members tab shows when it was made and by whom.
+  To share it again, replace it.
+- **No expiry.** The link works until an admin replaces or revokes it, for
+  anyone who has it. It has no use limit beyond the 100 enrollments an hour that
+  all of the org's invites share. Check its age on the members tab and replace
+  it when it has been around longer than you like.
+- **One at a time.** Replacing the link stops the old one immediately. People
+  who already joined stay.
+- **Follows the same switch.** The link works only while the org takes invites:
+  always in a self-service org, and in a claimed org or the default org only
+  with *Invite links add people to* set to the org. Setting it back pauses the
+  link; it works again if you change your mind, so revoke it to end it. Open
+  mode has no org invite links.
+- **Revoking a member revokes the link.** They may still have it, so it is
+  deleted with their membership and nobody is notified. Make a new one to go on
+  inviting people with it. A revoked person is refused by any org link.
+- **Kept out of URLs the server sees.** The token rides in the fragment, is
+  wiped from the address bar on arrival, and is sent only in a request body. It
+  is never logged or audited. While someone signs in, their tab holds it in
+  `sessionStorage`; see
+  [authentication](/security/authentication/#room-codes-still-apply).
+- **One refusal.** An unknown, replaced, revoked or paused link and a link opened
+  by a revoked member all get the same `404`, which names no org. Each such try
+  spends from a budget of 8 a minute per address.
+- **Asked, never automatic**, and refused to link guests and meeting embeds, as
+  above. The person lands on the org's page as an ordinary member.
+- **Audited.** `org.invite.create`, `org.invite.rotate` and `org.invite.revoke`
+  record the admin, and `member.enroll` with the detail `via org invite` records
+  each person who joins.
+
+A self-service org still refuses revoking someone who never belonged (see
+below). Invites are now a way into such an org, so that refusal is under
+review; until it changes, the code rotation and link revocation above are what
+stop a removed member returning on a second account.
 
 A redeemed link mints an identity that can take part in **exactly one session**
 and nothing else on the instance. It is a capability on one room rather than an
@@ -150,8 +232,9 @@ What governs a link guest instead:
 
 - **The link's own expiry.** A link lives 24 hours, and the guest's session
   token expires with it.
-- **Whoever holds the room.** The session's facilitator can revoke an individual
-  link, which is per-session and belongs to them rather than to the org.
+- **Whoever holds the room.** The session's facilitator or an owner of the
+  room's space can revoke an individual link, which is per-session and belongs
+  to the room rather than to the org.
 
 So when the question is "who can read what is in this room", the answer is the
 space's members plus anyone holding a live link to a session in it. The org
@@ -178,6 +261,13 @@ This lags in both directions, and both are worth planning for:
 A revocation is a tombstone, so it beats any claim that arrives later: the group
 membership re-appearing at the provider does not undo it, and neither does the
 bootstrap-admin setting. An admin has to restore them explicitly.
+
+An admin may also revoke someone who never belonged to the org, to block a
+later claim-driven join. A self-service org — one with no claim value, which
+is not the default org — refuses that: nobody can join it by claim, so the
+tombstone would protect nothing. Revoking someone with no membership row there
+answers `404 no such member`, the same answer an unknown account gets, and
+writes nothing.
 
 ## A broad claim value is a broad org
 

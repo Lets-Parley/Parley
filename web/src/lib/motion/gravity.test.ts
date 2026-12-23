@@ -46,7 +46,7 @@ describe("sinkOffsets", () => {
 
 describe("stepSink", () => {
   it("falls one semi-implicit Euler step under its weight", () => {
-    // m = 1, depth 14: g = 145·14 = 2030. v = 2030·0.01 = 20.3; y = 0.203.
+    // m = 1, depth 14: preload p = 145·14 = 2030. v = 2030·0.01 = 20.3; y = 0.203.
     const s = stepSink(makeSink(14, 0), 0.01);
     expect(s.v).toBeCloseTo(20.3);
     expect(s.y).toBeCloseTo(0.203);
@@ -84,5 +84,13 @@ describe("stepSink", () => {
     const light = settle(14, 0);
     expect(light.peak).toBeLessThan(14.7);
     expect(light.t).toBeLessThan(settle(14, 1).t);
+  });
+});
+
+describe("sinkDepth with a half card", () => {
+  const deck = ["0", "½", "1", "2"];
+  it("ranks ½ below 1", () => {
+    expect(sinkDepth("½", deck, 860)).toBeCloseTo(14 / 3, 10);
+    expect(sinkDepth("1", deck, 860)).toBeCloseTo(28 / 3, 10);
   });
 });

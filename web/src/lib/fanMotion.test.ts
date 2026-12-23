@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   coveredHeight,
-  isBelowAnotherCard,
-  arrowLanding,
+  estimateFallFrames,
+  playEstimateStamp,
+  playArrival,
+  playSquaring,
   bringRoundIntoView,
-  dependencyPath,
   inheritedBox,
+  previousBox,
   permittedScroll,
   roundScroll,
   scrollClearOfTray,
   scrollRoundBy,
   trayFreeArea,
   springSamples,
-  tetherPath,
-  threadPath,
   type LayoutBox,
 } from "./fanMotion";
 
@@ -36,42 +36,43 @@ it("samples a spring that starts at rest, overshoots when lightly damped, and al
   expect(lively.length).toBeLessThanOrEqual(86);
 });
 
-it("keeps a tether on its strip and on its card however far the thread sways", () => {
-  const swaying = tetherPath(400, 50, 120, 130, 40, -12);
-  expect(swaying.startsWith("M400,50 ")).toBe(true);
-  expect(swaying.endsWith(" 120,130")).toBe(true);
-  expect(swaying).not.toBe(tetherPath(400, 50, 120, 130));
+it("drops an estimate card 34px onto its slot under snappy gravity at a constant tilt, stretched down, in 7 frames", () => {
+  // g = 2600 * 2.25 = 5850. sqrt(2 * 34 / 5850) = 0.10781 s = 6.47 frames of 16.67 ms, so 7 frames and 8 keyframes in the air.
+  const { frames } = estimateFallFrames();
+  expect(frames[0].transform).toBe("translateY(-34px) rotate(-7deg)");
+  // t = 1/60 s: 2925 * (1/60)^2 = 0.81 px down at 97.5 px/s, stretched 1 + 0.00025 * 97.5 = 1.024 along the fall.
+  // Nothing turns it in the air.
+  expect(frames[1].transform).toBe("translateY(-33.19px) rotate(90.0deg) scale(1.024, 0.976) rotate(-90.0deg) rotate(-7deg)");
+  // t = 5/60: 2925 * 25/3600 = 20.31 down; 487.5 px/s, 1.122 along and 1/1.122 = 0.891 across.
+  expect(frames[5].transform).toBe("translateY(-13.69px) rotate(90.0deg) scale(1.122, 0.891) rotate(-90.0deg) rotate(-7deg)");
+  // Landing at 5850 * 0.10781 = 630.7 px/s: 1.158 along, 0.864 across.
+  expect(frames[7].transform).toBe("translateY(0px) rotate(90.0deg) scale(1.158, 0.864) rotate(-90.0deg) rotate(-7deg)");
+  expect(frames[7].transformOrigin).toBe("0% 100%");
 });
 
-it("ends a dependency thread in a straight stem so the arrowhead points the way the line travels", () => {
-  const path = threadPath({ x: 100, y: 240 }, { x: 320, y: 232 }, 18);
-  expect(path.endsWith(" 320,250 L320,232")).toBe(true);
+it("slaps a landed estimate flat about its low corner, faster than it started turning", () => {
+  // 120px card: v = 5850 * 0.10781 = 630.7 px/s; w0 = 3 * 630.7 * cos 7deg / 240 = 7.825 rad/s;
+  // alpha about 72.6 rad/s², so 0.1222 rad closes in about 0.0148 s: inside one frame, ending flat.
+  const { frames, slapSpeed } = estimateFallFrames(120);
+  const slap = frames.slice(8);
+  expect(slap).toHaveLength(1);
+  expect(slap[0].transform).toBe("translateY(0px) rotate(0deg)");
+  // The bottom edge's middle at the slap: w * 60, w = 7.825 + 72.6 * 0.0148 = 8.90 rad/s.
+  expect(slapSpeed).toBeCloseTo(534, -1);
 });
 
-it("previews a dragged link on the exact line the saved arc will take", () => {
-  const blocker = { centerX: 110, top: 90, bottom: 230, width: 170 };
-  const dependent = { centerX: 300, top: 90, bottom: 230, width: 170 };
-  const landing = arrowLanding(blocker, dependent, 1, 2);
-  expect(landing.y).toBe(232);
-  expect(threadPath({ x: 110, y: 238 }, landing, 18)).toBe(dependencyPath(blocker, dependent, 1, 2, 8));
-});
-
-it("draws a link down to a story on a lower row, landing on its top edge from a straight stem", () => {
-  const blocker = { centerX: 110, top: 90, bottom: 230, width: 170 };
-  const dependent = { centerX: 300, top: 294, bottom: 434, width: 170 };
-  const path = dependencyPath(blocker, dependent, 0, 1, 8);
-  const landingX = arrowLanding(blocker, dependent, 0, 1).x;
-  expect(path.startsWith("M110,238 ")).toBe(true);
-  expect(path.endsWith(` ${landingX},274 L${landingX},292`)).toBe(true);
-});
-
-it("draws a link up to a story on a higher row, leaving the lower card's top edge beside its tether and landing from a straight stem", () => {
-  const blocker = { centerX: 300, top: 294, bottom: 434, width: 170 };
-  const dependent = { centerX: 110, top: 90, bottom: 230, width: 170 };
-  const path = dependencyPath(blocker, dependent, 0, 1, 8);
-  const landingX = arrowLanding(blocker, dependent, 0, 1).x;
-  expect(path.startsWith(`M${300 - 170 * 0.28},286 `)).toBe(true);
-  expect(path.endsWith(` ${landingX},250 L${landingX},232`)).toBe(true);
+it("squashes a landed estimate as hard as it slapped flat", () => {
+  // 120px card: slap speed about 534 px/s = 8.90 px a frame, so squashFor gives 0.1068, flinched twice to 0.2136:
+  // the first rebound frame is scale(1 + 0.2136 * 0.6, 1 - 0.2136) = scale(1.128, 0.786).
+  const card = document.createElement("div");
+  Object.defineProperty(card, "offsetWidth", { value: 120 });
+  let frames: Keyframe[] = [];
+  card.animate = ((f: Keyframe[]) => ((frames = f), { finished: new Promise(() => {}) })) as unknown as typeof card.animate;
+  playEstimateStamp(card);
+  const first = frames.find((f) => String(f.transform).startsWith("scale"))!;
+  const [x, y] = /scale\(([\d.]+), ([\d.]+)\)/.exec(String(first.transform))!.slice(1).map(Number);
+  expect(x).toBeCloseTo(1.128, 2);
+  expect(y).toBeCloseTo(0.786, 2);
 });
 
 it("hands the card being written to the story it becomes, once, and deals a fresh blank after it", () => {
@@ -92,13 +93,6 @@ it("keeps the blank card where it was when a story is removed rather than dealin
   const before = new Map([["ghost:3", boxAt(600)]]);
   const blank = itemWith({ "data-fan-item": "ghost:2", "data-fan-ghost": "" });
   expect(inheritedBox(blank, before, new Set(["ghost:2"]), new Set())).toEqual(boxAt(600));
-});
-
-it("draws no strip tether to a card that sits under another card, because the line would cross it", () => {
-  const firstRow = [{ top: 100, bottom: 240 }, { top: 100, bottom: 240 }];
-  expect(isBelowAnotherCard(firstRow[0], firstRow)).toBe(false);
-  expect(isBelowAnotherCard({ top: 254 }, firstRow)).toBe(true);
-  expect(isBelowAnotherCard({ top: 100 }, [])).toBe(false);
 });
 
 it("measures how much of the round's controls the hand tray covers, and nothing when they are clear", () => {
@@ -227,5 +221,32 @@ describe("moving the page for the round", () => {
       scrollClearOfTray(document.querySelector("#question"));
       expect(scrolled).toHaveBeenCalledWith({ top: 48 });
     });
+  });
+});
+
+it("deals the blank card in fresh when it shows after being hidden, instead of flying it from the corner", () => {
+  const blank = itemWith({ "data-fan-item": "ghost:0", "data-fan-ghost": "" });
+  const hidden = new Map([["ghost:0", { left: 0, top: 0, width: 0, height: 0 }]]);
+  expect(previousBox(blank, hidden, new Set(["ghost:0"]), new Set())).toBeUndefined();
+  const shown = new Map([["ghost:0", boxAt(300)]]);
+  expect(previousBox(blank, shown, new Set(["ghost:0"]), new Set())).toEqual(boxAt(300));
+});
+
+describe("the in-app reduce toggle", () => {
+  it("stops the estimate stamp, the arrival and the squaring with the media query off", () => {
+    const animate = vi.fn();
+    const card = Object.assign(document.createElement("div"), { animate });
+    const ord = Object.assign(document.createElement("i"), { animate });
+    ord.setAttribute("data-ord", "");
+    card.append(ord);
+    document.documentElement.classList.add("reduce");
+    try {
+      playEstimateStamp(card);
+      playArrival(card);
+      playSquaring([card], true);
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.classList.remove("reduce");
+    }
   });
 });

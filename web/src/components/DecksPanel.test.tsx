@@ -58,7 +58,8 @@ describe("DecksPanel", () => {
   });
   it("lists a space's decks with their cards", async () => {
     show();
-    const row = await screen.findByRole("listitem");
+    const list = await screen.findByRole("list", { name: "This space’s decks" });
+    const row = within(list).getByRole("listitem");
     expect(within(row).getByText("House deck")).toBeTruthy();
     for (const card of ["S", "M", "L"]) expect(within(row).getByText(card)).toBeTruthy();
   });
@@ -81,7 +82,8 @@ describe("DecksPanel", () => {
 
   it("renames a deck and rewrites its cards through one edit", async () => {
     show();
-    await userEvent.click(await screen.findByRole("button", { name: "Edit: House deck" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for House deck" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit…" }));
     const name = screen.getByLabelText("Deck name");
     await userEvent.clear(name);
     await userEvent.type(name, "Shirt sizes");
@@ -100,7 +102,8 @@ describe("DecksPanel", () => {
 
   it("says existing sessions keep their cards before deleting", async () => {
     show();
-    await userEvent.click(await screen.findByRole("button", { name: "Delete: House deck" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for House deck" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
     expect(screen.getByText(/sessions already created keep their cards/i)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Delete deck" }));
     await waitFor(() =>
@@ -116,16 +119,18 @@ describe("DecksPanel", () => {
     show(false);
     expect(await screen.findByText("House deck")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New deck" })).toBe(null);
-    expect(screen.queryByRole("button", { name: "Edit: House deck" })).toBe(null);
-    expect(screen.queryByRole("button", { name: "Delete: House deck" })).toBe(null);
+    expect(screen.queryByRole("button", { name: "Actions for House deck" })).toBe(null);
   });
 
   it("resets the form when switching which deck is being edited", async () => {
     decks = [house, fib];
     show();
-    await userEvent.click(await screen.findByRole("button", { name: "Edit: House deck" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for House deck" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit…" }));
     expect((screen.getByLabelText("Deck name") as HTMLInputElement).value).toBe("House deck");
-    await userEvent.click(screen.getByRole("button", { name: "Edit: Fibonacci" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Fibonacci" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit…" }));
     expect((screen.getByLabelText("Deck name") as HTMLInputElement).value).toBe("Fibonacci");
     expect((screen.getByLabelText(/Cards/) as HTMLInputElement).value).toBe("1, 2, 3, 5, 8");
 
@@ -141,7 +146,8 @@ describe("DecksPanel", () => {
 
   it("has no axe violations, editing form open", async () => {
     const { container } = show();
-    await userEvent.click(await screen.findByRole("button", { name: "Edit: House deck" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for House deck" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit…" }));
     await expectNoViolations(container);
   });
 });

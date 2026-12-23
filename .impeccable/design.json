@@ -1,0 +1,1181 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T16:14:25Z",
+  "title": "Design System: Parley (Tabletop)",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ground",
+        "canonical": "#F3F4F6",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#262627",
+          "#444546",
+          "#656667",
+          "#88898B",
+          "#ADAEAF",
+          "#D0D1D2",
+          "#EEEEEF"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#AEAEAE",
+          "#D1D1D1",
+          "#EEEEEE"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#AEAEAE",
+          "#D1D1D1",
+          "#EEEEEE"
+        ]
+      },
+      "sunken": {
+        "role": "neutral",
+        "displayName": "Sunken",
+        "canonical": "#E6E8EC",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#262628",
+          "#444547",
+          "#646669",
+          "#87898D",
+          "#ACAEB1",
+          "#D0D1D4",
+          "#EDEEF1"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#D3D7DE",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#25262A",
+          "#434549",
+          "#63666C",
+          "#86898F",
+          "#ABAEB3",
+          "#CED1D6",
+          "#ECEEF3"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Line Strong",
+        "canonical": "#767E8D",
+        "tonalRamp": [
+          "#090B10",
+          "#23272E",
+          "#40454F",
+          "#5F6673",
+          "#828998",
+          "#A7AEBB",
+          "#CBD1DC",
+          "#EAEFF8"
+        ]
+      },
+      "ink": {
+        "role": "primary",
+        "displayName": "Graphite Ink",
+        "canonical": "#14171F",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#24262B",
+          "#42454C",
+          "#62666F",
+          "#858993",
+          "#AAAEB7",
+          "#CED1D9",
+          "#ECEEF5"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Ink Soft",
+        "canonical": "#474F5E",
+        "tonalRamp": [
+          "#090B10",
+          "#22272E",
+          "#3F4550",
+          "#5F6674",
+          "#818999",
+          "#A7AEBC",
+          "#CBD1DD",
+          "#E9EFF9"
+        ]
+      },
+      "ink-mute": {
+        "role": "neutral",
+        "displayName": "Ink Mute",
+        "canonical": "#5B6372",
+        "tonalRamp": [
+          "#090B10",
+          "#23272E",
+          "#404550",
+          "#5F6674",
+          "#818999",
+          "#A7AEBC",
+          "#CBD1DD",
+          "#E9EFF9"
+        ]
+      },
+      "felt": {
+        "role": "primary",
+        "displayName": "Table Felt Green",
+        "canonical": "#14594B",
+        "tonalRamp": [
+          "#000F0B",
+          "#0B2D26",
+          "#234E44",
+          "#3B7265",
+          "#5A9787",
+          "#87BAAC",
+          "#B1DCD0",
+          "#D4F8ED"
+        ]
+      },
+      "felt-hi": {
+        "role": "primary",
+        "displayName": "Felt Light Pool",
+        "canonical": "#1D6E5D",
+        "tonalRamp": [
+          "#000F0A",
+          "#042E25",
+          "#1A4F43",
+          "#327464",
+          "#519987",
+          "#81BCAC",
+          "#ACDDCF",
+          "#D0F9ED"
+        ]
+      },
+      "felt-deep": {
+        "role": "primary",
+        "displayName": "Felt Rail",
+        "canonical": "#0E4339",
+        "tonalRamp": [
+          "#010F0B",
+          "#122C26",
+          "#2B4D45",
+          "#457066",
+          "#659489",
+          "#8FB8AD",
+          "#B7DAD0",
+          "#D9F6EE"
+        ]
+      },
+      "felt-ink": {
+        "role": "primary",
+        "displayName": "Felt Ink",
+        "canonical": "#F2F7F4",
+        "tonalRamp": [
+          "#0A0C0B",
+          "#252726",
+          "#434644",
+          "#636765",
+          "#868A88",
+          "#ABAFAD",
+          "#CFD2D0",
+          "#ECEFED"
+        ]
+      },
+      "felt-ink-soft": {
+        "role": "primary",
+        "displayName": "Felt Ink Soft",
+        "canonical": "#E3F0EA",
+        "tonalRamp": [
+          "#090C0A",
+          "#222825",
+          "#3F4744",
+          "#5F6964",
+          "#818C87",
+          "#A7B1AC",
+          "#CBD3CF",
+          "#E9F0ED"
+        ]
+      },
+      "marigold": {
+        "role": "secondary",
+        "displayName": "Marigold",
+        "canonical": "#F0B429",
+        "tonalRamp": [
+          "#120900",
+          "#342300",
+          "#594008",
+          "#826010",
+          "#AE800C",
+          "#D5A644",
+          "#F3CB7F",
+          "#FFECCA"
+        ]
+      },
+      "marigold-ink": {
+        "role": "secondary",
+        "displayName": "Marigold Ink",
+        "canonical": "#7A5200",
+        "tonalRamp": [
+          "#140900",
+          "#362200",
+          "#5B3F0F",
+          "#825F24",
+          "#AA8142",
+          "#CBA774",
+          "#EACCA0",
+          "#FEECD2"
+        ]
+      },
+      "marigold-hi": {
+        "role": "secondary",
+        "displayName": "Marigold Hi",
+        "canonical": "#F4C24E",
+        "tonalRamp": [
+          "#120900",
+          "#332400",
+          "#574109",
+          "#806111",
+          "#AC820E",
+          "#CFA850",
+          "#EECD87",
+          "#FFEDC7"
+        ]
+      },
+      "marigold-wash": {
+        "role": "secondary",
+        "displayName": "Marigold Wash",
+        "canonical": "#FDF3DA",
+        "tonalRamp": [
+          "#0E0B05",
+          "#2A261B",
+          "#4B4536",
+          "#6D6552",
+          "#918873",
+          "#B5AD9A",
+          "#D7D1C0",
+          "#F4EEE0"
+        ]
+      },
+      "stop": {
+        "role": "tertiary",
+        "displayName": "Stop Red",
+        "canonical": "#B8301F",
+        "tonalRamp": [
+          "#200000",
+          "#4D0601",
+          "#7C1F13",
+          "#AD3828",
+          "#DC5945",
+          "#FB8976",
+          "#FDC0B5",
+          "#FEE9E5"
+        ]
+      },
+      "stop-wash": {
+        "role": "tertiary",
+        "displayName": "Stop Wash",
+        "canonical": "#FBE9E6",
+        "tonalRamp": [
+          "#0F0A09",
+          "#2C2423",
+          "#4D4240",
+          "#706260",
+          "#958582",
+          "#B8AAA8",
+          "#DACECC",
+          "#F6ECEA"
+        ]
+      },
+      "link": {
+        "role": "tertiary",
+        "displayName": "Link Blue",
+        "canonical": "#2B50C8",
+        "tonalRamp": [
+          "#01042D",
+          "#0C1F5C",
+          "#213C8F",
+          "#385CC6",
+          "#5480F7",
+          "#8AACFB",
+          "#BDD1FE",
+          "#E7EFFE"
+        ]
+      },
+      "card-back": {
+        "role": "tertiary",
+        "displayName": "Card Navy",
+        "canonical": "#1B2440",
+        "tonalRamp": [
+          "#070B15",
+          "#202636",
+          "#3C445B",
+          "#5B6582",
+          "#7C88A9",
+          "#A2ADCB",
+          "#C7D1EA",
+          "#E8EEFF"
+        ]
+      },
+      "card-face": {
+        "role": "tertiary",
+        "displayName": "Card Cream",
+        "canonical": "#FFFDF8",
+        "tonalRamp": [
+          "#0C0B0A",
+          "#272624",
+          "#464542",
+          "#676662",
+          "#8B8985",
+          "#AFAEAA",
+          "#D2D1CD",
+          "#EFEEEB"
+        ]
+      },
+      "action": {
+        "role": "primary",
+        "displayName": "Action Fill",
+        "canonical": "#14171F",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#24262B",
+          "#42454C",
+          "#62666F",
+          "#858993",
+          "#AAAEB7",
+          "#CED1D9",
+          "#ECEEF5"
+        ]
+      },
+      "action-ink": {
+        "role": "primary",
+        "displayName": "Action Ink",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#AEAEAE",
+          "#D1D1D1",
+          "#EEEEEE"
+        ]
+      },
+      "go": {
+        "role": "primary",
+        "displayName": "Go",
+        "canonical": "#14594B",
+        "tonalRamp": [
+          "#000F0B",
+          "#0B2D26",
+          "#234E44",
+          "#3B7265",
+          "#5A9787",
+          "#87BAAC",
+          "#B1DCD0",
+          "#D4F8ED"
+        ]
+      },
+      "go-ink": {
+        "role": "primary",
+        "displayName": "Go Ink",
+        "canonical": "#F2F7F4",
+        "tonalRamp": [
+          "#0A0C0B",
+          "#252726",
+          "#434644",
+          "#636765",
+          "#868A88",
+          "#ABAFAD",
+          "#CFD2D0",
+          "#ECEFED"
+        ]
+      },
+      "stop-solid": {
+        "role": "tertiary",
+        "displayName": "Stop Solid",
+        "canonical": "#B8301F",
+        "tonalRamp": [
+          "#200000",
+          "#4D0601",
+          "#7C1F13",
+          "#AD3828",
+          "#DC5945",
+          "#FB8976",
+          "#FDC0B5",
+          "#FEE9E5"
+        ]
+      },
+      "stop-solid-ink": {
+        "role": "tertiary",
+        "displayName": "Stop Solid Ink",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#AEAEAE",
+          "#D1D1D1",
+          "#EEEEEE"
+        ]
+      },
+      "signal-on": {
+        "role": "secondary",
+        "displayName": "Signal On",
+        "canonical": "#14171F",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#24262B",
+          "#42454C",
+          "#62666F",
+          "#858993",
+          "#AAAEB7",
+          "#CED1D9",
+          "#ECEEF5"
+        ]
+      },
+      "card-ink": {
+        "role": "tertiary",
+        "displayName": "Card Ink",
+        "canonical": "#14171F",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#24262B",
+          "#42454C",
+          "#62666F",
+          "#858993",
+          "#AAAEB7",
+          "#CED1D9",
+          "#ECEEF5"
+        ]
+      },
+      "dark-ground": {
+        "role": "neutral",
+        "displayName": "Ground (dark)",
+        "canonical": "#101216",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#252629",
+          "#434549",
+          "#64666B",
+          "#86898E",
+          "#ACAEB3",
+          "#CFD1D5",
+          "#EDEEF2"
+        ]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Surface (dark)",
+        "canonical": "#1A1D23",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#25262A",
+          "#42454A",
+          "#63666D",
+          "#858991",
+          "#ABAEB5",
+          "#CED1D7",
+          "#ECEEF3"
+        ]
+      },
+      "dark-raised": {
+        "role": "neutral",
+        "displayName": "Raised (dark)",
+        "canonical": "#20242B",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#24272B",
+          "#42454B",
+          "#62666E",
+          "#858992",
+          "#AAAEB6",
+          "#CDD1D8",
+          "#EBEFF4"
+        ]
+      },
+      "dark-sunken": {
+        "role": "neutral",
+        "displayName": "Sunken (dark)",
+        "canonical": "#0A0B0E",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#262628",
+          "#444548",
+          "#65666A",
+          "#88898D",
+          "#ACAEB1",
+          "#D0D1D4",
+          "#EDEEF1"
+        ]
+      },
+      "dark-line": {
+        "role": "neutral",
+        "displayName": "Line (dark)",
+        "canonical": "#2B303A",
+        "tonalRamp": [
+          "#090B0F",
+          "#24262C",
+          "#41454D",
+          "#616670",
+          "#838995",
+          "#A9AEB8",
+          "#CDD1DA",
+          "#EBEFF6"
+        ]
+      },
+      "dark-line-strong": {
+        "role": "neutral",
+        "displayName": "Line Strong (dark)",
+        "canonical": "#737C8C",
+        "tonalRamp": [
+          "#090B10",
+          "#22272E",
+          "#3F4550",
+          "#5F6674",
+          "#818A99",
+          "#A6AEBC",
+          "#CBD1DD",
+          "#E9EFF9"
+        ]
+      },
+      "dark-ink": {
+        "role": "primary",
+        "displayName": "Graphite Ink (dark)",
+        "canonical": "#F1F2F4",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#262627",
+          "#444546",
+          "#656667",
+          "#88898B",
+          "#ADAEAF",
+          "#D0D1D2",
+          "#EEEEEF"
+        ]
+      },
+      "dark-ink-soft": {
+        "role": "neutral",
+        "displayName": "Ink Soft (dark)",
+        "canonical": "#B5BBC7",
+        "tonalRamp": [
+          "#090B0F",
+          "#24262C",
+          "#41454C",
+          "#616670",
+          "#848994",
+          "#A9AEB8",
+          "#CDD1D9",
+          "#EBEFF6"
+        ]
+      },
+      "dark-ink-mute": {
+        "role": "neutral",
+        "displayName": "Ink Mute (dark)",
+        "canonical": "#8D95A4",
+        "tonalRamp": [
+          "#090B10",
+          "#23272E",
+          "#40454F",
+          "#606673",
+          "#828998",
+          "#A7AEBB",
+          "#CBD1DC",
+          "#EAEFF8"
+        ]
+      },
+      "dark-felt": {
+        "role": "primary",
+        "displayName": "Table Felt Green (dark)",
+        "canonical": "#12503F",
+        "tonalRamp": [
+          "#000F09",
+          "#0F2D24",
+          "#264E41",
+          "#407161",
+          "#5F9683",
+          "#8BBAA9",
+          "#B4DBCD",
+          "#D6F7EB"
+        ]
+      },
+      "dark-felt-hi": {
+        "role": "primary",
+        "displayName": "Felt Light Pool (dark)",
+        "canonical": "#19604F",
+        "tonalRamp": [
+          "#000F0A",
+          "#0A2D24",
+          "#214F42",
+          "#397363",
+          "#589885",
+          "#86BBAA",
+          "#B0DCCE",
+          "#D3F8EC"
+        ]
+      },
+      "dark-felt-deep": {
+        "role": "primary",
+        "displayName": "Felt Rail (dark)",
+        "canonical": "#0B362D",
+        "tonalRamp": [
+          "#030E0B",
+          "#162B26",
+          "#304C44",
+          "#4B6F65",
+          "#6B9388",
+          "#94B7AD",
+          "#BBD9D0",
+          "#DCF5EE"
+        ]
+      },
+      "dark-action": {
+        "role": "primary",
+        "displayName": "Action Fill (dark)",
+        "canonical": "#F1F2F4",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#262627",
+          "#444546",
+          "#656667",
+          "#88898B",
+          "#ADAEAF",
+          "#D0D1D2",
+          "#EEEEEF"
+        ]
+      },
+      "dark-action-ink": {
+        "role": "primary",
+        "displayName": "Action Ink (dark)",
+        "canonical": "#101216",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#252629",
+          "#434549",
+          "#64666B",
+          "#86898E",
+          "#ACAEB3",
+          "#CFD1D5",
+          "#EDEEF2"
+        ]
+      },
+      "dark-marigold-wash": {
+        "role": "secondary",
+        "displayName": "Marigold Wash (dark)",
+        "canonical": "#2E2614",
+        "tonalRamp": [
+          "#0E0B05",
+          "#2B261C",
+          "#4B4437",
+          "#6D6554",
+          "#918874",
+          "#B5AD9C",
+          "#D7D0C1",
+          "#F4EEE1"
+        ]
+      },
+      "dark-go": {
+        "role": "primary",
+        "displayName": "Go Mint (dark)",
+        "canonical": "#5FC9A8",
+        "tonalRamp": [
+          "#000F09",
+          "#032E23",
+          "#05523F",
+          "#0B785E",
+          "#349E80",
+          "#70C1A6",
+          "#9FE1CA",
+          "#C6FDE8"
+        ]
+      },
+      "dark-go-ink": {
+        "role": "primary",
+        "displayName": "Go Ink (dark)",
+        "canonical": "#0B1512",
+        "tonalRamp": [
+          "#080C0B",
+          "#222826",
+          "#3F4744",
+          "#5E6965",
+          "#808C88",
+          "#A6B1AD",
+          "#CAD3D0",
+          "#E9F0EE"
+        ]
+      },
+      "dark-stop": {
+        "role": "tertiary",
+        "displayName": "Stop Red (dark)",
+        "canonical": "#F0796A",
+        "tonalRamp": [
+          "#200000",
+          "#480F0A",
+          "#752820",
+          "#A44237",
+          "#D26255",
+          "#F18F81",
+          "#FDC0B6",
+          "#FEE9E5"
+        ]
+      },
+      "dark-stop-solid": {
+        "role": "tertiary",
+        "displayName": "Stop Solid (dark)",
+        "canonical": "#C2412F",
+        "tonalRamp": [
+          "#200000",
+          "#4C0903",
+          "#7A2216",
+          "#AB3B2B",
+          "#D95C49",
+          "#F88B78",
+          "#FEBFB4",
+          "#FFE9E4"
+        ]
+      },
+      "dark-stop-wash": {
+        "role": "tertiary",
+        "displayName": "Stop Wash (dark)",
+        "canonical": "#2E1714",
+        "tonalRamp": [
+          "#120907",
+          "#312220",
+          "#53403D",
+          "#785F5B",
+          "#9E817D",
+          "#C1A7A3",
+          "#E1CBC8",
+          "#FDE9E7"
+        ]
+      },
+      "dark-link": {
+        "role": "tertiary",
+        "displayName": "Link Blue (dark)",
+        "canonical": "#8FA8FF",
+        "tonalRamp": [
+          "#040822",
+          "#19224B",
+          "#324078",
+          "#4E60A7",
+          "#6D84D4",
+          "#95AAF1",
+          "#C0CFFF",
+          "#E9EEFE"
+        ]
+      },
+      "dark-card-face": {
+        "role": "tertiary",
+        "displayName": "Card Cream (dark)",
+        "canonical": "#F6F3EA",
+        "tonalRamp": [
+          "#0C0B09",
+          "#282622",
+          "#474540",
+          "#68665F",
+          "#8C8981",
+          "#B0AEA7",
+          "#D3D1CB",
+          "#F0EEE9"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Landing and the largest moments. Geist 700."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page titles."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Dialog, card and empty-state heads."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running text. Geist 400."
+      },
+      "ui": {
+        "displayName": "UI",
+        "purpose": "Buttons, nav rows, menu rows, tabs, table cells."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Hints, field labels, seat names."
+      },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "The 12px floor: badges, table headers, rail and tab-bar labels, tooltips."
+      },
+      "small-strong": {
+        "displayName": "Small Strong",
+        "purpose": "Compact button labels. Small at 600."
+      },
+      "field": {
+        "displayName": "Field",
+        "purpose": "Text in inputs and selects. UI size at 500."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Join codes, refs, slugs and timers only. Geist Mono."
+      }
+    },
+    "shadows": [
+      {
+        "name": "edge-card",
+        "value": "inset 0 0 0 1px #D3D7DE",
+        "purpose": "Hairline edge of cards, rows and menus. Dark: inset 0 0 0 1px #2B303A."
+      },
+      {
+        "name": "shadow-float",
+        "value": "0 12px 32px rgb(20 23 31 / 0.16), 0 2px 6px rgb(20 23 31 / 0.08)",
+        "purpose": "Menus, popovers, dialogs, toasts (light)."
+      },
+      {
+        "name": "shadow-float-dark",
+        "value": "0 14px 36px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4)",
+        "purpose": "Menus, popovers, dialogs, toasts (dark)."
+      },
+      {
+        "name": "edge-piece",
+        "value": "0 2px 0 rgb(20 23 31 / 0.28)",
+        "purpose": "The view's one lead button (light)."
+      },
+      {
+        "name": "edge-piece-dark",
+        "value": "0 2px 0 rgb(0 0 0 / 0.55)",
+        "purpose": "The view's one lead button (dark)."
+      },
+      {
+        "name": "shadow-card-play",
+        "value": "0 3px 0 rgb(0 0 0 / 0.28), 0 6px 14px rgb(0 0 0 / 0.18)",
+        "purpose": "Playing cards, both themes."
+      },
+      {
+        "name": "felt-rail",
+        "value": "inset 0 1.5px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(0 0 0 / 0.30), inset 0 0 0 10px #0E4339, inset 0 0 2px 11px rgb(0 0 0 / 0.32), inset 0 22px 30px -8px rgb(0 0 0 / 0.30)",
+        "purpose": "The table's rail and inner depth. Dark swaps the rail color to #0B362D."
+      },
+      {
+        "name": "felt-rail-slim",
+        "value": "inset 0 1.5px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(0 0 0 / 0.30), inset 0 0 0 6px #0E4339, inset 0 0 2px 7px rgb(0 0 0 / 0.32), inset 0 14px 22px -6px rgb(0 0 0 / 0.30)",
+        "purpose": "Slim tables: live room cards, phones, the ended summary."
+      },
+      {
+        "name": "seat-ring",
+        "value": "0 0 0 3px #0E4339, 0 4px 0 rgb(0 0 0 / 0.22)",
+        "purpose": "Avatars seated on felt."
+      },
+      {
+        "name": "seat-ring-me",
+        "value": "0 0 0 3px #0E4339, 0 0 0 5px #F0B429, 0 4px 0 rgb(0 0 0 / 0.22)",
+        "purpose": "Your own seat."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 2px #FFFFFF, 0 0 0 4px #14171F",
+        "purpose": "Focus on chrome (light)."
+      },
+      {
+        "name": "focus-ring-dark",
+        "value": "0 0 0 2px #101216, 0 0 0 4px #F0B429",
+        "purpose": "Focus on chrome (dark)."
+      },
+      {
+        "name": "focus-ring-felt",
+        "value": "0 0 0 2px #0E4339, 0 0 0 4px #F0B429",
+        "purpose": "Focus on felt, both themes (dark halo #0B362D)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "UI state changes and entrances."
+      },
+      {
+        "name": "ease-in",
+        "value": "cubic-bezier(0.7, 0, 0.84, 0)",
+        "purpose": "Declared for exits; no shipped use."
+      },
+      {
+        "name": "dur-quick",
+        "value": "140ms",
+        "purpose": "Press, hover, field state."
+      },
+      {
+        "name": "dur-move",
+        "value": "320ms",
+        "purpose": "Switch thumbs, card lifts, panels."
+      },
+      {
+        "name": "throw",
+        "value": "projectile, 620ms, 120px arc, constant gravity",
+        "purpose": "A card to a seat; the target squashes on landing."
+      },
+      {
+        "name": "squash-spring",
+        "value": "damped spring, stiffness 700, damping 18, sampled into keyframes",
+        "purpose": "Landing squash."
+      },
+      {
+        "name": "stamp-spring",
+        "value": "damped spring, stiffness 520, damping 20, sampled into keyframes",
+        "purpose": "The result stamp."
+      },
+      {
+        "name": "flip",
+        "value": "perspective 500px, 170ms to edge-on, 300ms out",
+        "purpose": "Card reveal; resolves when settled so reveals sequence off it."
+      },
+      {
+        "name": "drop-restitution",
+        "value": "0.35, linear timing, gravity in the stops",
+        "purpose": "Seat drop and card hop bounce."
+      },
+      {
+        "name": "reduced",
+        "value": "prefers-reduced-motion, mirrored as html.reduce; durations clamp to 1ms",
+        "purpose": "Gate every view-level animation."
+      },
+      {
+        "name": "calm",
+        "value": "reduced, or the in-app switch (parley:calm)",
+        "purpose": "Gate celebrations such as confetti."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "max-width: 760px"
+      },
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "ring-table",
+        "value": "@media (min-width: 1024px) and (min-height: 880px)"
+      },
+      {
+        "name": "wide",
+        "value": "@media (min-width: 1440px)",
+        "purpose": "The standup summary's columns and the ended poker summary's played cards only."
+      },
+      {
+        "name": "settings-two-column",
+        "value": "@container settings (min-width: 900px)"
+      },
+      {
+        "name": "settings-shared-screen",
+        "value": "@container settings (min-width: 1380px)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Lead Button",
+      "kind": "button",
+      "refersTo": "button-lead",
+      "description": "The view's one lead: ink piece fill with the hard piece edge, beside a quiet button. A disabled lead is sunken with no edge.",
+      "html": "<div class=\"ds-lead-stack\"><div class=\"ds-lead-row\"><button class=\"ds-btn ds-btn-lead\">Reveal</button><button class=\"ds-btn ds-btn-quiet\">Deal next</button></div><div class=\"ds-lead-row\"><button class=\"ds-btn ds-btn-lead\" disabled>Reveal</button></div></div>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border:0;border-radius:8px;font:600 14px/20px 'Geist Variable',Geist,system-ui,sans-serif;background:transparent;color:#14171F;cursor:pointer;transition:transform 140ms cubic-bezier(.16,1,.3,1)}.ds-btn:active{transform:translateY(2px)}.ds-btn:focus-visible{outline:2px solid transparent;box-shadow:0 0 0 2px #FFFFFF,0 0 0 4px #14171F}.ds-btn:disabled{background:#E6E8EC;color:#5B6372;box-shadow:none;transform:none;cursor:not-allowed}.ds-lead-stack{display:flex;flex-direction:column;gap:16px}.ds-lead-row{display:flex;gap:12px;align-items:center}.ds-btn-lead{background:#14171F;color:#FFFFFF;box-shadow:0 2px 0 rgb(20 23 31 / .28)}.ds-btn-lead:not(:disabled):hover{background:color-mix(in oklab,#14171F 88%,#F3F4F6)}.ds-btn-lead:focus-visible{box-shadow:0 2px 0 rgb(20 23 31 / .28),0 0 0 2px #FFFFFF,0 0 0 4px #14171F}.ds-btn-quiet{background:#E6E8EC}.ds-btn-quiet:hover{background:color-mix(in oklab,#E6E8EC 92%,#767E8D)}"
+    },
+    {
+      "name": "Signal Button",
+      "kind": "button",
+      "refersTo": "button-signal",
+      "description": "Marigold fill with ink text, for taking your seat and your turn only.",
+      "html": "<button class=\"ds-btn ds-btn-signal\">Take your seat</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border:0;border-radius:8px;font:600 14px/20px 'Geist Variable',Geist,system-ui,sans-serif;background:transparent;color:#14171F;cursor:pointer;transition:transform 140ms cubic-bezier(.16,1,.3,1)}.ds-btn:active{transform:translateY(2px)}.ds-btn:focus-visible{outline:2px solid transparent;box-shadow:0 0 0 2px #FFFFFF,0 0 0 4px #14171F}.ds-btn:disabled{background:#E6E8EC;color:#5B6372;box-shadow:none;transform:none;cursor:not-allowed}.ds-btn-signal{background:#F0B429;color:#14171F}"
+    },
+    {
+      "name": "Quiet, Ghost and Destructive Entry Buttons",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Secondary actions: sunken quiet, transparent ghost, and a destructive entry point, quiet.",
+      "html": "<div class=\"ds-quiet-row\"><button class=\"ds-btn ds-btn-quiet\">Cancel</button><button class=\"ds-btn ds-btn-ghost\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"10\" cy=\"7\" r=\"3\"/><path d=\"M4.5 16.5c.7-3 3-4.6 5.5-4.6s4.8 1.6 5.5 4.6\"/></svg>Invite</button><button class=\"ds-btn ds-btn-ghost ds-btn-stop\">Delete space</button></div>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border:0;border-radius:8px;font:600 14px/20px 'Geist Variable',Geist,system-ui,sans-serif;background:transparent;color:#14171F;cursor:pointer;transition:transform 140ms cubic-bezier(.16,1,.3,1)}.ds-btn:active{transform:translateY(2px)}.ds-btn:focus-visible{outline:2px solid transparent;box-shadow:0 0 0 2px #FFFFFF,0 0 0 4px #14171F}.ds-btn:disabled{background:#E6E8EC;color:#5B6372;box-shadow:none;transform:none;cursor:not-allowed}.ds-quiet-row{display:flex;gap:12px;align-items:center}.ds-btn-quiet{background:#E6E8EC}.ds-btn-quiet:hover{background:color-mix(in oklab,#E6E8EC 92%,#767E8D)}.ds-btn-ghost:hover{background:#E6E8EC}.ds-btn-stop{color:#B8301F}.ds-btn-stop:hover{background:#FBE9E6}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input-lg",
+      "description": "Form field: label above, 44px minimum, Line Strong border, a 2px outline on focus, hint below.",
+      "html": "<label class=\"ds-field\">Room name<input class=\"ds-input\" value=\"Sprint 34 planning\"><span class=\"ds-hint\">Shown to everyone at the table.</span></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:4px;max-width:320px;font:600 13px/18px 'Geist Variable',Geist,system-ui,sans-serif;color:#14171F}.ds-input{box-sizing:border-box;width:100%;min-height:44px;padding:10px 12px;border:1px solid #767E8D;border-radius:8px;background:#FFFFFF;color:#14171F;font:500 14px/20px 'Geist Variable',Geist,system-ui,sans-serif}.ds-input::placeholder{color:#5B6372}.ds-input:focus-visible{outline:2px solid #14171F;outline-offset:0;border-color:#14171F}.ds-hint{font-weight:400;color:#474F5E}"
+    },
+    {
+      "name": "Join Code Cells",
+      "kind": "input",
+      "refersTo": "code-cell",
+      "description": "Eight mono cells in two groups of four; filled cells go sunken.",
+      "html": "<div class=\"ds-cells\"><input value=\"K\" class=\"ds-cell-filled\" aria-label=\"Character 1\"><input value=\"7\" class=\"ds-cell-filled\" aria-label=\"Character 2\"><input aria-label=\"Character 3\"><input aria-label=\"Character 4\"><span class=\"ds-cells-gap\"></span><input aria-label=\"Character 5\"><input aria-label=\"Character 6\"><input aria-label=\"Character 7\"><input aria-label=\"Character 8\"></div>",
+      "css": ".ds-cells{display:flex;gap:7px;max-width:420px}.ds-cells-gap{flex:none;width:8px}.ds-cells input{flex:1;min-width:0;max-width:46px;height:54px;padding:0;border:1px solid #767E8D;border-radius:8px;background:#FFFFFF;color:#14171F;text-align:center;text-transform:uppercase;font:600 24px 'Geist Mono Variable','Geist Mono',ui-monospace,monospace;transition:background-color 140ms,border-color 140ms}.ds-cells input.ds-cell-filled{background:#E6E8EC;border-color:transparent}.ds-cells input:focus-visible{outline:2px solid #14171F;outline-offset:0;border-color:#14171F}"
+    },
+    {
+      "name": "Card and Badges",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Hairline surface card with no shadow, carrying neutral, go, stop and outline badges. Every badge and kind chip takes the 6px badge radius (`--tt-r-badge`).",
+      "html": "<div class=\"ds-card\"><h2>Platform Team</h2><p>Two rooms open, last planned on Tuesday.</p><div class=\"ds-badges\"><span class=\"ds-badge\">Standup</span><span class=\"ds-badge ds-badge-go\">Live</span><span class=\"ds-badge ds-badge-stop\">Blocked</span><span class=\"ds-badge ds-badge-outline\">Guest</span></div></div>",
+      "css": ".ds-card{max-width:360px;padding:20px;border-radius:12px;background:#FFFFFF;box-shadow:inset 0 0 0 1px #D3D7DE;color:#474F5E;font:400 15px/22px 'Geist Variable',Geist,system-ui,sans-serif}.ds-card h2{margin:0 0 4px;color:#14171F;font:700 19px/24px 'Geist Variable',Geist,system-ui,sans-serif;letter-spacing:-.01em}.ds-card p{margin:0}.ds-badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}.ds-badge{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;background:#E6E8EC;color:#474F5E;font:600 12px/16px 'Geist Variable',Geist,system-ui,sans-serif;white-space:nowrap}.ds-badge-go{background:color-mix(in oklab,#14594B 16%,transparent);color:#14594B}.ds-badge-stop{background:#FBE9E6;color:#B8301F}.ds-badge-outline{background:transparent;box-shadow:inset 0 0 0 1px #D3D7DE}"
+    },
+    {
+      "name": "Menu",
+      "kind": "nav",
+      "refersTo": "menu",
+      "description": "Floating command list: raised panel, float shadow over a hairline, 36px rows, a destructive row in stop text.",
+      "html": "<div class=\"ds-menu\" role=\"menu\"><p class=\"ds-menu-head\">Sprint 34 planning</p><button class=\"ds-menu-item\" role=\"menuitem\">Rename room</button><button class=\"ds-menu-item\" role=\"menuitem\">Copy invite link</button><button class=\"ds-menu-item ds-menu-item-danger\" role=\"menuitem\">End room</button></div>",
+      "css": ".ds-menu{display:inline-block;min-width:220px;padding:6px;border-radius:12px;background:#FFFFFF;box-shadow:0 12px 32px rgb(20 23 31 / .16),0 2px 6px rgb(20 23 31 / .08),inset 0 0 0 1px #D3D7DE}.ds-menu-head{margin:0;padding:8px 12px 4px;font:600 12px/16px 'Geist Variable',Geist,system-ui,sans-serif;color:#5B6372}.ds-menu-item{display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;min-height:36px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:#14171F;font:600 14px/20px 'Geist Variable',Geist,system-ui,sans-serif;text-align:left;cursor:pointer}.ds-menu-item:hover,.ds-menu-item:focus-visible{background:#E6E8EC}.ds-menu-item:focus-visible{outline:2px solid transparent;box-shadow:0 0 0 2px #FFFFFF,0 0 0 4px #14171F}.ds-menu-item-danger{color:#B8301F}"
+    },
+    {
+      "name": "Confirm Dialog and Toast",
+      "kind": "custom",
+      "refersTo": "dialog",
+      "description": "A dialog is the one lead while open: its action wears the edge, Cancel is quiet. The toast is an ink strip at bottom center.",
+      "html": "<div class=\"ds-dialog-stage\"><div class=\"ds-dialog\" role=\"dialog\" aria-label=\"End this room?\"><h2>End this room?</h2><p>Everyone is sent back to the space. Estimates so far are kept.</p><div class=\"ds-dialog-acts\"><button class=\"ds-dlg-btn ds-dlg-quiet\">Cancel</button><button class=\"ds-dlg-btn ds-dlg-lead\">End room</button></div></div><div class=\"ds-toast\" role=\"status\">Invite link copied</div></div>",
+      "css": ".ds-dialog-stage{display:flex;flex-direction:column;align-items:center;gap:16px;padding:24px;background:rgb(10 12 16 / .45);border-radius:12px}.ds-dialog{box-sizing:border-box;width:min(100%,416px);padding:24px;border-radius:16px;background:#FFFFFF;color:#474F5E;box-shadow:0 12px 32px rgb(20 23 31 / .16),0 2px 6px rgb(20 23 31 / .08);font:400 15px/22px 'Geist Variable',Geist,system-ui,sans-serif}.ds-dialog h2{margin:0 0 8px;color:#14171F;font:700 19px/24px 'Geist Variable',Geist,system-ui,sans-serif;letter-spacing:-.01em}.ds-dialog p{margin:0}.ds-dialog-acts{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.ds-dlg-btn{height:36px;padding:0 14px;border:0;border-radius:8px;font:600 14px/20px 'Geist Variable',Geist,system-ui,sans-serif;cursor:pointer;transition:transform 140ms cubic-bezier(.16,1,.3,1)}.ds-dlg-btn:active{transform:translateY(2px)}.ds-dlg-btn:focus-visible{outline:2px solid transparent;box-shadow:0 0 0 2px #FFFFFF,0 0 0 4px #14171F}.ds-dlg-quiet{background:#E6E8EC;color:#14171F}.ds-dlg-quiet:hover{background:color-mix(in oklab,#E6E8EC 92%,#767E8D)}.ds-dlg-lead{background:#B8301F;color:#FFFFFF;box-shadow:0 2px 0 rgb(20 23 31 / .28)}.ds-dlg-lead:focus-visible{box-shadow:0 2px 0 rgb(20 23 31 / .28),0 0 0 2px #FFFFFF,0 0 0 4px #14171F}.ds-toast{padding:10px 14px;border-radius:10px;background:#14171F;color:#F3F4F6;font:600 14px/20px 'Geist Variable',Geist,system-ui,sans-serif;box-shadow:0 12px 32px rgb(20 23 31 / .16),0 2px 6px rgb(20 23 31 / .08)}"
+    },
+    {
+      "name": "Playing Cards",
+      "kind": "custom",
+      "refersTo": "playing-card-back",
+      "description": "Navy back with a neutral felt-ink frame and diamond, cream face with a Geist numeral, your pick in a marigold band, an empty slot.",
+      "html": "<div class=\"ds-felt-strip\"><div class=\"ds-pc ds-pc-back\"></div><div class=\"ds-pc ds-pc-face\">5</div><div class=\"ds-pc ds-pc-face ds-pc-mine\">8</div><div class=\"ds-pc ds-pc-slot\"></div></div>",
+      "css": ".ds-felt-strip{display:inline-flex;gap:12px;padding:20px 24px;border-radius:20px;background:#14594B;box-shadow:inset 0 0 0 6px #0E4339}.ds-pc{width:46px;aspect-ratio:46/64;border-radius:8px;display:inline-grid;place-items:center;flex:none}.ds-pc-back{background:#1B2440;box-shadow:inset 0 0 0 2px #E3F0EA,0 3px 0 rgb(0 0 0 / .28),0 6px 14px rgb(0 0 0 / .18)}.ds-pc-back::after{content:'';width:36%;aspect-ratio:1;background:#E3F0EA;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}.ds-pc-face{background:#FFFDF8;color:#14171F;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .08),0 3px 0 rgb(0 0 0 / .28),0 6px 14px rgb(0 0 0 / .18);font:800 23px/1 'Geist Variable',Geist,system-ui,sans-serif;letter-spacing:-.03em}.ds-pc-mine{box-shadow:inset 0 0 0 3px #F0B429,inset 0 0 0 5px #14171F,0 3px 0 rgb(0 0 0 / .28),0 6px 14px rgb(0 0 0 / .18)}.ds-pc-slot{box-shadow:inset 0 0 0 2px rgb(255 255 255 / .6)}"
+    },
+    {
+      "name": "Seats on the Felt",
+      "kind": "custom",
+      "refersTo": "felt",
+      "description": "Avatar, name and state on the table. Your seat wears the marigold ring and dot; the facilitator wears an ink puck marked D.",
+      "html": "<div class=\"ds-felt\"><div class=\"ds-seat\"><span class=\"ds-av\" style=\"--ds-h:200\">PR<i class=\"ds-puck\">D</i></span><b>Priya</b><small>Voted</small></div><div class=\"ds-seat\"><span class=\"ds-av ds-av-me\" style=\"--ds-h:28\">CK</span><b>Carrie<i class=\"ds-dot\"></i></b><small>Picking</small></div><div class=\"ds-seat\"><span class=\"ds-av ds-av-dim\">KY</span><b>Kyle</b><small>Away</small></div></div>",
+      "css": ".ds-felt{display:inline-flex;gap:28px;padding:28px 36px;border-radius:28px;background:radial-gradient(closest-side,#1D6E5D,transparent),#14594B;color:#F2F7F4;box-shadow:inset 0 1.5px 0 rgb(255 255 255 / .16),inset 0 -1px 0 rgb(0 0 0 / .30),inset 0 0 0 10px #0E4339,inset 0 0 2px 11px rgb(0 0 0 / .32),inset 0 22px 30px -8px rgb(0 0 0 / .30)}.ds-seat{display:inline-flex;flex-direction:column;align-items:center;gap:6px}.ds-av{position:relative;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:hsl(var(--ds-h,200) 52% 72%);color:#14171F;font:700 18px/1 'Geist Variable',Geist,system-ui,sans-serif;box-shadow:0 0 0 3px #0E4339,0 4px 0 rgb(0 0 0 / .22)}.ds-av-me{box-shadow:0 0 0 3px #0E4339,0 0 0 5px #F0B429,0 4px 0 rgb(0 0 0 / .22)}.ds-av-dim{background:#E6E8EC;color:#5B6372}.ds-puck{position:absolute;right:-6px;top:-4px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#14171F;color:#FFFFFF;font:800 12px/1 'Geist Variable',Geist,system-ui,sans-serif;font-style:normal;box-shadow:0 2px 0 rgb(0 0 0 / .3)}.ds-seat b{display:inline-flex;align-items:center;gap:6px;font:600 13px/16px 'Geist Variable',Geist,system-ui,sans-serif}.ds-dot{width:7px;height:7px;border-radius:50%;background:#F0B429}.ds-seat small{font:500 12px/14px 'Geist Variable',Geist,system-ui,sans-serif;color:#E3F0EA}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Table in a Quiet Room",
+    "overview": "Parley is a physical table for a team ritual. The chrome around it is quiet: cool paper and graphite, hairline edges, nothing competing. Felt is the one saturated surface and it always means a table: faces in seats, a fanned hand, thrown cards, a result that lands like a stamp. Marigold is the only warm signal and always means you or now. Round shapes are reserved for people.\n\nDensity is operational: a fixed app frame (icon rail, 56px top bar, independent scroll regions) that stays out of the way during a video call, often screen-shared via the Present view. At most one control per view wears the raised edge: its lead, while it can be pressed. Motion is whimsical but physical: things are thrown, land, squash, settle, or leave the region. They never fade out in mid-air.\n\nOwner pins (not open to redesign): the Tabletop direction; Geist as the one type family; whimsical physical motion, avatars, and one-step joining are protected.\n\nRejected: the earlier Maritime UI (anti-reference), and the category default of a beige card dashboard with pill buttons and counts written as captions.",
+    "keyCharacteristics": [
+      "Cool neutral chrome, felt only where there is a table, marigold as the single warm signal.",
+      "Geist everywhere: card numerals, headings, body, labels and buttons; Geist Mono only for codes, refs, timers, never for words. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.",
+      "Hairline card edges; soft shadow only for floating layers. At most one control per view wears the raised edge: its lead, while it can be pressed.",
+      "8px controls, 12px cards, 16px dialogs, 28px table; circles only for people.",
+      "One drawn 20px icon set at 1.75 stroke (`TtIcon`).",
+      "Light and dark themes, plus System; reduced motion mirrored by `html.reduce`, celebrations gated by a calm switch."
+    ],
+    "rules": [
+      {
+        "name": "The Marigold Means Me Rule",
+        "body": "Marigold marks you or now: your seat, your pick, your turn, the current speaker, focus on felt. It never marks the facilitator, a face-down card, the logo, a kind icon, a room's Join, or current location (rail, nav row, tab, queue row, current step), which are ink or neutral. The poker kind icon and the queue's current story are neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Small Marigold On Felt Rule",
+        "body": "Marigold is never small text on felt. Use Felt Ink text plus a marigold dot or ring.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Surface Rule",
+        "body": "Felt is the only saturated surface, and it always is a table: the room's table, a live room's card, the join card's header, a room's tile. Never a band behind rows, and never generic emphasis.",
+        "section": "colors"
+      },
+      {
+        "name": "The Measured Contrast Rule",
+        "body": "AA in both themes including hover, disabled, felt, and chips: 4.5:1 for text, 3:1 for control boundaries, rings and edges. Measure any new pair and add it to `tabletop-contrast.test.ts`.",
+        "section": "colors"
+      },
+      {
+        "name": "The 12px Floor Rule",
+        "body": "No text under 12px anywhere, any view. `web/src/tokens.test.ts` fails on any literal px or rem size under 12px in `web/src` (Tailwind, CSS `font-size` and `font`, inline and SVG `fontSize`); em, clamp(), calc(), custom properties and zoom are not evaluated there and rest on the rendered stories.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Eyebrow Rule",
+        "body": "No small label stacked above a heading, and labels are sentence case. A ticket ref sits inline before the title on the same line; context goes below the heading or into a presence line.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Is For Machines Rule",
+        "body": "Geist Mono is for codes, refs, slugs and timers; never decorative labels, never a person's name. Tailwind `font-mono` and `var(--tt-font-mono)` both resolve to Geist Mono.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Until Floating Rule",
+        "body": "Surfaces are hairline-flat at rest; only layers that float above the page cast a soft shadow. The lead and playing pieces carry the hard edge instead; nothing else does.",
+        "section": "elevation"
+      },
+      {
+        "name": "The One Edged Lead Rule",
+        "body": "At most one control per view wears the piece edge: its lead (`data-lead`), and only while it can be pressed. Every other filled button is flat. While a modal is open, its lead is the view's lead and nothing behind it keeps an edge. A lead keeps its edge while pending, pressed or focused; a disabled lead drops the edge and shows its role by position, label and a dashed outline that tells it from an enabled quiet button. The lead follows the state of the view, not the page: when a room is live its Join leads and New room goes quiet, and a facilitator's Start round leads from the moment they can press it. On a page of several bands, the lead belongs to the band that holds focus, else the topmost band in view. Beside the lead, other buttons are quiet or ghost. Everywhere, a destructive entry point is quiet (stop text at most, never a stop fill); a stop fill appears only on the confirming step. Everywhere, a selected segment is sunken with ink text and a 2px inset ink ring, never an ink fill; a pressed toggle (day chips included) wears the same ring. When two could lead, the outranked one goes quiet (sunken fill, no edge). Edges and fills change in one step, never through a transition.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Round Is For People Rule",
+        "body": "Pills and circles are for avatars, presence, and the puck, never for buttons or chips.",
+        "section": "shapes"
+      },
+      {
+        "name": "The Real Physics Rule",
+        "body": "Motion is simulated, not eased: no freeze-and-fade, no uniform timing. Things land, settle, or leave the region; nothing fades out mid-air.",
+        "section": "components"
+      },
+      {
+        "name": "The Click Alternative Rule",
+        "body": "Every drag or throw has a click alternative; hidden things are `inert`; replacing a focused control re-focuses its replacement.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do use the `--tt-*` tokens in `web/src/tabletop.css` as the single source; no per-page values.",
+      "Do mark the lead `data-lead` and make every other filled button flat. At most one control per view wears the raised edge: its lead, while it can be pressed.",
+      "Do keep felt for tables and keep chrome neutral.",
+      "Do reserve Join for rooms and the join-code button, Open for spaces, Invite for sharing.",
+      "Do keep a polite live region for turn changes, once each; timer ticks stay silent.",
+      "Do keep the same series and numbers across views that show the same data: the room, Present and the summary show the same counts and labels.",
+      "Do keep avatars, one-step joining, and physical motion intact when changing any view.",
+      "Do add a story for every new shared component, and a contrast pair for every new color pairing."
+    ],
+    "donts": [
+      "Don't use marigold for the facilitator, a face-down card, a room's Join, the poker kind icon, the queue's current story, or current location, or as small text on felt.",
+      "Don't put the piece edge on a second button, a card, or a panel.",
+      "Don't write eyebrows, uppercase tracked labels, mono labels, or counts as captions.",
+      "Don't use pill buttons, pill chips, felt row bands, nested cards, or decorative minis posing as data.",
+      "Don't fade, freeze, or time uniformly any motion that represents a physical thing.",
+      "Don't drop below 12px text or below AA contrast in either theme.",
+      "Don't dim with opacity; use the dim disc tokens.",
+      "Don't reach for the public `--color-*` tokens or their Tailwind utilities in new work."
+    ]
+  }
+}

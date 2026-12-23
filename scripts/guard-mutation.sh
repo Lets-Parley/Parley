@@ -14,19 +14,38 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# CI splits the catalog across parallel jobs: a run scores every
+# GUARD_SHARDS-th mutation, starting at the zero-based GUARD_SHARD. Unset,
+# one run scores them all.
+SHARDS=${GUARD_SHARDS:-1}
+SHARD=${GUARD_SHARD:-0}
+if ! [[ $SHARDS =~ ^[1-9][0-9]*$ && $SHARD =~ ^[0-9]+$ ]] || [ "$SHARD" -ge "$SHARDS" ]; then
+    echo "GUARD_SHARD=$SHARD GUARD_SHARDS=$SHARDS: need 0 <= GUARD_SHARD < GUARD_SHARDS." >&2
+    exit 2
+fi
+
 # The guards no longer all live in one package: the plugin sandbox has a
 # frontend half now, so a tree here is either a Go package or the web app, and
 # `target` switches which one the mutations below are aimed at.
-TREES=(internal/plugin internal/plugin/bundle internal/api internal/api/custody internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication)
+TREES=(internal/session internal/plugin internal/plugin/bundle internal/api internal/api/custody internal/store web/src cmd/parley internal/standup internal/poker internal/poker/publication)
 BACKUP=$(mktemp -d)
+BINS=$(mktemp -d)
 LOG=$(mktemp)
 
 restore_all() {
+    local failed=0
     for tree in "${TREES[@]}"; do
-        cp -a "$BACKUP/${tree//\//_}"/. "$tree"/ 2>/dev/null || true
+        cp -a "$BACKUP/${tree//\//_}"/. "$tree"/ || failed=1
     done
+    return "$failed"
 }
-trap 'restore_all; rm -rf "$BACKUP" "$LOG"' EXIT
+cleanup() {
+    local status=$?
+    restore_all || status=1
+    rm -rf "$BACKUP" "$BINS" "$LOG"
+    exit "$status"
+}
+trap cleanup EXIT
 for tree in "${TREES[@]}"; do
     mkdir -p "$BACKUP/${tree//\//_}"
     cp -a "$tree"/. "$BACKUP/${tree//\//_}"/
@@ -52,6 +71,7 @@ target() {
 failures=0
 harness_failures=0
 checked=0
+seen=0
 
 patch_once() {
     python3 -c 'import sys
@@ -62,7 +82,16 @@ with open(path, "w") as fh:
     fh.write(body.replace(find, replace, 1))' "$1" "$2" "$3"
 }
 
-# run_tests <spec> — runs the named test(s) in the current tree.
+# build_test_binary <out> — compiles $PKG's test binary, _test.go files
+# included, to <out>. Each `go test` invocation links a fresh binary, and on a
+# CI runner the link costs more than the test it then runs, so the harness
+# links once per tree state and runs the binary itself.
+build_test_binary() {
+    rm -f "$1"
+    go test -c -o "$1" "$PKG" >"$LOG" 2>&1 && [ -x "$1" ]
+}
+
+# run_tests <spec> [<test binary>] — runs the named test(s) in the current tree.
 #
 # For a Go tree <spec> is a -run regexp. For the web tree it is
 # "<file>::<test name>": the file so the run is cheap, and the name so the
@@ -93,9 +122,10 @@ run_tests() {
             npx vitest run "${spec%%::*}" -t "${spec#*::}") >"$LOG" 2>&1
         return $?
     fi
-    # -timeout keeps a mutation that removes a timeout from hanging the leg
-    # forever; a hung run is still a red run, which is the answer we want.
-    go test "$PKG" -run "$spec" -count=1 -timeout 120s >"$LOG" 2>&1
+    # -test.timeout keeps a mutation that removes a timeout from hanging the
+    # leg forever; a hung run is still a red run, which is the answer we want.
+    # The binary runs from its package directory, as `go test` would run it.
+    (cd "$PKG" && "$2" -test.run "$spec" -test.timeout=120s -test.paniconexit0) >"$LOG" 2>&1
 }
 
 # web_spec_ok <name> <spec> — the target of a web guard must actually exist.
@@ -130,8 +160,18 @@ web_spec_ok() {
 # pristine tree, so a failure here is a fault in the harness's own bookkeeping
 # rather than a finding about the code.
 baseline_ok() {
-    local name=$1 spec=$2
-    if ! run_tests "$spec"; then
+    local name=$1 spec=$2 bin=
+    if [ "$RUNNER" = "go" ]; then
+        # The pristine tree never changes, so one binary per package serves
+        # every baseline aimed at it.
+        bin=$BINS/pristine${PKG//[\/.]/_}
+        if [ ! -x "$bin" ] && ! build_test_binary "$bin"; then
+            echo "HARNESS FAILED: $name — $PKG does not build before the mutation."
+            sed -n '1,40p' "$LOG"
+            return 1
+        fi
+    fi
+    if ! run_tests "$spec" "$bin"; then
         echo "HARNESS FAILED: $name — '$spec' does not pass before the mutation,"
         echo "  so its going red afterwards would say nothing about the guard."
         sed -n '1,40p' "$LOG"
@@ -162,8 +202,16 @@ baseline_ok() {
 mutate() {
     local name=$1 tests=$2
     shift 2
+    seen=$((seen + 1))
+    if [ $(((seen - 1) % SHARDS)) -ne "$SHARD" ]; then
+        return
+    fi
     checked=$((checked + 1))
-    cp -a "$BACKUP/${SRC//\//_}"/. "$SRC"/
+    if ! restore_all; then
+        echo "HARNESS FAILED: $name — could not restore pristine source trees."
+        harness_failures=$((harness_failures + 1))
+        return
+    fi
 
     # Before anything is broken: the test this guard names has to exist and be
     # green. Everything below reads "went red" as "the guard is covered", and
@@ -199,8 +247,8 @@ mutate() {
     # The gate builds the *test* binary rather than the package, because
     # `go build` does not compile _test.go files: a mutation that broke only a
     # test file built clean and was then scored "caught" for exactly the
-    # vacuous reason this gate exists to catch. `go test -run XXNONEXX` matches
-    # no test, so it compiles everything and runs nothing.
+    # vacuous reason this gate exists to catch. `go test -c` compiles the test
+    # files too, and the binary it leaves is the one the mutant run uses.
     #
     # `go vet` would type-check the test files too, and would be cheaper, but
     # it is a lint as well as a type-check: its `unreachable` analyzer fails
@@ -216,14 +264,14 @@ mutate() {
             harness_failures=$((harness_failures + 1))
             return
         fi
-    elif ! go test -run 'XXNONEXX' -count=1 "$PKG" >"$LOG" 2>&1; then
+    elif ! build_test_binary "$BINS/mutant"; then
         echo "MUTATION DID NOT COMPILE: $name — a build break is not a caught mutation."
         sed -n '1,40p' "$LOG"
         harness_failures=$((harness_failures + 1))
         return
     fi
 
-    if run_tests "$tests"; then
+    if run_tests "$tests" "$BINS/mutant"; then
         echo "SURVIVED: $name — the guard was broken and '$tests' still passed."
         sed -n '1,40p' "$LOG"
         failures=$((failures + 1))
@@ -231,6 +279,10 @@ mutate() {
         echo "caught:   $name — '$tests' went red with the guard broken."
     fi
 }
+
+mutate "the validated install is still current under lock" \
+    'TestStaleUpgradeCannotRestoreGrantsOrApproveAReplacement' \
+    grants.go 'if version != current.rowVersion {' 'if false {'
 
 mutate "the loose plugin bundle path screen" \
     'TestDirBundlesRefusesANameThatClimbsOutOfTheDirectory' \
@@ -319,6 +371,10 @@ mutate "no marker while a row is not bound" \
 mutate "the writer's lock on the binding marker" \
     'TestAWriterPausedAcrossAResealLeavesNoUnopenableRow' \
     secrets.go '"lock table secret_binding in share mode"' '"select 1"'
+
+mutate "the in-transaction sealer's lock on the binding marker" \
+    'TestSealBoundInTxWaitsOnTheReseal' \
+    secrets.go '"LOCK TABLE secret_binding IN SHARE MODE"' '"select 1"'
 
 mutate "the marker committed with its check, not before" \
     'TestAResealThatFailsPartwayLeavesNoMarker' \
@@ -458,7 +514,7 @@ mutate "waiting actions served oldest first" \
 
 mutate "the pool reserve room locks leave free" \
     'TestRoomLocksLeaveTheReserveOfThePoolFree' \
-    kinds.go 'if h.roomLocks.Add(1) > max(1, pool.Config().MaxConns-lockReserve) {' 'if h.roomLocks.Add(1) < 0 {'
+    kinds.go 'if h.roomLocks.Add(1) > max(1, pool.Config().MaxConns-lockReserve) {' 'if h.roomLocks.Add(1) > pool.Config().MaxConns {'
 
 mutate "the one deadline on waiting for a room" \
     'TestAnActionThatCannotGetTheRoomIsRefusedRatherThanLeftWaiting|TestAnActionWaitingInLineGivesUpAtTheSameDeadline' \
@@ -489,6 +545,12 @@ mutate "the per-org scoping of an install lookup" \
     orgscope.go '`select id from plugin_installs where id = $1 and org_id = $2`, installID, a.orgID).Scan(&got)' '`select id from plugin_installs where id = $1`, installID).Scan(&got)' \
     grants.go '`update plugin_installs set enabled = $3 where id = $1 and org_id = $2`, installID, orgID, enabled)' '`update plugin_installs set enabled = $2 where id = $1`, installID, enabled)' \
     health.go '`delete from plugin_installs where id = $1 and org_id = $2`, installID, orgID)' '`delete from plugin_installs where id = $1`, installID)'
+
+# An org admin's plugin write reads their role in its own transaction, through
+# the actor check InOrg is given.
+mutate "a plugin write running its actor check" \
+    'TestAdminWritesRunTheActorCheckFirst' \
+    orgscope.go 'if err := actor(ctx, tx); err != nil {' 'if err := actor(ctx, tx); err != nil && false {'
 
 # A garbage cron stored as a pending job is a silent no-op: Claim waits on
 # run_at, and a row that never becomes due looks successful to the guest.
@@ -557,12 +619,28 @@ mutate "the retirement and enabled filters on the kind-ownership answer" \
     'TestASwitchedOffInstallAndARetiredKindProvideNothing' \
     kinds.go 'where p.id = $1 and k.kind = $2 and k.retired_at is null and p.enabled)' 'where p.id = $1 and k.kind = $2)'
 
+# A session:read grant scoped to one session reaches only that room's frame
+# ("that session only", describe.go). Without the check the scope is dropped
+# and the browser builds a view of every room of the plugin's kind.
+mutate "the session scope on the frame's session:read grant" \
+    'TestAScopedSessionReadGrantReachesOnlyItsRoom' \
+    kinds.go 'if !st.Allows(CapabilitySessionRead, sessionID) {' 'if false {'
+
 # A manifest's action verb is canonicalized and then screened against a closed
 # set. Without the screen a manifest declaring anything at all installs, and the
 # action it declares is either dead or reaches the dispatcher unscreened.
 mutate "the closed set of verbs an action may answer" \
     'TestAManifestDeclaringAKindTheHostWillNotHonorIsRefusedAtInstall' \
     kinds.go 'if !actionVerbs[a.Verb] {' 'if false {'
+
+mutate "CSV hook has no host access" 'TestGuestCSVNoHostAccess' hostfn.go 'if info.exporting {' 'if false {'
+mutate "CSV ordinary projection" 'TestGuestCSV$' csv.go 'state = projected.Public' 'state = projected.Member'
+mutate "CSV formula sanitization" 'TestGuestCSV$' csv.go 'session.SanitizeCell(s)' 's'
+mutate "CSV output bytes" 'TestGuestCSVLimits' csv.go 'len(out) > 1<<20' 'false'
+mutate "CSV row limit" 'TestGuestCSVLimits' csv.go 'len(rows) > 4096' 'false'
+mutate "CSV column limit" 'TestGuestCSVLimits' csv.go 'len(rows[0]) > 64' 'false'
+mutate "CSV cell limit" 'TestGuestCSVLimits' csv.go 'len(s) > 16384' 'false'
+mutate "CSV rectangular output" 'TestGuestCSVLimits' csv.go 'len(row) != len(rows[0])' 'false'
 
 # The .parley bundle's refusals. Each is the whole of the check it names:
 # nothing downstream re-validates a bundle Verify returned.
@@ -654,6 +732,23 @@ mutate "the unknown-length body peek" \
 				r.ContentLength = 0' '			if true {
 				r.ContentLength = 0'
 
+mutate "kind artwork from a currently trusted signer" \
+    'TestSignedKindIcon' \
+    ../store/sessions.go 'p.bundle_key_id = any($2::text[])' 'p.bundle_key_id = any($2::text[]) or true'
+
+mutate "kind artwork size before decoding" \
+    'TestSignedKindIcon' \
+    pluginicon.go 'len(encoded) > base64.StdEncoding.EncodedLen(limit)' 'false' \
+    pluginicon.go 'err != nil || len(data) > limit' 'err != nil'
+
+mutate "signed kind artwork" \
+    'TestSignedKindIcon' \
+    plugins.go 'if !signed {' 'if false {'
+
+mutate "bounded square PNG dimensions" \
+    'TestSignedKindIcon' \
+    pluginicon.go 'err != nil || cfg.Width != cfg.Height || cfg.Width > 128' 'err != nil || cfg.Width < 0'
+
 mutate "the framed document's connect-src 'none'" \
     'TestThePluginFrameIsNotDeniedByXFrameOptions' \
     pluginframe.go "connect-src 'none'; " "connect-src *; "
@@ -705,9 +800,18 @@ mutate "the screen on a design token's value" \
     'TestTheFrameBootstrapScreensATokenValueAndNotOnlyItsName' \
     pluginframe_bootstrap.js 'if (COLOR.test(value)) { root.style.setProperty("--color-" + key, value); }' 'root.style.setProperty("--color-" + key, value);'
 
+mutate "the public frame request limit before store lookup" \
+    'TestPluginFrameRateLimit' \
+    pluginframe.go 'if counts[key] >= 120 {' 'if false {'
+
 mutate "the public frame bundle path screen before store lookup" \
     'TestThePluginFrameRejectsInvalidBundleNamesBeforeTheStore' \
     pluginframe.go 'if _, err := plugin.LooseBundleStem(name, version); err != nil {' 'if _, err := plugin.LooseBundleStem(name, version); err != nil && false {'
+
+# The panel list carries a scoped session:read only into the room it names.
+mutate "the session scope on a panel's session:read grant" \
+    'TestAScopedSessionReadGrantIsListedOnlyInItsRoom' \
+    pluginpanels.go "and (g.capability <> 'session:read' or g.scope = '' or g.scope = \$2)" 'and (true or g.scope = $2)'
 
 # The panel list is the one plugin surface a link guest can reach. The grants
 # in it are safe to disclose — the host re-checks each at the effect — but the
@@ -725,16 +829,13 @@ mutate "link guests never receiving org nav plugin chrome" \
 			continue
 		}'
 
-mutate "the audit's check that the named plugin is installed" \
-    'TestAnActionNamingAPluginThisInstanceDoesNotRunIsNotRecorded' \
-    pluginaudit.go '`select exists (select 1 from plugin_installs where name = $1 and org_id = $2 and enabled)`' '`select $1::text is not null and $2::text is not null`'
-
-# The org predicate is the other half of the same check: without it a plugin
-# any tenant installed vouches for an action in every other tenant's room, and
-# a foreign plugin's name lands in this org's log.
-mutate "the org predicate on the audit's install check" \
-    'TestAPluginInstalledInAnotherOrgDoesNotSatisfyTheAuditCheck' \
-    pluginaudit.go 'where name = $1 and org_id = $2 and enabled)`' 'where name = $1 and ($2 = $2) and enabled)`'
+# A plugin frame's action reaches only the plugin's own rooms: the consent
+# screen promises a plugin cannot touch a poker or standup room. The check is
+# also what vouches for the plugin name the audit writes, so the foreign-org
+# and never-installed cases ride on it.
+mutate "a plugin frame's action outside its own rooms" \
+    'TestAPluginFramesActionIsRefusedOutsideItsOwnRooms|TestAPluginInstalledInAnotherOrgDoesNotSatisfyTheAuditCheck|TestAnActionNamingAPluginThisInstanceDoesNotRunIsNotRecorded' \
+    pluginaudit.go 'if !ownsKind(provides) {' 'if !ownsKind(provides || true) {'
 
 # A record naming the wrong person is worse than no record: it reads as
 # evidence. The actor is the caller, never the org's first member.
@@ -785,6 +886,15 @@ mutate "the closed patch document" \
     'TestAPluginPatchIsBoundedAndRefusedOnAnEndedRoom' \
     pluginsessions.go 'dec.DisallowUnknownFields()' '// every field a plugin sends is accepted'
 
+# The kinds a package declares are written in the same transaction as the
+# install and the version bump. Dropping the field at either call site stores
+# a plugin that provides nothing, and the consent screen has already named
+# the ceremony the operator agreed to.
+mutate "the kinds a package declares reaching the install and the upgrade" \
+    'TestInstallPackageDeclaringAKindPersistsIt|TestUpgradePackageDeclaringKindsPersistsThem' \
+    plugins.go 'QuotaBytes: pkg.quota(), Kinds: pkg.Kinds,' 'QuotaBytes: pkg.quota(),' \
+    plugins.go 'current, pkg.Version, grants, pkg.Kinds' 'current, pkg.Version, grants, nil'
+
 target web/src web
 
 mutate "the frame sandbox attribute" \
@@ -807,9 +917,17 @@ mutate "the busy reason for a server that could not take the request" \
     'src/lib/pluginBridge.test.ts::tells the frame an action was refused with a code, never the server'"'"'s own words' \
     lib/pluginBridge.ts '  503: "busy",' ''
 
+mutate "a grant change replacing the plugin bridge" \
+    'src/components/PluginPanel.test.tsx::keeps rebuilt frames inert' \
+    components/PluginPanel.tsx '[name, version, bundle, grants, attempt]' '[name, version, bundle, attempt]'
+
+mutate "provider changes refreshing nested and toolbar panels" \
+    'src/components/PluginPanels.test.tsx::refreshes toolbar and nested frames' \
+    lib/usePluginPanels.ts '...(provider ? [provider] : [])' '...[]'
+
 mutate "inerting a plugin frame under a modal" \
     'src/components/PluginPanel.test.tsx::marks the frame inert while a host modal is open' \
-    components/PluginPanel.tsx 'el.toggleAttribute("inert", modalOpen);' 'el.toggleAttribute("inert", false);'
+    components/PluginPanel.tsx 'inert={modalOpen}' 'inert={modalOpen && false}'
 
 mutate "a plugin move named by its direction" \
     'src/pages/PluginsPage.test.tsx::labels a newer entry in the history as an upgrade, not a rollback' \
@@ -899,6 +1017,19 @@ mutate "the handshake timeout" \
 # holder could already enter, never a new key.
 target internal/api
 
+mutate "catalog removal requires a curator" \
+    'TestCatalogRemoval' \
+    router.go 'r.With(a.requireInstanceOperator).Delete("/catalog/bundles"' 'r.Delete("/catalog/bundles"'
+
+mutate "the role checks that do not go through plugin.Admin" \
+    'TestPluginWritesReadTheActorsRoleInTheirTransaction/(revoked|demoted)/(theme_reset|catalog_remove)' \
+    plugins.go 'if err := actorCheck(r)(r.Context(), tx); err != nil {' 'if err := actorCheck(r)(r.Context(), tx); err != nil && false {' \
+    catalog.go 'if err := actorCheck(r)(ctx, tx); err != nil {' 'if err := actorCheck(r)(ctx, tx); err != nil && false {'
+
+mutate "legacy installs block removal" \
+    'TestCatalogRemoval' \
+    catalog.go 'if inUseByVersion {' 'if inUseByVersion && false {'
+
 mutate "the catalog curator role check" \
     'TestOnlyADefaultOrgAdminCanUploadABundle' \
     catalog.go 'return org, role == store.OrgRoleAdmin, nil' 'return org, role != "", nil'
@@ -911,6 +1042,18 @@ mutate "the settings view never carrying a secret's value" \
 		if v, err := a.plugins.GetSecret(ctx, id, name); err == nil {
 			out.Values[name] = v
 		}'
+
+mutate "approval matches the reviewed request" \
+    'TestApproveRefusesAnUnscopedEventsGrant' \
+    plugins.go 'if body.Revision == "" || body.Revision != approvalRevision(state, pending) {' 'if body.Revision == "" {'
+
+mutate "settings writes binding to the reviewed bundle" \
+    'TestStaleSecretDraftNeverBecomesPlainText' \
+    pluginsettings.go 'if revision == "" || revision != schema.Revision() {' 'if revision == "" {'
+
+mutate "settings writes checking the pin under lock" \
+    'TestStaleSecretDraftNeverBecomesPlainText' \
+    ../plugin/settings.go 'bundle_key_id = $4`,' 'bundle_key_id <> $4`,'
 
 mutate "the settings PUT body cap" \
     'TestTheSettingsBodyIsCapped' \
@@ -999,6 +1142,26 @@ mutate "a rollback only onto the same plugin" \
     'TestRollbackMovesToAnyTrustedVersionOfTheSamePlugin' \
     plugins.go '	if pkg.Name != state.Install.Name {' '	if false {'
 
+mutate "live plugin metadata errors never falling back to stale grants" \
+    'TestLivePluginFailureNeverRestoresSnapshotGrants' \
+    ../session/registry.go 'if k.LivePlugin == nil {' 'if true {'
+
+mutate "malformed slot declarations never defaulting to panel" \
+    'TestPluginPanelsCarryDeclaredChromeSlots' \
+    pluginpanels.go 'if err := json.Unmarshal(body, &raw); err != nil {' 'if err := json.Unmarshal(body, &raw); err != nil { return []string{"panel"}'
+
+mutate "a frame uses its requested bundle pin" \
+    'TestPinnedUIKeepsItsSigner' \
+    pluginframe.go 'a.bundles.UIBundle(ctx, name, version, pin)' 'a.bundles.Stored(ctx, name, version)'
+
+mutate "only signed bundles supply a panel display name" \
+    'TestPinnedUIKeepsItsSigner' \
+    pluginpanels.go 'stored.KeyID != "" && json.Unmarshal(stored.Manifest, &pkg)' 'json.Unmarshal(stored.Manifest, &pkg)'
+
+mutate "a panel uses its installed bundle pin" \
+    'TestPinnedUIKeepsItsSigner' \
+    pluginpanels.go 'a.bundles.UIBundle(ctx, p.Name, p.Version, p.Bundle)' 'a.bundles.Stored(ctx, p.Name, p.Version)'
+
 mutate "no loose frame UI for a pinned plugin name" \
     'TestAPinnedInstallGetsNoLooseUI' \
     pluginframe.go '	if pinned {' '	if false {'
@@ -1009,7 +1172,7 @@ mutate "no loose panel UI for a pinned install" \
 
 mutate "the curator gate on the loaded-bundle list" \
     'TestLoadedBundlesAreForCuratorsOnly' \
-    router.go 'r.With(a.requireInstanceCurator).Get("/catalog/loaded"' 'r.Get("/catalog/loaded"'
+    router.go 'r.With(a.requireInstanceOperator).Get("/catalog/loaded"' 'r.Get("/catalog/loaded"'
 
 mutate "an older version through install refused as a downgrade" \
     'TestRollbackMovesToAnyTrustedVersionOfTheSamePlugin' \
@@ -1048,12 +1211,7 @@ mutate "the verifier matching the handoff's challenge" \
 # plugin kind is put on every space's dialog.
 mutate "offered kind options scoped to the org's enabled installs" \
     'TestAKindOwnedByAnotherOrgCannotBeCreated' \
-    sessions.go 'select k.kind, k.display, k.org_id is not null from session_kinds k
-		left join plugin_installs p on p.name = k.provider and p.org_id = k.org_id
-		where k.retired_at is null
-		  and (k.org_id is null or (k.org_id = $1 and p.enabled))' 'select k.kind, k.display, k.org_id is not null from session_kinds k
-		left join plugin_installs p on p.name = k.provider and p.org_id = k.org_id
-		where k.retired_at is null and $1::uuid is not null'
+    sessions.go 'and (k.org_id is null or (k.org_id = $1 and p.enabled))' 'and $1::uuid is not null'
 
 # The last wire, and the one no handler test can see. Every guard above is
 # broken inside a package whose own tests construct the app directly — which is
@@ -1070,7 +1228,7 @@ mutate "main wiring the plugin directory into the HTTP layer" \
 
 mutate "main wiring the embed providers into the HTTP layer" \
     'TestMainsOptionsEnableEmbedProviders' \
-    main.go '		EmbedProviders: cfg.EmbedProviders,' ''
+    main.go '		EmbedProviders:        cfg.EmbedProviders,' ''
 
 mutate "keygen refusing to overwrite a key file" \
     'TestPluginKeygenRefusesToOverwriteEitherFile' \
@@ -1117,18 +1275,15 @@ mutate "a warm host re-checking trust on every call" \
 
 mutate "an unsigned bundle never stored beside a signed one" \
     'TestTwoHostsOnOneDatabaseRunTheStoredBundle' \
-    bundles.go "where \$2::text <> '' or not exists" "where true or not exists"
+    bundles.go "where not exists (select 1 from plugin_bundles where name" "where true or not exists (select 1 from plugin_bundles where name"
 
 mutate "a stored bundle's own manifest naming the plugin asked for" \
     'TestARelabeledRowIsRefused' \
     bundles.go 'err != nil || n != name || v != version {' 'err != nil || n+v == "" {'
 
-mutate "an unknown name never cached" \
-    'TestUnknownNamesLeaveNoCacheOrWarningBehind' \
-    bundles.go '	if !r.found {
-		return r, nil
-	}
-	s.mu.Lock()' '	s.mu.Lock()'
+mutate "removed bundles never fall back to loose files" \
+    'TestRemovedBundleIsNotResolved' \
+    bundles.go 'if removed {' 'if removed && false {'
 
 mutate "Runtime.Close waiting for its workers" \
     'TestCloseWaitsForTheWorkers' \
@@ -1154,7 +1309,7 @@ mutate "recording every pin in the install's history" \
 
 mutate "the boot pin matching only trusted bundles" \
     'TestPinInstallsSkipsAnUntrustedBundle' \
-    pin.go 'where b.key_id = any($1) and (' 'where (b.key_id = any($1) or true) and ('
+    pin.go 'and b.key_id = any($1) and (' 'and (b.key_id = any($1) or true) and ('
 
 mutate "approving an upgrade applying its staged pin" \
     'TestApprovingAnUpgradeAppliesAndRecordsItsPin' \
@@ -1195,6 +1350,14 @@ mutate "the settings validator's enum check" \
 mutate "the settings validator's pattern check" \
     'TestSettingsValuesAreCheckedAgainstTheSchema' \
     settings.go 'if f.re != nil && !f.re.MatchString(x) {' 'if false && f.re != nil && !f.re.MatchString(x) {'
+
+# Install notifies the host after it commits, and that is what puts a first
+# install's ceremony on the live registry before the caller returns. Dropping
+# the notify leaves the kind in the database and off the registry until the
+# next reconcile.
+mutate "offering a plugin's kinds when it is first installed" \
+    'TestAFirstInstallOffersItsKindBeforeItReturns' \
+    plugin.go '	s.changed(ctx)' ''
 
 # cmd/parley builds against internal/plugin: put its last mutation back first.
 restore_all
@@ -1559,7 +1722,7 @@ mutate "held key swallowed for every control in the room" \
 restore_all
 mutate "card menu opening with focus on the menu, never an option" \
     'src/pages/PokerRoom.test.tsx::opens the estimate menu with focus on the menu itself' \
-    components/StoryDependencies.tsx '    element.focus({ preventScroll: true });' '    element.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });'
+    components/CardMenu.tsx '    element.focus({ preventScroll: true });' '    element.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });'
 
 restore_all
 mutate "Reveal, Save and Reset sent once per press" \
@@ -1988,8 +2151,36 @@ mutate "main starting the audit prune" \
     main.go 'go auditPruner(pool).RunAuditPrune(ctx, time.Hour, log)' '_ = auditPruner(pool)'
 
 restore_all
+target internal/plugin
+mutate "plugin predecessor must belong to the same space" \
+    'TestPluginHistoryLinksAtMostOneSameSpaceSuccessor' \
+    session_history.go 'and previous.space_id = sp.id and previous.kind = k.kind' 'and previous.kind = k.kind'
+mutate "plugin history must belong to the install's org" \
+    'TestPluginHistoryLinksAtMostOneSameSpaceSuccessor' \
+    session_history.go 'join spaces sp on sp.id = $2 and sp.org_id = i.org_id' 'join spaces sp on sp.id = $2'
+mutate "plugin history strips the member projection for guests" \
+    'TestPluginHistoryRedactsLinkGuestEnvelope' \
+    session_history.go 'ForGuest(func(string) bool) any { return s.Public }' 'ForGuest(func(string) bool) any { return s.Member }'
+mutate "plugin history requires a recognized member projection" \
+    'TestPluginHistoryRedactsLinkGuestEnvelope' \
+    session_history.go 'reply.Format != "space-member-state-v1"' 'reply.Format == "promote-anything"'
+mutate "plugin history never reaches a link guest's action" \
+    'TestPluginHistoryNeverReachesALinkGuestAction' \
+    kinds.go 'ok && !p.IsLinkGuest() {' 'ok && (!p.IsLinkGuest() || true) {'
+mutate "plugin history requires the session:history grant itself" \
+    'TestPluginHistoryLinksAtMostOneSameSpaceSuccessor' \
+    session_history.go "g.capability = \$5 and g.scope = ''" "(g.capability = \$5 or true) and g.scope = ''"
+mutate "a new room's predecessor comes from its own space" \
+    'TestPluginHistoryLinksAtMostOneSameSpaceSuccessor' \
+    ../store/sessions.go 'where space_id = sp.id and kind = k.kind' 'where kind = k.kind'
+
+restore_all
 
 echo
+if [ "$checked" -eq 0 ]; then
+    echo "shard $SHARD of $SHARDS scored none of the $seen guard mutations."
+    exit 1
+fi
 if [ "$harness_failures" -ne 0 ]; then
     echo "$harness_failures of $checked guard mutations could not be scored at all —"
     echo "  this harness's own bookkeeping is broken, not (necessarily) the guards."
@@ -2000,4 +2191,4 @@ fi
 if [ "$failures" -ne 0 ] || [ "$harness_failures" -ne 0 ]; then
     exit 1
 fi
-echo "all $checked guard mutations were caught."
+echo "all $checked guard mutations were caught (shard $SHARD of $SHARDS, $seen in the catalog)."

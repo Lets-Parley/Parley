@@ -6,7 +6,7 @@ description: Every field of personal data Parley stores, and what it deliberatel
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp source={["internal/db/migrations", "internal/store/users.go", "web/src/lib/notificationAudio.ts", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/secrets.go", "web/src/lib/meet.ts"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0080_jira_write_attempts.sql", "internal/api/jira_write_attempt.go", "internal/db/migrations", "internal/store/users.go", "web/src/lib/notificationAudio.ts", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/standup/webhook.go", "internal/plugin/fetch.go", "internal/plugin/secrets.go", "web/src/lib/meet.ts"]} />
 
 Parley stores very little about people, mostly because it never asks. In its
 default mode there is no account, no email address and no password.
@@ -75,6 +75,15 @@ make an external connector or bring-your-own model endpoint local.
   { name: "Content encryption at rest", status: "not-built", detail: "Meeting content and room codes are not encrypted by Parley. Use encrypted storage or your database provider's encryption. Plugin secrets and webhook signing secrets use AES-GCM with a configured key. Binding ciphertext to its plugin install/name or webhook space requires a successful <a href='/reference/configuration/#PLUGIN_SECRET_KEY'><code>parley secrets reseal</code></a>; key custody remains the operator's responsibility." },
   { name: "Telemetry", status: "out-of-scope", detail: "There is none, and adding it is not planned." },
 ]} />
+
+For Jira estimate writes, Parley retains one unresolved attempt per
+organization, site, issue key and field. It contains the proposed number,
+a random identifier, a timestamp and a flag for additional review. It
+contains no room or user identifier.
+Disconnecting Jira or deleting the story, room or space leaves this record
+in place so another room cannot unknowingly repeat the edit. There is no
+time-based expiry. Verification, reconciliation or a definitive rejection
+can clear it. Deleting the organization removes its records.
 
 ## If you need to answer a data-subject request
 

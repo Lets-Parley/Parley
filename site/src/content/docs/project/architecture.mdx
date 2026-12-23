@@ -1,0 +1,138 @@
+---
+title: Contributor architecture
+description: Follow a room action from the HTTP router through PostgreSQL to browsers on two replicas.
+---
+
+Parley runs as one Go binary with a shared PostgreSQL database. Every replica
+serves the API and the same embedded React app. Each replica also has its own
+WebSocket hub for the browsers connected to that process.
+
+## Package boundaries
+
+| Layer | Responsibility |
+| --- | --- |
+| `internal/store`, `internal/db`, `internal/recovery` | PostgreSQL queries, transaction boundaries, migrations, and panic handling for worker loops. |
+| `internal/session`, `internal/hub` | The kind registry and shared room envelope, and the per-replica connection hub. |
+| `internal/poker`, `internal/standup`, `internal/plugin` | Built-in rule sets and the host for WebAssembly ceremonies. |
+| `internal/api` | HTTP and WebSocket routes, identity and tenancy, request dispatch, and the PostgreSQL notification listener. |
+| `cmd/parley`, `web` | Server startup and shutdown, and the Vite-built React app. Go embeds `web/dist` into the binary via `web/embed.go`. |
+
+The API composes the lower layers. It registers `poker.Kind()` and
+`standup.Kind()` in `session.Registry` and reconciles installed plugin kinds
+into the same registry. Each kind declares its action names and HTTP verbs,
+how to parse room configuration, and how to produce a client-safe state
+projection. The registry builds the common envelope around that projection.
+See [adding a session kind](/project/contributing/#adding-a-session-kind)
+and the [registry rules](https://github.com/lets-parley/parley/blob/main/docs/agents/plugins.md#kinds).
+
+## Follow a vote
+
+1. **Authorize the request.** The [router](https://github.com/lets-parley/parley/blob/main/internal/api/router.go)
+   applies the API's cross-site and body checks, resolves the principal, and
+   gates embedded clients. Org-scoped space routes resolve the org before
+   looking up a space by slug. The room route resolves the session by ID and
+   checks entry to its space or the guest's access to that specific room. See
+   the [HTTP route rules](https://github.com/lets-parley/parley/blob/main/docs/agents/http.md#csrf)
+   and [authorization](https://github.com/lets-parley/parley/blob/main/internal/api/authz.go).
+2. **Dispatch and commit.** The [dispatcher](https://github.com/lets-parley/parley/blob/main/internal/api/dispatch.go)
+   looks up the action by kind and checks the verb, facilitator requirement,
+   and whether the room has ended. A
+   [poker vote](https://github.com/lets-parley/parley/blob/main/internal/poker/routes.go)
+   runs through `store.Sessions.WithActiveSession`, which locks the room row
+   and rechecks its active state. A successful transaction records the vote
+   and advances the room version together. See
+   [the store transaction](https://github.com/lets-parley/parley/blob/main/internal/store/sessions.go).
+3. **Publish the current state.** After commit, the API's
+   [broadcast callback](https://github.com/lets-parley/parley/blob/main/internal/api/room_delivery.go)
+   starts two independent paths. One publishes a
+   [PostgreSQL notification](https://github.com/lets-parley/parley/blob/main/internal/api/fanout.go)
+   with the origin replica ID and the room ID. The other rebuilds the room
+   envelope for the local hub. Each path has its own service-lifetime
+   deadline, so a slow local snapshot does not hold up the peer notice. The
+   origin skips its own notification. Peers read current state by room ID
+   and send it through their local hubs. Each replica serializes envelope
+   builds and sends for the same room. Requests queued behind a
+   successful build can share its result. See the
+   [broadcast rule](https://github.com/lets-parley/parley/blob/main/docs/agents/plugins.md#broadcast)
+   and the [listener](https://github.com/lets-parley/parley/blob/main/internal/api/fanout.go).
+
+This example shows a successful vote and socket attach. The peer notice and
+local snapshot can finish in either order.
+
+```text
+Browser A      Replica A / hub       PostgreSQL         Replica B / hub      Browser B
+    |                  |                  |                    |                |
+    |--- POST vote --->|                  |                    |                |
+    |                  |-- locked write ->|                    |                |
+    |                  |<---- COMMIT -----|                    |                |
+    |                  |--- NOTIFY ------>|--- origin + room ->|                |
+    |                  |-- read state --->|                    |                |
+    |<- WS snapshot ---|                  |                    |                |
+    |<----- 204 -------|                  |<--- read state ----|                |
+    |                  |                  |                    |-- WS snapshot->|
+    |                  |                  |                    |                |
+    |                  |                  |                    |<-- GET / WS ---| join or reconnect
+    |                  |                  |<--- read state ----|                |
+    |                  |                  |                    |--- snapshot -->|
+```
+
+## Joining, privacy, and repair
+
+The [WebSocket handler](https://github.com/lets-parley/parley/blob/main/internal/api/ws.go)
+checks origin and room entry and tries to build an initial snapshot before the
+upgrade. After the upgrade, the
+[hub](https://github.com/lets-parley/parley/blob/main/internal/hub/hub.go)
+rechecks membership and attempts to record presence before releasing the
+initial frame. It can still send a built snapshot if the presence write fails.
+If snapshot construction fails, the hub can admit the connection to later
+broadcasts without sending an initial snapshot. The hub tracks connections on
+its own replica and stores shared presence in PostgreSQL through callbacks.
+
+The kind's state projection controls what the room can see, including when
+poker vote values become visible. The shared envelope's
+[`RedactForGuest`](https://github.com/lets-parley/parley/blob/main/internal/session/registry.go)
+applies additional filtering to space and roster data. GET and the initial
+socket frame pass the guest's ID so that guest can see their own seat. For
+later broadcasts the hub selects between shared member and guest payloads.
+
+A commit survives a delivery failure. PostgreSQL notifications are
+best-effort signals. Each delivery path (local snapshot and peer notice) has
+its own in-memory queue for up to 128 rooms. A full queue can refuse a new
+room, and pending retries are discarded at shutdown. A queued failure can be
+retried up to three times, with increasing delays starting at 100 ms. A local
+retry that finds the room's snapshot gate busy is deferred without using an
+attempt.
+The `parley_room_delivery_failures_total` and
+`parley_room_delivery_repairs_total` metrics count failures and repairs.
+
+Later broadcasts can refresh stale state. When the listener reconnects, it
+attempts to resync the rooms held by its local hub. After a socket drop, the
+[browser's socket client](https://github.com/lets-parley/parley/blob/main/web/src/lib/socket.ts)
+waits for an accepted room snapshot before marking the reconnected socket live.
+That snapshot can come from the initial frame or a later broadcast. When the
+socket becomes live, or when the user manually retries, the
+[client invalidates the REST room query](https://github.com/lets-parley/parley/blob/main/web/src/lib/useSession.ts).
+The cache ignores REST responses and frames older than the version it already
+holds.
+[Post-commit delivery](https://github.com/lets-parley/parley/issues/1240)
+stays open for a load run of recovery across a large multi-room backlog.
+Follow
+[hidden-vote delivery cost](https://github.com/lets-parley/parley/issues/1247),
+and [replicas without viewers](https://github.com/lets-parley/parley/issues/1248)
+for changes to this path.
+
+## Where to verify the flow
+
+| Check | Start here |
+| --- | --- |
+| A vote updates the API and socket state while vote values stay hidden until reveal | [Poker vote serialization tests](https://github.com/lets-parley/parley/blob/main/internal/api/poker_test.go) |
+| Ending a room sends the new version to both connected clients | [Room-end broadcast test](https://github.com/lets-parley/parley/blob/main/internal/api/sessions_test.go) |
+| A second replica receives the update, the origin skips its own echo, and a dropped listener resyncs | [Fan-out integration tests](https://github.com/lets-parley/parley/blob/main/internal/api/fanout_test.go) |
+| A committed vote reaches both sockets after two failures of either the origin read or the peer notification | [Canceled vote fan-out test](https://github.com/lets-parley/parley/blob/main/internal/api/fanout_cancel_test.go#L56-L73) |
+| A guest sees their seat in the first frame and gets the guest projection | [Guest roster tests](https://github.com/lets-parley/parley/blob/main/internal/api/link_roster_test.go) and [guest socket tests](https://github.com/lets-parley/parley/blob/main/internal/api/link_redeem_test.go) |
+| A delayed GET or frame cannot overwrite newer state | [Client cache tests](https://github.com/lets-parley/parley/blob/main/web/src/lib/useSession.test.tsx) |
+
+The repository's `docs/` directory holds contributor and agent notes,
+integration contracts, and security and verification evidence. The
+`site/` directory builds these public docs. For the operator's view of
+replicas and PostgreSQL, see [deployment architecture](/operations/architecture/).

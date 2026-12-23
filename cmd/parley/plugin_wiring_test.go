@@ -424,6 +424,9 @@ func TestEveryOptionMainCanSetIsActuallySet(t *testing.T) {
 		MetricsEnabled:      true,
 		StandupWebhookHosts: []string{"hooks.example.test"},
 		EmbedProviders:      []api.EmbedProvider{{Name: "meet"}},
+		JiraClientID:        "cid",
+		JiraClientSecret:    "cs",
+		MaxOrgsPerUser:      2,
 	}
 	opts := apiOptions(t.Context(), cfg, true, &plugin.Store{}, &plugin.Host{}, &plugin.BundleStore{})
 
@@ -509,5 +512,94 @@ func TestMainsOptionsEnableEncryptedPublicationStorage(t *testing.T) {
 	var body struct{ Available bool }
 	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil || resp.StatusCode != 200 || !body.Available {
 		t.Fatalf("main did not wire publication encrypted storage: %d %v", resp.StatusCode, err)
+	}
+}
+
+// JOIN_CODE_LOOKUP is a kill switch, so the wire that matters is the off one:
+// from the environment through loadConfig and apiOptions to a lookup that
+// answers the shared miss without touching the database (the pool here is
+// nil, so an unmapped switch would reach it and fail differently).
+func TestMainsOptionsHonorJoinCodeLookupOff(t *testing.T) {
+	baseConfigEnv(t)
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.JoinCodeLookup {
+		t.Fatal("JOIN_CODE_LOOKUP defaulted off")
+	}
+	t.Setenv("JOIN_CODE_LOOKUP", "false")
+	if cfg, err = loadConfig(); err != nil {
+		t.Fatal(err)
+	}
+	opts := apiOptions(t.Context(), cfg, false, nil, nil, nil)
+	handler := api.Router(nil, opts)
+	srv := httptest.NewServer(handler)
+	t.Cleanup(func() {
+		handler.Shutdown()
+		srv.Close()
+	})
+	req, _ := http.NewRequest("POST", srv.URL+"/api/join-codes/lookup", strings.NewReader(`{"code":"ACDEFGHJ"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), "no space has that join code") {
+		t.Fatalf("lookup with JOIN_CODE_LOOKUP=false = %d %s, want the shared 404", resp.StatusCode, body)
+	}
+	t.Setenv("JOIN_CODE_LOOKUP", "yes")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("a non-boolean JOIN_CODE_LOOKUP was accepted")
+	}
+}
+
+// The Jira connection from the environment through loadConfig and apiOptions:
+// one key alone is refused, and both keys mount the routes under OIDC only.
+func TestMainsOptionsWireTheJiraConnection(t *testing.T) {
+	pool := migratedPool(t)
+	t.Setenv("DATABASE_URL", dbtest.DSN(t))
+	t.Setenv("DATABASE_ALLOW_PLAINTEXT", "true")
+	t.Setenv("AUTH_MODE", api.ModeOpen)
+	t.Setenv("PLUGIN_DIR", "")
+	t.Setenv("JIRA_OAUTH_CLIENT_ID", "cid")
+	t.Setenv("JIRA_OAUTH_CLIENT_SECRET", "")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("JIRA_OAUTH_CLIENT_ID without its secret was accepted")
+	}
+	t.Setenv("JIRA_OAUTH_CLIENT_SECRET", "cs")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.BaseURL, _ = url.Parse("https://parley.example.test/team/")
+	if got := apiOptions(t.Context(), cfg, false, nil, nil, nil).JiraOAuth.RedirectURL; got != "https://parley.example.test/team/auth/jira/callback" {
+		t.Fatalf("jira redirect URL = %q, want BASE_URL with its path", got)
+	}
+	cipher, _ := plugin.NewCipher(base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901")))
+	secrets := &plugin.Store{Pool: pool, Cipher: cipher}
+	status := func(cfg config) int {
+		handler := api.Router(pool, apiOptions(t.Context(), cfg, false, secrets, nil, nil))
+		srv := httptest.NewServer(handler)
+		defer func() { handler.Shutdown(); srv.Close() }()
+		resp, err := srv.Client().Get(srv.URL + "/auth/jira/callback")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	var logs bytes.Buffer
+	logJiraConfig(cfg, slog.New(slog.NewTextHandler(&logs, nil)))
+	if got := status(cfg); got != http.StatusNotFound || !strings.Contains(logs.String(), "AUTH_MODE=oidc") {
+		t.Fatalf("keys in open mode: %d, log %q; want 404 and a warning", got, logs.String())
+	}
+	cfg.AuthMode = api.ModeOIDC
+	cfg.OIDC = auth.Config{Issuer: "https://idp.example.test", ClientID: "c", RedirectURL: "http://example.test/auth/callback"}
+	// Mounted: an anonymous caller is refused by the handler, not 404.
+	if got := status(cfg); got != http.StatusUnauthorized {
+		t.Fatalf("keys under oidc: %d, want 401", got)
 	}
 }

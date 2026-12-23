@@ -1,6 +1,13 @@
 ---
 title: Daily standup
 description: Round-robin with a per-person timer, or async with a blockers-first digest; carry-forward, commitments that carry, and a blockers roundup.
+head:
+  - tag: title
+    content: "Self-hosted daily standup tool, async or live | Parley"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Self-hosted daily standup tool, async or live"
 ---
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
@@ -11,7 +18,7 @@ import roundDark from "../../../assets/standup-round-dark.png";
 import blockersLight from "../../../assets/blockers-roundup-light.png";
 import blockersDark from "../../../assets/blockers-roundup-dark.png";
 
-<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/suggestion.go", "internal/api/standup_suggestion.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx"]} />
+<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/suggestion.go", "internal/api/standup_suggestion.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/pages/StandupSummaryPage.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "web/src/pages/SpaceSettingsPage.tsx", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx"]} />
 
 A standup session is three text fields per person — yesterday, today, blockers —
 and an order to speak in.
@@ -58,7 +65,7 @@ the CSV export.
 It opens with one question: **did that land?** It is answered with one of three
 follow-through chips, grouped as *How did it go?*:
 
-- **Done** closes it as landed. It leaves the list and does not come back.
+- **Landed** closes it as landed. It leaves the list unless you undo the answer.
 - **Still on it** carries it into the next standup, and the count of how many
   times it has carried goes up by one — once per standup, however many times
   you answer. Still on it, a **Change** and Still on it again in the same
@@ -69,20 +76,20 @@ follow-through chips, grouped as *How did it go?*:
 
 Every answer resolves the row in place rather than leaving the buttons looking
 dead. **Still on it** leaves the commitment open, so it keeps a **Change** next
-to it and a mis-click can be corrected without reloading the page. **Done** and
-**Dropped** have already closed the commitment for good, so the row says
-**Landed.** or **Dropped.**, holds still long enough to read, and then leaves
-the list.
+to it and a mis-click can be corrected without reloading the page. **Landed** and
+**Dropped** show **Landed.** or **Dropped.** in the row with **Undo** for up to
+five seconds. Undo restores the open commitment without changing its carry
+count.
 
 A commitment you add during *this* standup is listed separately, under **Taking
 on now**. It has carried over from nowhere, so it is not asked "did that land?"
 — there is nothing yet to answer. It joins **Carrying over** at the next
 standup, if it is still open.
 
-To withdraw a commitment, open **Commitment actions** (···) and choose **Remove**.
-Unlike **Dropped**, removal leaves no record that the commitment existed.
-Removal cannot be undone. The confirmation puts keyboard focus on **Keep it**.
-Everything here is scoped to you — the answer, the removal and
+To withdraw a commitment, open **Commitment actions** (···) and choose **Delete**.
+Unlike **Dropped**, deleting leaves no record that the commitment existed.
+Deleting cannot be undone. The confirmation puts keyboard focus on **Keep it**.
+Everything here is scoped to you — the answer, the deletion and
 the add all act on your own commitments only, whoever is facilitating.
 
 A commitment still open after **two** standups' worth of Still on it answers is marked
@@ -103,7 +110,7 @@ A commitment is at most 500 characters.
 ## Saying you are ready
 
 Anyone in the round can flip an **I'm ready** toggle while everyone gathers, and
-the room lists who has signaled and who is still writing — in words, not only in
+the room lists who has signaled and who is still writing, with you as **You** — in words, not only in
 color. Once you are ready the button becomes a **Ready** state with a quiet
 **Undo**, and focus moves to it. Undo sends the state you want (not ready) rather
 than flipping whatever the server last saw, so a retry cannot land you on the
@@ -155,12 +162,17 @@ facilitator advances with **Next** (it reads **Finish round** on the last turn),
 or marks someone **absent** with Skip, which labels their seat *skipped* and
 moves on. A seat that has spoken carries a tick. Next and Skip pause for a
 fraction of a second after the turn changes, so a double click cannot skip two
-people. Your own turn reads as prose like everyone else's; **Edit my update** in
+people. The facilitator can also press N for Next. Your own turn reads as prose like everyone else's; **Edit my update** in
 the card header opens the form. Blockers carry a red rule, and an empty blockers
 line is left out.
 
 There is a per-person countdown, driven off the server's clock rather than the
-browser's, so everyone in the room sees the same number.
+browser's, so everyone in the room sees the same number. At zero, the timer
+shows **Time** and the round bar changes color. The facilitator can choose
+**Wrap up (+30s)** once per turn after time runs out. The room and presenter
+view count down the same extra 30 seconds. On a call, the facilitator can put
+the presenter view on the main stage with the
+[Google Meet add-on](/operations/google-meet/).
 
 Clicking anyone in the rail opens their yesterday/today/blockers, so an update
 you missed is a click away rather than gone once the turn passes. The panel
@@ -172,14 +184,14 @@ Everyone stays clickable after the round finishes, skipped people included.
 <Screenshot
   light={roundLight}
   dark={roundDark}
-  alt="A standup in progress: the countdown is running, the speaker rail lists six people with one marked skipped and the current speaker highlighted, and that person's yesterday, today and blockers are shown below."
+  alt="A standup in progress: the countdown is running, the speaker rail lists seven people with one marked Skipped and the current speaker highlighted, and that person's yesterday, today and blockers are shown below."
   caption="The rail carries the whole order at once — done, skipped, and up next — while the countdown runs for whoever is speaking."
 />
 
 ## Handing the standup over
 
-The facilitator has a **Hand off** control in the header, next to End session.
-It passes the chair, which owns End session and Reopen, so an async standup
+The facilitator has a **Hand off** control in the header, next to End standup.
+It passes the chair, which owns End standup and Reopen, so an async standup
 offers it too.
 It opens the roster; picking a name moves the role there and then, with no
 waiting and nothing for the recipient to accept. Everyone in the room is told
@@ -191,7 +203,7 @@ can take the chair. Guests are offered neither control.
 
 ## Ending the standup
 
-The facilitator has an **End session** control in the header. It closes the
+The facilitator has an **End standup** control in the header. It closes the
 session the same way poker's does: the room stops being live, and the entries
 and the blockers roundup stay readable in the space afterwards. If the room
 update is delayed, the page confirms the close without covering the form.
@@ -205,7 +217,7 @@ a channel afterwards.
 <Screenshot
   light={blockersLight}
   dark={blockersDark}
-  alt="The blockers roundup at the end of a standup: three lines, each naming a person and the blocker they wrote, above a Copy blockers button."
+  alt="The end of a standup round: 6 of 7 spoke with Rafael Ortiz skipped, a Blockers panel of three lines, each naming a person and the blocker they wrote with its own Copy button and a Copy blockers button above, a Thank someone panel, and the six updates on file."
   caption="Only the people who wrote a blocker appear. The text is already formatted for the channel it is about to be pasted into."
 />
 
@@ -289,7 +301,7 @@ with `409`. Mentions work the other way round: they exist only in an async
 standup, and a sync one answers them with `409`. A signed-link guest answers like anybody else while its link is
 valid.
 
-An async standup can carry a published cutoff. In the **New session** dialog,
+An async standup can carry a published cutoff. In the **New room** dialog,
 choosing **Async** offers an optional **Cutoff**, entered in your own local
 time; left empty, the standup has none and stays open until it is ended. The dialog refuses a cutoff already in the past before it is ever sent —
 but that is the dialog's own courtesy, not a server rule: `closesAt` is
@@ -311,8 +323,8 @@ rooms.
 
 **Away days** takes a first and a last day. It sits under your own update in an
 open async standup and beside the participation trend on the space page, so it
-can be set before any standup opens. On those days you are not listed as owing
-an answer in any async standup, and you are not counted in the trend. Away days
+can be set before any standup opens. On those days you are not counted as missing
+in any async standup, and you are not counted in the trend. Away days
 are yours: they apply in every space you are in, only you can set or remove
 them, and a signed-link guest has none. `GET`, `POST` and `DELETE /api/me/away`
 are the same thing through the API.
@@ -332,7 +344,7 @@ already counted.
 
 ### Team participation trend
 
-A space that holds standups shows **Standup participation** to its members:
+A space that holds standups shows **Standup rhythm** to its members:
 for each of the last 12 completed weeks, the share of eligible people who
 answered that week's scheduled async standups. It is a team ratio only. No
 endpoint, column or response computes participation per person, and the
@@ -387,8 +399,9 @@ The trend adds only a rounded team ratio to that. `GET
 A space owner can give the space a standup schedule under **Standup schedule**
 on the space's settings page, or through
 `PUT /api/orgs/{org}/spaces/{slug}/standup-schedule`: the weekdays, a local open
-time, an IANA time zone such as `America/New_York`, a window in minutes, and
-whether it is on. A new schedule starts in the browser's own time zone, and the
+time, an IANA time zone such as `America/New_York`, a window, and whether it is
+on. The page takes the window in hours, and fractions such as 1.5 work; the API
+field is `windowMinutes`, from 1 to 1440. A new schedule starts in the browser's own time zone, and the
 zone field suggests the names the browser knows, but the server decides: a
 refusal is shown beside the form as written. Members see the schedule on the
 same page without the form; a signed-link guest does not reach the page at
@@ -437,12 +450,21 @@ as before, so they are unaffected.
 
 ### Standup webhooks
 
-A space owner can point the space at one HTTPS webhook, through the API only
-for now (`PUT /api/orgs/{org}/spaces/{slug}/standup-webhook` with `{"url"}`).
-The URL's host must be on the operator's
+A space owner can point the space at one HTTPS webhook from **Integrations**
+on the space's settings page, or through the API
+(`PUT /api/orgs/{org}/spaces/{slug}/standup-webhook` with `{"url"}`). Members
+never see the row; the API answers them 403. The URL's host must be on the
+operator's
 [`STANDUP_WEBHOOK_HOSTS`](/reference/configuration/#standup-webhooks) allowlist,
-and the instance needs `PLUGIN_SECRET_KEY`. The response carries a signing
-secret, **shown once**; saving the webhook again mints a new one.
+or the save is refused with that reason. The instance needs `PLUGIN_SECRET_KEY`;
+without it the row says webhooks are off and offers no form. Saving shows a
+signing secret **once**, until you copy it or leave; saving again, after a
+confirmation, mints a new one and the old one stops working; a delivery
+already on its way may still carry the old signature. The page checks the
+server before setting a webhook, but two owners saving at the same moment can
+still replace one without a prompt; only a conditional write on the server
+could rule that out, and the API has none. **Remove** stops new
+deliveries.
 
 Parley then posts three events for every standup in the space, live and async
 alike:
@@ -508,13 +530,21 @@ it lists only the spaces they still belong to.
 ## What is not here
 
 <Capability rows={[
-  { name: "Configurable timer length", status: "built", detail: "The New session dialog sets Minutes per person for a live standup, from 30 seconds to 10 minutes in half-minute steps; 90 seconds is the default." },
+  { name: "Configurable timer length", status: "built", detail: "The New room dialog sets Minutes per person for a live standup, from 30 seconds to 10 minutes in half-minute steps; 90 seconds is the default." },
   { name: "Async standup", status: "built", detail: "Answer on your own time and read a blockers-first digest. See Async standups above." },
   { name: "Scheduled async standups", status: "built", detail: "Set on the space's settings page or through the API. See Scheduled async standups above." },
-  { name: "A webhook editor", status: "not-built", detail: "The standup webhook is set through the API only; nothing in the UI sets it yet." },
+  { name: "A webhook editor", status: "built", detail: "Set, rotate and remove the standup webhook under Integrations on the space's settings page. See Standup webhooks above." },
   { name: "A calendar feed on the profile", status: "not-built", detail: "Mint, copy and revoke the personal feed through the API. Nothing in the profile dialog does it yet." },
   { name: "Reordering the speaking order", status: "not-built", detail: "Fixed once the round starts. Skip moves past anyone who is not ready." },
   { name: "Editing a kudo", status: "not-built", detail: "The sender can withdraw one from the space's wall. Nobody can rewrite text somebody has already read." },
   { name: "Participation per person", status: "out-of-scope", detail: "Only the team trend exists: frozen per-day counts from scheduled standups, days under four eligible people dropped, rounded to one decimal. No endpoint, column or screen computes it for one person." },
   { name: "Chasing people who did not write anything", status: "out-of-scope", detail: "Parley does not nag. The one reminder is a calendar alarm the person set on their own feed." },
 ]} />
+
+## Share a finished standup
+
+After a live or async standup ends, choose **Open read-only summary** and copy
+its address to share the recap. The link works for people who can already open
+that room, including guests whose original room access is still valid. If the
+standup reopens, the summary is unavailable on the next load or tab focus until
+the room ends again.

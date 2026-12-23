@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { CloseIcon } from "../components/Modal";
 
 /** Titles the tab for the route, and puts back what was there when it unmounts. */
 export function useDocumentTitle(title: string | undefined) {
@@ -26,6 +27,7 @@ export function useDocumentTitle(title: string | undefined) {
 
 type Theme = "system" | "light" | "dark";
 const THEME_KEY = "parley:theme";
+const THEME_EVENT = "parley:theme";
 
 function readTheme(): Theme {
   const v = localStorage.getItem(THEME_KEY);
@@ -33,8 +35,9 @@ function readTheme(): Theme {
 }
 
 // Three states, and the control cycles through all of them: a two-state toggle
-// made "system" a door you could only walk out of once.
-const NEXT: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
+// made "system" a door you could only walk out of once. Every switch cycles
+// system, then the theme the device is not on, then the one it is: the first
+// click from system always changes what you see.
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
@@ -56,13 +59,27 @@ export function useTheme() {
     }
   }, [theme]);
 
-  const isDark =
-    theme === "dark" ||
-    (theme === "system" &&
-      typeof matchMedia === "function" &&
-      matchMedia("(prefers-color-scheme: dark)").matches);
+  // Every control on screen shows the one theme: a pick in the profile dialog
+  // must not leave the top bar's toggle pointing at the old one.
+  useEffect(() => {
+    const follow = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
+    window.addEventListener(THEME_EVENT, follow);
+    return () => window.removeEventListener(THEME_EVENT, follow);
+  }, []);
 
-  return { theme, isDark, cycle: () => setTheme(NEXT[theme]) };
+  // Subscribed, so "system" re-renders when the OS flips.
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const isDark = theme === "dark" || (theme === "system" && prefersDark);
+
+  // Only a pick is announced. A newly mounted hook announcing what it read
+  // would reset every other control to "system" when storage throws.
+  const set = (next: Theme) => {
+    setTheme(next);
+    if (next !== theme) window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: next }));
+  };
+  const away: Theme = prefersDark ? "light" : "dark";
+  const next: Theme = theme === "system" ? away : theme === away ? (prefersDark ? "dark" : "light") : "system";
+  return { theme, isDark, next, cycle: () => set(next), set };
 }
 
 /* ----------------------------------------------------------------- media --- */
@@ -92,20 +109,27 @@ export function useMediaQuery(query: string): boolean {
 
 /* ---------------------------------------------------------------- toast --- */
 
-const ToastCtx = createContext<(msg: string) => void>(() => {});
+/** `fallback` is text the toast could not put on the clipboard: it is shown
+ *  selectable and stays until dismissed or replaced. */
+const ToastCtx = createContext<(msg: string, fallback?: string) => void>(() => {});
+type Toast = { msg: string; fallback?: string };
 
 export function useToast() {
   return useContext(ToastCtx);
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [msg, setMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
-  const say = useCallback((m: string) => {
+  const say = useCallback((msg: string, fallback?: string) => {
     clearTimeout(timer.current);
-    setMsg(m);
-    timer.current = window.setTimeout(() => setMsg(null), 3400);
+    if (!msg && !fallback) {
+      setToast(null);
+      return;
+    }
+    setToast({ msg, fallback });
+    if (!fallback) timer.current = window.setTimeout(() => setToast(null), 3400);
   }, []);
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -119,17 +143,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           screen readers never announce a region that appears together with
           its first message, because they only watch regions that already
           exist. Empty, it has no box and nothing to see. */}
-      <div role="status" aria-live="polite" data-toast="">
-        {msg && (
+      <div role="status" aria-live="polite" data-toast="" data-world={toast ? "tabletop" : undefined}>
+        {toast && (
           <div
-            className="fixed left-1/2 z-[70] rounded-full border border-line bg-surface-hi px-6 py-3 text-sm font-bold shadow-lift"
+            className={
+              "fixed left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] rounded-full border border-(color:--tt-line) bg-(color:--tt-raised) px-6 py-3 text-sm font-bold shadow-lift" +
+              (toast.fallback ? " flex items-center gap-2.5" : "")
+            }
             style={{
               bottom: "calc(1.5rem + var(--safe-bottom))",
               transform: "translate(-50%,0)",
               animation: "toast-up 220ms var(--ease-spring)",
             }}
           >
-            {msg}
+            <span className="min-w-0">{toast.msg}</span>
+            {toast.fallback && (
+              <>
+                <code className="select-all whitespace-nowrap font-mono">{toast.fallback}</code>
+                <button
+                  type="button"
+                  onClick={() => setToast(null)}
+                  aria-label="Dismiss"
+                  className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-3 inline-flex items-center justify-center text-(color:--tt-ink-mute) hover:text-(color:--tt-ink)"
+                >
+                  <CloseIcon />
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -154,7 +194,7 @@ export function useCopy() {
       } catch {
         const msg = "Could not copy — copy it by hand.";
         if (onError) onError(msg);
-        else say(msg);
+        else say(msg, text);
         return false;
       }
     },

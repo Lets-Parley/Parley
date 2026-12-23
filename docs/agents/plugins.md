@@ -60,6 +60,8 @@ The consent screen's wording is part of the plugin boundary. Every sentence a gr
 
 A plugin install belongs to an org, and the admin gate does not enforce that. `requireOrgAdmin` resolves the `{org}` in the caller's own path, so it proves only that they administer an org — never that they administer the one owning the id in the URL. Reach installs through `plugin.Store.InOrg(orgID)`. Do not call `Store` methods directly, and do not use a bare `select … from plugin_installs where id = $1`. The `Store`'s own unscoped methods exist for the host, which is acting on a plugin it is already running rather than on an id somebody typed. A foreign install answers 404. A 403 confirms the id exists, which is enough to enumerate what other tenants run. `TestOneOrgsAdminCannotTouchAnothersPlugin` and the `guard-mutation.sh` entry that strips the `org_id` filter from all three sites hold that line. The same rule applies to anything else that becomes per-org: an id in a URL is scoped by the request's org, or it is not scoped at all. Pair this with [http.md#tenancy](http.md#tenancy).
 
+An org admin's write reads their role in the same transaction as the write. `InOrg` takes that check (`actorCheck`, over `custody.LockAdmin`), `writeAs` runs it before the first install row, and an `Admin` without one can only read. The same check opens the theme audit rows and the catalog's upload and removal. Compile, verify a signature, or call a plugin before the transaction, never inside it, and touch the registry, the module cache, and other replicas only after it commits. The `Store`'s own writes, `Host.Disable`, and `BundleStore.Insert` are the host's paths, with no person behind them: a route never calls them. A refusal answers what the route's own gate answers, so a catalog route gives its one 403. A new write joins the table in `TestPluginWritesReadTheActorsRoleInTheirTransaction`. See [http.md#custody](http.md#custody) for the lock order.
+
 <a id="kinds"></a>
 
 ## Session kinds are copy-on-write, and state is a client-safe projection
@@ -90,7 +92,7 @@ A plugin refusing an action is not a plugin failing, and nobody in a room can ge
 
 A room's actions run one at a time, in two stages, and the order of the stages is the capacity bound. `Host.callAction` lines a room's actions up in-process first (`enterRoom`, holding nothing), so one room has at most one call in flight and one connection parked per replica. Only then does `call` wait for the in-flight slot (`acquireBy`: actions and state builds wait, oldest first; events and jobs are still refused at once). State builds must stay in that line. `release` hands a freed slot straight to the oldest waiter, so a call that does not wait finds none while any action is queued, and the broadcast after every action fails silently.
 
-With the slot held, `call` takes `lockRoom`'s advisory lock. That lock is the two-key form, class `actionLockClass`, and it is a different class from `migrationLockID` ([ship.md#replicas](ship.md#replicas)). It holds a pooled connection for the whole guest call. Taking the lock before the in-flight slot, or before the in-process line, lets one room or one install park the pool. `lockReserve` keeps the last two connections free for the guest's own key-value calls. The lock is released by `defer` before the broadcast. Do not hold it across one.
+With the slot held, `call` takes `lockRoom`'s advisory lock. That lock is the two-key form, class `actionLockClass`, and it is a different class from `migrationLockID` ([ship.md#replicas](ship.md#replicas)). It holds a pooled connection for the whole guest call. Taking the lock before the in-flight slot, or before the in-process line, lets one room or one install park the pool. Room actions and Jira estimate writes on the same pool share the `lockReserve` budget, which keeps two connections available for work such as key-value calls and Jira token refreshes. Release the reservation after ending the lock transaction. Room actions release the lock before broadcasting.
 
 <a id="module"></a>
 
@@ -100,6 +102,6 @@ A compiled plugin module is never closed under a call. `Host.module` hands out a
 
 <a id="broadcast"></a>
 
-## `broadcastLocal` holds the room mutex across build and send
+## `broadcastLocal` holds the room gate across build and send
 
-A room's broadcasts are built and sent one at a time, and a broadcast may be skipped. `broadcastLocal` (`internal/api/sessions.go`) holds a per-room mutex across the build and the send, so the last frame sent is the newest state. It returns without building when a broadcast that began after it was asked for has already been sent. Do not move the send outside that mutex, and do not remove the skip: a state build per change is what exhausted the plugin call slots in an ordinary room.
+A room's broadcasts are built and admitted to the hub one at a time, and a broadcast may be skipped. `broadcastLocal` (`internal/api/sessions.go`) holds a per-room gate until the hub owner accepts the snapshot. The hub processes the event before accepting the next one, so the newest state goes last. A broadcast can skip building when a later-starting build covered it. A state build per change exhausted the plugin call slots in an ordinary room.

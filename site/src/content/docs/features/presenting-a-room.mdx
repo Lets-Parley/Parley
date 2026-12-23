@@ -11,7 +11,7 @@ import presentDark from "../../../assets/present-dark.png";
 <VerifiedStamp version="unreleased" source={["web/src/pages/PresentPage.tsx", "web/src/pages/PokerRoom.tsx", "web/src/pages/StandupRoom.tsx", "web/src/App.tsx"]} />
 
 A poker room has **Present on a big screen** in its **⋯** menu. In a live
-round-robin standup, find **Present** in **Session actions** on desktop or
+round-robin standup, find **Present** in **Room options** on desktop or
 directly above the round on a narrow screen. Guests find it directly above
 the round at every width. The link opens `/session/<id>/present` in a new tab
 with large type for a shared screen.
@@ -19,7 +19,7 @@ with large type for a shared screen.
 <Screenshot
   light={presentLight}
   dark={presentDark}
-  alt="A presenter view of a revealed poker round: the story 'Rotate ingest credentials', PLAT-412, a large 5 reading 'median · average 5.8 · 5 votes', and a chip for each of five voters with their card."
+  alt="A presenter view of a revealed poker round: the story 'Rotate ingest credentials', PLAT-412, a large 5 / 8 with a Tie chip, Most 5 / 8 (2 each), Median 5, Mean 5.8, Min 3 and Max 8 beneath it, a row of the deck showing who played what, a seat above for each of six people, Carrie, Derek, Kyle, Meghan and Yolanda with their card and Rafael Ortiz marked no card, and the line no card from Rafael Ortiz under the stats; the longer names wrap to two lines."
   caption="A revealed round. Before the reveal, each chip says only voted or not yet."
 />
 
@@ -32,6 +32,9 @@ with large type for a shared screen.
 - **Daily standup:** who is speaking and their turn's countdown. Nobody's
   written update is shown. If the room ends early, the heading distinguishes
   an interrupted round from one that never started.
+- **Throws:** emoji thrown in the room fly between seats here too, the same
+  way they do in the room, unless the facilitator has turned throws off. See
+  [Reactions](/features/reactions/#on-the-shared-screen).
 
 The view shows nothing a participant in the room could not already see. It uses
 the same sign-in and the same live connection as the room. If you are not
@@ -40,7 +43,7 @@ light or dark theme.
 
 If the live connection drops, the display identifies the last received state
 as potentially out of date while it reconnects. A finished room is labeled
-**Session ended**, including when shown on Google Meet's main stage.
+**Room ended**, including when shown on Google Meet's main stage.
 
 ## Sharing it
 

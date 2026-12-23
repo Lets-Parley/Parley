@@ -6,6 +6,8 @@ import { useThemePack } from "./lib/theme";
 import { Landing } from "./pages/Landing";
 import { Pending } from "./components/Pending";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { orgInvitePath } from "./lib/paths";
+import { watchSignOut } from "./lib/notificationSettings";
 
 // Every route but the front door is its own chunk. They were one 497 KB bundle,
 // so the page a returning account opens every morning paid for the poker
@@ -19,13 +21,16 @@ const SpaceSettingsPage = lazy(() =>
 const SessionPage = lazy(() => import("./pages/SessionPage").then((m) => ({ default: m.SessionPage })));
 const PresentPage = lazy(() => import("./pages/PresentPage").then((m) => ({ default: m.PresentPage })));
 const LinkPage = lazy(() => import("./pages/LinkPage").then((m) => ({ default: m.LinkPage })));
+const OrgInvitePage = lazy(() => import("./pages/OrgInvitePage").then((m) => ({ default: m.OrgInvitePage })));
 const CatalogPage = lazy(() => import("./pages/CatalogPage").then((m) => ({ default: m.CatalogPage })));
 const PluginsPage = lazy(() => import("./pages/PluginsPage").then((m) => ({ default: m.PluginsPage })));
 const OrgAdminPage = lazy(() => import("./pages/OrgAdminPage").then((m) => ({ default: m.OrgAdminPage })));
+const ProfilePage = lazy(() => import("./pages/ProfilePage").then((m) => ({ default: m.ProfilePage })));
 const MeetSidePanel = lazy(() => import("./pages/MeetAddon").then((m) => ({ default: m.MeetSidePanel })));
 const MeetMainStage = lazy(() => import("./pages/MeetAddon").then((m) => ({ default: m.MeetMainStage })));
 
 const queryClient = new QueryClient();
+watchSignOut(queryClient);
 
 export default function App() {
   // Applied above every route, so an installed theme pack reaches the landing
@@ -56,6 +61,9 @@ export default function App() {
               {/* Instance-wide, so under no org: the server decides who may
                   browse it and who may upload. */}
               <Route path="/catalog" element={<CatalogPage />} />
+              {/* Yours across every org, so under none. A link guest is
+                  refused client-side and sent back to their room. */}
+              <Route path="/profile" element={<ProfilePage />} />
               <Route path="/o/:org/s/:slug" element={<SpacePage />} />
               <Route path="/o/:org/s/:slug/settings" element={<SpaceSettingsPage />} />
               <Route path="/session/:id" element={<SessionPage />} />
@@ -68,6 +76,8 @@ export default function App() {
                   The token rides in the fragment, so /link takes no parameter of
                   its own — see lib/links. */}
               <Route path="/link" element={<LinkPage />} />
+              {/* An org's own invite link, for someone not in the org yet. */}
+              <Route path={orgInvitePath} element={<OrgInvitePage />} />
               {/* The Google Meet add-on's two framed documents. The server
                   serves them from their own route group; they sign in with a
                   bearer token, never the cookie. */}

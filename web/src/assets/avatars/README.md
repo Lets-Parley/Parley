@@ -25,18 +25,14 @@ per person per render.
 
 ## Changing a portrait
 
-Two things are pinned to the bytes of these files, and both have to be redone
-by hand:
+One thing is pinned to the bytes of these files, and it has to be redone by
+hand: the digest manifest. `portraits.sha256` holds a sha256 per file and
+`../../components/avatarIcons.test.tsx` checks it, so a lossy SVGO pass or a
+botched re-export fails CI instead of shipping silently.
+`cd web/src/assets/avatars && sha256sum *.svg > portraits.sha256`
 
-1. **The digest manifest.** `portraits.sha256` holds a sha256 per file and
-   `../../components/avatarIcons.test.tsx` checks it, so a lossy SVGO pass or a
-   botched re-export fails CI instead of shipping silently.
-   `cd web/src/assets/avatars && sha256sum *.svg > portraits.sha256`
-2. **The legibility contact sheet.** All thirty portraits at 46px and 38px, in
-   both themes, on `--color-surface`:
-   `cd web && npm install --no-save @resvg/resvg-js && node scripts/portrait-contact-sheet.mjs`
-   Then look at the result at 100% and update the verdict in
-   `site/src/content/docs/project/contrast.mdx`.
+Then look at the changed portrait at 38px, the smallest size it is drawn, in
+both the light and dark themes, and make sure it still reads.
 
 Ids are the wire format. The twelve retired ones — parrot, kraken, anchor,
 lighthouse, wheel, gull, buoy, crate, rubber-duck, coffee, terminal, pager —

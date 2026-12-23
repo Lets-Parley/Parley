@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/lets-parley/parley/internal/poker"
+	"github.com/lets-parley/parley/internal/retro"
 	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/standup"
 )
@@ -35,7 +36,7 @@ func TestNonPostActionsAreMirroredInTheClientVerbTable(t *testing.T) {
 		"config":  http.MethodPatch,
 		"mention": http.MethodPut,
 	}
-	for _, k := range []session.Kind{poker.Kind(), standup.Kind()} {
+	for _, k := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind()} {
 		for name, a := range k.Actions {
 			if a.Verb == http.MethodPost {
 				continue

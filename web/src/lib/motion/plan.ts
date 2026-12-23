@@ -1,14 +1,21 @@
 import {
+  BOOT_FOLLOW_MS,
+  BOOT_WINDUP_MS,
+  BOOT_RETRACT_MS,
+  BOOT_TIP_SPEED,
   KICK_TRANSFER,
   dropBounce,
   simulateLaunch,
   simulateThrow,
+  GRAVITY,
+  kickSpin,
   swingBoot,
   type BootSwing,
   type Bounds,
   type Frame,
   type Vec,
 } from "./physics";
+import { SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, SNAPPY_STRETCH } from "./world";
 
 /**
  * Playfully cross and classic heckling, never mocking — this fires
@@ -17,7 +24,7 @@ import {
  *
  * Two rules for anything added here: nothing that collides with the deck (☕ is
  * a card value, so drink glyphs are out — a flying emoji must never read as
- * somebody's vote), and it has to read against `--color-felt-deep`.
+ * somebody's vote), and it has to read against `--tt-felt-deep`.
  */
 export const PILE_ON_EMOJI = [
   "😤", "😠", "🙄", "🤨", "😒", "🤦", "🥱",
@@ -48,14 +55,14 @@ const MIN_VOTERS = 4;
  * millisecond value in a component is the bug this section exists to prevent.
  */
 
-/** Between one card starting to turn and the next. */
+/** Between one card starting to turn and the next, before its seat's spread. */
 export const FLIP_STAGGER_MS = 70;
-/** One card's turn. Mirrors --dur-flip. */
+/** One card's turn before its seat's spread. Mirrors --dur-flip. */
 export const CARD_FLIP_MS = 300;
 /** One card's landing bounce. Mirrors the stops in the card-hop keyframe. */
 export const CARD_HOP_MS = 420;
-/** The coffee and question-mark cards' one wobble on landing. Equal to the hop, so the settle beat does not move. */
-export const CARD_WOBBLE_MS = 420;
+/** The "?" and coffee cards' cartoon settle on landing: squash, then a rock that dies out. Shorter than the hop, so the settle beat does not move. */
+export const CARD_WOBBLE_MS = 340;
 /** One card being dealt onto the felt. Mirrors the stops in the deal-in keyframe. */
 export const CARD_DEAL_MS = 260;
 /** Between one card being dealt and the next. Slower than the flip stagger: a
@@ -66,24 +73,44 @@ export const RESULT_BEAT_MS = 90;
 /** A beat of air after everything has stopped moving. */
 const SETTLE_BEAT_MS = 60;
 
-/** When the card in seat `index` starts to turn. */
-export function flipStartsAt(index: number): number {
-  return index * FLIP_STAGGER_MS;
+/*
+ * A table does not turn on a metronome: hands are not equally quick, and a
+ * card's turn takes as long as that hand takes. Each seat gets its own gap
+ * and its own turn, from a fixed hand-picked spread of about ±20% (cycled
+ * past seven seats). Fixed, not random: the table re-renders on every
+ * websocket frame and a fresh value would restart a card mid-turn.
+ */
+// Gaps rise and fall in runs, never short/long/short: an alternation reads as a swing.
+const GAP_SPREAD = [1, 0.85, 0.9, 1.15, 1.2, 0.8, 1.05];
+const TURN_SPREAD = [1, 1.15, 0.85, 1.1, 0.88, 1.2, 0.92];
+
+/** How long the card in seat `index` takes to turn over. */
+export function cardFlipMs(index: number): number {
+  return Math.round(CARD_FLIP_MS * TURN_SPREAD[index % TURN_SPREAD.length]);
 }
 
-/** When every card on a table of `seatCount` is face-up. */
-export function flipEndsAt(seatCount: number): number {
-  return flipStartsAt(Math.max(0, seatCount - 1)) + CARD_FLIP_MS;
+/** When the card in seat `index` starts to turn. */
+export function flipStartsAt(index: number): number {
+  let t = 0;
+  for (let k = 1; k <= index; k++) t += Math.round(FLIP_STAGGER_MS * GAP_SPREAD[k % GAP_SPREAD.length]);
+  return t;
 }
 
 /**
- * When the card in seat `index` hops.
+ * When the card in seat `index` lands face-up, and hops.
  *
  * Exactly as it lands, not on a separate clock — the hop *is* the landing, and
  * a gap between the two reads as the card being nudged a second time.
  */
 export function hopStartsAt(index: number): number {
-  return flipStartsAt(index) + CARD_FLIP_MS;
+  return flipStartsAt(index) + cardFlipMs(index);
+}
+
+/** When every card on a table of `seatCount` is face-up: the last to land, not the last to start. */
+export function flipEndsAt(seatCount: number): number {
+  let end = 0;
+  for (let i = 0; i < Math.max(1, seatCount); i++) end = Math.max(end, hopStartsAt(i));
+  return end;
 }
 
 /**
@@ -104,7 +131,7 @@ export function resultStampsAt(seatCount: number): number {
  * drift, and then one animation starts under the other.
  */
 export function revealSettledAt(seatCount: number): number {
-  return hopStartsAt(Math.max(0, seatCount - 1)) + CARD_HOP_MS + SETTLE_BEAT_MS;
+  return flipEndsAt(seatCount) + CARD_HOP_MS + SETTLE_BEAT_MS;
 }
 
 /**
@@ -113,6 +140,15 @@ export function revealSettledAt(seatCount: number): number {
  */
 export function staggerFor(groupCount: number): number {
   return groupCount <= 1 ? 0 : Math.min(110, 420 / (groupCount - 1));
+}
+
+/**
+ * When each of `count` falling pieces lets go, `beatMs` apart on average: each
+ * start is jittered inside its own slot (hash axis 8) and the last stays on its
+ * beat, so the whole leave fits the same budget as a uniform stagger.
+ */
+export function leaveDelays(count: number, beatMs: number): number[] {
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? i : i + jitter(i, 8) * 0.85) * beatMs);
 }
 
 export function pileOnBeats(seatCount: number, throwerCount: number) {
@@ -161,9 +197,13 @@ export type PlannedThrow = {
   delayMs: number;
   durationMs: number;
   impactMs: number;
+  /** Closing speed at the avatar, px/s. */
+  impactSpeed: number;
 };
 
-export type PileOnPlan = { throws: PlannedThrow[]; impactMs: number; endMs: number };
+/** The struck avatar's squash at one emoji's impact, scaled by that emoji's closing speed. */
+export type PileOnReaction = { atMs: number; speed: number };
+export type PileOnPlan = { throws: PlannedThrow[]; reactions: PileOnReaction[]; impactMs: number; endMs: number };
 
 /**
  * Deterministic stand-in for Math.random, keyed by (thrower, axis).
@@ -180,9 +220,6 @@ function jitter(i: number, axis: number): number {
 /** The least time between two impacts. Each one has a sound, and two inside
  *  this blur into one hit rather than reading as a volley. */
 export const IMPACT_GAP_MS = 110;
-
-/** How far behind the room its one late thrower lets go. */
-export const STRAGGLER_MS = 1000;
 
 /** Every throw of one pile-on, solved but not yet handed to the DOM. */
 /**
@@ -205,11 +242,16 @@ export function planPileOn(
   { seatCount, target, throwers, emojiRadius, bounds }: PileOnGeometry,
   /** Stable per target, so a repaint keeps the volley but two targets differ. */
   seed = 0,
+  /** How long ago the reveal was. The table measures the volley once the
+   *  reveal has settled, so that much of the wait is already behind it. */
+  elapsedMs = 0,
 ): PileOnPlan {
   // A stride of 5 is coprime with the sixteen emoji, so consecutive throwers
   // walk the whole list and even three of them always reach the food.
   const first = Math.floor(jitter(seed, 4) * PILE_ON_EMOJI.length);
-  const { start, stagger } = pileOnBeats(seatCount, throwers.length);
+  const beats = pileOnBeats(seatCount, throwers.length);
+  const start = Math.max(0, beats.start - elapsedMs);
+  const stagger = beats.stagger;
   const delays = offsets(throwers.length, stagger);
   const throws = throwers.map((from, i) => {
     const aim = { x: target.center.x - from.center.x, y: target.center.y - from.center.y };
@@ -228,9 +270,13 @@ export function planPileOn(
       p0,
       center: target.center,
       hitRadius: target.radius + emojiRadius,
+      radius: emojiRadius,
       rise,
       spin,
       bounds,
+      g: GRAVITY * SNAPPY_G_SCALE,
+      stretch: SNAPPY_STRETCH,
+      impactSquash: SNAPPY_IMPACT_SQUASH,
     });
     return {
       emoji: PILE_ON_EMOJI[(first + i * 5) % PILE_ON_EMOJI.length],
@@ -255,15 +301,13 @@ export function planPileOn(
     t.delayMs += Math.max(0, last + gap - (t.delayMs + t.impactMs));
     last = t.delayMs + t.impactMs;
   }
-  // Somebody is always a beat behind the room. Not with two throwers, where
-  // one late is just a slow volley rather than a group and a straggler.
-  if (order.length >= 3) throws[order[order.length - 1]].delayMs += STRAGGLER_MS;
   return {
     // The disc reacts when something actually reaches it, and is cleared when
     // the slowest throw is done.
     impactMs: throws.reduce((m, t) => Math.min(m, t.delayMs + t.impactMs), Infinity),
     endMs: throws.reduce((m, t) => Math.max(m, t.delayMs + t.durationMs), 0),
     throws,
+    reactions: throws.map((t) => ({ atMs: t.delayMs + t.impactMs, speed: t.impactSpeed })),
   };
 }
 
@@ -414,14 +458,27 @@ export function planKick({ avatar, seat, bootRadius, bounds }: KickGeometry): Ki
     startAngle: Math.atan2(halfChord, lift),
     target: avatar.center,
     hitRadius,
+    // Snappy: the pendulum swings under the scaled g from a tip speed scaled by its root, so the same arc runs
+    // in 1/sqrt(scale) the time, and the seat leaves that much faster.
+    g: GRAVITY * SNAPPY_G_SCALE,
+    angularSpeed: (BOOT_TIP_SPEED * Math.sqrt(SNAPPY_G_SCALE)) / Math.hypot(halfChord, lift),
+    windupMs: BOOT_WINDUP_MS / Math.sqrt(SNAPPY_G_SCALE),
+    followMs: BOOT_FOLLOW_MS / Math.sqrt(SNAPPY_G_SCALE),
+    retractMs: BOOT_RETRACT_MS / Math.sqrt(SNAPPY_G_SCALE),
   });
   if (!boot) return null;
 
   // The seat inherits the boot's tangential speed at contact, which is why it
   // always leaves up-and-left. Nothing here is a chosen vector.
   const velocity = { x: boot.velocity.x * KICK_TRANSFER, y: boot.velocity.y * KICK_TRANSFER };
-  const spin = (velocity.x / 40) * -1;
-  const launch = simulateLaunch({ p0: { x: seat.x, y: seat.y }, v: velocity, bounds, spin });
+  // Spin from where the boot met the disc: the contact point on the avatar's rim, toward the boot.
+  const toBoot = Math.hypot(boot.hit.x - avatar.center.x, boot.hit.y - avatar.center.y) || 1;
+  const contact = {
+    x: avatar.center.x + ((boot.hit.x - avatar.center.x) / toBoot) * avatar.radius,
+    y: avatar.center.y + ((boot.hit.y - avatar.center.y) / toBoot) * avatar.radius,
+  };
+  const spin = kickSpin(contact, avatar.center, velocity, avatar.radius);
+  const launch = simulateLaunch({ p0: { x: seat.x, y: seat.y }, v: velocity, bounds, spin, g: GRAVITY * SNAPPY_G_SCALE });
   const impactMs = boot.impactMs;
   const exitMs = impactMs + launch.exitMs;
   return {
@@ -436,4 +493,31 @@ export function planKick({ avatar, seat, bootRadius, bounds }: KickGeometry): Ki
     bootEndMs: boot.durationMs,
     endMs: Math.max(boot.durationMs, exitMs + KICK_REFLOW_MS + KICK_TEARDOWN_MS),
   };
+}
+
+/**
+ * The reveal's order: out from the facilitator's seat, nearest first, ties
+ * broken clockwise. Seat `i`'s turn starts at `start[i]` and takes `ms[i]`,
+ * each its own pace (cardFlipMs), so no two seats move in lockstep.
+ */
+export function flipPlan(n: number, fac: number) {
+  const cw = (i: number) => (i - fac + n) % n;
+  const seats = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.min(cw(a), n - cw(a)) - Math.min(cw(b), n - cw(b)) || cw(a) - cw(b));
+  const start: number[] = [];
+  const ms: number[] = [];
+  seats.forEach((seat, rank) => {
+    start[seat] = flipStartsAt(rank);
+    ms[seat] = cardFlipMs(rank);
+  });
+  return { start, ms };
+}
+
+/**
+ * Opacity per frame for something fading in over `n` frames: eased open over
+ * ten frames, or the whole run if it is shorter, so it is always fully opaque
+ * by its last frame.
+ */
+export function fadeInRamp(n: number): number[] {
+  const ramp = Math.max(1, Math.min(10, n - 1));
+  return Array.from({ length: n }, (_, i) => Math.min(1, (i / ramp) ** 2));
 }

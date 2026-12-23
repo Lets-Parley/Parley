@@ -9,9 +9,9 @@ describe("ConnectionBanner", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("reassures while reconnecting, and offers no retry yet", () => {
+  it("acknowledges pending changes while reconnecting", () => {
     render(<ConnectionBanner status="reconnecting" onRetry={() => {}} />);
-    expect(screen.getByRole("status").textContent).toContain("votes already cast are saved");
+    expect(screen.getByRole("status").textContent).toContain("recent changes may still be pending");
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -19,8 +19,7 @@ describe("ConnectionBanner", () => {
     render(<ConnectionBanner status="stale" />);
     const text = screen.getByRole("status").textContent ?? "";
     expect(text).toContain("Connection lost");
-    expect(text).toContain("Votes may be out of date");
-    expect(text).toContain("reload if this lasts");
+    expect(text).toContain("It may be out of date");
   });
 
   it("offers the one action when there is something to do", async () => {
@@ -60,5 +59,14 @@ describe("ConnectionBanner", () => {
     render(<ConnectionBanner status="removed" />);
     const out = screen.getByRole("link", { name: "Back to Parley" });
     expect(out.getAttribute("href")).toBe("/");
+  });
+});
+
+describe("ConnectionBanner dot (#1371)", () => {
+  it("never shows the go dot while reconnecting", () => {
+    render(<ConnectionBanner status="reconnecting" />);
+    const dot = screen.getByRole("status").querySelector(".rounded-full")!;
+    expect(dot.className.includes("--tt-go")).toBe(false);
+    expect(dot.className.includes("bg-(--tt-ink-mute)")).toBe(true);
   });
 });

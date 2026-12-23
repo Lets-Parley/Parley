@@ -16,4 +16,5 @@ test("guest hook types are generated from the v1 ABI schemas", () => {
   assert.match(dts, /export type OnJob/);
   assert.match(dts, /on_session_state/);
   assert.match(dts, /on_session_action/);
+  assert.match(dts, /export_csv\?: ExportCSV/);
 });

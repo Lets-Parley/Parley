@@ -1,3 +1,5 @@
+// Package standup implements the standup session kind, including commitments,
+// async check-ins, trend reporting, and its HTTP routes and CSV exports.
 package standup
 
 import (
@@ -143,11 +145,20 @@ type State struct {
 	Kudos            []WireKudo       `json:"kudos"`
 	CurrentSpeakerID *string          `json:"currentSpeakerId"`
 	SpeakerStartedAt *time.Time       `json:"speakerStartedAt"`
+	SpeakerWrapUntil *time.Time       `json:"speakerWrapUntil,omitempty"`
 	SecondsPerPerson int              `json:"secondsPerPerson"`
+	// TurnEndsRound and NextSpeakerID are what Done/Next does, by the rule
+	// advance applies: end the round, or hand the turn to NextSpeakerID. Both
+	// are absent outside an open, sync, speaking round.
+	TurnEndsRound *bool   `json:"turnEndsRound,omitempty"`
+	NextSpeakerID *string `json:"nextSpeakerId,omitempty"`
 	// Mode is always spelled out ("sync" or "async") so the client never has
 	// to guess what an absent one means.
 	Mode     string     `json:"mode"`
 	ClosesAt *time.Time `json:"closesAt"`
+	// Only an invalidation signal for async members. The private lists are read
+	// from the authenticated mentions endpoint.
+	MentionsRevision *int64 `json:"mentionsRevision,omitempty"`
 	// Away is the ids of space members who set themselves away on this
 	// standup's day, so the digest does not read them as owing an answer.
 	// Served only by an open async standup, and only while its day is today:
@@ -179,9 +190,14 @@ type WireExpected struct {
 // ForGuest is the state a link guest is sent. A signed link is a capability
 // on one room, not membership of the space, so who in the space is away is
 // none of its business. session.Envelope.RedactForGuest calls it.
-func (s State) ForGuest() any {
+func (s State) ForGuest(seen func(userID string) bool) any {
 	s.Away = []string{}
 	s.Expected = nil
+	s.MentionsRevision = nil
+	// Who is next is named only when the guest's roster already shows them.
+	if s.NextSpeakerID != nil && !seen(*s.NextSpeakerID) {
+		s.NextSpeakerID = nil
+	}
 	return s
 }
 
@@ -191,7 +207,7 @@ func Kind() session.Kind {
 		Name:      "standup",
 		State:     buildState,
 		NewConfig: func() any { return &Config{} },
-		CSV:       exportCSV,
+		CSV:       func(_ context.Context, env session.Envelope) ([][]string, error) { return exportCSV(env) },
 		Actions:   actions(),
 	}
 }
@@ -217,12 +233,28 @@ func buildState(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (an
 	}
 
 	var day time.Time
+	var turnOpen bool
+	var next *string
+	var mentionsRevision int64
+	// The outcome of Done is read with the speaker, in one statement.
 	if err := pool.QueryRow(ctx,
-		"select s.current_speaker_id::text, s.speaker_started_at, "+dayExpr+" from sessions s where s.id = $1", sess.ID,
-	).Scan(&st.CurrentSpeakerID, &st.SpeakerStartedAt, &day); err != nil {
+		`select s.current_speaker_id::text, s.speaker_started_at,
+		        case when s.speaker_wrap_started_at = s.speaker_started_at then s.speaker_wrap_until end,
+		        `+dayExpr+`,
+		        s.phase = 'speaking' and s.ended_at is null and s.current_speaker_id is not null,
+		        (`+nextSpeakerSQL+`), s.standup_mentions_revision
+		 from sessions s where s.id = $1`, sess.ID, sess.SpaceID,
+	).Scan(&st.CurrentSpeakerID, &st.SpeakerStartedAt, &st.SpeakerWrapUntil, &day, &turnOpen, &next, &mentionsRevision); err != nil {
 		return nil, err
 	}
 	st.exportDate = day.Format(time.DateOnly)
+	if cfg.async() {
+		st.MentionsRevision = &mentionsRevision
+	}
+	if turnOpen && !cfg.async() {
+		ends := next == nil
+		st.TurnEndsRound, st.NextSpeakerID = &ends, next
+	}
 
 	rows, err := pool.Query(ctx, `
 		select e.user_id::text, e.yesterday, e.today, e.blockers, e.position, e.skipped, e.ready, e.updated_at,

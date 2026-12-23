@@ -12,7 +12,7 @@ describe("useTheme", () => {
   });
 
   it("follows the system preference when nothing is stored", () => {
-    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList);
     const { result } = renderHook(() => useTheme());
     expect(result.current.isDark).toBe(true);
     expect(root().hasAttribute("data-theme")).toBe(false);
@@ -31,18 +31,20 @@ describe("useTheme", () => {
     expect(root().hasAttribute("data-theme")).toBe(false);
   });
 
+  // The test setup's matchMedia answers false: the device is on light, so
+  // the first click leaves system for dark, never for the light already shown.
   it("cycles all three ways round, so system is reachable again", () => {
     const { result } = renderHook(() => useTheme());
     expect(result.current.theme).toBe("system");
 
     act(() => result.current.cycle());
-    expect(result.current.theme).toBe("light");
-    expect(root().getAttribute("data-theme")).toBe("light");
-    expect(localStorage.getItem("parley:theme")).toBe("light");
-
-    act(() => result.current.cycle());
     expect(result.current.theme).toBe("dark");
     expect(root().getAttribute("data-theme")).toBe("dark");
+    expect(localStorage.getItem("parley:theme")).toBe("dark");
+
+    act(() => result.current.cycle());
+    expect(result.current.theme).toBe("light");
+    expect(root().getAttribute("data-theme")).toBe("light");
 
     // The one the old two-state toggle could never get back to.
     act(() => result.current.cycle());
@@ -61,7 +63,45 @@ describe("useTheme", () => {
     const { result } = renderHook(() => useTheme());
     expect(result.current.isDark).toBe(false);
     act(() => result.current.cycle());
-    expect(root().getAttribute("data-theme")).toBe("light");
+    expect(root().getAttribute("data-theme")).toBe("dark");
+  });
+});
+
+describe("useTheme across controls", () => {
+  it("a newly mounted control does not reset a pick when storage throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    const a = renderHook(() => useTheme());
+    act(() => a.result.current.set("dark"));
+    renderHook(() => useTheme());
+    expect(a.result.current.theme).toBe("dark");
+  });
+
+  it("re-renders a system theme when the OS flips to dark", () => {
+    let dark = false;
+    const listeners = new Set<() => void>();
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return query.includes("dark") ? dark : false;
+      },
+      media: query,
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { result } = renderHook(() => useTheme());
+      expect(result.current.isDark).toBe(false);
+      dark = true;
+      act(() => listeners.forEach((fn) => fn()));
+      expect(result.current.isDark).toBe(true);
+    } finally {
+      window.matchMedia = real;
+    }
   });
 });
 
@@ -153,6 +193,16 @@ describe("ToastProvider", () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(3400)));
     expect(screen.getByRole("status")).toBe(region);
     expect(region.textContent).toBe("");
+  });
+
+  it("draws no empty pill when told to say nothing", async () => {
+    render(
+      <ToastProvider>
+        <Say msg="" />
+      </ToastProvider>,
+    );
+    await click();
+    expect(screen.getByRole("status").childElementCount).toBe(0);
   });
 
   it("shows one toast at a time and restarts the clock on the next message", async () => {

@@ -40,3 +40,5 @@ site
 docs
 scripts
 **/*.md
+**/storybook-static
+**/storybook-static/**

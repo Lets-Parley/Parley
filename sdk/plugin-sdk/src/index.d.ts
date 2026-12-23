@@ -1,6 +1,6 @@
 export function createHost(grants: Grant[], call: HostCall, manifest?: { settings?: SettingsSchema }): ParleyHost;
 export function generateSettingsTypes(manifest: { name?: string; settings?: SettingsSchema }): string;
-export function generateGuestHookTypes(abi: { protocol: number; hooks?: Array<{ export: string; typeName: string; input: string; output: string }> }): string;
+export function generateGuestHookTypes(abi: { protocol: number; hooks?: Array<{ export: string; typeName: string; input: string; output: string; optional?: boolean }> }): string;
 export const WIRE_PROTOCOL_VERSION: 1;
 
 export type Grant = { capability: string; scope?: string };

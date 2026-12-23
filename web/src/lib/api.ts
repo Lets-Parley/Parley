@@ -1,3 +1,5 @@
+import type { SeatEmote } from "./socket";
+
 export class ApiError extends Error {
   status: number;
   /** Seconds from the response's Retry-After header, when the server sent one. */
@@ -15,13 +17,19 @@ export class ApiError extends Error {
   }
 }
 
+/** An HTTP success that does not match the expected response. */
+export class ApiProtocolError extends Error {
+  readonly status?: number;
+  constructor(status?: number) {
+    super("The server sent an unreadable response.");
+    this.name = "ApiProtocolError";
+    this.status = status;
+  }
+}
+
 /**
- * A request that never reached the server at all.
- *
- * It extends TypeError because that is what `fetch` itself rejects with, so a
- * caller that discriminates on TypeError keeps working — but it is a distinct
- * type, which is what lets errorText tell a dead connection apart from an
- * ordinary TypeError thrown by our own code further up the call.
+ * Fetch returned no HTTP response. A write may still have reached the server.
+ * Extend TypeError to preserve the existing contract for callers of fetch.
  */
 export class NetworkError extends TypeError {}
 
@@ -33,8 +41,56 @@ export class NetworkError extends TypeError {}
  * so it is replaced here rather than rendered. Everything else keeps its own
  * message: the server writes those, and they are already written for a reader.
  */
+/** The stable `code` a refusal carries, for pages that branch on which one it was. */
+export function errorCode(e: unknown): string | undefined {
+  if (!(e instanceof ApiError) || typeof e.body !== "object" || e.body === null) return undefined;
+  const code = (e.body as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/**
+ * "Session", "this instance" and "room code" are the API's words; the app says
+ * room, this server and join code. Whole sentences only, so a message that
+ * merely contains one of those words passes through as the server wrote it.
+ */
+const APP_WORDS: Record<string, string> = {
+  "this session has ended": "This room has ended",
+  "story limit reached for this session": "story limit reached for this room",
+  "that story is not in this session": "that story is not in this room",
+  "an estimate has to be a card from this session's deck": "an estimate has to be a card from this room's deck",
+  "that vote is not in this session's deck": "that vote is not in this room's deck",
+  "could not update session config": "could not update room settings",
+  "could not update the room code": "could not update the join code",
+  "standup webhooks need PLUGIN_SECRET_KEY set on this instance, so the signing secret can be stored encrypted":
+    "standup webhooks need PLUGIN_SECRET_KEY set on this server, so the signing secret can be stored encrypted",
+  "that host is not on this instance's webhook allowlist; the operator sets STANDUP_WEBHOOK_HOSTS":
+    "that host is not on this server's webhook allowlist; the operator sets STANDUP_WEBHOOK_HOSTS",
+  "this instance has no accounts, so every visitor would be in the org — org-visible spaces need sign-in configured":
+    "this server has no accounts, so every visitor would be in the org — org-visible spaces need sign-in configured",
+  "you have created as many orgs as this instance allows": "you have created as many orgs as this server allows",
+  "the plugin catalog is not available on this instance": "the plugin catalog is not available on this server",
+  "the bundle is not signed by a key this instance trusts": "the bundle is not signed by a key this server trusts",
+  "plugins are not enabled on this instance": "plugins are not enabled on this server",
+  "no plugin host is running on this instance": "no plugin host is running on this server",
+};
+// Plugin errors can include a name, version or nested verification failure.
+const PLUGIN_WORDS = {
+  "bundle is signed by a key this instance does not trust": "bundle is signed by a key this server does not trust",
+  "the stored bundle for this name and version is not trusted by this instance": "the stored bundle for this name and version is not trusted by this server",
+  "that session kind name is already taken on this instance": "that room kind name is already taken on this server",
+  "that session kind declaration is not valid": "that room kind declaration is not valid",
+};
+
+export function appWords(message: string): string {
+  if (Object.hasOwn(APP_WORDS, message)) return APP_WORDS[message];
+  for (const [sentence, wording] of Object.entries(PLUGIN_WORDS)) {
+    message = message.replace(sentence, wording);
+  }
+  return message;
+}
+
 export function errorText(e: unknown): string {
-  if (e instanceof ApiError) return e.message;
+  if (e instanceof ApiError) return appWords(e.message);
   if (e instanceof NetworkError) return "Can't reach the server — check your connection and try again.";
   return e instanceof Error && e.message ? e.message : "Something went wrong. Try again.";
 }
@@ -53,7 +109,7 @@ export function getBearer(): string {
   return bearer;
 }
 
-export async function api<T = unknown>(
+async function request(
   method: string,
   path: string,
   body?: unknown,
@@ -63,7 +119,8 @@ export async function api<T = unknown>(
    * it came from without the plugin ever holding a credential of its own.
    */
   extraHeaders?: Record<string, string>,
-): Promise<T> {
+  signal?: AbortSignal,
+): Promise<Response> {
   let resp: Response;
   try {
     resp = await fetch(path, {
@@ -75,28 +132,71 @@ export async function api<T = unknown>(
         ...extraHeaders,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
   } catch (e) {
     // Offline, DNS failure, TLS refusal, the server simply gone. Retagged so
     // the browser's own wording never reaches a screen.
     throw new NetworkError(e instanceof Error ? e.message : "network failure");
   }
-  if (resp.status === 204) return undefined as T;
-  const text = await resp.text();
-  let data: unknown;
-  try {
-    data = text ? JSON.parse(text) : undefined;
-  } catch {
-    data = undefined;
-  }
   if (!resp.ok) {
-    const msg =
-      (data as { error?: string } | undefined)?.error ?? "Something went wrong talking to the server.";
+    // Legacy handlers send JSON errors with a text/plain media type.
+    const data = await readJSON(resp);
+    const error = data as { error?: unknown; fields?: Record<string, string> } | null | undefined;
+    const msg = typeof error?.error === "string" ? error.error : "Something went wrong talking to the server.";
     const ra = Number(resp.headers?.get("Retry-After"));
-    const fields = (data as { fields?: Record<string, string> } | undefined)?.fields;
-    throw new ApiError(resp.status, msg, Number.isFinite(ra) && ra > 0 ? ra : undefined, fields, data);
+    throw new ApiError(resp.status, msg, Number.isFinite(ra) && ra > 0 ? ra : undefined, error?.fields, data);
+  }
+  return resp;
+}
+
+async function readJSON(resp: Response): Promise<unknown> {
+  try {
+    return JSON.parse(await resp.text());
+  } catch {
+    return undefined;
+  }
+}
+
+export async function api<T = unknown>(
+  method: string,
+  path: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const resp = await request(method, path, body, extraHeaders, signal);
+  const isRead = method.toUpperCase() === "GET";
+  const isIdentity = path === "/api/me" && (isRead || method === "POST");
+  const isSpaceCreate = method === "POST" && path === "/api/spaces";
+  if (resp.status === 204) {
+    // Older mutation callers still share the JSON and no-content paths.
+    if (isRead || isIdentity || isSpaceCreate) throw new ApiProtocolError(resp.status);
+    return undefined as T;
+  }
+  const data = await readJSON(resp);
+  if (data === undefined || (isIdentity && !isMe(data)) ||
+      (isRead && path === "/api/spaces" && !isMembershipList(data))) {
+    throw new ApiProtocolError(resp.status);
   }
   return data as T;
+}
+
+/** Use for routes whose success contract has no body. */
+export async function apiNoContent(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<void> {
+  const resp = await request(method, path, body);
+  if (resp.status !== 204) throw new ApiProtocolError(resp.status);
+}
+
+function isMe(value: unknown): value is Me {
+  const me = value as Partial<Me> | null;
+  return !!me && typeof me.id === "string" && !!me.id.trim() &&
+    typeof me.name === "string" && Number.isFinite(me.avatarHue) &&
+    (me.linkSessionId === undefined || (typeof me.linkSessionId === "string" && !!me.linkSessionId.trim()));
 }
 
 /** avatarIcon is a client-side id, opaque to the server; empty means unset. */
@@ -107,6 +207,10 @@ export type Me = {
   avatarIcon?: string;
   /** Saved preference; absent on older servers means disabled. */
   notificationSounds?: boolean;
+  /** Say other people's throws in the room's live region, not only those at you. */
+  announceThrows?: boolean;
+  /** Rises with every settings write; absent for a link guest and on answers that do not read it. */
+  settingsVersion?: number;
   /**
    * Set only for a link guest: the one room this identity may take part in,
    * and when its seat runs out. Absent for an ordinary account, so their
@@ -131,6 +235,8 @@ export type Person = {
   /** Space standing. Absent in session payloads, which do not carry roles. */
   role?: SpaceRole;
   at?: SeatRef;
+  /** False when this person opted out of throws in this room. Session payloads only. */
+  acceptsThrows?: boolean;
 };
 /**
  * One kudo, exactly as the wire sends it. There is no count and no total here
@@ -174,7 +280,7 @@ export type SpaceView = {
   /** The kinds a new session may use — retired kinds are omitted. Members only. */
   kinds?: string[];
   /** The same kinds with their display names; `plugin` marks one an install provides. */
-  kindOptions?: { kind: string; display: string; plugin: boolean }[];
+  kindOptions?: { kind: string; display: string; plugin: boolean; icon_png?: string }[];
 };
 /**
  * A card template saved by a space. It is never joined to at vote time: a
@@ -205,6 +311,18 @@ export type Membership = {
   /** A thank-you to you is unread here. Yes or no, never a count. */
   kudoWaiting?: boolean;
 };
+function isMembershipList(value: unknown): value is Membership[] {
+  const slug = /^[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?$/;
+  return Array.isArray(value) && value.every((space: Partial<Membership> | null) =>
+    !!space && typeof space.slug === "string" && slug.test(space.slug) &&
+    typeof space.orgSlug === "string" && slug.test(space.orgSlug) &&
+    typeof space.name === "string" && typeof space.protected === "boolean" &&
+    (space.open === undefined || Number.isFinite(space.open)) &&
+    (space.here === undefined || Number.isFinite(space.here)) &&
+    (space.kudoWaiting === undefined || typeof space.kudoWaiting === "boolean"),
+  );
+}
+
 /**
  * One space in an org's directory.
  *
@@ -221,6 +339,26 @@ export type OrgSpace = {
   protected: boolean;
   /** Whether the caller is already a member. */
   member: boolean;
+  /* The fields below are present only when `member` is true: listing is not
+     entry, so a space the caller has not joined names nobody and no room. */
+  /** The caller's role in the space. */
+  role?: "owner" | "member";
+  /** Up to ten open rooms, newest first, computed as on the space page. `status` is the room's phase. */
+  liveSessions?: {
+    id: string;
+    kind: string;
+    kindDisplay: string;
+    title: string;
+    status: string;
+    here: number;
+    progress: SessionProgress | null;
+  }[];
+  /** Members, link holders excluded. */
+  memberCount?: number;
+  /** The first few members by name; the rest are in `memberCount`. */
+  memberPreview?: { userId: string; name: string; avatarHue: number; avatarIcon: string }[];
+  /** The most recently ended room, or null when none has ended. */
+  lastSession?: { title: string; endedAt: string } | null;
 };
 /**
  * One page of an org's directory.
@@ -240,6 +378,9 @@ export type OrgMembership = {
   name: string;
   role: "admin" | "member";
 };
+/** Live means open with somebody in it: the one definition the space page and the nav share. */
+export const isLiveRoom = (s: Pick<SessionSummary, "endedAt" | "here">) => !s.endedAt && s.here > 0;
+
 export type SessionSummary = {
   id: string;
   kind: string;
@@ -248,6 +389,7 @@ export type SessionSummary = {
   title: string;
   createdAt: string;
   endedAt: string | null;
+  canExport?: boolean;
   /** People with a socket open on this session right now. Always 0 once ended. */
   here: number;
   /**
@@ -284,6 +426,7 @@ export type PresentPerson = { id: string; name: string; facilitator: boolean };
  */
 export type SessionProgress =
   | { kind: "poker"; settled: number; total: number }
+  | { kind: "core.retro"; notes: number; actions: number }
   | { kind: "standup"; answered: number; total: number };
 export type HistogramRow = { value: string; count: number };
 export type Results = {
@@ -389,6 +532,8 @@ export type Envelope = {
   /** The space's org. Empty for a link guest, along with spaceSlug. */
   orgSlug: string;
   participants: Person[];
+  /** The facilitator's room switch for throws. Absent reads as on. */
+  throwsEnabled?: boolean;
   serverTime: string;
   state: PokerState;
   /**
@@ -402,7 +547,7 @@ export type Envelope = {
    * that is currently offered; the room frames `/plugin-ui/{name}/{version}`
    * from it. Absent for poker and standup.
    */
-  plugin?: { name: string; version: string; grants: string[] };
+  plugin?: { name: string; version: string; bundle?: string; grants: string[] };
 };
 
 /**
@@ -474,4 +619,19 @@ export function action<T = unknown>(
     body,
     extraHeaders,
   );
+}
+
+/** Shows an emote over the caller's seat. Not stored; 429 when sent too fast. */
+/** A self emote, or a throw at `to`. */
+export function sendEmote(sessionId: string, emote: SeatEmote, to?: string): Promise<void> {
+  return apiNoContent("POST", `/api/sessions/${encodeURIComponent(sessionId)}/emote`, to ? { emote, to } : { emote });
+}
+
+/** Whether others may throw at you in this room. Writes only your own row. */
+export function setThrowsEnabled(sessionId: string, enabled: boolean): Promise<void> {
+  return api<void>("PUT", `/api/sessions/${encodeURIComponent(sessionId)}/throws`, { enabled });
+}
+
+export function setThrowPref(sessionId: string, acceptsThrows: boolean): Promise<void> {
+  return apiNoContent("PUT", `/api/sessions/${encodeURIComponent(sessionId)}/throw-pref`, { acceptsThrows });
 }

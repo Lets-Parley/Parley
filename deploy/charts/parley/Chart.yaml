@@ -1,6 +1,6 @@
 apiVersion: v2
 name: parley
-description: Self-hosted planning poker, daily standups and kudos for your team, at your table.
+description: Self-hosted planning poker, daily standups, retrospectives and kudos for your team, at your table.
 type: application
 home: https://www.letsparley.io
 sources:
@@ -11,6 +11,7 @@ maintainers:
 keywords:
   - planning-poker
   - standup
+  - retrospective
   - agile
   - self-hosted
 
@@ -24,6 +25,6 @@ keywords:
 # than useless: it renders a current chart around an older image — an HA chart
 # wrapped around a pre-HA binary, which looks correct and then dies at
 # replicaCount 2. 0.0.0 resolves to no published tag, so that install fails
-# loudly instead. Installing from a clone means passing --set image.tag=0.22.0.
+# loudly instead. Installing from a clone means passing --set image.tag=0.37.0.
 version: 0.0.0
 appVersion: "0.0.0"

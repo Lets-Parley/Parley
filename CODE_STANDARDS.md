@@ -80,10 +80,20 @@ not require unrelated edits to existing cleanup.
 
 ## HTTP
 
-Success responses use the package-local `writeJSON`. Errors use a literal JSON
-body, for example
-``http.Error(w, `{"error":"session not found"}`, http.StatusNotFound)``.
-The message is lowercase and explains the problem to a person.
+Success responses use the package-local `writeJSON`. New JSON API handlers in
+`internal/api` use `writeError(w, status, message)` for an error with one message.
+Use `writeJSON` with the existing response shape for structured errors that
+carry fields. Set `Retry-After` and other response headers before writing the
+status. Error messages are lowercase and explain the problem to a person.
+
+Migrate existing handlers a route family at a time. The first family is the
+identity handlers for `/api/me`, `/api/me/avatar`, and `/api/me/settings`.
+Other handlers and middleware may still send JSON error bodies through
+`http.Error` with a `text/plain` media type. Search for JSON literals in
+`http.Error` calls and uses of `httprequest.WriteDecodeError` to enumerate that
+migration. Browser navigations under `/auth/`, WebSocket upgrade failures,
+calendar feeds under `/ics/`, and the API's unmatched-route response may
+intentionally use non-JSON responses.
 
 Kind configs decode with `DisallowUnknownFields`. A `StateFunc` returns only
 redacted, client-safe data, because that result is broadcast to every
@@ -127,8 +137,9 @@ the application, Node, and test configs. The references do not themselves turn
 strictness on.
 
 oxlint is the JavaScript linter, configured for `web/` and invoked with
-`npm run lint`. CI runs that script in the `web` job. This standard adds no
-second JavaScript lint stack.
+`npm run lint`. CI runs that script in the `web` job, under the warning
+ceiling in [Lint policy](#lint-policy). This standard adds no second
+JavaScript lint stack.
 
 The lockfile is the toolchain. An older local install is not evidence of what
 CI runs. Verify with a clean install from the lockfile.
@@ -139,6 +150,35 @@ Use PascalCase components in `web/src/components/`, pages in `web/src/pages/`,
 helpers in `web/src/lib/`, and design tokens in `web/src/tokens.css`. Use the
 existing tokens and match the surrounding code. Moving to feature folders is
 separate work.
+
+### Storybook
+
+Storybook (`@storybook/react-vite`) is the component library, adopted for the
+Tabletop redesign. A new reusable component in `web/src/components/` ships with
+a colocated `*.stories.tsx`. Stories have a light/dark theme toolbar and run as
+a11y tests in CI (`npm run test:stories`, `build-storybook`); give each
+component a `Dark` story (`globals: { theme: "dark" }`) so dark contrast is
+gated too. Under TypeScript 7 the Controls panel and Docs args table show no
+props (Storybook docgen needs the TS 6 compiler API); stories still render and
+test. Story files are excluded from `tsconfig.app.json` and typechecked by
+`tsconfig.stories.json`, which must stay out of the `tsconfig.json` references:
+the Dockerfile copies tsconfigs by name, so a referenced new file breaks the
+image build (TS6053).
+
+### Tabletop tokens
+
+Every page draws from the Tabletop tokens: put `data-world="tabletop"` on the
+page root and use the `--tt-*` tokens from `web/src/tabletop.css`. Do not add
+`--tt-*` declarations outside that scope. The sixteen `--color-*` tokens are the
+public contract for plugin frames: each repeats the value of one `--tt-*` token,
+so change both together. `tokens.test.ts` enforces both rules. The mapping is in
+DESIGN.md, "Public color tokens". A theme pack may set every solid color token,
+so draw with a token rather than a literal, and add a new color pairing to
+`GATED_PAIRS` in `web/src/lib/theme.ts`. `tabletop-contrast.test.ts` holds the
+built-in palette to that list at AA, and the pack gate holds a pack to it.
+The phone breakpoint is a literal `max-width: 760px`, since
+a custom property cannot sit in a media query. See DESIGN.md, "Adopting the
+Tabletop scope".
 
 ### Memoization
 
@@ -227,8 +267,8 @@ and a component that owns fetches asserts in its own test, where its mock
 already exists. jsdom has no layout, so it does not check color contrast or
 target size. Those need a real browser.
 
-CI runs this suite with `npm test` in the `go` job, in the step that builds
-the embedded frontend. A later split of that job must keep the behavior tests.
+CI runs this suite with `npm test` in the `web` job. A later split of that
+job must keep the behavior tests.
 A build and lint job alone does not replace them.
 
 ### Leaves
@@ -251,7 +291,7 @@ job. actionlint and shellcheck run in the `dco` job. actionlint keeps
 `-shellcheck=` and `-pyflakes=` empty, so workflow `run:` blocks are outside
 this shellcheck gate. shellcheck is version 0.9.0 from the ubuntu-24.04
 image. It follows each file's shebang and `source` directives, from the
-repository root, with `--norc`. There is no severity cutoff.
+repository root, with `--norc`. shellcheck has no severity cutoff.
 Behavioral suites and security controls are separate checks. Workflows and
 config files show where each command runs. This file does not drive CI, and
 it is not a catalog of image, release, Helm, or DCO jobs.
@@ -264,6 +304,19 @@ candidates for that kind of trial. They are not gates. A findings inventory is
 allowed. A bulk suppression file whose purpose is to hide defects is not the
 end state. Adopting Staticcheck keeps `go vet`. Adopting type-aware lint keeps
 `tsc -b`. A second compiler-diagnostics pass needs its own justification.
+
+oxlint warnings have a ceiling: `npm run lint` passes `--max-warnings` from
+`web/package.json` and fails when the count rises above it. A change that
+fixes warnings lowers the ceiling to the new count in the same pull request.
+A change that adds warnings fixes them instead of raising the ceiling. The
+ceiling counts the warnings the current configuration already reports; it
+does not turn any rule into an error, and it is not the adoption of a new
+analyzer.
+
+Web CI also checks each diagnostic's primary span against added or edited
+lines and the retained lines next to a pure deletion. It reads source
+positions from the candidate commit and requires a clean web checkout. The
+warning ceiling still applies to the entire lint run.
 
 The repository has no golangci-lint config. Adding one is a new tool, so it
 needs the issue and the measurements above. Folding a new linter into an
@@ -305,7 +358,7 @@ Incident history, route catalogs, lock identifiers, the operator configuration
 reference, the assurance register, generated consent wording, release and
 screenshot procedure, and the full CI job inventory already have owners.
 
-Adopting Storybook, a design-system package, React Compiler, a second Go
+Adopting a design-system package, React Compiler, a second Go
 module, a route-chunk strategy, new dependency automation, or a permanent
 analyzer ban would each be its own decision. This standard does not make those
 decisions.

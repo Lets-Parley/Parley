@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
+cd "$repo_root"
+# shellcheck source=scripts/lib/release-pins.sh
+source scripts/lib/release-pins.sh
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+version=$(read_version "$VERSION_FILE")
+
+workflow=.github/workflows/compose-install-smoke.yml
+action_refs=$(awk '$1 == "-" && $2 == "uses:" { print $3 }' "$workflow")
+if [[ -z "$action_refs" ]] || grep -Evq '^[^@[:space:]]+@[0-9a-f]{40}$' <<< "$action_refs"; then
+  echo "$workflow: pin every action to a full 40-character commit SHA" >&2
+  exit 1
+fi
+approved_checkout=$(awk '$1 == "-" && $2 == "uses:" && $3 ~ /^actions[/]checkout@/ { print $3; exit }' .github/workflows/ci.yml)
+if ! grep -Fxq "$approved_checkout" <<< "$action_refs"; then
+  echo "$workflow: use the checkout pin from ci.yml" >&2
+  exit 1
+fi
+entrypoint=$(awk '$1 == "run:" && $NF == "--live" { print $2 }' "$workflow")
+if [[ "$entrypoint" != scripts/tests/release-quickstart-test.sh || ! -x "$entrypoint" ]]; then
+  echo "$workflow: the live smoke must call the executable quickstart test" >&2
+  exit 1
+fi
+
+extract() {
+  local path=$1 heading=$2
+  awk -v heading="$heading" '
+    $0 == heading { section = 1; next }
+    section && /^##/ { exit }
+    section && /^```sh$/ { snippet = 1; next }
+    snippet && /^```$/ { exit }
+    snippet { print }
+  ' "$path"
+}
+
+quickstart=site/src/content/docs/quickstart.mdx
+extract README.md '### On your own machine' > "$work/install.sh"
+extract "$quickstart" '## On your own machine' > "$work/site-install.sh"
+extract README.md '### Against a Postgres you already run' > "$work/template.sh"
+extract "$quickstart" '### Template for your own Postgres' > "$work/site-template.sh"
+extract "$quickstart" '### Try Docker run locally' > "$work/local.sh"
+extract site/src/content/docs/operations/upgrading.mdx '### Upgrade a tagged Compose install' > "$work/upgrade.sh"
+for snippet in "$work/"*.sh; do
+  test -s "$snippet"
+  sed -i "s/%VERSION%/$version/g" "$snippet"
+  sh -n "$snippet"
+done
+cmp "$work/install.sh" "$work/site-install.sh"
+cmp "$work/template.sh" "$work/site-template.sh"
+grep -Fxq "  tag=v$version" "$work/install.sh"
+grep -Fq "ghcr.io/lets-parley/parley:$version" "$work/local.sh"
+grep -Fq "ghcr.io/lets-parley/parley:$version" "$work/template.sh"
+
+clean_live() {
+  if [[ -f "$work/parley/docker-compose.yml" && -f "$work/parley/.env" ]]; then
+    docker compose --project-directory "$work/parley" down -v >/dev/null 2>&1 || true
+  fi
+  docker rm -fv parley-local-app parley-local-db >/dev/null 2>&1 || true
+  docker network rm parley-local >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+
+if [[ "${1:-}" == --live ]]; then
+  # Only the dedicated, manually dispatched smoke reaches the public release.
+  published=${PARLEY_SMOKE_TAG:-v$version}
+  if [[ ! "$published" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "expected a published semantic-version tag, got $published" >&2
+    exit 1
+  fi
+  sed -i -e "s/^  tag=v.*$/  tag=$published/" \
+    -e "s|ghcr.io/lets-parley/parley:[0-9.]*|ghcr.io/lets-parley/parley:${published#v}|" \
+    "$work/install.sh" "$work/local.sh"
+  export COMPOSE_PROJECT_NAME=parley-ci-quickstart
+  unset PARLEY_PREPARE_ONLY
+  trap 'clean_live' EXIT
+  . /etc/os-release
+  printf 'OS: %s. Release: %s\n' "$PRETTY_NAME" "$published"
+  docker version --format 'Docker Engine: {{.Server.Version}}'
+  docker compose version
+  cd "$work"
+  start=$SECONDS
+  sh install.sh
+  printf '\nClean Compose install healthy after %ss\n' "$((SECONDS - start))"
+  (cd parley && docker compose config --format json | jq -er .services.app.image)
+  docker compose --project-directory "$work/parley" down -v
+  sh -e local.sh
+  printf '\nLocal Docker run example reached readiness\n'
+  exit 0
+fi
+
+image=ghcr.io/lets-parley/parley
+digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+old_digest=sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+printf 'POSTGRES_PASSWORD=\n' > "$work/.env.example"
+cat > "$work/manifest.yml" <<EOF
+services:
+  app:
+    image: $image@$digest
+    environment:
+      BASE_URL: \${BASE_URL:-http://localhost:8080}
+  db:
+    image: postgres:16-alpine
+    volumes:
+      - parley-data:/var/lib/postgresql/data
+volumes:
+  parley-data:
+EOF
+checksum=$(shasum -a 256 "$work/manifest.yml" | cut -d' ' -f1)
+jq -n --arg name "parley-v$version-compose.yml" \
+  --arg checksum "sha256:$checksum" --arg digest "$digest" --arg image "$image:$version" '
+  {body: ("- image `" + $image + "` @ `" + $digest + "`"),
+   assets: [{name: $name, digest: $checksum}]}
+' > "$work/release.json"
+jq '.assets = []' "$work/release.json" > "$work/in-progress.json"
+jq '.body = "Incomplete image receipt"' "$work/release.json" > "$work/corrupt-receipt.json"
+jq --arg old "$old_digest" '.body |= sub("sha256:[0-9a-f]{64}"; $old)' \
+  "$work/release.json" > "$work/mismatch.json"
+
+export FIXTURES="$work" TEST_VERSION="$version"
+REAL_DOCKER=$(command -v docker)
+export REAL_DOCKER
+mkdir "$work/bin"
+cat > "$work/bin/curl" <<'CURL'
+#!/bin/sh
+set -eu
+if [ "$2" = 'http://localhost:8080/readyz' ]; then
+  printf 'ok\n'
+  exit 0
+fi
+# The fake transport checks that a transient failure reaches bounded retries.
+test "$2 $3" = '--retry 3'
+test "$4 $5 $6 $7" = '--connect-timeout 10 --max-time 60'
+case "$8" in
+  "https://api.github.com/repos/Lets-Parley/Parley/releases/tags/v$TEST_VERSION")
+    case "$CASE" in
+      in-progress|corrupt-receipt|mismatch) cp "$FIXTURES/$CASE.json" "${10}" ;;
+      *) cp "$FIXTURES/release.json" "${10}" ;;
+    esac ;;
+  "https://github.com/Lets-Parley/Parley/releases/download/v$TEST_VERSION/parley-v$TEST_VERSION-compose.yml")
+    if [ "$CASE" = transient ]; then
+      echo 'simulated HTTP 503 after retries' >&2
+      exit 22
+    fi
+    cp "$FIXTURES/manifest.yml" "${10}"
+    if [ "$CASE" = corrupt ]; then printf '# changed manifest\n' >> "${10}"; fi ;;
+  "https://raw.githubusercontent.com/Lets-Parley/Parley/v$TEST_VERSION/.env.example")
+    cp "$FIXTURES/.env.example" "${10}" ;;
+  *) printf 'unexpected URL %s\n' "$8" >&2; exit 2 ;;
+esac
+CURL
+cat > "$work/bin/docker" <<'DOCKER'
+#!/bin/sh
+set -eu
+case "$*" in
+  'compose up -d --wait --wait-timeout 120') touch "$PWD/started" ;;
+  'compose config --format json'|'compose --project-directory '*)
+    exec "$REAL_DOCKER" "$@" ;;
+  *) printf 'unexpected Docker command %s\n' "$*" >&2; exit 2 ;;
+esac
+DOCKER
+chmod +x "$work/bin/curl" "$work/bin/docker"
+export PATH="$work/bin:$PATH"
+
+run_install() {
+  mkdir -p "$work/$1"
+  (cd "$work/$1" && CASE="${2:-$1}" sh "$work/install.sh")
+}
+run_install success
+test -f "$work/success/parley/started"
+for failure in in-progress transient corrupt corrupt-receipt mismatch; do
+  if run_install "$failure" >"$work/$failure.log" 2>&1; then
+    echo "quickstart accepted $failure release contents" >&2
+    exit 1
+  fi
+  test ! -e "$work/$failure/parley"
+done
+grep -Fq 'Missing verified asset' "$work/in-progress.log"
+grep -Fq 'simulated HTTP 503 after retries' "$work/transient.log"
+grep -Fq 'Missing published image digest' "$work/corrupt-receipt.log"
+grep -Fq 'Expected image' "$work/mismatch.log"
+run_install transient success
+test -f "$work/transient/parley/started"
+
+PARLEY_PREPARE_ONLY=1 run_install staged success
+verified="$work/staged/parley/docker-compose.yml"
+test ! -e "$work/staged/parley/started"
+mkdir "$work/deployed"
+sed "s/$digest/$old_digest/" "$verified" > "$work/deployed/docker-compose.yml"
+printf 'COMPOSE_PROJECT_NAME=existing-parley\nBASE_URL=https://parley.example.com\n' > "$work/deployed/.env"
+cp "$work/deployed/.env" "$work/original.env"
+sed "s|/absolute/path/to/staging/parley/docker-compose.yml|$verified|" "$work/upgrade.sh" > "$work/upgrade-staged.sh"
+(
+  cd "$work/deployed"
+  docker compose config --format json | jq -e --arg image "$image@$old_digest" '
+    .services.app.image == $image
+  ' >/dev/null
+  sh "$work/upgrade-staged.sh"
+  cmp .env "$work/original.env"
+  test -f started
+  docker compose config --format json | jq -e --arg image "$image@$digest" '
+    .services.app.image == $image and
+    .services.app.environment.BASE_URL == "https://parley.example.com" and
+    .volumes["parley-data"].name == "existing-parley_parley-data" and
+    any(.services.db.volumes[]; .source == "parley-data" and .target == "/var/lib/postgresql/data")
+  ' >/dev/null
+)
+echo 'release quickstart and upgrade checks passed'

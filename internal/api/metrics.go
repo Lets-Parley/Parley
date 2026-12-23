@@ -15,20 +15,47 @@ import (
 // increment. A nil receiver is a no-op so the rest of the package can call
 // through without checking whether METRICS_ENABLED was set.
 type metrics struct {
-	registry           *prometheus.Registry
-	listenerReconnects prometheus.Counter
-	passcodeThrottled  prometheus.Counter
-	identityThrottled  prometheus.Counter
+	registry             *prometheus.Registry
+	deliveryStages       *prometheus.HistogramVec
+	deliveryCoalesced    prometheus.Counter
+	deliveryArrivals     prometheus.Counter
+	listenerReconnects   prometheus.Counter
+	roomDeliveryFailures *prometheus.CounterVec
+	roomDeliveryRepairs  *prometheus.CounterVec
+	passcodeThrottled    prometheus.Counter
+	identityThrottled    prometheus.Counter
+	lookupThrottled      prometheus.Counter
 }
 
 func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
 	reg := prometheus.NewRegistry()
 	m := &metrics{
 		registry: reg,
+		deliveryStages: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "parley_room_delivery_stage_seconds",
+			Help:    "Duration of room delivery stages, including the poker vote SQL commit.",
+			Buckets: []float64{0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5},
+		}, []string{"stage", "audience", "outcome"}),
+		deliveryCoalesced: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "parley_room_delivery_coalesced_total",
+			Help: "Local snapshot requests already covered by a pending or completed rebuild.",
+		}),
+		deliveryArrivals: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "parley_room_delivery_notifications_received_total",
+			Help: "Room change notifications received from other replicas.",
+		}),
 		listenerReconnects: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "parley_listener_reconnects_total",
 			Help: "Times this replica's session-notification LISTEN connection dropped and began reconnecting.",
 		}),
+		roomDeliveryFailures: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "parley_room_delivery_failures_total",
+			Help: "Failed room snapshot or Postgres notification attempts on this replica.",
+		}, []string{"path"}),
+		roomDeliveryRepairs: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "parley_room_delivery_repairs_total",
+			Help: "Pending room deliveries cleared by a successful send on this replica.",
+		}, []string{"path"}),
 		passcodeThrottled: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "parley_passcode_throttled_total",
 			Help: "Times a room-code, invite-handle or link-token guess was refused because the caller's budget was spent.",
@@ -37,12 +64,28 @@ func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
 			Name: "parley_identity_throttled_total",
 			Help: "Times open-mode identity creation or link redemption was refused by the hourly identity quota.",
 		}),
+		lookupThrottled: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "parley_join_code_lookup_throttled_total",
+			Help: "Times a join-code lookup was refused because the caller's hourly budget was spent.",
+		}),
+	}
+	// Publish both bounded paths at zero so a scraper can distinguish healthy
+	// delivery from missing instrumentation.
+	for _, path := range []roomDeliveryPath{roomSnapshot, roomNotify} {
+		m.roomDeliveryFailures.WithLabelValues(path.label())
+		m.roomDeliveryRepairs.WithLabelValues(path.label())
 	}
 	reg.MustRegister(
 		collectors.NewGoCollector(),
+		m.deliveryStages,
+		m.deliveryCoalesced,
+		m.deliveryArrivals,
 		m.listenerReconnects,
+		m.roomDeliveryFailures,
+		m.roomDeliveryRepairs,
 		m.passcodeThrottled,
 		m.identityThrottled,
+		m.lookupThrottled,
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "parley_ws_connections",
 			Help: "WebSocket connections currently held by this process.",
@@ -68,6 +111,18 @@ func (m *metrics) incListenerReconnects() {
 		return
 	}
 	m.listenerReconnects.Inc()
+}
+
+func (m *metrics) incRoomDeliveryFailure(path string) {
+	if m != nil {
+		m.roomDeliveryFailures.WithLabelValues(path).Inc()
+	}
+}
+
+func (m *metrics) incRoomDeliveryRepair(path string) {
+	if m != nil {
+		m.roomDeliveryRepairs.WithLabelValues(path).Inc()
+	}
 }
 
 func (m *metrics) incPasscodeThrottled() {
@@ -206,4 +261,11 @@ func (c *poolCollector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.maxLifetimeDestroysTotal, prometheus.CounterValue, float64(stat.MaxLifetimeDestroyCount()))
 	ch <- prometheus.MustNewConstMetric(c.maxIdleDestroysTotal, prometheus.CounterValue, float64(stat.MaxIdleDestroyCount()))
 	ch <- prometheus.MustNewConstMetric(c.emptyAcquireWaitSeconds, prometheus.CounterValue, stat.EmptyAcquireWaitTime().Seconds())
+}
+
+func (m *metrics) incJoinCodeLookupThrottled() {
+	if m == nil {
+		return
+	}
+	m.lookupThrottled.Inc()
 }

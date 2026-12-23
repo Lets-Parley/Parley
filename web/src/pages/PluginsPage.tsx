@@ -1,37 +1,43 @@
 import { useDocumentTitle } from "../lib/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, errorText } from "../lib/api";
+import { api, ApiError, appWords, errorText } from "../lib/api";
 import type {
   BundleRef,
   Catalog,
   InstalledPlugin,
-  PluginPreview,
   PluginRegistry,
   PluginSettings,
 } from "../lib/plugins";
-import { direction, normalizePluginPreview, normalizePluginRegistry } from "../lib/plugins";
-import { catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/paths";
-import { Logo } from "../components/Brand";
+import { direction, normalizePluginRegistry, outcome, trustWarning } from "../lib/plugins";
+import { adminPath, catalogApi, catalogPath, orgPath, pluginsApi } from "../lib/paths";
+import { TtIcon } from "../components/TtIcon";
+import { AdminFrame } from "../components/AdminFrame";
+import { ConsentDialog } from "../components/ConsentDialog";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AdminTabs } from "../components/AdminTabs";
 import { GrantList } from "../components/GrantList";
 import {
-  buttonDanger,
+  Modal,
+  buttonLead,
   buttonPrimary,
   buttonQuiet,
-  inputClass,
-  labelText,
 } from "../components/Modal";
 import { useToast } from "../lib/ui";
 import {
   contrastFailures,
   installThemePack,
-  installedThemePack,
+  themeColorsBlocked,
+  pairName,
   parseThemePack,
   uninstallThemePack,
+  useInstalledThemePack,
+  useThemeMode,
+  VERSION_1,
   type ThemePack,
 } from "../lib/theme";
+import { currentScheme } from "../lib/pluginBridge";
 
 /**
  * The operator's plugin surface — and the consent conversation.
@@ -60,100 +66,175 @@ export function PluginsPage() {
   const qc = useQueryClient();
   const say = useToast();
   const base = pluginsApi(org);
+  const title = useRef<HTMLHeadingElement>(null);
 
   const registry = useQuery({
     queryKey: ["plugins", org],
     queryFn: async () => normalizePluginRegistry(await api<PluginRegistry>("GET", base)),
     retry: false,
   });
-  const refresh = () => qc.invalidateQueries({ queryKey: ["plugins", org] });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["plugins", org] });
   const refused = registry.error instanceof ApiError && registry.error.status === 403;
 
+  const [query, setQuery] = useState("");
+  // One plugin at a time, in the side panel the Spaces and Members tabs use.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const installs = registry.data?.installs ?? [];
+  const opened = installs.find((p) => p.id === openId);
+  const q = query.trim().toLowerCase();
+  const rows = installs.filter((p) => !q || p.name.toLowerCase().includes(q));
+
   return (
-    <main className="mx-auto max-w-[860px] px-6 py-9">
-      <header className="flex items-center gap-3">
-        <Link to="/" className="flex items-center gap-3 font-bold tracking-tight">
-          <Logo size={20} />
-          Parley
-        </Link>
-      </header>
-      <Link
-        to={orgPath(org)}
-        className="mt-6 inline-flex min-h-6 items-center text-[13px] font-bold text-accent hover:underline"
-      >
-        ← Back to {org}
-      </Link>
-      {refused ? (
-        <h1 className="mt-3 font-display text-3xl">Plugins</h1>
-      ) : (
-        <>
-          <h1 className="mt-3 font-display text-3xl">Org admin</h1>
-          <AdminTabs org={org} />
-          <h2 className="mt-6 font-display text-xl">Plugins and themes</h2>
-        </>
+    <AdminFrame
+      org={org}
+      current="admin"
+      crumbs={[
+        { label: "Spaces", to: orgPath(org) },
+        { label: "Admin", to: adminPath(org, "spaces") },
+        { label: "Plugins" },
+      ]}
+    >
+      <div data-admin-head="">
+        <h1 ref={title} tabIndex={-1} className="focus-target">{refused ? "Plugins" : "Admin"}</h1>
+      </div>
+      {!refused && <AdminTabs org={org} />}
+
+      {registry.data?.hostRunning === false && (
+        <p className="tt-note">
+          <TtIcon name="info" size={20} />
+          <span>
+            Plugins can't run on this server, so nothing here will run and no health shows.
+          </span>
+        </p>
       )}
-      <p className="mt-2 max-w-prose text-sm text-ink-soft text-pretty">
-        Plugins installed in {org}, and what you have allowed them to do.
-        Only an administrator of this org can manage them.
-      </p>
 
-      {!refused && <ThemePanel org={org} onSay={say} />}
+      {refused && (
+        <p role="status" className="tt-note">
+          <span>
+            You are not an administrator of {org}, so plugins are not available to you here. Ask an administrator of {org} to manage them, or{" "}
+            <Link to={orgPath(org)} className="tt-link">go back to {org}</Link>.
+          </span>
+        </p>
+      )}
 
-      <section className="mt-10">
-        <h2 className="font-display text-xl">Plugins that run code</h2>
-        {!refused && (
-          <p className="mt-1 max-w-prose text-sm text-ink-soft text-pretty">
-          A plugin runs inside a sandbox with no network, no disk and no
-          database of its own. Everything it can reach, it can only reach
-          because you granted it — so read the list before you do.
-          </p>
-        )}
-
-        {registry.data?.hostRunning === false && (
-          <p className="mt-4 rounded-card border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
-            No plugin host is running on this instance (<code>PLUGIN_DIR</code>{" "}
-            is unset), so nothing here will execute and no health can be
-            observed.
-          </p>
-        )}
-
-        {/* The server is the enforcer, not this check — a refused GET still
-            means every write below would 403 too. But showing a live file
-            input and an "install" button above the refusal notice reads as
-            actionable when it cannot do anything, so a viewer the server has
-            already refused does not see controls that only exist to fail. */}
-        {!registry.isLoading && !refused && (
-          <InstallPanel org={org} installs={registry.data?.installs ?? []} onDone={refresh} onSay={say} />
-        )}
-
-        {registry.isLoading && <p className="mt-6 text-sm text-ink-faint">Loading installed plugins…</p>}
-        {refused && (
-          <p role="status" className="mt-6 rounded-card border border-line bg-surface px-4 py-3 text-sm text-ink-soft">
-            You are not an administrator of {org}, so plugins are not available to you here. Ask an
-            administrator of {org} to manage them, or{" "}
-            <Link to={orgPath(org)} className="font-bold text-accent hover:underline">go back to {org}</Link>.
-          </p>
-        )}
-        {registry.error && !refused && (
-          <div role="alert" className="mt-6 flex flex-wrap items-center gap-3 text-sm font-bold text-stop">
-            <p>{errorText(registry.error)}</p>
-            <button type="button" className={buttonQuiet} disabled={registry.isFetching} onClick={() => void registry.refetch()}>
-              {registry.isFetching ? "Trying again…" : "Try again"}
-            </button>
+      {/* The server is the enforcer, not this check — a refused GET still
+          means every write would 403 too. A viewer the server has already
+          refused does not see controls that only exist to fail. */}
+      {!registry.isLoading && !refused && (
+        <div className="tt-toolbar">
+          <div className="tt-search">
+            <TtIcon name="search" size={16} />
+            <input className="tt-input touch-hit" type="search" placeholder="Find a plugin" aria-label="Find a plugin" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
-        )}
-        {registry.data?.installs.length === 0 && (
-          <p className="mt-6 text-sm text-ink-faint">Nothing is installed.</p>
-        )}
-        <ul className="mt-6 space-y-5">
-          {registry.data?.installs.map((p) => (
-            <li key={p.id}>
-              <InstalledCard install={p} base={base} onDone={refresh} onSay={say} />
-            </li>
-          ))}
-        </ul>
-      </section>
-    </main>
+          <span className="tt-sp" />
+          {/* Nothing installed: the empty card's Browse catalog is the one way to the catalog (#1376). */}
+          {!(registry.data && installs.length === 0) && (
+            <Link to={catalogPath} className={buttonQuiet + " inline-flex items-center gap-1.5"}>
+              <TtIcon name="catalog" size={16} />
+              Browse catalog
+            </Link>
+          )}
+          {/* Mounted either way, so a catalog ?install= link still opens; with nothing installed, its trigger is gone (A17). */}
+          <InstallPanel org={org} installs={installs} onDone={refresh} onSay={say} trigger={!(registry.data && installs.length === 0)} />
+        </div>
+      )}
+
+      {registry.isLoading && <p role="status" className="tt-sub">Loading installed plugins…</p>}
+      {registry.error && !refused && (
+        <div role="alert" className="tt-alert flex flex-wrap items-center gap-3">
+          <p>{errorText(registry.error)}</p>
+          <button type="button" className={buttonQuiet} disabled={registry.isFetching} onClick={() => void registry.refetch()}>
+            {registry.isFetching ? "Trying again…" : "Try again"}
+          </button>
+        </div>
+      )}
+      {registry.data && rows.length === 0 && (
+        <div className="tt-card" data-empty="">
+          <div className="tt-empty">
+            {q && installs.length > 0 ? (
+              <>
+                <h2>No plugins match</h2>
+                <p>Nothing installed in {org} is named like “{query.trim()}”.</p>
+                <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setQuery("")}>
+                  <TtIcon name="x" size={16} />
+                  Clear search
+                </button>
+              </>
+            ) : (
+              <>
+                <h2>Nothing is installed</h2>
+                <p>Add a room kind or another plugin from the catalog.</p>
+                <Link to={catalogPath} data-lead="" className={buttonLead + " inline-flex items-center gap-1.5"}>
+                  <TtIcon name="catalog" size={16} />
+                  Browse catalog
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {rows.length > 0 && (
+        <div className="tt-card tt-tcard">
+          <div className="overflow-x-auto">
+            <table className="tt-table">
+              <caption className="sr-only">Plugins installed in this org</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Plugin</th>
+                  <th scope="col" className="tt-hide-sm">Version</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="tt-act"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((p) => (
+                    <tr key={p.id} aria-current={openId === p.id || undefined}>
+                      <td>
+                        <div className="tt-nm">{p.name}</div>
+                        {p.provides.length > 0 && <div className="tt-sub">Provides {p.provides.join(", ")}</div>}
+                        <div className="tt-badges tt-only-sm">
+                          <span className="tt-badge">{p.version}</span>
+                        </div>
+                      </td>
+                      <td className="tt-hide-sm tabular-nums">{p.version}</td>
+                      <td>
+                        {/* One status, as on the card: switched off is a plain Disabled, never a stop badge. */}
+                        <PluginStatus enabled={p.enabled} health={p.health} />
+                      </td>
+                      <td className="tt-act">
+                        <button
+                          type="button"
+                          data-row-open
+                          className={buttonQuiet + " inline-flex items-center gap-1.5"}
+                          aria-haspopup="dialog"
+                          aria-label={`Manage ${p.name}`}
+                          onClick={() => setOpenId(p.id)}
+                        >
+                          <TtIcon name="sliders" size={16} />
+                          Manage
+                        </button>
+                      </td>
+                    </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="tt-foot-row">
+            {rows.length === installs.length ? `${installs.length} installed` : `${rows.length} of ${installs.length} installed`}
+          </div>
+        </div>
+      )}
+
+      {opened && (
+        <Modal title={opened.name} onClose={() => setOpenId(null)} anchor="side" width="24rem" passThrough>
+          <InstalledCard install={opened} base={base} onDone={refresh} onSay={say} />
+        </Modal>
+      )}
+
+      {/* The panel carries its own reset. A viewer the server refuses gets the
+          reset alone: their browser may still hold a pack. */}
+      {!registry.isLoading && (refused ? <ThemeReset org={org} onSay={say} onReset={() => title.current?.focus()} /> : <ThemePanel org={org} onSay={say} />)}
+    </AdminFrame>
   );
 }
 
@@ -163,8 +244,8 @@ export function PluginsPage() {
  * The escape hatch, and why it is styled the way it is.
  *
  * A theme pack owns every color token in the app, including the ones a button
- * is drawn with. A reset control painted in `--color-accent` on
- * `--color-surface` can be made invisible by the very pack it exists to undo,
+ * is drawn with. A reset control painted in `--tt-action` on
+ * `--tt-surface` can be made invisible by the very pack it exists to undo,
  * so this one is drawn in literal hex with its own `colorScheme`. It never
  * reads a token, which is the whole of what makes it un-hideable: it sits in
  * the theme panel, beside the control that applied the pack, so the undo is
@@ -174,38 +255,79 @@ const escapeHatch: React.CSSProperties = {
   background: "#ffffff",
   color: "#111111",
   border: "1px solid #111111",
-  borderRadius: "999px",
+  borderRadius: "8px",
   padding: "0.5rem 1.15rem",
+  minHeight: "44px",
   fontWeight: 700,
   fontSize: "14px",
   colorScheme: "light",
   cursor: "pointer",
 };
 
-function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void }) {
+/** The one reset: shown while a pack is applied in this browser, in literal colors, words included. `onReset` places focus, since the button goes. */
+function ThemeReset({ org, onSay, onReset }: { org: string; onSay: (m: string) => void; onReset: () => void }) {
+  const textId = useId();
+  const pack = useInstalledThemePack();
+  const mode = useThemeMode();
+  if (!pack) return null;
+  return (
+    <div style={{ ...escapeHatch, borderRadius: "12px", cursor: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.75rem", marginTop: "1rem" }} data-theme-reset="">
+      <span id={textId} style={{ fontWeight: 400 }}>
+        {pack.name} {pack.version} is saved in this browser.{themeColorsBlocked() && " The browser blocked the colors."}{!pack.modes[mode] && ` It has no ${mode} colors, so it is not showing now.`}
+      </span>
+      <button
+        type="button"
+        aria-describedby={textId}
+        style={escapeHatch}
+        onClick={() => {
+          uninstallThemePack();
+          api("DELETE", `${pluginsApi(org)}/themes`).catch(() => {});
+          onSay("Back to the built-in colors in this browser.");
+          onReset();
+        }}
+      >
+        Reset
+      </button>
+    </div>
+  );
+}
+
+/** How many problems or weak pairs are listed before the rest are counted. */
+const LISTED = 6;
+
+const NOT_A_PACK = "This file isn't a theme pack Parley can use.";
+
+export function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void }) {
   const fileId = useId();
   const ackId = useId();
+  // Apply and Reset both leave the page once used; focus goes here, not to the body.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const [pack, setPack] = useState<ThemePack | null>(null);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [problem, setProblem] = useState<{ lead: string; list: string[] } | null>(null);
   const [ack, setAck] = useState(false);
-  const [, redraw] = useState(0);
-  const installed = installedThemePack();
   const failures = pack ? contrastFailures(pack) : [];
-  const base = pluginsApi(org);
 
-  async function readFile(file: File) {
+  function clear() {
     setAck(false);
     setPack(null);
-    setErrors([]);
+    setProblem(null);
+  }
+
+  async function readFile(file: File) {
+    clear();
     let parsed;
     try {
       parsed = parseThemePack(JSON.parse(await file.text()));
     } catch {
-      setErrors(["that file is not JSON"]);
+      if (picker.current?.files?.[0] !== file) return;
+      setProblem({ lead: `${NOT_A_PACK} It is not valid JSON.`, list: [] });
       return;
     }
-    if (!parsed.ok) setErrors(parsed.errors);
-    else setPack(parsed.pack);
+    if (picker.current?.files?.[0] !== file) return;
+    if (parsed.ok) setPack(parsed.pack);
+    else if (parsed.errors[0] === VERSION_1) setProblem({ lead: VERSION_1, list: [] });
+    else setProblem({ lead: `${NOT_A_PACK} Ask its author to fix these:`, list: parsed.errors });
   }
 
   function apply() {
@@ -219,92 +341,97 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
     // The pack itself never leaves this browser — it is applied here. The
     // audit row is written anyway: "every install" has no exception for the
     // tier that executes nothing.
-    api("POST", `${base}/themes`, {
+    api("POST", `${pluginsApi(org)}/themes`, {
       name: pack.name,
       version: pack.version,
       contrastAcknowledged: failures.length > 0,
     }).catch(() => {});
-    onSay(`Applied ${pack.name}.`);
-    setPack(null);
-  }
-
-  function reset() {
-    uninstallThemePack();
-    api("DELETE", `${base}/themes`).catch(() => {});
-    onSay("Back to the built-in palette.");
-    redraw((n) => n + 1);
+    const mode = currentScheme();
+    onSay(
+      themeColorsBlocked()
+        ? `Saved ${pack.name}. The browser blocked the colors.`
+        : pack.modes[mode]
+        ? `Applied ${pack.name} in this browser.`
+        : `Saved ${pack.name} in this browser. It has no ${mode} colors, so it shows only in ${mode === "dark" ? "light" : "dark"} mode.`,
+    );
+    if (picker.current) picker.current.value = "";
+    clear();
+    heading.current?.focus();
   }
 
   return (
-    <section className="mt-8 rounded-card border border-line bg-surface p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl">Theme packs</h2>
-          <p className="mt-1 max-w-prose text-sm text-ink-soft text-pretty">
-            A theme pack is a value map — sixteen colors and nothing else. It
-            runs no code, reads nothing, and asks for no capabilities, so there
-            is no grant to make. {installed ? `Applied: ${installed.name} ${installed.version}.` : "None applied."}
-          </p>
-        </div>
-        {/* Deliberately not a token in sight — see escapeHatch. */}
-        {installed && (
-          <button type="button" style={escapeHatch} onClick={reset}>
-            Reset to the built-in palette
-          </button>
-        )}
+    <section className="tt-card tt-pad mt-4">
+      <h2 ref={heading} tabIndex={-1} className="tt-h2 focus-target">Theme packs</h2>
+      <p className="tt-sub mt-1 max-w-prose text-pretty">
+        A theme pack changes the app's colors and runs no code. It applies to
+        this browser only, so nobody else sees it.
+        You need a pack file to start: the{" "}
+        <a className="tt-link" href="https://www.letsparley.io/features/themes/#theme-packs">theme packs guide</a>{" "}
+        has one, Beacon, with stronger contrast.
+      </p>
+      <ThemeReset org={org} onSay={onSay} onReset={() => heading.current?.focus()} />
+
+      <div className="tt-field mt-4">
+        <label htmlFor={fileId}>Theme pack file (.json)</label>
+        <input
+          ref={picker}
+          id={fileId}
+          type="file"
+          accept="application/json,.json"
+          onClick={(e) => {
+            // Allow retrying the same invalid file after editing it.
+            if (problem) e.currentTarget.value = "";
+          }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void readFile(f);
+          }}
+        />
       </div>
 
-      <label htmlFor={fileId} className={"mt-5 block " + labelText}>
-        Theme pack file (.json)
-      </label>
-      <input
-        id={fileId}
-        type="file"
-        accept="application/json,.json"
-        className="mt-2 block text-sm text-ink-soft file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-full file:border file:border-line-strong file:bg-transparent file:px-4 file:py-2 file:text-sm file:font-bold file:text-ink-soft file:transition hover:file:bg-felt-deep"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) void readFile(f);
-        }}
-      />
-
-      {errors.length > 0 && (
-        <ul role="alert" className="mt-3 space-y-1 text-[13px] font-bold text-stop">
-          {errors.map((e) => (
-            <li key={e}>{e}</li>
-          ))}
-        </ul>
+      {problem && (
+        <div role="alert" className="mt-3">
+          <p className="tt-alert">{problem.lead}</p>
+          {problem.list.length > 0 && (
+            <ul className="mt-2 space-y-0.5 text-[13px] text-(color:--tt-ink-soft)">
+              {problem.list.slice(0, LISTED).map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+              {problem.list.length > LISTED && <li>And {problem.list.length - LISTED} more.</li>}
+            </ul>
+          )}
+        </div>
       )}
 
       {pack && (
-        <div className="mt-4 rounded-chip border border-line-strong p-4">
+        <div className="mt-4">
           <p className="text-sm">
-            <strong>{pack.name}</strong> {pack.version} — {Object.keys(pack.modes).length} mode
-            {Object.keys(pack.modes).length === 1 ? "" : "s"}
+            <strong>{pack.name}</strong> {pack.version}, for {Object.keys(pack.modes).join(" and ")} mode
           </p>
           {failures.length > 0 && (
             <div className="mt-3">
-              <p role="alert" className="text-[13px] font-bold text-stop text-pretty">
-                This pack fails the contrast gate on {failures.length} pair
-                {failures.length === 1 ? "" : "s"}. Applying it will make some text
-                harder to read, and for some people unreadable.
+              <p role="alert" className="tt-alert text-pretty">
+                Some colors in this pack are too close together in {failures.length}{" "}
+                {failures.length === 1 ? "place" : "places"}. Text, borders or focus rings there may be hard to see.
               </p>
-              <ul className="mt-2 space-y-0.5 text-[13px] text-ink-soft">
-                {failures.slice(0, 6).map((f) => (
-                  <li key={`${f.mode}-${f.foreground}-${f.background}`}>
-                    {f.mode}: {f.foreground} on {f.background} is {f.ratio.toFixed(2)}:1, below{" "}
-                    {f.required}:1
+              <ul className="mt-2 space-y-0.5 text-[13px] text-(color:--tt-ink-soft)">
+                {failures.slice(0, LISTED).map((f) => (
+                  <li key={`${f.mode} ${pairName(f)}`}>
+                    {/* Rounded down, so a near miss never reads as the ratio it needs. */}
+                    {f.mode === "dark" ? "Dark" : "Light"} mode, {f.where}: {(Math.floor(f.ratio * 10) / 10).toFixed(1)}:1, needs {f.required}:1 <span className="whitespace-nowrap">({pairName(f)})</span>
                   </li>
                 ))}
+                {failures.length > LISTED && <li>And {failures.length - LISTED} more.</li>}
               </ul>
               <label htmlFor={ackId} className="mt-3 flex items-start gap-2 text-[13px] text-pretty">
                 <input
                   id={ackId}
                   type="checkbox"
+                  className="tt-check"
                   checked={ack}
                   onChange={(e) => setAck(e.target.checked)}
                 />
-                <span>I understand this pack fails the contrast gate and I want to apply it anyway.</span>
+                <span>I understand some parts may be hard to see. Apply it anyway.</span>
               </label>
             </div>
           )}
@@ -314,7 +441,7 @@ function ThemePanel({ org, onSay }: { org: string; onSay: (m: string) => void })
             disabled={failures.length > 0 && !ack}
             onClick={apply}
           >
-            Apply this theme
+            Apply in this browser
           </button>
         </div>
       )}
@@ -329,275 +456,124 @@ function InstallPanel({
   installs,
   onDone,
   onSay,
+  trigger,
 }: {
   org: string;
   installs: InstalledPlugin[];
   onDone: () => void;
   onSay: (m: string) => void;
+  trigger: boolean;
 }) {
-  const ackId = useId();
-  const headId = useId();
-  const base = pluginsApi(org);
   const [params] = useSearchParams();
+  const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<BundleRef | null>(null);
   const catalog = useQuery({
     queryKey: ["catalog"],
     queryFn: () => api<Catalog>("GET", catalogApi),
   });
-  const [preview, setPreview] = useState<PluginPreview | null>(null);
-  const [ack, setAck] = useState(false);
-  const [problem, setProblem] = useState("");
   const running = new Set(installs.map((i) => (i.bundle ? `${i.bundle.digest}/${i.bundle.key_id}` : "")));
 
-  const current = installs.find((i) => i.name === preview?.name);
-  const move0 = preview ? direction(preview.version, current?.version) : "install";
-  // The same version from another bundle, or onto a pin for an unpinned
-  // install, is a re-pin: the rollback route moves to any trusted bundle.
-  const move =
-    move0 === "same" &&
-    current &&
-    chosen &&
-    (current.bundle?.digest !== chosen.digest || current.bundle?.key_id !== chosen.key_id)
-      ? "repin"
-      : move0;
-  const install = useMutation({
-    // Going back is a rollback on the server too, never an install.
-    mutationFn: () =>
-      (move === "rollback" || move === "repin") && current
-        ? api<InstalledPlugin>("POST", `${base}/${current.id}/rollback`, chosen)
-        : api<InstalledPlugin>("POST", base, { ...chosen, grantsAccepted: true }),
-    onSuccess: (view) => {
-      setChosen(null);
-      setPreview(null);
-      setAck(false);
-      onSay(
-        outcome(
-          view,
-          move === "rollback" ? "Rolled back." : move === "repin" ? "Re-pinned." : move === "upgrade" ? "Upgraded." : "Installed.",
-        ),
-      );
-      onDone();
-    },
-    onError: (e) => setProblem(errorText(e)),
-  });
-
-  // Only the latest choice's preview may land; an older one arriving late
-  // would describe a bundle other than the one about to be installed.
-  const latest = useRef(0);
-  async function pick(ref: BundleRef) {
-    // A second press on the chosen version puts it down again.
-    if (chosen?.digest === ref.digest && chosen?.key_id === ref.key_id) {
-      latest.current++;
-      setChosen(null);
-      setPreview(null);
-      setAck(false);
-      setProblem("");
-      return;
-    }
-    setProblem("");
-    setPreview(null);
-    setAck(false);
-    setChosen(ref);
-    const mine = ++latest.current;
-    try {
-      // The server describes what it will permit. Asking it, rather than
-      // reading the manifest here, is what stops this screen and the guard
-      // drifting apart.
-      const got = normalizePluginPreview(await api<PluginPreview>("POST", `${base}/preview`, ref));
-      if (mine === latest.current) setPreview(got);
-    } catch (e) {
-      if (mine === latest.current) setProblem(errorText(e));
-    }
-  }
-
-  // A link from the catalog names one version: choose it once it loads.
+  // A link names one version: it stands chosen once the catalog loads, until
+  // the first pick or close.
   const wanted = params.get("install");
-  const preselected = useRef(false);
-  useEffect(() => {
-    if (preselected.current || !wanted || !catalog.data) return;
-    const hit = catalog.data.plugins.flatMap((p) => p.versions).find((v) => `${v.digest}/${v.key_id}` === wanted);
-    if (hit) {
-      preselected.current = true;
-      void pick({ digest: hit.digest, key_id: hit.key_id });
-    }
-  });
+  const [linkSpent, setLinkSpent] = useState(false);
+  const linked = linkSpent || !wanted
+    ? undefined
+    : catalog.data?.plugins.flatMap((p) => p.versions).find((v) => `${v.digest}/${v.key_id}` === wanted);
+  const active = chosen ?? (linked ? { digest: linked.digest, key_id: linked.key_id } : null);
+  const choose = (ref: BundleRef | null) => {
+    setLinkSpent(true);
+    setPicking(false);
+    setChosen(ref);
+  };
 
   const plugins = catalog.data?.plugins ?? [];
-  const isChosen = (v: BundleRef) => chosen?.digest === v.digest && chosen?.key_id === v.key_id;
-
-  // The consent opens under the plugin that was chosen, not after the list.
-  const consentRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!preview) return;
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    consentRef.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
-  }, [preview]);
-  const consent = (
-      <div ref={consentRef} data-consent className="mt-4 border-t border-line">
-      {problem && !preview && (
-        <p role="alert" className="py-4 text-[13px] font-bold text-stop">
-          {problem}
-        </p>
-      )}
-
-      {preview && (
-        <div className="py-5">
-          <h3 className="font-display text-lg">
-            {preview.name} {preview.version}
-            {move === "upgrade" && " — an upgrade"}
-            {move === "rollback" && " — a rollback"}
-          </h3>
-          {preview.kinds.length > 0 && (
-            <p className="mt-2 text-sm text-ink-soft">
-              Provides: {preview.kinds.map((k) => k.display).join(", ")}
-            </p>
-          )}
-          {preview.upgrade ? (
-            <>
-              <p className="mt-2 text-sm text-ink-soft text-pretty">
-                {preview.added.length > 0
-                  ? "This version asks for more than you have already granted. Until you approve it, the plugin keeps running on the version and the capabilities it already has."
-                  : "This version asks for nothing beyond what you have already granted."}
-              </p>
-              {preview.added.length > 0 && (
-                <>
-                  <p className="mt-4 text-[13px] font-bold">New — this version would gain:</p>
-                  <GrantList grants={preview.added} tone="add" />
-                </>
-              )}
-              {preview.removed.length > 0 && (
-                <>
-                  <p className="mt-4 text-[13px] font-bold">Given up:</p>
-                  <GrantList grants={preview.removed} tone="drop" />
-                </>
-              )}
-            </>
-          ) : preview.grants.length === 0 ? (
-            <p className="mt-2 text-sm text-ink-soft">
-              This plugin asks for no capabilities at all.
-            </p>
-          ) : (
-            <>
-              <p className="mt-2 text-sm text-ink-soft text-pretty">
-                Installing it grants all of the following, permanently, until you
-                revoke them:
-              </p>
-              <GrantList grants={preview.grants} />
-            </>
-          )}
-
-          {move === "same" ? (
-            <p className="mt-4 text-sm font-bold text-ink-soft">This version is already running.</p>
-          ) : (
-            <>
-              <label htmlFor={ackId} className="mt-4 flex items-start gap-2 text-[13px] text-pretty">
-                <input id={ackId} type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-                <span>I have read what this plugin will be able to do, and I grant it.</span>
-              </label>
-              <button
-                type="button"
-                className={buttonPrimary + " mt-3"}
-                disabled={!ack || install.isPending}
-                onClick={() => install.mutate()}
-              >
-                {move === "repin"
-                  ? "Re-pin to this bundle"
-                  : `${move === "upgrade" ? "Upgrade to" : move === "rollback" ? "Roll back to" : "Install"} ${preview.name} ${preview.version}`}
-              </button>
-            </>
-          )}
-          {problem && (
-            <p role="alert" className="mt-3 text-[13px] font-bold text-stop text-pretty">
-              {problem}
-            </p>
-          )}
-        </div>
-      )}
-      </div>
-  );
-  const announce = preview ? `Showing what ${preview.name} ${preview.version} may do, below.` : "";
-  const chosenName = plugins.find((p) => p.versions.some((v) => isChosen(v)))?.name;
 
   return (
-    <section aria-labelledby={headId} className="mt-5 rounded-panel border border-line bg-surface shadow-rest">
-      <p role="status" aria-live="polite" className="sr-only">
-        {announce}
-      </p>
-      <h3 id={headId} className="border-b border-line px-4 py-3 font-display text-lg">
-        Install from the catalog
-      </h3>
-      {catalog.isLoading && <p className="px-4 py-4 text-sm text-ink-faint">Reading the catalog…</p>}
-      {catalog.error && (
-        <p role="alert" className="px-4 py-4 text-[13px] font-bold text-stop">
-          {errorText(catalog.error)}
-        </p>
+    <>
+      {/* Quiet: never louder than a lead in view (#1376). */}
+      {trigger && (
+        <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setPicking(true)}>
+          <TtIcon name="plus" size={16} />
+          Install
+        </button>
       )}
-      {catalog.data && plugins.length === 0 && (
-        <p className="px-4 py-4 text-sm text-ink-soft text-pretty">
-          No plugins are available to install yet. An instance administrator adds them on the{" "}
-          <Link to={catalogPath} className="font-bold text-accent underline underline-offset-2">
-            plugin catalog
-          </Link>{" "}
-          page.
-        </p>
-      )}
-      {plugins.length > 0 && (
-        <div className="divide-y divide-line">
-          {plugins.map((p) => (
-            <div key={p.name} role="group" aria-label={p.name} className="px-4 py-4">
-              <p className="mb-2 font-bold break-words">{p.name}</p>
-              <div data-versions className="flex flex-wrap gap-2">
-                {p.versions.map((v) => {
-                  const key = `${v.digest}/${v.key_id}`;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={isChosen(v)}
-                      aria-label={`${p.name} ${v.version}${running.has(key) ? ", running" : ""}, ${v.key_id ? `signed by key ${v.key_id.slice(0, 8)}` : "unsigned"}`}
-                      onClick={() => void pick({ digest: v.digest, key_id: v.key_id })}
-                      className={
-                        "flex min-w-0 flex-col items-start gap-0.5 rounded-card border px-3 py-2 text-left " +
-                        "transition-[background-color,border-color,box-shadow] duration-[var(--dur-lift)] ease-[var(--ease-settle)] motion-reduce:transition-none " +
-                        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent " +
-                        (isChosen(v)
-                          ? "border-accent bg-accent-soft shadow-rest"
-                          : "border-line bg-surface hover:border-ink-faint hover:bg-surface-hi")
-                      }
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="font-bold tabular-nums">{v.version}</span>
-                        {running.has(key) && (
-                          <span className="rounded-chip bg-go/15 px-1.5 text-[11px] font-bold text-go">Running</span>
-                        )}
-                      </span>
-                      <span className="text-[11px] text-ink-soft">
-                        {v.key_id ? `Signed · key ${v.key_id.slice(0, 8)}` : "Unsigned"}
-                      </span>
-                      <span className="font-mono text-[11px] text-ink-faint" title={v.digest}>
-                        {v.digest.slice(0, 12)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              {chosenName === p.name && (problem || preview) && consent}
+      {picking && (
+        <Modal title="Install from the catalog" onClose={() => setPicking(false)} width="36rem">
+          {catalog.isLoading && <p className="tt-sub mt-2">Reading the catalog…</p>}
+          {catalog.error && (
+            <p role="alert" className="tt-alert mt-2">
+              {errorText(catalog.error)}
+            </p>
+          )}
+          {catalog.data && plugins.length === 0 && (
+            <p className="tt-sub mt-2 text-pretty">
+              No plugins are available to install yet. An admin of the default org adds them on the{" "}
+              <Link to={catalogPath} className="tt-link">
+                plugin catalog
+              </Link>{" "}
+              page.
+            </p>
+          )}
+          {plugins.length > 0 && (
+            <div className="mt-2 flex flex-col gap-4">
+              {plugins.map((p) => (
+                <div key={p.name} role="group" aria-label={p.name}>
+                  <p className="tt-nm mb-2 break-words">{p.name}</p>
+                  <div data-versions className="flex flex-wrap gap-2">
+                    {p.versions.map((v) => {
+                      const key = `${v.digest}/${v.key_id}`;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-label={`${p.name} ${v.version}${running.has(key) ? ", running" : ""}, ${v.key_id ? `signed by key ${v.key_id.slice(0, 8)}` : "unsigned"}, bundle ${v.digest.slice(0, 12)}`}
+                          onClick={() => choose({ digest: v.digest, key_id: v.key_id })}
+                          className="tt-card flex min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-left"
+                        >
+                          <span className="flex items-center gap-2">
+                            <span className="tt-nm tabular-nums">{v.version}</span>
+                            {running.has(key) && <span className="tt-badge tt-badge-go">Running</span>}
+                          </span>
+                          <span className="tt-sub" title={v.key_id ? `Signed by key ${v.key_id}` : undefined}>{v.key_id ? <>Signed by key <span className="tt-mono">{v.key_id.slice(0, 8)}</span></> : "Unsigned"}</span>
+                          <span className="tt-sub" title={v.digest}>
+                            Bundle <span className="tt-mono">{v.digest.slice(0, 12)}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+          <div className="mt-4 flex justify-end">
+            <button type="button" className={buttonQuiet} onClick={() => setPicking(false)}>
+              Cancel
+            </button>
+          </div>
+        </Modal>
       )}
-    </section>
+      {active && (
+        <ConsentDialog
+          org={org}
+          bundle={active}
+          installs={installs}
+          onClose={() => {
+            // Not now from a picked version goes back to the picker, to compare another.
+            const fromPicker = chosen !== null;
+            choose(null);
+            setPicking(fromPicker);
+          }}
+          onDone={(said) => {
+            choose(null);
+            onSay(said);
+            onDone();
+          }}
+        />
+      )}
+    </>
   );
-}
-
-/**
- * What to say after a move: a 202 comes back with the upgrade pending, and
- * then it has not happened yet — it is waiting on what it would gain.
- */
-function outcome(view: InstalledPlugin | undefined, done: string): string {
-  const added = view?.pending?.added ?? [];
-  if (!view?.pending) return done;
-  return `Waiting for approval: ${added.map((g) => (g.scope ? `${g.capability} ${g.scope}` : g.capability)).join(", ") || "the new version"}`;
 }
 
 /* ------------------------------------------------------------- installed -- */
@@ -616,22 +592,14 @@ function InstalledCard({
 }) {
   const [blocked, setBlocked] = useState("");
   const [confirming, setConfirming] = useState(false);
-  // The confirm lands where the arming click just was; held off briefly so a
-  // double-click cannot arm and fire in one gesture.
-  const [confirmReady, setConfirmReady] = useState(false);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!confirming) return;
-    // The armed button replaces the one clicked; land on the safe action.
-    cancelRef.current?.focus();
-    const t = setTimeout(() => setConfirmReady(true), 600);
-    return () => {
-      clearTimeout(t);
-      setConfirmReady(false);
-    };
-  }, [confirming]);
   const approveId = useId();
-  const [approveAck, setApproveAck] = useState(false);
+  // The tick is for this pending version and what it adds: a new pending
+  // upgrade, or the same version asking for more, unticks it.
+  const warning = trustWarning(install.bundle, install.pending?.bundle);
+  const pendingKey = install.pending?.revision ?? null;
+  const [approveFor, setApproveFor] = useState<string | null>(null);
+  const approveAck = pendingKey !== null && approveFor === pendingKey;
+  const setApproveAck = (on: boolean) => setApproveFor(on ? pendingKey : null);
   const [dismissedUpgrade, setDismissedUpgrade] = useState("");
 
   const setEnabled = useMutation({
@@ -640,13 +608,17 @@ function InstalledCard({
     onError: (e) => onSay(errorText(e)),
   });
   const approve = useMutation({
-    mutationFn: () => api("POST", `${base}/${install.id}/upgrade`, { approve: true }),
+    mutationFn: () => api("POST", `${base}/${install.id}/upgrade`, { approve: true, revision: install.pending?.revision }),
     onSuccess: () => {
       setApproveAck(false);
       onSay("Upgrade approved.");
       onDone();
     },
-    onError: (e) => onSay(errorText(e)),
+    onError: (e) => {
+      setApproveAck(false);
+      onSay(errorText(e));
+      onDone();
+    },
   });
   const rollback = useMutation({
     mutationFn: (to: BundleRef) =>
@@ -662,11 +634,10 @@ function InstalledCard({
     },
   });
   const [rollingBack, setRollingBack] = useState("");
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (rollingBack) confirmRef.current?.focus();
-  }, [rollingBack]);
-  const rollbackTo = (install.history ?? []).filter((h) => h.digest !== install.bundle?.digest);
+  const pin = (h: BundleRef) => `${h.digest}/${h.key_id}`;
+  const rollbackTo = (install.history ?? []).filter((h) => !install.bundle || pin(h) !== pin(install.bundle));
+  const moving = rollbackTo.find((h) => pin(h) === rollingBack);
+  const revision = install.bundle ? pin(install.bundle) : install.version;
   const uninstall = useMutation({
     mutationFn: () => api("DELETE", `${base}/${install.id}`),
     onSuccess: () => {
@@ -678,81 +649,62 @@ function InstalledCard({
 
   const health = install.health;
   return (
-    <article className="rounded-card border border-line bg-surface p-5">
+    <article className="p-1">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-display text-lg">
-            {install.name} <span className="text-ink-faint">{install.version}</span>
-            <span className="ml-2 rounded-chip bg-felt-deep px-2 py-0.5 align-middle font-sans text-xs font-bold text-ink-soft">
-              {install.enabled ? "Enabled" : "Disabled"}
-            </span>
-          </h3>
-          <p className="mt-1 text-[13px] text-ink-soft">
-            <HealthBadge health={health} />
+          {/* The side panel's title names the plugin; the version sits under it. */}
+          <span className="tt-badge">{install.version}</span>
+          {/* One status: a switched-off plugin is Disabled whatever its last health. */}
+          <p className="mt-1 text-[13px] text-(color:--tt-ink-soft)">
+            <PluginStatus enabled={install.enabled} health={health} />
           </p>
           {health.lastError && (
-            <p className="mt-1 font-mono text-[11px] text-ink-faint">
-              Last error: {health.lastError}
+            <p className="tt-sub mt-1">
+              Last error: {appWords(health.lastError)}
             </p>
           )}
           {install.provides.length > 0 && (
-            <p className="mt-1 text-[13px] text-ink-soft">
+            <p className="mt-1 text-[13px] text-(color:--tt-ink-soft)">
               Provides: {install.provides.join(", ")}
             </p>
           )}
-          <p className="mt-1 font-mono text-[11px] text-ink-faint">
+          <p className="tt-sub mt-1">
             {install.bundle
               ? `Bundle ${install.bundle.digest.slice(0, 12)}`
-              : "Not in catalog — still runs from PLUGIN_DIR"}
+              : "Not in the catalog. It still runs from the server's plugin folder."}
           </p>
           {/* Two steps, like uninstall: the first click only asks. */}
+          {moving && (
+            <ConfirmDialog
+              title={`Move ${install.name} to ${moving.version}?`}
+              action={`${direction(moving.version, install.version) === "upgrade" ? "Confirm upgrade to" : "Confirm rollback to"} ${moving.version}`}
+              danger={direction(moving.version, install.version) !== "upgrade"}
+              blocked={rollback.isPending}
+              onConfirm={() => {
+                setRollingBack("");
+                rollback.mutate(moving);
+              }}
+              onCancel={() => setRollingBack("")}
+            >
+              {`It moves from ${install.version} to ${moving.version}.`} {trustWarning(install.bundle, moving)}
+              <span className="block break-all">Bundle {moving.digest} · {moving.key_id || "unsigned"}</span>
+            </ConfirmDialog>
+          )}
           {rollbackTo.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
-              {rollbackTo.map((h) =>
-                rollingBack === h.digest ? (
-                  <span
-                    key={`${h.digest}/${h.key_id}`}
-                    className="flex gap-2"
-                    onKeyDown={(e) => e.key === "Escape" && setRollingBack("")}
-                    onBlur={(e) => {
-                      // Only focus landing elsewhere disarms: a click that
-                      // does not focus (Safari) blurs with no related target.
-                      const to = e.relatedTarget as Node | null;
-                      if (to && !e.currentTarget.contains(to)) setRollingBack("");
-                    }}
-                  >
-                    <button
-                      ref={confirmRef}
-                      type="button"
-                      className={buttonDanger}
-                      disabled={rollback.isPending}
-                      onClick={() => rollback.mutate(h)}
-                    >
-                      {direction(h.version, install.version) === "upgrade" ? "Confirm upgrade to" : "Confirm rollback to"} {h.version}
-                    </button>
-                    <button type="button" className={buttonQuiet} onClick={() => setRollingBack("")}>
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    key={`${h.digest}/${h.key_id}`}
-                    type="button"
-                    className={buttonQuiet}
-                    disabled={rollback.isPending}
-                    onClick={() => setRollingBack(h.digest)}
-                  >
-                    {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version}
-                  </button>
-                ),
-              )}
+              {rollbackTo.map((h) => (
+                <button
+                  key={pin(h)}
+                  type="button"
+                  className={buttonQuiet}
+                  disabled={rollback.isPending}
+                  onClick={() => setRollingBack(pin(h))}
+                >
+                  {direction(h.version, install.version) === "upgrade" ? "Upgrade to" : "Roll back to"} {h.version} · {h.digest.slice(0, 10)} · {h.key_id || "unsigned"}
+                </button>
+              ))}
             </div>
           )}
-          <p role="status" className="sr-only">
-            {rollingBack
-              ? `Confirm moving ${install.name} from ${install.version} to ${rollbackTo.find((h) => h.digest === rollingBack)?.version}, or cancel.`
-              : ""}
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -763,62 +715,65 @@ function InstalledCard({
           >
             {install.enabled ? "Disable" : "Re-enable"}
           </button>
-          {confirming ? (
-            <>
-              <button
-                type="button"
-                className={buttonDanger}
-                disabled={!confirmReady || uninstall.isPending}
-                onClick={() => uninstall.mutate()}
-              >
-                Uninstall for good
-              </button>
-              <button ref={cancelRef} type="button" className={buttonQuiet} onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button type="button" className={buttonQuiet} onClick={() => setConfirming(true)}>
-              Uninstall…
-            </button>
-          )}
+          <button type="button" className={buttonQuiet} onClick={() => setConfirming(true)}>
+            Uninstall…
+          </button>
         </div>
       </div>
 
-      {confirming && !blocked && (
-        <p className="mt-3 text-[13px] font-bold text-stop text-pretty">
+      {confirming && (
+        <ConfirmDialog
+          title={`Uninstall ${install.name}?`}
+          action="Uninstall for good"
+          blocked={uninstall.isPending}
+          onConfirm={() => {
+            setConfirming(false);
+            uninstall.mutate();
+          }}
+          onCancel={() => setConfirming(false)}
+        >
           Uninstalling destroys this plugin's stored data and its encrypted
           secrets. They cannot be recovered. Disabling it is reversible;
           this is not.
-        </p>
+        </ConfirmDialog>
       )}
       {blocked && (
-        <p role="alert" className="mt-3 text-[13px] font-bold text-stop text-pretty">
+        <p role="alert" className="tt-alert mt-3 text-pretty">
           {blocked}
         </p>
       )}
 
-      <details className="mt-4" open={install.grants.length <= 3}>
-        <summary className="cursor-pointer text-[13px] font-bold text-ink-soft">
-          What it is allowed to do ({install.grants.length})
-        </summary>
-        <GrantList grants={install.grants} />
-      </details>
+      {install.grants.length === 0 ? (
+        <p className="mt-4 text-[13px] text-(color:--tt-ink-soft)">
+          <strong>What it is allowed to do:</strong> nothing.
+        </p>
+      ) : (
+        <div className="mt-4">
+          <p className="text-[13px] font-bold text-(color:--tt-ink-soft)">
+            What it is allowed to do ({install.grants.length})
+          </p>
+          <GrantList grants={install.grants} />
+        </div>
+      )}
 
-      <SettingsPanel base={`${base}/${install.id}/settings`} onSay={onSay} />
+      <SettingsPanel
+        key={revision}
+        queryKey={["plugin-settings", `${base}/${install.id}/settings`, revision]}
+        onSay={onSay}
+      />
 
-      {install.pending && dismissedUpgrade === install.pending.version && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-sm text-ink-soft">
+      {install.pending && dismissedUpgrade === install.pending.revision && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-(--tt-line) pt-3 text-sm text-(color:--tt-ink-soft)">
           <span>Version {install.pending.version} still awaits approval. Current capabilities remain in effect.</span>
           <button type="button" className={buttonQuiet} onClick={() => setDismissedUpgrade("")}>Review upgrade</button>
         </div>
       )}
-      {install.pending && dismissedUpgrade !== install.pending.version && (
-        <div className="mt-4 rounded-chip border border-line-strong p-4">
-          <h4 className="font-display text-base">
+      {install.pending && dismissedUpgrade !== install.pending.revision && (
+        <div className="tt-card tt-pad mt-4">
+          <h3 className="tt-h2">
             Version {install.pending.version} is waiting for you
-          </h4>
-          <p className="mt-1 text-[13px] text-ink-soft text-pretty">
+          </h3>
+          <p className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
             It asks for more than {install.name} has now. Until you approve it,
             the plugin keeps running on {install.version} under the capabilities
             already in force.
@@ -835,6 +790,7 @@ function InstalledCard({
               <GrantList grants={install.pending.removed} tone="drop" />
             </>
           )}
+          {warning && <p role="alert" className="tt-alert mt-3">{warning}</p>}
           {/*
             Approval is never the default action. Keeping the current grants is
             the primary control and the first in the tab order; approving is
@@ -848,7 +804,7 @@ function InstalledCard({
               className={buttonPrimary}
               onClick={() => {
                 setApproveAck(false);
-                setDismissedUpgrade(install.pending!.version);
+                setDismissedUpgrade(install.pending!.revision);
               }}
             >
               Dismiss for now
@@ -860,6 +816,7 @@ function InstalledCard({
                 <input
                   id={approveId}
                   type="checkbox"
+                  className="tt-check"
                   checked={approveAck}
                   onChange={(e) => setApproveAck(e.target.checked)}
                 />
@@ -883,44 +840,38 @@ function InstalledCard({
 
 /* -------------------------------------------------------------- settings -- */
 
+type SettingsKey = [scope: "plugin-settings", url: string, revision: string];
 type Draft = Record<string, string | boolean>;
 
 /**
- * The form a plugin's manifest declares, fetched only once it is opened. A
+ * The form a plugin's manifest declares, fetched when managing the install. A
  * secret is write-only: the field starts empty whatever is stored, typing
  * replaces it, and clearing is its own explicit act.
  */
-function SettingsPanel({ base, onSay }: { base: string; onSay: (m: string) => void }) {
-  const [loaded, setLoaded] = useState(false);
-  return (
-    <details className="mt-4" onToggle={(e) => { if (e.currentTarget.open) setLoaded(true); }}>
-      <summary className="cursor-pointer text-[13px] font-bold text-ink-soft">Settings</summary>
-      {loaded && <SettingsForm base={base} onSay={onSay} />}
-    </details>
-  );
-}
-
-function SettingsForm({ base, onSay }: { base: string; onSay: (m: string) => void }) {
+function SettingsPanel({ queryKey, onSay }: { queryKey: SettingsKey; onSay: (m: string) => void }) {
   const current = useQuery({
-    queryKey: ["plugin-settings", base],
-    queryFn: () => api<PluginSettings>("GET", base),
+    queryKey,
+    queryFn: () => api<PluginSettings>("GET", queryKey[1]),
     retry: false,
   });
-  if (current.isLoading) return <p className="mt-3 text-[13px] text-ink-faint">Reading the settings…</p>;
-  if (!current.data)
+  if (current.isLoading) return <p className="mt-3 text-[13px] text-(color:--tt-ink-mute)">Reading the settings…</p>;
+  if (!current.data || Object.keys(current.data.schema?.properties ?? {}).length === 0) {
+    if (!current.error) return null;
     return (
-      <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-[13px] font-bold text-stop">
+      <div role="alert" className="tt-alert mt-3 flex flex-wrap items-center gap-2">
         <span>{errorText(current.error)}</span>
         <button type="button" className={buttonQuiet} disabled={current.isFetching} onClick={() => void current.refetch()}>Retry settings</button>
       </div>
     );
+  }
   return (
     <SettingsEditor
+      key={current.data.revision}
       data={current.data}
-      base={base}
+      queryKey={queryKey}
       readError={current.error}
       onSay={onSay}
-      onSaved={() => current.refetch()}
+      onRefresh={() => void current.refetch({ throwOnError: false })}
     />
   );
 }
@@ -939,15 +890,15 @@ function initialDraft(data: PluginSettings): Draft {
 
 function SettingsEditor({
   data,
-  base,
+  queryKey,
   onSay,
-  onSaved,
+  onRefresh,
   readError,
 }: {
   data: PluginSettings;
-  base: string;
+  queryKey: SettingsKey;
   onSay: (m: string) => void;
-  onSaved: () => void;
+  onRefresh: () => void;
   readError: unknown;
 }) {
   const idBase = useId();
@@ -970,23 +921,27 @@ function SettingsEditor({
         } else if (f.type === "boolean") body[name] = v === true;
         else if (typeof v === "string" && v !== "") body[name] = f.type === "string" ? v : Number(v);
       }
-      return api<PluginSettings>("PUT", base, body);
+      return api<PluginSettings>("PUT", queryKey[1], body, { "Plugin-Revision": data.revision });
     },
     onSuccess: (updated) => {
-      qc.setQueryData(["plugin-settings", base], updated);
+      qc.setQueryData(queryKey, updated);
       setEdits({});
       setClearing({});
       setErrors({});
       onSay("Settings saved.");
-      onSaved();
+      // The PUT supplied the confirmed settings. Readback errors stay with the query.
+      onRefresh();
     },
     onError: (e) => {
+      if (e instanceof ApiError && e.status === 409) {
+        setEdits({});
+        setClearing({});
+        onRefresh();
+      }
       setErrors(e instanceof ApiError && e.fields ? e.fields : {});
       onSay(errorText(e));
     },
   });
-
-  if (props.length === 0) return <p className="mt-3 text-[13px] text-ink-faint">This plugin has no settings.</p>;
 
   return (
     <form
@@ -996,19 +951,23 @@ function SettingsEditor({
         save.mutate();
       }}
     >
-      {!!readError && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-stop">
+      <p className="text-[13px] font-bold text-(color:--tt-ink-soft)">Settings</p>
+      {!!readError && <div role="alert" className="tt-alert flex flex-wrap items-center gap-2">
         <span>{errorText(readError)}</span>
-        <button type="button" className={buttonQuiet} onClick={onSaved}>Retry settings</button>
+        <button type="button" className={buttonQuiet} onClick={onRefresh}>Retry settings</button>
       </div>}
       {props.map(([name, f]) => {
         const id = `${idBase}-${name}`;
         const errId = `${id}-error`;
         const hintId = `${id}-hint`;
+        const reqId = `${id}-required`;
+        const isRequired = required.has(name) && f.type !== "boolean";
         const label = f.title || name;
-        const described = [f.description ? hintId : "", errors[name] ? errId : ""].filter(Boolean).join(" ") || undefined;
+        const described = [isRequired ? reqId : "", f.description ? hintId : "", errors[name] ? errId : ""].filter(Boolean).join(" ") || undefined;
         const common = {
           id,
           disabled: save.isPending,
+          "aria-required": isRequired || undefined,
           "aria-invalid": errors[name] ? true : undefined,
           "aria-describedby": described,
         };
@@ -1030,13 +989,13 @@ function SettingsEditor({
         return (
           <div key={name}>
             {f.type === "boolean" ? (
-              <label htmlFor={id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" {...common} checked={draft[name] === true} onChange={(e) => set(e.target.checked)} />
-                <span>{label}</span>
+              <label htmlFor={id} className="flex items-center gap-2.5 text-sm">
+                <span className="mr-auto">{label}</span>
+                <input type="checkbox" role="switch" className="tt-switch" {...common} checked={draft[name] === true} onChange={(e) => set(e.target.checked)} />
               </label>
             ) : (
               <>
-                <label htmlFor={id} className={`mb-1 block ${labelText}`}>
+                <label htmlFor={id} className="tt-field mb-1">
                   {label}
                   {f.format === "secret" && (
                     <span className="ml-2 normal-case tracking-normal">
@@ -1055,7 +1014,7 @@ function SettingsEditor({
                     <input
                       type="password"
                       autoComplete="new-password"
-                      className={inputClass}
+                      className="tt-input touch-hit w-full"
                       placeholder={secret?.set ? "Type to replace it" : "Type to set it"}
                       {...common}
                       value={String(draft[name] ?? "")}
@@ -1077,7 +1036,7 @@ function SettingsEditor({
                     )}
                   </div>
                 ) : f.enum ? (
-                  <select className={inputClass} {...common} value={String(draft[name] ?? "")} onChange={(e) => set(e.target.value)}>
+                  <select className="tt-select touch-hit w-full" {...common} value={String(draft[name] ?? "")} onChange={(e) => set(e.target.value)}>
                     {!required.has(name) && <option value="">Default</option>}
                     {required.has(name) && draft[name] === "" && <option value="">Choose one</option>}
                     {f.enum.map((o) => (
@@ -1090,7 +1049,7 @@ function SettingsEditor({
                   <input
                     type={f.type === "string" ? "text" : "number"}
                     step={f.type === "integer" ? 1 : f.type === "number" ? "any" : undefined}
-                    className={inputClass}
+                    className="tt-input touch-hit w-full"
                     {...common}
                     value={String(draft[name] ?? "")}
                     onChange={(e) => set(e.target.value)}
@@ -1098,13 +1057,18 @@ function SettingsEditor({
                 )}
               </>
             )}
+            {isRequired && (
+              <p id={reqId} className="mt-1 text-[12px] text-(color:--tt-ink-soft)">
+                Required
+              </p>
+            )}
             {f.description && (
-              <p id={hintId} className="mt-1 text-[12px] text-ink-soft">
+              <p id={hintId} className="mt-1 text-[12px] text-(color:--tt-ink-soft)">
                 {f.description}
               </p>
             )}
             {errors[name] && (
-              <p id={errId} role="alert" className="mt-1 text-[12px] font-bold text-stop">
+              <p id={errId} role="alert" className="tt-alert mt-1">
                 {label} {errors[name]}
               </p>
             )}
@@ -1124,6 +1088,17 @@ function SettingsEditor({
 // little noisy, but it is honest at the one place an operator's eye actually
 // lands — the card for the plugin they're looking at — without them having to
 // remember a banner they scrolled past.
+/** One status. Off is a quiet Disabled, and its reason says whether an operator or the breaker switched it off. */
+function PluginStatus({ enabled, health }: { enabled: boolean; health: InstalledPlugin["health"] }) {
+  if (enabled) return <HealthBadge health={health} />;
+  return (
+    <>
+      <span className="tt-badge">Disabled</span>
+      {health.reason && <> — {appWords(health.reason)}</>}
+    </>
+  );
+}
+
 function HealthBadge({ health }: { health: InstalledPlugin["health"] }) {
   const word =
     health.state === "healthy"
@@ -1134,17 +1109,11 @@ function HealthBadge({ health }: { health: InstalledPlugin["health"] }) {
           ? "Not observable"
           : "Disabled";
   const tone =
-    health.state === "healthy"
-      ? "text-go"
-      : health.state === "degraded"
-        ? "text-brass"
-        : health.state === "unknown"
-          ? "text-ink-faint"
-          : "text-stop";
+    health.state === "healthy" ? "tt-badge tt-badge-go" : health.state === "disabled" ? "tt-badge tt-badge-stop" : "tt-badge";
   return (
     <>
       <strong className={tone}>{word}</strong>
-      {health.reason && <> — {health.reason}</>}
+      {health.reason && <> — {appWords(health.reason)}</>}
     </>
   );
 }

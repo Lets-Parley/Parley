@@ -1,32 +1,49 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { ThrowsProvider, TouchHint } from "../components/Throws";
+import { safeDisplayName } from "../lib/displayName";
+import { Felt } from "../components/Felt";
+import { Seat } from "../components/Seat";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { action, api, type Me, type SpaceView } from "../lib/api";
+import { action, api, type Me, type Person, type SpaceView } from "../lib/api";
 import { forgetLinkGuest, linkGuestFor } from "../lib/links";
 import { useSession } from "../lib/useSession";
 import { useMe, NameGate } from "../components/NameGate";
 import { AppShell } from "../components/AppShell";
 import { LinkPanel } from "../components/LinkPanel";
 import { Modal, buttonQuiet } from "../components/Modal";
+import { RoomToolbar } from "../components/RoomToolbar";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { FacilitatorClaim, FacilitatorHandoff } from "../components/FacilitatorControls";
+import { TtIcon } from "../components/TtIcon";
+import { RoomHeaderContext } from "../lib/roomHeader";
 import { getKind } from "../lib/kinds";
 import { spaceApi } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
-import { inviteLink } from "../lib/invite";
+import { roomInviteLink } from "../lib/invite";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
-import { useCopy, useMediaQuery } from "../lib/ui";
-import { SIDEBAR_RAIL_QUERY } from "../lib/breakpoints";
+import { useCopy, useToast } from "../lib/ui";
+import { EndedBanner } from "../components/EndedBanner";
+import { usePluginPanels } from "../lib/usePluginPanels";
 import { PluginPanel } from "../components/PluginPanel";
 import { PluginChrome } from "../components/PluginChrome";
-import { NotificationSoundButton } from "../components/NotificationSoundButton";
 import { useNotificationSoundControls } from "../lib/useNotificationSoundControls";
 import { notificationAudio } from "../lib/notificationAudio";
+import { saveAnnounceThrows } from "../lib/notificationSettings";
 import { useImpactSounds } from "../lib/useImpactSounds";
 import { notificationCue } from "../lib/notifications";
 import { DeadEnd } from "../components/DeadEnd";
 import { Pending } from "../components/Pending";
+import { StandupSummaryPage } from "./StandupSummaryPage";
 
 export function SessionPage() {
   const { id = "" } = useParams();
+  const [searchParams] = useSearchParams();
+  if (searchParams.get("view") === "summary") return <StandupSummaryPage id={id} />;
+  return <SessionRoom id={id} />;
+}
+
+function SessionRoom({ id }: { id: string }) {
   const qc = useQueryClient();
   // A link guest's name and hue come from the redemption it already did, kept
   // in session storage. Read once: the room must not change identity under a
@@ -56,7 +73,6 @@ export function SessionPage() {
   const [left, setLeft] = useState(false);
   const liveIdentity = guest?.me ?? me.data ?? null;
   const [audioBlocked, setAudioBlocked] = useState(false);
-  const wide = useMediaQuery(SIDEBAR_RAIL_QUERY);
   const onTransition = useCallback(
     (previous: import("../lib/api").Envelope, next: import("../lib/api").Envelope) => {
       if (!liveIdentity?.notificationSounds) return;
@@ -76,6 +92,11 @@ export function SessionPage() {
   const slug = session.data?.spaceSlug;
   const org = session.data?.orgSlug;
   const [linksOpen, setLinksOpen] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [endError, setEndError] = useState<string | null>(null);
+  const toast = useToast();
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const inviteActions = useRef<HTMLSpanElement>(null);
   const copyInvite = useCopy();
   async function leave() {
@@ -101,6 +122,9 @@ export function SessionPage() {
     // request that must never be made on its behalf.
     enabled: !!slug && !!org && !guest && !me.isLoading,
     retry: false,
+    // The roster's "in <room>" and its dot come from this read for anyone not
+    // in this room; same cadence as the space page, so neither outlives ~30s.
+    refetchInterval: 30_000,
   });
 
   // Hold the last known seat across a mid-room 401 so the expired-session
@@ -113,6 +137,12 @@ export function SessionPage() {
   }
   const needsName = !guest && !me.isLoading && me.data === null;
   const identity = liveIdentity ?? (needsName ? keptIdentity : null);
+  // Bound to the person the toggle renders for, which under the expired-session overlay is the kept identity.
+  const setAnnounceOthers = useCallback(
+    (on: boolean) => void saveAnnounceThrows(qc, on, identity?.id).catch(() => toast("Couldn't change that. Try again.")),
+    [qc, toast, identity?.id],
+  );
+  const roomPanels = usePluginPanels("room", session.data?.plugin ? session.data : undefined);
   const sounds = useNotificationSoundControls(identity, setAudioBlocked);
 
   async function prepareRemint() {
@@ -122,7 +152,7 @@ export function SessionPage() {
   if (left) {
     return (
       <DeadEnd
-        title="No seat at this table"
+        title="No seat in this room"
         home={false}
         why="You've left this room. The guest link is spent on this browser — ask whoever shared it for a new one if you need to come back."
       />
@@ -150,12 +180,12 @@ export function SessionPage() {
   if (!session.data || (!guest && !session.data.orgSlug) || !identity) {
     return (
       <DeadEnd
-        title="No seat at this table"
+        title="No seat in this room"
         home={!isLinkPrincipal}
         why={
           isLinkPrincipal
             ? "This link no longer works. Ask whoever shared it for a new one."
-            : "This session doesn't exist, or you're not a member of its space. Ask a teammate for the space link — it seats you with just a display name."
+            : "This room doesn't exist, or you're not a member of its space. Ask a teammate for the space link — it seats you with just a display name."
         }
       />
     );
@@ -163,6 +193,10 @@ export function SessionPage() {
 
   const env = session.data;
   const Room = getKind(env.kind)?.Room;
+  const retro = env.kind === "core.retro";
+  if (retro && (session.status === "kicked" || session.status === "removed")) {
+    return <DeadEnd title="You’ve left this room" home={!guest} why="You no longer have access to this retrospective." />;
+  }
   const pluginUI = env.plugin;
   // A guest is never the facilitator, so the panel is never offered to one —
   // and the server refuses it either way.
@@ -176,12 +210,73 @@ export function SessionPage() {
   const canSetSounds = !guest && (env.kind === "poker" || env.kind === "standup");
   const copyTeamLink = () =>
     void copyInvite(
-      inviteLink(env.orgSlug ?? "", env.spaceSlug, space.data?.passcode ?? ""),
+      roomInviteLink(env.orgSlug ?? "", env.spaceSlug, space.data?.passcode ?? "", env.id),
       "Invite link copied — it seats them in one click",
     );
-  const inviteClass = buttonQuiet + " shrink-0 whitespace-nowrap";
-  const showActionsMenu = wide ? canInviteTeam && canLink : canSetSounds || canInviteTeam || canLink;
-  const actionsMenuLabel = wide ? "Invite" : "More room actions";
+  // The session URL only seats people already in the space, so the room hands
+  // out the space's invite link with this room named: once they are in, they
+  // land here. Passcode inside for members who can see it.
+  const invite = (
+    <>
+      {(canInviteTeam || canLink) && (
+        <span ref={inviteActions} className="contents">
+          <ActionMenu
+            label="Invite"
+            triggerClassName={buttonQuiet + " tt-room-invite inline-flex items-center gap-1.5"}
+            trigger={<><TtIcon name="link" /><span>Invite</span></>}
+          >
+            {(close) => (
+              <>
+                {canInviteTeam && (
+                  <button type="button" className={menuItem} onClick={() => { close(); copyTeamLink(); }}>
+                    Copy invite link for teammates
+                  </button>
+                )}
+                {canLink && (
+                  <button type="button" className={menuItem} onClick={() => { close(); setLinksOpen(true); }}>
+                    Guest links for outsiders…
+                  </button>
+                )}
+              </>
+            )}
+          </ActionMenu>
+        </span>
+      )}
+      {canSetSounds && sounds.enabled && audioBlocked && (
+        <button type="button" className={buttonQuiet + " shrink-0 whitespace-nowrap"} onClick={() => void sounds.recover()}>
+          Enable audio in this tab
+        </button>
+      )}
+    </>
+  );
+  // The header keeps Invite, Celebration animations and the theme while no room toolbar is
+  // mounted: a plugin room, a switched-off ceremony, or a room still loading.
+  // A plugin room has no room component to carry End and Hand off, so this
+  // toolbar does. The server refuses both to anyone but the facilitator and
+  // to every link principal; this only decides who is offered them.
+  const canManage = isFacilitator && env.endedAt === null;
+  // Each chair action clears a failure left by an earlier one.
+  const chair = (fn: () => Promise<unknown>, failed: string) => {
+    setEndError(null);
+    return fn().then(
+      () => true,
+      () => (setEndError(failed), false),
+    );
+  };
+  const bareToolbar = (
+    <RoomToolbar
+      kind="retro"
+      presentHref=""
+      present={false}
+      canManage={canManage}
+      canExport={retro && !guest}
+      onAction={(a) => {
+        if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
+        else if (a === "end") setConfirmEnd(true);
+        else if (a === "handoff") setHandoffOpen(true);
+      }}
+    />
+  );
   const closeLinks = () => {
     setLinksOpen(false);
     // Modal restores the original opener. A viewport change can replace it.
@@ -192,9 +287,17 @@ export function SessionPage() {
     });
   };
 
+  const here = env.participants.filter((p) => env.presence.includes(p.userId));
+  const first = (p: Person) => safeDisplayName(p.name).split(/\s+/)[0];
+  // A shared first name shows in full, so two Carries are two people.
+  const seats = here.map((p) => (
+    <Seat key={p.userId} userId={p.userId} name={here.some((o) => o !== p && first(o) === first(p)) ? safeDisplayName(p.name) : first(p)} hue={p.avatarHue} icon={p.avatarIcon} me={p.userId === identity.id} facilitator={p.userId === env.facilitatorId} state={p.guest ? "guest" : undefined} size="md" />
+  ));
   return (
     <>
+      <RoomHeaderContext.Provider value={{ slot: headerSlot, lead: invite, sound: canSetSounds ? { on: sounds.enabled, toggle: () => void sounds.toggle(), busy: sounds.saving, label: sounds.enabled ? "Mute notification sounds" : "Unmute notification sounds" } : undefined }}>
       <AppShell
+        room
         orgSlug={env.orgSlug}
         spaceSlug={env.spaceSlug}
         spaceName={space.data?.name ?? env.spaceSlug}
@@ -203,7 +306,7 @@ export function SessionPage() {
         guest={!!guest}
         status={session.status}
         ended={env.endedAt !== null}
-        onRetry={() => qc.invalidateQueries({ queryKey: ["session", id] })}
+        onRetry={session.retryConnection}
         // In a room the roster is the room's, not the space's. Handing the
         // shell every space member put people in the header who had never
         // opened the meeting — the same confusion the table just stopped
@@ -233,73 +336,56 @@ export function SessionPage() {
         }))}
         presence={env.presence}
         sessions={space.data?.sessions}
+        kindOptions={space.data?.kindOptions}
         activeSessionId={env.id}
-        sidebarDefault={false}
-        navExtra={!guest && env.orgSlug ? <PluginChrome slot="nav" orgSlug={env.orgSlug} /> : null}
-        actions={
-          <>
-            {wide && canSetSounds && <NotificationSoundButton controls={sounds} blocked={audioBlocked} />}
-            <PluginChrome slot="toolbar" env={env} selfId={identity.id} />
-            {!Room && <PluginChrome slot="export-menu" env={env} selfId={identity.id} />}
-            {/* The session URL only seats people already in the space, so the
-                room hands out the space's invite link — the same one the space
-                page copies, passcode inside for members who can see it. */}
-            {(showActionsMenu || canInviteTeam || canLink) && (
-              <span ref={inviteActions} className="contents">
-                {showActionsMenu ? (
-                  <ActionMenu
-                    label={actionsMenuLabel}
-                    triggerClassName={inviteClass}
-                    trigger={wide ? "Invite" : "More"}
-                  >
-                    {(close) => (
-                      <>
-                        {!wide && canSetSounds && <NotificationSoundButton controls={sounds} blocked={audioBlocked} inMenu />}
-                        {canInviteTeam && (
-                          <button type="button" className={menuItem} onClick={() => { close(); copyTeamLink(); }}>
-                            Copy invite link for teammates
-                          </button>
-                        )}
-                        {canLink && (
-                          <button type="button" className={menuItem} onClick={() => { close(); setLinksOpen(true); }}>
-                            Guest links for outsiders…
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </ActionMenu>
-                ) : canInviteTeam ? (
-                  <button className={inviteClass} onClick={copyTeamLink}>
-                    Copy invite link
-                  </button>
-                ) : (
-                  <button className={inviteClass} onClick={() => setLinksOpen(true)}>
-                    Guest links
-                  </button>
-                )}
+        guestNote={
+          guest && (
+            /* Say what the link is and when it runs out, so nobody discovers
+               the second half by being dropped mid-round. */
+            <span data-testid="link-guest-banner" className="contents">
+              <strong>Guest link</strong>
+              <span aria-hidden>·</span>
+              <span>
+this room only, until {new Date(guest.expiresAt).toLocaleString()}
               </span>
-            )}
-          </>
+              <button type="button" onClick={leave}>
+                Leave room
+              </button>
+            </span>
+          )
         }
+        navExtra={!guest && env.orgSlug ? <PluginChrome slot="nav" orgSlug={env.orgSlug} /> : null}
+        actionsSlot={setHeaderSlot}
+        actions={<PluginChrome slot="toolbar" env={env} selfId={identity.id} />}
       >
-        {guest && (
-          /* Say what the link is and when it runs out, so nobody discovers the
-             second half by being dropped mid-round. */
-          <p
-            data-testid="link-guest-banner"
-            className="border-b border-line bg-felt-deep px-5 py-2 text-[13px] text-ink-soft"
-          >
-            You're in this room on a guest link — just this room, and only until{" "}
-            {new Date(guest.expiresAt).toLocaleString()}.{" "}
-            <button
-              type="button"
-              onClick={leave}
-              className="font-bold underline underline-offset-2 hover:text-ink"
-            >
-              Leave room
-            </button>
-          </p>
-        )}
+        <ThrowsProvider
+          sessionId={env.id}
+          meId={identity.id}
+          people={env.participants}
+          reactions={session.reactions}
+          live={session.status === "live" && env.endedAt === null}
+          throwsOn={env.throwsEnabled !== false}
+          canSwitch={env.facilitatorId === identity.id && !guest}
+          announceOthers={!guest && !!identity.announceThrows}
+          setAnnounceOthers={guest ? undefined : setAnnounceOthers}
+        >
+        {!env.kindUnavailable && (retro || (!Room && pluginUI)) && <>
+          {!retro && <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">{seats}</Felt>}
+          <TouchHint />
+          {env.endedAt !== null && (
+            <div className="mx-auto w-full max-w-2xl p-4">
+              <EndedBanner
+                env={env}
+                guest={!!guest}
+                isFacilitator={isFacilitator}
+                announce={false}
+                onReopen={() => void chair(() => api("POST", `/api/sessions/${env.id}/reopen`), "Could not reopen the room. Try again.")}
+              />
+            </div>
+          )}
+          {retro && isLive && <FacilitatorClaim compact env={env} isFacilitator={isFacilitator} guest={!!guest}
+            onClaim={() => chair(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`), "Could not take the chair. Try again.")} />}
+        </>}
         {env.kindUnavailable ? (
           // The ceremony's plugin is switched off. Say so plainly: the room is
           // still here and comes back the moment somebody switches it on.
@@ -312,14 +398,14 @@ export function SessionPage() {
           // there is no install to frame.
           <p
             data-testid="kind-unavailable"
-            className="p-8 text-center text-ink-soft text-pretty"
+            className="p-8 text-center text-(color:--tt-ink-soft) text-pretty"
           >
             This ceremony isn't running. The plugin that provides
             “{env.kind}” has been switched off — the room and everything in it
             are still here, and come back when an admin switches it on again.
           </p>
         ) : Room ? (
-          <Suspense fallback={<Pending>Opening the room…</Pending>}>
+          <Suspense fallback={<><Pending>Opening the room…</Pending>{!retro && bareToolbar}</>}>
             <Room
               key={`${env.id}:${identity.id}`}
               env={env}
@@ -328,13 +414,18 @@ export function SessionPage() {
               guest={!!guest}
               kickReason={session.kickReason}
               kicked={session.kicked}
+              seats={retro && seats}
+              catchUp={session.catchUp === env}
             />
           </Suspense>
         ) : pluginUI ? (
+          <>
           <PluginPanel
             slot="room"
             name={pluginUI.name}
+            display={roomPanels.find((p) => p.name === pluginUI.name)?.display}
             version={pluginUI.version}
+            bundle={pluginUI.bundle}
             grants={pluginUI.grants}
             env={env}
             selfId={identity.id}
@@ -342,14 +433,16 @@ export function SessionPage() {
               action(env.id, name, payload, { "X-Parley-Plugin-Route": pluginUI.name })
             }
           />
+          </>
         ) : (
           // Falling through to a room here would point one kind's controls at
           // another kind's state, so an unknown kind gets no room at all.
-          <p className="p-8 text-center text-ink-soft text-pretty">
-            This Parley doesn't know how to open a “{env.kind}” session. It may
+          <p className="p-8 text-center text-(color:--tt-ink-soft) text-pretty">
+            This Parley doesn't know how to open a “{env.kind}” room. It may
             need a newer version.
           </p>
         )}
+        </ThrowsProvider>
         {linksOpen && (
           <Modal title="Guest links" onClose={closeLinks} width="34rem">
             <div className="mt-4">
@@ -357,7 +450,38 @@ export function SessionPage() {
             </div>
           </Modal>
         )}
+        {!Room && <PluginChrome slot="export-menu" env={env} selfId={identity.id} />}
+        {(retro || !Room || env.kindUnavailable) && bareToolbar}
+        {endError && <p role="alert" className="p-4 text-center text-(color:--tt-ink-soft)">{endError}</p>}
+        {canManage && (
+          <FacilitatorHandoff
+            env={env}
+            open={handoffOpen}
+            onOpenChange={setHandoffOpen}
+            onTransfer={(p) =>
+              chair(() => api("POST", `/api/sessions/${env.id}/facilitator`, { userId: p.userId }), "Could not hand off the room. Try again.")
+            }
+          />
+        )}
+        {confirmEnd && (
+          <ConfirmDialog
+            title="End this room?"
+            action="End room"
+            cancel="Keep going"
+            onCancel={() => setConfirmEnd(false)}
+            onConfirm={() => {
+              setConfirmEnd(false);
+              void chair(() => api("DELETE", `/api/sessions/${env.id}`), "Could not end the room. Try again.").then(
+                (ok) => ok && toast("Room ended — members can still open the results"),
+              );
+            }}
+          >
+            This ends the room for everyone in it right now. What was said stays in
+            the space, and you can reopen the room afterwards.
+          </ConfirmDialog>
+        )}
       </AppShell>
+      </RoomHeaderContext.Provider>
       {needsName && (
         <NameGate beforePublish={prepareRemint} onDone={() => void session.refetch()} />
       )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GRACE_SECONDS, claimState, deckLabel, voteTally } from "./derive";
-import type { Envelope, Person } from "./api";
+import { GRACE_SECONDS, claimState, deckLabel, voteTally, sessionTally } from "./derive";
+import type { Envelope, Person, Story } from "./api";
 
 const person = (userId: string, over: Partial<Person> = {}): Person => ({
   userId,
@@ -160,5 +160,42 @@ describe("voteTally away", () => {
     const t = voteTally(seated, new Set(["a"]), ["c"], new Map());
     expect(t.away).toBe(1);
     expect(t.canVote).toBe(2);
+  });
+});
+
+describe("sessionTally points", () => {
+  it.each([
+    { cards: ["M", "L"], points: null },
+    { cards: ["5", "?"], points: null },
+    { cards: ["0"], points: 0 },
+    { cards: ["½", "3"], points: 3.5 },
+    { cards: ["0.14", "0.14"], points: 0.3 },
+    { cards: ["1.15"], points: 1.2 },
+    { cards: ["2.55"], points: 2.6 },
+    { cards: ["0.01", "0.01", "0.13"], points: 0.2 },
+    { cards: ["0.13", "0.01", "0.01"], points: 0.2 },
+    { cards: ["-1.15"], points: -1.1 },
+    { cards: ["-1.16"], points: -1.2 },
+    { cards: ["-0.05"], points: 0 },
+    { cards: ["1.15", "-1.15"], points: 0 },
+    { cards: ["1e-2", "1.4e-1"], points: 0.2 },
+    { cards: ["1e308"], points: 1e308 },
+    { cards: [], points: null },
+  ])("totals $cards as $points and applies the planning and review rules", ({ cards, points }) => {
+    const story = (id: string, estimate: string | null, overrides: Partial<Story> = {}): Story => ({
+      id, ref: "", title: id, notes: "", position: 1, estimate, status: "pending", votedUserIds: [], ...overrides,
+    });
+    const settled = cards.map((card, index) => story(String(index), card));
+    const review = story("review", "8", { estimateNeedsReview: true });
+    const pending = story("pending", null);
+    const result = sessionTally([
+      ...settled, review, pending,
+      story("removed", "13", { removedAt: "2026-12-12" }),
+      story("draft", "21", { planningRole: "proposed" }),
+      story("context", "34", { planningRole: "context" }),
+    ]);
+    expect(result.planning).toEqual([...settled, review, pending]);
+    expect(result.estimated).toEqual(settled);
+    expect(result.points).toBe(points);
   });
 });

@@ -6,8 +6,9 @@ description: What a room code protects, what it does not, and what a database du
 ## No accounts, by default
 
 In `open` mode a space is guarded by a shared room code, not by identity.
-Anyone holding the code can join, see the roster, vote, write their own standup
-entry, and change the room code. Story mutations and meeting controls are
+Anyone holding the code can join, see the roster, vote, and write their own
+standup entry. Members can read and share the code; only owners can rotate,
+remove, or add it. Story mutations and meeting controls are
 facilitator-only. Joins are broadcast to the room, so lurking is visible.
 
 Open mode is trusted-network-only. For public reachability, keep spaces
@@ -19,8 +20,9 @@ guide shows where those controls sit.
 
 ## Room codes
 
-Six characters from a 25-character alphabet, and wrong guesses are throttled per
-client address.
+New and rotated codes are 8 characters from a 25-character alphabet (25^8, about
+152 billion combinations); existing 6-character codes keep working at the space
+door. Wrong guesses are throttled per client address.
 
 They are stored **readable** in the database on purpose. A room code is meant to
 be read off the space page by any member and passed on, the way a Meet or Zoom
@@ -37,10 +39,10 @@ code, do not paste the link.
 
 Under an identity provider there is one extra hop: taking a seat from an invite
 link is a full-page trip to the provider and back, and a URL fragment does not
-survive that. So the room code is held in `sessionStorage` for the trip — written
-only in that mode, scoped to the one space, spent on the first read, expired
-after five minutes, and gone when the tab closes. Open-mode instances never
-write it anywhere.
+survive that. So the room code is traded for an invite handle, held in
+`sessionStorage` for the trip — never the code itself, scoped to the one space,
+dropped when a join presents it, expired after five minutes, and gone when the
+tab closes.
 
 CodeQL flags that write as `js/clear-text-storage-of-sensitive-data`, and the
 alert is dismissed deliberately rather than silently. A space room code is a
@@ -54,8 +56,8 @@ Treat a database dump as disclosing the room codes of every space — but not an
 member's identity. Session cookies are opaque random tokens stored hashed, so a
 backup contains no credentials that impersonate a person.
 
-Any member can mint a new code, retiring the old one, or open the space
-entirely.
+Members can read and share the code. Only an owner can mint a new one,
+retiring the old one, add one to an open space, or open the space entirely.
 
 :::note[The throttle depends on getting one setting right]
 Wrong-guess throttling keys on the client address, which means

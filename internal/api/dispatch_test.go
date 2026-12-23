@@ -102,11 +102,14 @@ func TestStoryActionsRejectAForeignSession(t *testing.T) {
 	story := addStory(t, srv, idA, "Belongs to A", fac)
 	selectStory(t, srv, idA, story, fac)
 
-	for _, c := range []struct{ verb, action, body string }{
-		{"PATCH", "story", `{"storyId":"` + story + `","title":"Renamed"}`},
-		{"POST", "vote", `{"storyId":"` + story + `","value":"5"}`},
+	for _, c := range []struct {
+		verb, action, body string
+		who                *http.Cookie
+	}{
+		{"PATCH", "story", `{"storyId":"` + story + `","title":"Renamed"}`, fac},
+		{"POST", "vote", `{"storyId":"` + story + `","value":"5"}`, member},
 	} {
-		resp, _ := doJSON(t, srv, c.verb, "/api/sessions/"+idB+"/actions/"+c.action, c.body, member)
+		resp, _ := doJSON(t, srv, c.verb, "/api/sessions/"+idB+"/actions/"+c.action, c.body, c.who)
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("actions/%s with a story from another session: got %d, want 404", c.action, resp.StatusCode)
 		}

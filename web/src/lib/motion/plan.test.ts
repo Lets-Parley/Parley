@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { dropBounce } from "./physics";
+import { SNAPPY_FLINCH, SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, SNAPPY_STRETCH } from "./world";
 import {
+  leaveDelays,
   DROP_DISTANCE_PX,
   FLIP_MS,
+  fadeInRamp,
+  flipPlan,
   PILE_ON_EMOJI,
   IMPACT_GAP_MS,
-  STRAGGLER_MS,
   joinBeats,
   pileOnBeats,
   pileOnOutlier,
@@ -16,6 +19,7 @@ import {
   flipEndsAt,
   flipStartsAt,
   hopStartsAt,
+  cardFlipMs,
   CARD_FLIP_MS,
   CARD_HOP_MS,
   CARD_WOBBLE_MS,
@@ -28,6 +32,13 @@ import {
 } from "./plan";
 
 const ballots = (values: string[]) => values.map((value, i) => ({ userId: `u${i}`, value }));
+
+describe("CARD_WOBBLE_MS", () => {
+  it("keeps the cartoon settle quick and inside the hop's beat", () => {
+    expect(CARD_WOBBLE_MS).toBe(340);
+    expect(CARD_WOBBLE_MS).toBeLessThan(CARD_HOP_MS);
+  });
+});
 
 describe("pileOnOutlier", () => {
   it("names the single dissenter", () => {
@@ -63,58 +74,56 @@ describe("pileOnOutlier", () => {
 describe("beats", () => {
   /* These expectations are LITERALS on purpose, worked out by hand from the
      beat sheet's documented constants (stagger 70, flip 300, hop 420, result
-     beat 90, settle beat 60):
+     beat 90, settle beat 60) and the per-seat spreads
+     (gaps x[1, .85, .9, 1.15, 1.2, .8, 1.05], turns x[1, 1.15, .85, 1.1, .88, 1.2, .92]):
 
-       flipStartsAt(i)    = i*70
-       flipEndsAt(n)      = (n-1)*70 + 300
-       hopStartsAt(i)     = i*70 + 300
-       resultStampsAt(n)  = (n-1)*70 + 390
-       revealSettledAt(n) = (n-1)*70 + 780
+       gap before seat k  = round(70 * gapSpread[k % 7])  -> 60, 63, 81, 84, 56, 74, 70
+       flipStartsAt(i)    -> 0, 60, 123, 204, 288, 344, 418, 488
+       cardFlipMs(i)      -> 300, 345, 255, 330, 264, 360, 276, 300
+       hopStartsAt(i)     = start + turn -> 300, 405, 378, 534, 552, 704, 694, 788
+       flipEndsAt(n)      = the latest hop among the first n seats
+       resultStampsAt(n)  = flipEndsAt(n) + 90
+       revealSettledAt(n) = flipEndsAt(n) + 480
 
      Deriving them from the same symbols the implementation uses would make
-     every assertion here a tautology that passes for any value — including a
-     negative hop duration. If you change a constant in plan.ts, these numbers
-     are supposed to fail; recompute them deliberately rather than reaching for
-     the exported constant to make the red go away. */
-  it("puts each card's flip on the stagger", () => {
-    expect(flipStartsAt(0)).toBe(0);
-    expect(flipStartsAt(1)).toBe(70);
-    expect(flipStartsAt(7)).toBe(490);
+     every assertion here a tautology that passes for any value. If you change
+     a constant in plan.ts, these numbers are supposed to fail; recompute them
+     deliberately. */
+  it("gives each seat its own gap and its own turn, never one beat", () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map(flipStartsAt)).toEqual([0, 60, 123, 204, 288, 344, 418, 488]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map(cardFlipMs)).toEqual([300, 345, 255, 330, 264, 360, 276, 300]);
+  });
+
+  it("lets the gaps rise and fall in runs, not alternate short/long", () => {
+    const starts = [0, 1, 2, 3, 4, 5, 6].map(flipStartsAt);
+    const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+    expect(gaps).toEqual([60, 63, 81, 84, 56, 74]);
+    // Signs of each change: + + + - +. A strict alternation would flip every time.
+    const rising = gaps.slice(1).map((g, i) => g > gaps[i]);
+    expect(rising).toEqual([true, true, true, false, true]);
   });
 
   it("hops each card exactly as it lands, never on a separate clock", () => {
-    expect(hopStartsAt(0)).toBe(300);
-    expect(hopStartsAt(1)).toBe(370);
-    expect(hopStartsAt(7)).toBe(790);
-    // The hop is the landing, so it starts where the flip ends.
-    for (const i of [0, 1, 7]) {
-      expect(hopStartsAt(i)).toBe(flipStartsAt(i) + CARD_FLIP_MS);
-    }
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map(hopStartsAt)).toEqual([300, 405, 378, 534, 552, 704, 694, 788]);
+  });
+
+  it("ends the turn on the last card to land, not the last to start", () => {
+    // Seat 2 starts after seat 1 but lands first (378 < 405).
+    expect(flipEndsAt(3)).toBe(405);
+    expect(flipEndsAt(7)).toBe(704);
   });
 
   it("shares one reveal-clearing expression with the high-five", () => {
     expect(revealSettledAt(1)).toBe(780);
-    expect(revealSettledAt(6)).toBe(1130);
+    expect(revealSettledAt(6)).toBe(1184);
     expect(revealSettledAt(0)).toBe(revealSettledAt(1));
   });
 
-  it("keeps the wobble exactly as long as the hop, so nothing downstream slips", () => {
-    expect(CARD_WOBBLE_MS).toBe(420);
-    expect(CARD_WOBBLE_MS).toBe(CARD_HOP_MS);
-    // Hand-computed from the pre-wobble beat sheet: (n-1)*70 + 780 and (n-1)*70 + 390.
-    expect(revealSettledAt(1)).toBe(780);
-    expect(revealSettledAt(3)).toBe(920);
-    expect(resultStampsAt(1)).toBe(390);
-    expect(resultStampsAt(3)).toBe(530);
-  });
-
   it("lands every card face-up before the result stamps in", () => {
-    expect(flipEndsAt(6)).toBe(650);
-    expect(resultStampsAt(6)).toBe(740);
+    expect(flipEndsAt(6)).toBe(704);
+    expect(resultStampsAt(6)).toBe(794);
     expect(resultStampsAt(1)).toBe(390);
     for (const n of [1, 2, 6, 15]) {
-      // The number is the closing beat of the reveal: after the last card is
-      // face-up, before the table has finished settling.
       expect(resultStampsAt(n)).toBeGreaterThan(flipEndsAt(n));
       expect(resultStampsAt(n)).toBeLessThan(revealSettledAt(n));
     }
@@ -187,16 +196,15 @@ describe("planPileOn", () => {
     }
   });
 
-  it("has one straggler land about a second after the rest of the room", () => {
-    const at = planPileOn(geom(5)).throws.map((t) => t.delayMs + t.impactMs).sort((x, y) => x - y);
-    const late = at[at.length - 1] - at[at.length - 2];
-    expect(late).toBeGreaterThanOrEqual(STRAGGLER_MS - 200);
-    for (let i = 1; i < at.length - 1; i++) expect(at[i] - at[i - 1]).toBeLessThan(STRAGGLER_MS - 200);
+  it("fires as one burst: no impact more than 400ms after the one before, five or twelve throwers", () => {
+    for (const n of [2, 5, 12]) {
+      const at = planPileOn(geom(n)).throws.map((t) => t.delayMs + t.impactMs).sort((x, y) => x - y);
+      for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1]).toBeLessThan(400);
+    }
   });
 
-  it("has no straggler with only two throwers, which would just be a slow room", () => {
-    const at = planPileOn(geom(2)).throws.map((t) => t.delayMs + t.impactMs).sort((x, y) => x - y);
-    expect(at[1] - at[0]).toBeLessThan(STRAGGLER_MS - 200);
+  it("pins the snappy-cartoon amplitudes", () => {
+    expect([SNAPPY_G_SCALE, SNAPPY_STRETCH, SNAPPY_IMPACT_SQUASH, SNAPPY_FLINCH]).toEqual([2.25, { perPxS: 0.00025, max: 0.3 }, 0.4, 2]);
   });
 
   it("is deterministic, so a websocket repaint cannot restart a throw", () => {
@@ -238,6 +246,18 @@ describe("planPileOn", () => {
     const plan = planPileOn(geom(0));
     expect(plan.throws).toHaveLength(0);
     expect(plan.endMs).toBe(0);
+  });
+});
+
+describe("pile-on reactions", () => {
+  it("gives the avatar one reaction per impact, at that impact, with its closing speed", () => {
+    const plan = planPileOn(geom(5));
+    expect(plan.reactions).toHaveLength(5);
+    plan.throws.forEach((t, i) => {
+      expect(plan.reactions[i].atMs).toBe(t.delayMs + t.impactMs);
+      expect(plan.reactions[i].speed).toBe(t.impactSpeed);
+      expect(t.impactSpeed).toBeGreaterThan(0);
+    });
   });
 });
 
@@ -319,6 +339,26 @@ describe("planKick", () => {
     expect(plan.boot.velocity.y).toBeLessThan(0);
   });
 
+  it("snappy: the seat flinches flat along the kick at contact, unspun, then stretches along its flight", () => {
+    const plan = planKick(geometry())!;
+    // The boot tip lands at about 1600 * 1.5 px/s and the seat takes 0.95 of it, past the 1200 px/s where
+    // squashFor caps at 0.17: flinched twice that, 1 - 0.34 = 0.660 along the kick and 1/0.66 = 1.515 across.
+    const [first, second] = plan.launch.frames;
+    expect(first.transform).toMatch(/\) rotate\(-?[\d.]+deg\) scale\(0\.660, 1\.515\) rotate\(-?[\d.]+deg\) rotate\(0\.0deg\)$/);
+    // In flight still past 1200 px/s, so at the 0.3 cap: 1.300 along and 1/1.3 = 0.769 across.
+    expect(second.transform).toContain("scale(1.300, 0.769)");
+  });
+
+  it("snappy: the boot swings in 1/1.5 the time, the same arc under 2.25 g", () => {
+    // At one g this geometry swings 96.7ms after the 200ms wind-up and sends the seat off at 1540.8 px/s.
+    // Scaled, the wind-up is 200 / 1.5 = 133.3ms and the arc 96.7 / 1.5 = 64.5ms (to within the 16ms Euler
+    // step), so contact is at about 197.8ms, and the seat leaves 1.5x faster.
+    const plan = planKick(geometry())!;
+    expect(plan.boot.frames[1].offset * plan.boot.durationMs).toBeCloseTo(133.33, 1);
+    expect(Math.abs(plan.impactMs - 197.8)).toBeLessThan(2);
+    expect(Math.hypot(plan.velocity.x, plan.velocity.y) / (1540.8 * 1.5)).toBeCloseTo(1, 1);
+  });
+
   it("sends the seat up and to the left, and off the screen", () => {
     const plan = planKick(geometry())!;
     expect(plan.velocity.x).toBeLessThan(0);
@@ -378,5 +418,45 @@ describe("planKick", () => {
     expect(planKick({ ...g, avatar: { ...g.avatar, radius: 0 } })).toBeNull();
     expect(planKick({ ...g, bootRadius: 0 })).toBeNull();
     expect(planKick({ ...g, seat: { ...g.seat, width: 0, height: 0 } })).toBeNull();
+  });
+});
+
+describe("flipPlan", () => {
+  // Five seats, facilitator in seat 1: nearest first (2, then 0, then 3, then 4),
+  // ties broken clockwise. Starts are the stagger 70 * [_, .85, .9, 1.15, 1.2]
+  // summed (60, 63, 81, 84); paces are 300 * [1, 1.15, .85, 1.1, .88].
+  it("turns out from the facilitator, nearest first, ties clockwise", () => {
+    expect(flipPlan(5, 1)).toEqual({ start: [123, 0, 60, 204, 288], ms: [255, 300, 345, 330, 264] });
+  });
+});
+
+describe("fadeInRamp", () => {
+  it("is fully opaque by the last frame of a short drop", () => {
+    // Seven frames ramp over six: (i/6)^2.
+    expect(fadeInRamp(7).map((x) => +x.toFixed(4))).toEqual([0, 0.0278, 0.1111, 0.25, 0.4444, 0.6944, 1]);
+  });
+
+  it("eases open over ten frames on a long drop, then holds", () => {
+    const f = fadeInRamp(14);
+    expect(f.slice(0, 3).map((x) => +x.toFixed(2))).toEqual([0, 0.01, 0.04]);
+    expect(f[9]).toBeCloseTo(0.81);
+    expect(f.slice(10)).toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe("leaveDelays", () => {
+  it("jitters each piece inside its 50ms slot and keeps the last on its beat", () => {
+    const d = leaveDelays(7, 50);
+    expect(d[6]).toBe(300);
+    d.slice(0, 6).forEach((ms, i) => {
+      expect(ms).toBeGreaterThanOrEqual(i * 50);
+      expect(ms).toBeLessThanOrEqual(i * 50 + 42.5);
+    });
+    // Not a metronome: some piece is off the 50ms grid.
+    expect(d.some((ms) => ms % 50 !== 0)).toBe(true);
+  });
+
+  it("starts a lone piece at once", () => {
+    expect(leaveDelays(1, 50)).toEqual([0]);
   });
 });

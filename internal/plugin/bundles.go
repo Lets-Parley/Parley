@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,9 +34,7 @@ var (
 	ErrBundleUntrusted = errors.New("the stored bundle for this name and version is not trusted by this instance")
 )
 
-// DefaultResolveTTL is how long a pod reuses which row answers a name and
-// version before asking the table again. It also spaces out the warning a
-// loose-file read logs.
+// DefaultResolveTTL spaces out warnings for loose-file reads.
 const DefaultResolveTTL = 5 * time.Second
 
 // maxVerifiedBundles bounds the per-pod cache of verified bundles.
@@ -52,8 +51,7 @@ const maxVerifiedBundles = 64
 // when no row exists for that name and version are the loose files in Dir
 // read, with a warning each time: they are unsigned and legacy.
 //
-// Which row answers is cached for ResolveTTL, so a row stored by another pod
-// is picked up within that bound. Trust is re-checked on every resolve.
+// Recheck the row before using cached bytes so removal applies across replicas.
 // Verified bundles are cached by digest and key id, least recently used out
 // past maxVerifiedBundles; their bytes never change.
 //
@@ -69,17 +67,15 @@ type BundleStore struct {
 	// ResolveTTL overrides DefaultResolveTTL.
 	ResolveTTL time.Duration
 
-	mu       sync.Mutex
-	cache    map[string]*bundle.Bundle
-	lru      []string // cache keys, least recently used first
-	resolved map[string]resolution
-	warned   map[string]time.Time
+	mu     sync.Mutex
+	cache  map[string]*bundle.Bundle
+	lru    []string // cache keys, least recently used first
+	warned map[string]time.Time
 }
 
 type resolution struct {
 	digest, keyID string
 	found         bool
-	at            time.Time
 }
 
 func (s *BundleStore) trusts(keyID string) bool {
@@ -97,18 +93,12 @@ func (s *BundleStore) ttl() time.Duration {
 }
 
 func (s *BundleStore) row(ctx context.Context, name, version string) (resolution, error) {
-	nv := name + "\x00" + version
-	s.mu.Lock()
-	r, ok := s.resolved[nv]
-	s.mu.Unlock()
-	if ok && time.Since(r.at) < s.ttl() {
-		return r, nil
-	}
-	r = resolution{at: time.Now()}
+	var r resolution
+	var removed bool
 	err := s.Pool.QueryRow(ctx, `
-		select digest, key_id from plugin_bundles
+		select digest, key_id, removed_at is not null from plugin_bundles
 		where name = $1 and version = $2
-		order by key_id = '' limit 1`, name, version).Scan(&r.digest, &r.keyID)
+		order by key_id = '' limit 1`, name, version).Scan(&r.digest, &r.keyID, &removed)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -116,18 +106,9 @@ func (s *BundleStore) row(ctx context.Context, name, version string) (resolution
 	default:
 		r.found = true
 	}
-	// Only a found row is remembered: a name that exists nowhere is attacker
-	// choosable on the public frame route, and caching it would grow without
-	// bound.
-	if !r.found {
-		return r, nil
+	if removed {
+		return resolution{}, ErrBundleUntrusted
 	}
-	s.mu.Lock()
-	if s.resolved == nil {
-		s.resolved = map[string]resolution{}
-	}
-	s.resolved[nv] = r
-	s.mu.Unlock()
 	return r, nil
 }
 
@@ -143,6 +124,23 @@ func (s *BundleStore) Stored(ctx context.Context, name, version string) (*bundle
 		return nil, err
 	}
 	return s.verified(ctx, r, name, version)
+}
+
+// UIBundle resolves the same pin as the WASM host. Only unpinned installs
+// use name and version alone.
+func (s *BundleStore) UIBundle(ctx context.Context, name, version, pin string) (*bundle.Bundle, error) {
+	if pin == "" {
+		return s.Stored(ctx, name, version)
+	}
+	digest, key, ok := strings.Cut(pin, "/")
+	if !ok || digest == "" {
+		return nil, ErrBundleUntrusted
+	}
+	b, err := s.Pinned(ctx, BundleRef{Digest: digest, KeyID: key})
+	if err != nil {
+		return nil, err
+	}
+	return checkBundleIdentity(b, name, version)
 }
 
 // verified is the bundle a found row names, only if its archive verifies
@@ -182,6 +180,10 @@ func (s *BundleStore) verified(ctx context.Context, r resolution, name, version 
 		}
 		s.mu.Unlock()
 	}
+	return checkBundleIdentity(b, name, version)
+}
+
+func checkBundleIdentity(b *bundle.Bundle, name, version string) (*bundle.Bundle, error) {
 	if n, v, err := manifestNameVersion(b.Manifest); err != nil || n != name || v != version {
 		return nil, fmt.Errorf("%s %s: the stored bundle's manifest names another plugin: %w", name, version, ErrBundleUntrusted)
 	}
@@ -272,13 +274,14 @@ func (s *BundleStore) WarnLoose(name, version, what string) {
 // version already held is ErrBundleConflict. uploadedBy is nil for a boot
 // import.
 func (s *BundleStore) Insert(ctx context.Context, archive []byte, uploadedBy *string) (*bundle.Bundle, error) {
-	b, _, err := s.Add(ctx, archive, uploadedBy)
+	b, _, err := s.Add(ctx, asHost, archive, uploadedBy)
 	return b, err
 }
 
 // Add is Insert that also reports whether this call stored a new row, false
-// when the same bundle was already held.
-func (s *BundleStore) Add(ctx context.Context, archive []byte, uploadedBy *string) (*bundle.Bundle, bool, error) {
+// when the same bundle was already held. actor runs first in the transaction
+// that stores it.
+func (s *BundleStore) Add(ctx context.Context, actor TxHook, archive []byte, uploadedBy *string) (*bundle.Bundle, bool, error) {
 	if len(archive) > bundle.MaxUpload {
 		return nil, false, bundle.ErrTooLarge
 	}
@@ -299,26 +302,34 @@ func (s *BundleStore) Add(ctx context.Context, archive []byte, uploadedBy *strin
 	}
 	// An unsigned bundle is only stored where nothing is; a signed one is
 	// held to one per name and version by the partial unique index.
-	tag, err := s.Pool.Exec(ctx, `
-		insert into plugin_bundles (digest, key_id, name, version, archive, manifest, wasm, ui, slots, uploaded_by)
-		select $1, $2::text, $3::text, $4::text, $5::bytea, $6::jsonb, $7::bytea, $8::bytea, $9::bytea, $10::uuid
-		where $2::text <> '' or not exists (select 1 from plugin_bundles where name = $3::text and version = $4::text)
-		on conflict do nothing`,
-		b.Digest, b.KeyID, m.Name, m.Version, archive, string(b.Manifest), b.Wasm, b.UI, b.Slots, uploadedBy)
-	if err != nil {
-		return nil, false, fmt.Errorf("storing bundle %s: %w", b.Digest, err)
-	}
-	if tag.RowsAffected() == 0 {
-		var same bool
-		if err := s.Pool.QueryRow(ctx, `select exists (select 1 from plugin_bundles where digest = $1 and key_id = $2)`,
-			b.Digest, b.KeyID).Scan(&same); err != nil {
-			return nil, false, fmt.Errorf("storing bundle %s: %w", b.Digest, err)
+	added := false
+	if err := writeAs(ctx, s.Pool, actor, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			insert into plugin_bundles (digest, key_id, name, version, archive, manifest, wasm, ui, slots, uploaded_by)
+			select $1, $2::text, $3::text, $4::text, $5::bytea, $6::jsonb, $7::bytea, $8::bytea, $9::bytea, $10::uuid
+			where not exists (select 1 from plugin_bundles where name = $3::text and version = $4::text
+                and ($2::text = '' or removed_at is not null))
+			on conflict do nothing`,
+			b.Digest, b.KeyID, m.Name, m.Version, archive, string(b.Manifest), b.Wasm, b.UI, b.Slots, uploadedBy)
+		if err != nil {
+			return fmt.Errorf("storing bundle %s: %w", b.Digest, err)
 		}
-		if !same {
-			return nil, false, fmt.Errorf("%s %s: %w", m.Name, m.Version, ErrBundleConflict)
+		if tag.RowsAffected() == 0 {
+			var same bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from plugin_bundles where digest = $1 and key_id = $2)`,
+				b.Digest, b.KeyID).Scan(&same); err != nil {
+				return fmt.Errorf("storing bundle %s: %w", b.Digest, err)
+			}
+			if !same {
+				return fmt.Errorf("%s %s: %w", m.Name, m.Version, ErrBundleConflict)
+			}
 		}
+		added = tag.RowsAffected() > 0
+		return nil
+	}); err != nil {
+		return nil, false, err
 	}
-	return b, tag.RowsAffected() > 0, nil
+	return b, added, nil
 }
 
 // Import stores every *.parley file in Dir that verifies. A refused,

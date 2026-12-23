@@ -4,7 +4,7 @@
 // warning, and if red means both "your data is at risk" and "no Prometheus
 // endpoint" it means nothing.
 //
-// rows: [{ name, status: 'built' | 'not-built' | 'out-of-scope', detail }]
+// rows: [{ name, status: 'built' | 'not-built' | 'out-of-scope' | 'image-variant', detail }]
 // `detail` is rendered with set:html so it can carry links and <code>. It is
 // authored in this repo and reviewed like any other source — never wire it to
 // user input or a CMS.
@@ -15,6 +15,7 @@ const label = {
   built: "Built in",
   "not-built": "Not built",
   "out-of-scope": "Out of scope",
+  "image-variant": "Image variant (-fips)",
 };
 
 // Reject an unknown status before anything else. Keying the guard below on the
@@ -80,8 +81,8 @@ if (missing.length) {
     padding: 0.1rem 0.5rem; border-radius: var(--parley-radius-chip);
     border: 1px solid currentColor;
   }
-  .tag-built { color: var(--parley-go); }
-  .tag-not-built { color: var(--parley-brass); }
+  .tag-built, .tag-image-variant { color: var(--parley-go); }
+  .tag-not-built { color: var(--parley-soft); }
   .tag-out-of-scope { color: var(--parley-muted); }
   .detail { color: var(--parley-muted); font-size: 0.9375rem; }
 </style>

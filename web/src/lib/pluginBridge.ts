@@ -1,5 +1,5 @@
 import { ApiError, NetworkError, isActionName, type Envelope, type Person } from "./api";
-import { THEME_TOKENS, type ThemeToken } from "./theme";
+import { PUBLIC_COLORS } from "./theme";
 
 /**
  * The host half of the plugin UI bridge.
@@ -198,7 +198,7 @@ export function redactSession(
 export function currentTokens(root: HTMLElement = document.documentElement): Record<string, string> {
   const computed = getComputedStyle(root);
   const tokens: Record<string, string> = {};
-  for (const token of THEME_TOKENS as readonly ThemeToken[]) {
+  for (const token of Object.keys(PUBLIC_COLORS)) {
     const value = computed.getPropertyValue(`--color-${token}`).trim();
     if (value) tokens[token] = value;
   }
@@ -519,9 +519,13 @@ export function createPluginBridge(opts: PluginBridgeOptions): PluginBridge {
 /**
  * The path a plugin's sandbox document is served from. It is the one route on
  * this instance that is allowed to be framed — see internal/api/pluginframe.go.
+ * A full room says so, and gets the page color instead of a card's.
  */
-export function pluginFramePath(name: string, version: string): string {
-  return `/plugin-ui/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
+export function pluginFramePath(name: string, version: string, room = false, bundle?: string): string {
+  const query = new URLSearchParams();
+  if (room) query.set("slot", "room");
+  if (bundle) query.set("bundle", bundle);
+  return `/plugin-ui/${encodeURIComponent(name)}/${encodeURIComponent(version)}${query.size ? `?${query}` : ""}`;
 }
 
 /**

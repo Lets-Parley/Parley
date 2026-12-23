@@ -1,9 +1,12 @@
 package standup
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -26,17 +29,23 @@ func actions() map[string]session.Action {
 		"ready": {Verb: http.MethodPut, Do: setReady},
 		// An async standup has no speaker, so these refuse there.
 		"start": {Verb: http.MethodPost, Do: syncOnly(start), FacilitatorOnly: true},
-		"next":  {Verb: http.MethodPost, Do: syncOnly(next), FacilitatorOnly: true},
-		"skip":  {Verb: http.MethodPost, Do: syncOnly(skip), FacilitatorOnly: true},
+		// next is not FacilitatorOnly: the current speaker may end their own
+		// turn (Done). advance checks the caller under the session row lock, so
+		// a second Done after the turn has moved on is refused, not applied to
+		// the next person. Skipping someone else stays the facilitator's.
+		"next":    {Verb: http.MethodPost, Do: syncOnly(next)},
+		"skip":    {Verb: http.MethodPost, Do: syncOnly(skip), FacilitatorOnly: true},
+		"wrap-up": {Verb: http.MethodPost, Do: syncOnly(wrapUp), FacilitatorOnly: true},
 		// Commitments are their own actions rather than three more fields on
 		// putEntry: that is a whole-record upsert of yesterday/today/blockers,
 		// so a fourth field would be zeroed by every text autosave — the
 		// hazard spelled out above setReady. Like ready, none of them is
 		// FacilitatorOnly: a person answers their own commitments.
-		"add":    {Verb: http.MethodPost, Do: addCommitment},
-		"answer": {Verb: http.MethodPost, Do: answerCommitment},
-		"remove": {Verb: http.MethodPost, Do: removeCommitment},
-		"drop":   {Verb: http.MethodPost, Do: dropCommitment},
+		"add":            {Verb: http.MethodPost, Do: addCommitment},
+		"answer":         {Verb: http.MethodPost, Do: answerCommitment},
+		"remove":         {Verb: http.MethodPost, Do: removeCommitment},
+		"drop":           {Verb: http.MethodPost, Do: dropCommitment},
+		"undoCommitment": {Verb: http.MethodPost, Do: undoCommitment},
 		// Asking a member for help with a blocker. PUT because the body says
 		// whether the mention should exist, so a retry lands on the same
 		// answer. Not FacilitatorOnly, and the membership checks are inside Do
@@ -90,14 +99,14 @@ func done(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func writeMutationError(w http.ResponseWriter, err error, fallback string) {
+func writeMutationError(ctx context.Context, w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrNotFacilitator):
 		http.Error(w, `{"error":"only the facilitator can do that"}`, http.StatusForbidden)
 	case errors.Is(err, store.ErrSessionEnded):
 		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
 	default:
-		http.Error(w, `{"error":"`+fallback+`"}`, http.StatusInternalServerError)
+		httprequest.WriteServerError(ctx, w, err, fallback)
 	}
 }
 
@@ -136,7 +145,7 @@ func putEntry(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 			return err
 		})
 	if err != nil {
-		writeMutationError(w, err, "could not save your update")
+		writeMutationError(r.Context(), w, err, "could not save your update")
 		return
 	}
 	done(w, r, ac)
@@ -249,7 +258,7 @@ func setReady(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 			return err
 		})
 	if err != nil {
-		writeMutationError(w, err, "could not save your readiness")
+		writeMutationError(r.Context(), w, err, "could not save your readiness")
 		return
 	}
 	done(w, r, ac)
@@ -296,6 +305,12 @@ func start(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 				return err
 			}
 
+			// A start begins a new round: nobody is skipped in it yet.
+			if _, err := tx.Exec(r.Context(),
+				"update standup_entries set skipped = false where session_id = $1", sess.ID); err != nil {
+				return err
+			}
+
 			// Renumber the session into roster order. Spectators sort last so they
 			// never hold a slot in front of somebody who speaks; the speaker queries
 			// skip them regardless. Only position is touched, so anything already
@@ -317,6 +332,7 @@ func start(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 
 			_, err := tx.Exec(r.Context(), `
 		update sessions set phase = 'speaking', version = version + 1, speaker_started_at = now(),
+		speaker_wrap_started_at = null, speaker_wrap_until = null,
 		current_speaker_id = (
 		    select e.user_id from standup_entries e
 		    where e.session_id = $1 and e.user_id in (`+rosterUsers+`)
@@ -325,17 +341,133 @@ func start(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 			return err
 		})
 	if err != nil {
-		writeMutationError(w, err, "could not start the standup")
+		writeMutationError(r.Context(), w, err, "could not start the standup")
 		return
 	}
 	done(w, r, ac)
 }
 
-var errNotStarted = errors.New("standup not started")
+var errWrapUnavailable = errors.New("wrap-up unavailable")
 
-func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markSkipped bool) {
+func wrapUp(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
+	var body struct {
+		SpeakerStartedAt time.Time `json:"speakerStartedAt"`
+	}
+	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
+	if body.SpeakerStartedAt.IsZero() {
+		http.Error(w, `{"error":"which turn?"}`, http.StatusBadRequest)
+		return
+	}
+	var cfg Config
+	if err := json.Unmarshal(ac.Session.Config, &cfg); err != nil {
+		writeMutationError(r.Context(), w, err, "could not read this standup's settings")
+		return
+	}
 	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, true,
 		func(tx pgx.Tx, sess store.Session) error {
+			tag, err := tx.Exec(r.Context(), `
+				update sessions
+				set speaker_wrap_until = case when speaker_wrap_started_at = $2 then speaker_wrap_until
+				                              else statement_timestamp() + interval '30 seconds' end,
+				    speaker_wrap_started_at = $2,
+				    version = version + case when speaker_wrap_started_at is distinct from $2 then 1 else 0 end
+				where id = $1 and phase = 'speaking' and current_speaker_id is not null
+				  and speaker_started_at = $2
+				  and speaker_started_at + make_interval(secs => $3::double precision) <= statement_timestamp()`,
+				sess.ID, body.SpeakerStartedAt, float64(cfg.secondsOrDefault()))
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errWrapUnavailable
+			}
+			return nil
+		})
+	if errors.Is(err, errWrapUnavailable) {
+		http.Error(w, `{"error":"this turn is no longer out of time"}`, http.StatusConflict)
+		return
+	}
+	if err != nil {
+		writeMutationError(r.Context(), w, err, "could not extend the turn")
+		return
+	}
+	done(w, r, ac)
+}
+
+var (
+	errNotStarted = errors.New("standup not started")
+	errNotSpeaker = errors.New("not the speaker")
+)
+
+// errTurnMoved: the caller named the speaker whose turn they meant to end and
+// the turn is no longer theirs, so a Done and a Next sent together move the
+// round on once, not twice.
+var errTurnMoved = errors.New("turn moved on")
+
+var errNextChanged = errors.New("next speaker changed")
+
+// nextSpeaker is the one rule for who follows the current speaker: the next
+// roster entry by position, or "" when the round ends. advance acts on it and
+// the state serves it, so the button, the felt and the server agree.
+func nextSpeaker(ctx context.Context, tx pgx.Tx, sessionID, spaceID string) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, nextSpeakerSQL, sessionID, spaceID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// nextSpeakerSQL ($1 session, $2 space) is that rule as one scalar query, so
+// the state can read it in the statement that reads the speaker.
+const nextSpeakerSQL = `
+		select e.user_id::text from standup_entries e
+		where e.session_id = $1 and e.user_id in (` + rosterUsers + `) and e.position > coalesce((
+		    select position from standup_entries
+		    where session_id = $1 and user_id = (select current_speaker_id from sessions where id = $1)), 0)
+		order by e.position limit 1`
+
+func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markSkipped bool) {
+	// expectedSpeakerId is optional so older API clients keep working; the web
+	// client always sends it.
+	var body struct {
+		ExpectedSpeakerID *string `json:"expectedSpeakerId"`
+		// ExpectedNextID is who the client showed as next ("" = the round
+		// ends). A roster change since then is refused rather than acted on.
+		ExpectedNextID *string `json:"expectedNextId"`
+		// SpeakerStartedAt names the turn itself, so a retry sent before a
+		// restart with the same speakers cannot end the new turn.
+		SpeakerStartedAt *time.Time `json:"speakerStartedAt"`
+	}
+	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil && !errors.Is(err, io.EOF) {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
+	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, markSkipped,
+		func(tx pgx.Tx, sess store.Session) error {
+			var speaker *string
+			var startedAt *time.Time
+			if err := tx.QueryRow(r.Context(),
+				"select current_speaker_id::text, speaker_started_at from sessions where id = $1", sess.ID).Scan(&speaker, &startedAt); err != nil {
+				return err
+			}
+			if body.ExpectedSpeakerID != nil && (speaker == nil || *speaker != *body.ExpectedSpeakerID) {
+				return errTurnMoved
+			}
+			if body.SpeakerStartedAt != nil && (startedAt == nil || !startedAt.Equal(*body.SpeakerStartedAt)) {
+				return errTurnMoved
+			}
+			if sess.FacilitatorID != ac.UserID && (speaker == nil || *speaker != ac.UserID) {
+				return errNotSpeaker
+			}
+			var cfg Config
+			_ = json.Unmarshal(sess.Config, &cfg)
+			if sess.Phase != "speaking" || cfg.async() {
+				return errNotStarted
+			}
 			if markSkipped {
 				if _, err := tx.Exec(r.Context(), `
 			update standup_entries set skipped = true
@@ -344,16 +476,19 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 					return err
 				}
 			}
-			// Next entry after the current speaker's position; none left → done.
+			nextID, err := nextSpeaker(r.Context(), tx, sess.ID, sess.SpaceID)
+			if err != nil {
+				return err
+			}
+			if body.ExpectedNextID != nil && *body.ExpectedNextID != nextID {
+				return errNextChanged
+			}
+			// None left → done.
 			tag, err := tx.Exec(r.Context(), `
 		update sessions set version = version + 1, speaker_started_at = now(),
-		current_speaker_id = (
-		    select e.user_id from standup_entries e
-		    where e.session_id = $1 and e.user_id in (`+rosterUsers+`) and e.position > coalesce((
-		        select position from standup_entries
-		        where session_id = $1 and user_id = sessions.current_speaker_id), 0)
-		    order by e.position limit 1)
-		where id = $1 and phase = 'speaking'`, sess.ID, sess.SpaceID)
+		speaker_wrap_started_at = null, speaker_wrap_until = null,
+		current_speaker_id = nullif($2, '')::uuid
+		where id = $1 and phase = 'speaking'`, sess.ID, nextID)
 			if err != nil {
 				return err
 			}
@@ -369,8 +504,21 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 		http.Error(w, `{"error":"the standup has not started"}`, http.StatusConflict)
 		return
 	}
+	if errors.Is(err, errNotSpeaker) {
+		http.Error(w, `{"error":"only the current speaker or the facilitator can do that"}`, http.StatusForbidden)
+		return
+	}
+	if errors.Is(err, errNextChanged) {
+		// Nothing was written. The caller refetches its own state.
+		http.Error(w, `{"error":"who is next has changed; check the round and try again"}`, http.StatusConflict)
+		return
+	}
+	if errors.Is(err, errTurnMoved) {
+		http.Error(w, `{"error":"the turn has already moved on"}`, http.StatusConflict)
+		return
+	}
 	if err != nil {
-		writeMutationError(w, err, "could not advance the standup")
+		writeMutationError(r.Context(), w, err, "could not advance the standup")
 		return
 	}
 	done(w, r, ac)

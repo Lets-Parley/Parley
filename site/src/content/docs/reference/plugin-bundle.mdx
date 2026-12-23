@@ -86,8 +86,7 @@ audited with the version and bundle it moved from and to; it is the only way
 back, since installing an older version directly is refused. A move that asks
 for wider grants than the ones in force waits for approval like any widening
 upgrade. Every bundle an install is pinned to is remembered and shown as its
-history. Stored bundles are never deleted; retention and garbage collection of
-unreferenced bundles are not implemented yet.
+history. Only a curator can [remove an unused bundle](/operations/plugins/#remove-an-unused-bundle).
 
 `GET /api/catalog/loaded`, for default-org admins, names the bundles the
 answering replica has compiled, by digest and key id, to confirm every replica
@@ -100,8 +99,7 @@ new version, and is re-pinned to it; with none stored it fails closed. An
 install that has ever been pinned never runs a loose `PLUGIN_DIR` file. Avoid plugin admin actions while a rollout is in progress.
 
 `plugin_installs` and `plugin_install_history` hold foreign keys to
-`plugin_bundles`, so any future garbage collection has to leave every bundle an
-install is pinned to, staged for, or ran (or clear that history first).
+`plugin_bundles`, so removing a bundle preserves every active, pending and historical pin.
 
 ## Settings
 

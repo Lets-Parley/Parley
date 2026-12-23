@@ -1,3 +1,5 @@
+// Package hub manages WebSocket connections for session rooms, fanning out
+// state updates and tracking presence for the clients in each room.
 package hub
 
 import (
@@ -161,6 +163,10 @@ type Hub struct {
 	// claimed from the HTTP handler goroutine, before a connection exists.
 	tokensMu sync.Mutex
 	tokens   map[string]int
+
+	// OnTextWrite observes an application frame's socket write. Set it before
+	// serving, and keep it nonblocking with respect to the application.
+	OnTextWrite func(guest bool, elapsed time.Duration, err error)
 
 	// OnPresenceChange fires (debounced) after connects/disconnects settle.
 	OnPresenceChange func(sessionID string)
@@ -348,7 +354,9 @@ func (h *Hub) run() {
 				}
 				h.deliver(c, msg)
 			}
-			close(e.done)
+			if e.done != nil {
+				close(e.done)
+			}
 		case connectedEvent:
 			seen := map[string]struct{}{}
 			out := []string{}
@@ -442,7 +450,13 @@ func (h *Hub) run() {
 					writers = append(writers, done)
 				}
 			}
-			e.done <- writers
+			if e.done != nil {
+				e.done <- writers
+			} else if len(writers) != 0 {
+				// These sockets have left the room. Keep their writer
+				// drain in Shutdown's wait group after accepting the event.
+				h.track(func() { waitForWriters(writers) })
+			}
 		case revalidationEvent:
 			if pending, ok := h.pending[e.conn]; ok {
 				if e.err != nil {
@@ -534,10 +548,19 @@ func (h *Hub) track(fn func()) {
 }
 
 func (h *Hub) submit(event any) bool {
+	return h.submitContext(context.Background(), event)
+}
+
+func (h *Hub) submitContext(ctx context.Context, event any) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	select {
 	case h.events <- event:
 		return true
 	case <-h.done:
+		return false
+	case <-ctx.Done():
 		return false
 	}
 }
@@ -894,9 +917,13 @@ func (h *Hub) writer(c *Conn) {
 			if !c.beginWrite() {
 				continue
 			}
-			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
+			start := time.Now()
+			c.ws.SetWriteDeadline(start.Add(writeDeadline))
 			err := c.writeMessage(websocket.TextMessage, msg)
 			c.finishWrite()
+			if h.OnTextWrite != nil {
+				h.OnTextWrite(c.guest, time.Since(start), err)
+			}
 			if err != nil {
 				h.detach(c)
 				return
@@ -1040,6 +1067,13 @@ func (h *Hub) BroadcastGuest(sessionID string, msg, guestMsg []byte) {
 	}
 }
 
+// OfferRoomState waits up to ctx for the owner to accept an audience-specific
+// snapshot. The event channel is unbuffered. Once accepted, the owner handles
+// the snapshot before it can accept the next room event, even if ctx expires.
+func (h *Hub) OfferRoomState(ctx context.Context, sessionID string, msg, guestMsg []byte) bool {
+	return h.submitContext(ctx, broadcastEvent{sessionID: sessionID, msg: msg, guestMsg: guestMsg})
+}
+
 // Len is the number of WebSocket connections this process currently holds.
 func (h *Hub) Len() int {
 	return int(h.conns.Load())
@@ -1140,6 +1174,13 @@ func (h *Hub) DisconnectSession(sessionID string) {
 	if h.submit(disconnectSessionEvent{sessionID: sessionID, done: done}) {
 		waitForWriters(<-done)
 	}
+}
+
+// OfferRoomDisconnect waits up to ctx for the owner to accept a room deletion.
+// The owner removes the room's sockets and tracks their writers until they stop.
+// The caller can continue once the ordered event has been accepted.
+func (h *Hub) OfferRoomDisconnect(ctx context.Context, sessionID string) bool {
+	return sessionID != "" && h.submitContext(ctx, disconnectSessionEvent{sessionID: sessionID})
 }
 
 // Shutdown synchronously removes every connection and stops the owner loop.

@@ -1,0 +1,46 @@
+---
+title: Lean Coffee
+description: Preview Parley’s discussion room plugin, check its permissions and get the source.
+---
+
+import PluginListing from "../../../components/PluginListing.astro";
+
+Start without an agenda. Everyone proposes topics and votes. The facilitator
+runs timed discussions and uses a group check to decide whether to extend
+each one. The recap lists decisions and who owns each action.
+
+<PluginListing slug="lean-coffee" />
+
+Vote totals stay hidden until voting closes. Open ballots are stored with
+voter IDs. Copy the recap and clear the meeting before deleting the room
+to free shared storage. [Read the meeting guide](/features/lean-coffee/).
+
+## Get Lean Coffee
+
+Installation requires OIDC and an org admin. Only one organization per instance
+can register the Lean Coffee room type.
+
+### Signed bundle 0.1.0
+
+[Download Lean Coffee 0.1.0](https://github.com/Lets-Parley/Parley/releases/download/v0.36.1/lean-coffee-0.1.0.parley)
+and its [public signing key](https://github.com/Lets-Parley/Parley/releases/download/v0.36.1/parley-plugin-signing.pub)
+from Parley v0.36.1. Confirm the key through an independent channel and
+[verify the bundle before trusting the publisher](/operations/plugins/#trust-a-publisher).
+Then [upload it to the catalog and install it in your org](/operations/plugins/#lean-coffee).
+
+### Build from source
+
+[Download the Lean Coffee 0.1.1 source ZIP](https://github.com/Lets-Parley/Parley/archive/8fdfdbfc26ebc7565a0f2f80ab57993aa5d93f35.zip).
+The archive includes the whole repository because the build uses the shared SDK and styles.
+Follow the [build and signing instructions](https://github.com/Lets-Parley/Parley/tree/8fdfdbfc26ebc7565a0f2f80ab57993aa5d93f35/plugins/lean-coffee#build-and-test).
+
+## Version history
+
+**0.1.1** adds a coffee cup icon for trusted signed bundles.
+
+**0.1.0** introduced topic voting, timed rounds, extension checks, decisions,
+assigned actions and a meeting recap.
+
+[Source code](https://github.com/Lets-Parley/Parley/tree/8fdfdbfc26ebc7565a0f2f80ab57993aa5d93f35/plugins/lean-coffee) ·
+[MIT license](https://github.com/Lets-Parley/Parley/blob/main/LICENSE) ·
+[Font license](https://github.com/Lets-Parley/Parley/blob/main/plugins/lean-coffee/fonts/OFL.txt)

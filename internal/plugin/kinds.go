@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/lets-parley/parley/internal/principal"
 	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/store"
 )
@@ -56,6 +58,7 @@ type ActionDef struct {
 
 // KindDef is one session kind a plugin provides.
 type KindDef struct {
+	IconPNG string      `json:"icon_png,omitempty"`
 	Kind    string      `json:"kind"`
 	Display string      `json:"display"`
 	Actions []ActionDef `json:"actions"`
@@ -151,13 +154,13 @@ func seedKinds(ctx context.Context, tx pgx.Tx, orgID, provider string, kinds []K
 			return fmt.Errorf("recording the actions of %q: %w", k.Kind, err)
 		}
 		tag, err := tx.Exec(ctx, `
-			insert into session_kinds (kind, provider, display, org_id, actions)
-			values ($1, $2, $3, $4, $5)
+			insert into session_kinds (kind, provider, display, org_id, actions, icon_png)
+			values ($1, $2, $3, $4, $5, $6)
 			on conflict (kind) do update
-			set display = excluded.display, actions = excluded.actions, retired_at = null
+			set display = excluded.display, actions = excluded.actions, icon_png = excluded.icon_png, retired_at = null
 			where session_kinds.provider = excluded.provider
 			  and session_kinds.org_id is not distinct from excluded.org_id`,
-			k.Kind, provider, k.Display, orgID, actions)
+			k.Kind, provider, k.Display, orgID, actions, k.IconPNG)
 		if err != nil {
 			return fmt.Errorf("recording the session kind %q: %w", k.Kind, err)
 		}
@@ -345,13 +348,13 @@ func (h *Host) PluginKind(st State, def KindDef) session.Kind {
 	k := session.Kind{
 		Name:   def.Kind,
 		OrgID:  in.OrgID,
-		Plugin: pluginUI(st),
-		LivePlugin: func(ctx context.Context) (*session.PluginUI, error) {
+		Plugin: pluginUI(st, ""),
+		LivePlugin: func(ctx context.Context, sessionID string) (*session.PluginUI, error) {
 			live, err := h.Store.State(ctx, installID)
 			if err != nil {
 				return nil, err
 			}
-			return pluginUI(live), nil
+			return pluginUI(live, sessionID), nil
 		},
 		// A plugin's config document is whatever the plugin makes of it. The
 		// core has no struct to decode it into and inventing one would only
@@ -362,7 +365,9 @@ func (h *Host) PluginKind(st State, def KindDef) session.Kind {
 			return h.kindState(ctx, in.ID, def.Kind, sess)
 		},
 		// The envelope State is already the guest's client-safe projection.
-		CSV:     exportCSV,
+		CSV: func(ctx context.Context, env session.Envelope) ([][]string, error) {
+			return h.exportCSV(ctx, installID, env)
+		},
 		Actions: map[string]session.Action{},
 	}
 	for _, a := range def.Actions {
@@ -378,37 +383,57 @@ func (h *Host) PluginKind(st State, def KindDef) session.Kind {
 	return k
 }
 
-// kindState asks the guest for the room's state payload.
-//
-// Whatever comes back is the plugin's own document and is treated as data: it
-// is checked for being JSON at all and is otherwise passed through to the
-// envelope, exactly as a core kind's StateFunc payload is. A plugin sees only
-// what the host functions let it see, so this cannot carry data the plugin
-// could not already read.
+// kindState builds the room's ordinary projection without history. A guest
+// holding the history grant can build a second projection for space members.
 func (h *Host) kindState(ctx context.Context, installID, kind string, sess store.Session) (any, error) {
-	in, err := json.Marshal(map[string]any{
+	input := map[string]any{
 		"session":  sess.ID,
 		"kind":     kind,
 		"phase":    sess.Phase,
 		"config":   json.RawMessage(sess.Config),
 		"spaceKey": spaceKey(installID, sess.SpaceID),
-	})
+	}
+	in, err := json.Marshal(input)
 	if err != nil {
 		return nil, err
 	}
-	// ModeSync: this is on the path a room's broadcast waits on, so the fetch
-	// ban applies however the plugin has been granted.
+	// Both calls are on the room's state path, where fetch is forbidden.
 	out, err := h.Call(ctx, installID, ExportSessionState, in, ModeSync)
 	if err != nil {
 		return nil, fmt.Errorf("building the state of session %s: %w", sess.ID, err)
 	}
 	if len(out) == 0 {
-		return map[string]any{}, nil
+		out = []byte("{}")
 	}
 	if !json.Valid(out) {
 		return nil, fmt.Errorf("the plugin's state for session %s is not JSON", sess.ID)
 	}
-	return json.RawMessage(out), nil
+	public := json.RawMessage(out)
+
+	history, err := h.roomHistory(ctx, installID, sess)
+	if err != nil {
+		return nil, err
+	}
+	if history == nil {
+		return public, nil
+	}
+	input["spaceHistory"] = history
+	in, err = json.Marshal(input)
+	if err != nil {
+		return nil, err
+	}
+	historyReply, err := h.Call(ctx, installID, ExportSessionState, in, ModeSync)
+	if err == nil {
+		if member := memberStateFromHistory(historyReply); member != nil {
+			return spaceMemberState{Public: public, Member: member}, nil
+		}
+	}
+	// Any other reply may contain history. Drop it entirely and keep the
+	// independently built board available to both audiences.
+	if h.Log != nil {
+		h.Log.Warn("plugin room history did not provide a member projection", "install_id", installID, "session_id", sess.ID)
+	}
+	return public, nil
 }
 
 // runAction hands one action to the guest. The dispatcher has already run the
@@ -420,14 +445,27 @@ func (h *Host) runAction(w http.ResponseWriter, r *http.Request, installID, kind
 		http.Error(w, `{"error":"invalid JSON body"}`, http.StatusBadRequest)
 		return
 	}
-	in, err := json.Marshal(map[string]any{
+	input := map[string]any{
 		"session":  ac.Session.ID,
 		"kind":     kind,
 		"action":   action,
 		"user":     ac.UserID,
 		"body":     body,
 		"spaceKey": spaceKey(installID, ac.Session.SpaceID),
-	})
+	}
+	// Only the principal authorized for the space can act on history. In
+	// particular, the action body cannot claim space membership.
+	if p, ok := principal.From(r.Context()); ok && !p.IsLinkGuest() {
+		history, err := h.roomHistory(r.Context(), installID, ac.Session)
+		if err != nil {
+			http.Error(w, `{"error":"could not read session history"}`, http.StatusInternalServerError)
+			return
+		}
+		if history != nil {
+			input["spaceHistory"] = history
+		}
+	}
+	in, err := json.Marshal(input)
 	if err != nil {
 		http.Error(w, `{"error":"could not run that action"}`, http.StatusInternalServerError)
 		return
@@ -513,9 +551,8 @@ func actionRefusal(out []byte) (string, error) {
 // block on either (AGENTS.md gotcha 3).
 const actionLockClass int32 = 0x70616374
 
-// lockReserve is how many pooled connections room locks always leave free. A
-// lock holds its connection for the whole guest call and the guest's own
-// key-value calls draw on the same pool, so locks may never take all of it.
+// lockReserve leaves connections available for work that uses the pool while
+// holding an advisory lock, such as a guest's key-value calls.
 const lockReserve = 2
 
 var (
@@ -584,26 +621,37 @@ func (h *Host) enterRoom(ctx context.Context, sessionID string) (func(), error) 
 	}
 }
 
+// TryReserveLockConnection accounts for an advisory-lock transaction on the
+// host's pool. It returns nil at capacity. Call the release once the transaction
+// ends or fails to begin.
+func (h *Host) TryReserveLockConnection() func() {
+	pool := h.Store.Pool
+	if h.roomLocks.Add(1) > max(1, pool.Config().MaxConns-lockReserve) {
+		h.roomLocks.Add(-1)
+		return nil
+	}
+	return func() { h.roomLocks.Add(-1) }
+}
+
 // lockRoom takes the room's advisory lock, which is what holds the other
 // replicas out. The returned func releases it and must be called exactly
 // once. Two hash-colliding rooms share a lock, which costs them a wait and
 // nothing else.
 func (h *Host) lockRoom(ctx context.Context, sessionID string, by time.Time) (func(), error) {
-	pool := h.Store.Pool
-	if h.roomLocks.Add(1) > max(1, pool.Config().MaxConns-lockReserve) {
-		h.roomLocks.Add(-1)
+	release := h.TryReserveLockConnection()
+	if release == nil {
 		return nil, ErrTooBusy
 	}
 	ctx, cancel := context.WithDeadline(ctx, by)
 	defer cancel()
-	tx, err := pool.Begin(ctx)
+	tx, err := h.Store.Pool.Begin(ctx)
 	if err == nil {
 		if _, err = tx.Exec(ctx, `select pg_advisory_xact_lock($1, hashtext($2))`, actionLockClass, sessionID); err != nil {
 			endRoomLock(tx)
 		}
 	}
 	if err != nil {
-		h.roomLocks.Add(-1)
+		release()
 		if ctx.Err() != nil {
 			return nil, errRoomBusy
 		}
@@ -611,7 +659,7 @@ func (h *Host) lockRoom(ctx context.Context, sessionID string, by time.Time) (fu
 	}
 	return func() {
 		endRoomLock(tx)
-		h.roomLocks.Add(-1)
+		release()
 	}, nil
 }
 
@@ -641,12 +689,24 @@ func readActionBody(r *http.Request) (json.RawMessage, error) {
 	return json.RawMessage(raw), nil
 }
 
-// pluginUI is the install projection the room iframe redacts against.
-func pluginUI(st State) *session.PluginUI {
+// pluginUI is the install projection the room iframe redacts against, for
+// one room. A session:read grant scoped to another session is left off, so
+// the browser builds this room no view at all; "" (no room) keeps only an
+// unscoped grant.
+func pluginUI(st State, sessionID string) *session.PluginUI {
+	grants := grantCapabilities(st.Grants)
+	if !st.Allows(CapabilitySessionRead, sessionID) {
+		grants = slices.DeleteFunc(grants, func(c string) bool { return c == CapabilitySessionRead })
+	}
+	var pin string
+	if st.Install.Bundle != nil {
+		pin = st.Install.Bundle.String()
+	}
 	return &session.PluginUI{
+		Bundle:  pin,
 		Name:    st.Install.Name,
 		Version: st.Install.Version,
-		Grants:  grantCapabilities(st.Grants),
+		Grants:  grants,
 	}
 }
 

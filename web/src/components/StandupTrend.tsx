@@ -1,10 +1,10 @@
+import { TOUCH_HIT } from "../lib/breakpoints";
 import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { standupTrendApi } from "../lib/paths";
-import { TOUCH_HIT } from "../lib/breakpoints";
 import { AwayDays } from "./AwayDays";
-import { RailError, railHeading } from "./RailPanel";
+import { RailError } from "./RailPanel";
 
 type TrendWeek = { weekStart: string; ratio?: number; suppressed?: boolean };
 
@@ -27,45 +27,16 @@ export function StandupTrend({ org, slug }: { org: string; slug: string }) {
     queryFn: () => api<{ weeks: TrendWeek[] }>("GET", standupTrendApi(org, slug)),
     retry: false,
   });
-  const weeks = trend.data?.weeks ?? [];
-  const shown = weeks.some((w) => !w.suppressed && w.ratio !== undefined);
+  const weeks = (trend.data?.weeks ?? []).slice(-6);
+  const pctOf = (w?: TrendWeek) => (!w || w.suppressed || w.ratio === undefined ? null : Math.min(100, Math.max(0, Math.round(w.ratio * 100))));
+  const shown = weeks.some((w) => pctOf(w) !== null);
+  const last = pctOf(weeks[weeks.length - 1]);
+  const before = pctOf(weeks[weeks.length - 2]);
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className="rounded-panel border border-line bg-surface px-5 py-5"
-    >
-      <h2 id={headingId} className={railHeading}>
-        Standup participation
-      </h2>
-      {/* The full rule is a click away rather than always on screen: it is
-          read once, and the column beside the sessions is narrow. */}
-      <details className="group text-[13px] text-ink-faint">
-        <summary
-          className={`${TOUCH_HIT} inline-flex cursor-pointer list-none items-center gap-1.5 font-semibold text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden`}
-        >
-          <svg
-            aria-hidden="true"
-            width="12"
-            height="12"
-            viewBox="0 0 12 12"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            className="shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
-          >
-            <path d="M4.5 2.5 8 6l-3.5 3.5" />
-          </svg>
-          How it is counted
-        </summary>
-        <p className="mb-1 text-pretty">
-          The share of the team who answered each week, to the nearest 10%. Only scheduled
-          standups count, and a week shows once a day in it had at least four people who could
-          answer. Spectators and people who were away are not counted, and each day is counted
-          once, when it is over. There is no per-person figure.
-        </p>
-      </details>
+    <section aria-labelledby={headingId} data-aside-sec="">
+      <h2 id={headingId}>Standup rhythm</h2>
+      <p data-aside-sub="">Share of the team who answered, by week</p>
       {trend.isLoading ? null : trend.isError && !trend.data ? (
         <RailError
           what="the participation trend"
@@ -73,36 +44,71 @@ export function StandupTrend({ org, slug }: { org: string; slug: string }) {
           busy={trend.isFetching}
         />
       ) : !shown ? (
-        <p className="mt-2 text-[13px] text-ink-soft text-pretty">
-          No weeks to show yet.
-        </p>
+        <p data-aside-sub="">No weeks to show yet.</p>
       ) : (
-        <ul className="mt-3 flex flex-col gap-1.5">
-          {weeks.map((w) => (
-            <li key={w.weekStart} className="flex items-center gap-3 text-[13px]">
-              <span className="w-24 shrink-0 text-ink-soft">Week of {weekOf(w.weekStart)}</span>
-              {w.suppressed || w.ratio === undefined ? (
-                <span className="text-ink-faint">Not shown — fewer than four people</span>
-              ) : (
-                <>
-                  <span aria-hidden="true" className="h-2 flex-1 rounded-full bg-felt-deep">
-                    <span
-                      className="block h-2 rounded-full bg-ink-soft"
-                      style={{ width: `${Math.round(w.ratio * 100)}%` }}
-                    />
-                  </span>
-                  <span className="w-10 shrink-0 text-right font-mono tabular-nums text-ink">
-                    {Math.round(w.ratio * 100)}%
-                  </span>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
+        <>
+          {/* One series on a fixed 0-100 scale, a date under every week. The
+              latest week carries a tick at the week before's height. */}
+          <div data-rhythm="">
+            <div data-rhythm-y="" aria-hidden="true">
+              <span style={{ top: "0%" }}>100</span>
+              <span style={{ top: "50%" }}>50</span>
+              <span style={{ top: "100%" }}>0</span>
+            </div>
+            <ul data-rhythm-plot="">
+              {weeks.map((w, i) => {
+                const pct = pctOf(w);
+                const isLast = i === weeks.length - 1;
+                return (
+                  <li key={w.weekStart} data-rhythm-week={pct === null ? "miss" : isLast ? "now" : undefined}>
+                    <span data-rhythm-col="" aria-hidden="true">
+                      <span data-rhythm-bar="" style={pct === null ? undefined : { height: `${pct}%` }} />
+                      {isLast && before !== null && <i data-rhythm-prev="" style={{ bottom: `calc(${before}% - 1px)` }} />}
+                    </span>
+                    <span data-rhythm-x="">
+                      <b>{pct === null ? "n/a" : `${pct}%`}</b>
+                      <span className="sr-only">{pct === null ? " Not shown — fewer than four people, week of" : ", week of"}</span>
+                      {` ${weekOf(w.weekStart)}`}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          {last !== null && <p data-rhythm-summary="">{summary(last, before)}</p>}
+          <p data-rhythm-legend="">
+            <span><i data-k="bar" aria-hidden="true" />Share who answered</span>
+            {before !== null && last !== null && <span><i data-k="prev" aria-hidden="true" />Week before</span>}
+            <span><i data-k="miss" aria-hidden="true" />Under four people, not shown</span>
+          </p>
+        </>
       )}
-      <div className="mt-5 border-t border-line pt-4">
+      {/* The full rule is a click away: it is read once. */}
+      <details data-aside-details="" className="group">
+        <summary className={`${TOUCH_HIT} inline-flex cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden`}>
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none">
+            <path d="M4.5 2.5 8 6l-3.5 3.5" />
+          </svg>
+          How it is counted
+        </summary>
+        <p>
+          The share of the team who answered each week, to the nearest 10%. Only scheduled
+          standups count, and a week shows once a day in it had at least four people who could
+          answer. Spectators and people who were away are not counted, and each day is counted
+          once, when it is over. There is no per-person figure.
+        </p>
+      </details>
+      <div data-aside-away="">
         <AwayDays />
       </div>
     </section>
   );
+}
+
+/** "Last week everyone answered, up 10 points." from two hand-read percents. */
+function summary(last: number, before: number | null): string {
+  const what = last === 100 ? "everyone answered" : `${last}% answered`;
+  if (before === null) return `Last week ${what}.`;
+  const d = last - before;
+  return `Last week ${what}, ${d === 0 ? "the same as the week before" : `${d > 0 ? "up" : "down"} ${Math.abs(d)} points`}.`;
 }

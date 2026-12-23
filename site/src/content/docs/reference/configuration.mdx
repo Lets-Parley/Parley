@@ -6,7 +6,7 @@ description: Every environment variable, its default, and whether a bad value st
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import EnvVar from "../../../components/EnvVar.astro";
 
-<VerifiedStamp version="unreleased" source={["cmd/parley/main.go", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/main.go", "internal/api/orgs.go", "internal/api/router.go", "deploy/charts/parley/templates/deployment.yaml", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/plugin/host.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
 
 Configuration is environment variables, optionally backed by a file that fills
 the gaps (`PARLEY_CONFIG_FILE`, below). There is no command-line flag other than
@@ -134,6 +134,15 @@ by path, so the rule admits those pods to port 8080 as a whole. See
 [Observability](/operations/observability/).
 </EnvVar>
 
+<EnvVar name="JOIN_CODE_LOOKUP" default="true" fatal>
+Whether `POST /api/join-codes/lookup` resolves a join code typed on the
+landing page. Must parse as a boolean; anything else stops the process. Off,
+every lookup answers the same 404 as an unknown code; invite links and the
+space door keep working. Turn it off on an instance exposed to the internet
+behind a proxy that cannot set `TRUST_PROXY_HEADERS`. See
+[Authorization](/security/authorization/#join-code-lookup).
+</EnvVar>
+
 <EnvVar name="EMBED_PROVIDERS" default="(empty)" fatal>
 Comma-separated meeting clients Parley may run inside. The only one today is
 `meet` (Google Meet). Empty turns the embedded session off: every `/embed/*`
@@ -223,10 +232,9 @@ else changes. The chart fills it in from `metadata.name`.
 </EnvVar>
 
 <EnvVar name="PARLEY_CONFIG_FILE" badValue="Refuses to start if the file is missing or a line is not KEY=value">
-Path to an optional file of `KEY=value` lines, merged **under** the environment:
-a variable already set in the environment keeps its value and the file only
-fills the gaps, so a container's environment can always override a file baked
-into an image.
+Path to an optional file of `KEY=value` lines. Nonempty environment variables
+take precedence. Parley reads the file at startup to fill empty or missing
+values.
 
 The syntax is deliberately tiny — blank lines, `#` comments, and `KEY=value`
 with optional surrounding whitespace and optional quotes around the value. There
@@ -234,7 +242,8 @@ is no interpolation, no `export`, and no multi-line value. Naming a file that
 does not exist, or a line without an `=`, stops the process: a typo'd path that
 quietly ran on defaults is the failure fail-fast exists to prevent.
 
-Leaving it unset is fine and is what every deployment in these docs does.
+For a read-only Compose mount, see
+[Compose sign-in and upgrades](/security/authentication/#compose-sign-in-and-upgrades).
 </EnvVar>
 
 <EnvVar name="SESSION_IDLE_TTL" default="2160h" badValue="Refuses to start if the value is not a positive Go duration">
@@ -277,13 +286,36 @@ that resolves to a private, loopback, link-local or metadata address is refused
 at delivery time, however it is spelled.
 </EnvVar>
 
+## Jira
+
+Lets a person connect their own Jira Cloud account in an org, over Atlassian
+OAuth 2.0 (3LO). Each operator registers their own Atlassian app with the
+callback `{BASE_URL}/auth/jira/callback` and the scopes `read:jira-work` and
+`offline_access`. A connected facilitator can import Jira issues into a poker
+room's queue; nothing is written back to Jira.
+
+<EnvVar name="JIRA_OAUTH_CLIENT_ID" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_SECRET">
+The Atlassian app's client ID. Unset, the default, turns the Jira connection
+off and every Jira route answers 404. It works only with `AUTH_MODE=oidc`: in
+open mode the feature stays off, every Jira route answers 404, and startup logs
+a warning, because open mode identifies people by browser cookie alone.
+
+It also needs `PLUGIN_SECRET_KEY`. The refresh token is stored encrypted with it
+and never in plaintext; without the key, startup logs an error and the Jira
+routes answer 503.
+</EnvVar>
+
+<EnvVar name="JIRA_OAUTH_CLIENT_SECRET" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_ID">
+The Atlassian app's client secret. Set both keys or neither.
+</EnvVar>
+
 ## Plugins
 
 Parley's plugin foundations — the event outbox, the job queue and plugin
 storage — are present from v0.6 onwards, and the WebAssembly host that runs
 plugins on top of them always runs. Every variable here is optional. The host
-compiles a module only when an enabled install is first called, so an instance
-with nothing installed never builds one.
+loads or compiles a module before enabling its install. A replica without a
+cached module can also compile it on the first call.
 
 What a plugin can and cannot do, and the mechanism behind each claim, is in
 [Plugin sandbox](/security/plugin-sandbox/).
@@ -330,7 +362,8 @@ any replica encrypts with it:
    = the old key to **every** replica.
 3. Once that rollout is complete, run `parley secrets reseal` once, with the
    same environment (in Kubernetes, a one-off Job or `kubectl exec`). It
-   re-seals every plugin secret and standup webhook secret that does not
+   re-seals every plugin secret, standup webhook secret and stored connection
+   credential (split publication, Jira) that does not
    already open bound under the current key; each write is a compare-and-set on
    the ciphertext it read, so a secret changed while it runs is left alone.
    Then, holding both tables against writes, it checks every row and records
@@ -366,8 +399,11 @@ A stored bundle that is not trusted is refused; it never falls back to a file.
 
 Loose files named `<name>-<version>.wasm` (with `.ui.js` and `.slots.json`
 beside them) are legacy and unsigned. They are read only when no bundle at all
-is stored for that name and version, and a read logs a warning, at most once every few seconds per plugin version. Unset, only
-stored bundles are served; the plugin host runs either way.
+is stored for that name and version, and a read logs a warning, at most once
+every few seconds per plugin version. Leave `PLUGIN_DIR` unset to serve only
+stored bundles. The public route `GET /plugin-ui/<name>/<version>` is registered
+on every boot, even with no directory or installs. A missing UI yields 404 on
+lookup. The route never falls back to the application.
 
 A running host re-checks which bundle answers at most every 5 seconds, so a
 bundle stored by another replica replaces a loose file within that bound. Trust
@@ -515,7 +551,8 @@ Open mode is trusted-network-only. A public deployment needs a room code or an
 external SSO/authentication proxy plus ingress abuse controls.
 
 See [Authentication](/security/authentication/) before switching a running
-instance — it signs everyone out.
+instance. OIDC stops accepting ordinary anonymous sessions. Signed-link guests
+retain access to their assigned session.
 </EnvVar>
 
 <EnvVar name="OIDC_ISSUER" required="When AUTH_MODE=oidc" badValue="Ignored in open mode; otherwise refuses to start" derives="The discovery document at <issuer>/.well-known/openid-configuration">
@@ -581,14 +618,26 @@ written as `issuer|subject` — for example
 It is the pair from the `id_token` rather than a user id because the account
 does not exist until that person first signs in. Ignored in open mode.
 
-Without it a fresh instance is unusable: no org matches any claim, so nobody is
-an admin, and nobody can create the first org. It grants membership; it never
+Without it nobody is an admin of the default org, so a fresh instance has no
+instance operator and nobody can create an org that a claim maps people into;
+any signed-in user can still create an unclaimed org of their own. It grants membership; it never
 restores one an admin revoked.
+
+That admin of the default org is the instance operator: besides running the
+default org, they curate the plugin catalog and create orgs from the org
+switcher — see [Creating an org](/operations/organizations/#creating-an-org).
 
 It works whether or not they already belong to the default org: an existing
 member is promoted to admin at their next sign-in. The one case it will not act
 on is a **revoked** membership, which stays revoked and logs a warning — undo
 the revocation first, then sign in again.
+</EnvVar>
+
+<EnvVar name="PARLEY_MAX_ORGS_PER_USER" default="3" badValue="Refuses to start unless it is a positive integer">
+How many orgs one signed-in person may create, counted over the orgs they
+created that still exist. Any OIDC user can create an org with no claim value
+from the app; this caps it. The instance operator is exempt. The count is taken
+inside the creating transaction, so parallel creates cannot exceed it.
 </EnvVar>
 
 ## Variables that do not exist

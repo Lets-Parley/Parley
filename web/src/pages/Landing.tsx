@@ -4,16 +4,20 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type FormEvent,
 } from "react";
-import { Link, matchPath, useNavigate } from "react-router-dom";
+import { Link, matchPath, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  ApiError,
+  ApiProtocolError,
   errorText,
+  NetworkError,
   type Membership,
   type OrgMembership,
   type Person,
@@ -24,15 +28,21 @@ import { catalogPath, orgPath, pluginsPath, spaceApi, spacePath } from "../lib/p
 import { kindLabel } from "../lib/kinds";
 import { useMe, useAuthMode, NameGate, clearSessionMemory } from "../components/NameGate";
 import { isFullAccount } from "../lib/links";
-import { Logo, ThemeToggle } from "../components/Brand";
+import { CreateOrgDialog } from "../components/CreateOrgDialog";
+import { Logo } from "../components/Brand";
+import { TtThemeToggle } from "../components/TtThemeToggle";
 // Only an org with plugins renders anything here; keep it off the entry chunk.
 const PluginChrome = lazy(() =>
   import("../components/PluginChrome").then((m) => ({ default: m.PluginChrome })),
 );
 import { Avatar } from "../components/Avatar";
+import { Felt } from "../components/Felt";
+import { VoteDistribution } from "../components/VoteDistribution";
+import { JoinCodeBox } from "../components/JoinCodeBox";
+import { TtIcon } from "../components/TtIcon";
 import { KindChip } from "../components/KindChip";
-import { buttonPrimary, buttonQuiet, inputClass, labelText } from "../components/Modal";
-import { safeDisplayName } from "../lib/displayName";
+import { buttonLead, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import {
   CARD_DEAL_MS,
   CARD_HOP_MS,
@@ -40,6 +50,8 @@ import {
   flipStartsAt,
   resultStampsAt,
 } from "../lib/motion";
+import { resultStats, tally } from "../lib/tally";
+import { useMotionPreference } from "../lib/motionPreference";
 
 // Deliberately sessionStorage, not localStorage: an abandoned space name should
 // die with the tab rather than greet someone next week. The stamp narrows it
@@ -73,70 +85,243 @@ function takePending(): string | null {
 }
 
 /**
- * One round of planning poker, resolving. Runs once on load and then rests.
+ * One round of planning poker on a small felt, as Carrie sees it: five cards
+ * slide out from her end of the table to the seats, turn over in a stagger,
+ * and the result names the split. It plays once and rests on the result;
+ * Pause holds it mid-move, Replay plays it again.
  *
- * The hero used to be three cards held still — the product's signature object,
- * doing nothing, with a hover lift inherited from `.hand-card` that promised an
- * interaction these decorative spans never had. This is the same object doing
- * the thing the page is asking a stranger to believe in: five cards are dealt
- * face-down, they turn over, the majority stack settles, and the number the
- * room agreed on stamps in.
- *
- * Every keyframe, easing and duration here already existed for the real table —
- * deal-in, flip-in, stamp-in, the beat sheet in lib/motion/plan.ts — so the
- * moment is the product performing itself rather than bespoke landing-page art.
- * prefers-reduced-motion kills all of it globally in tokens.css and leaves the
- * settled end state, which is the correct still frame.
+ * Under reduced motion or Calm it is drawn at rest from the first frame, with
+ * no control: there is nothing to pause.
  */
-const HERO_HAND = ["3", "5", "5", "8", "5"];
-const HERO_RESULT = "5";
+const DEMO_DECK = ["1", "2", "3", "5", "8", "13"];
+const DEMO_SEATS = [
+  { id: "kyle", name: "Kyle", last: "Brennan", icon: "a-4113030", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
+  { id: "yolanda", name: "Yolanda", last: "Pierce", icon: "a-7060352", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
+  { id: "derek", name: "Derek", last: "Holt", icon: "a-4053021", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
+  { id: "meghan", name: "Meghan", last: "Fischer", icon: "a-8200342", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
+  { id: "carrie", name: "Carrie", last: "Lawson", icon: "a-5220052", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
+] as const;
+const DEMO_VOTES = Object.fromEntries(DEMO_SEATS.map((s) => [s.id, s.vote]));
+/** The honest result of that hand, in the room's own words. */
+const DEMO_RESULT = resultStats(tally(DEMO_VOTES, DEMO_SEATS.map((s) => s.id), DEMO_DECK));
+/** Deal order around the table. */
+const DEAL_ORDER = ["kyle", "meghan", "carrie", "yolanda", "derek"];
+const DEMO_DEAL_STAGGER_MS = DEAL_STAGGER_MS * 2;
+const TURN_OFF_MS = 170;
+/** Where the cards leave from: Carrie's end of the table, in felt percent. */
+const DEAL_FROM = { x: 50, y: 96 };
+/**
+ * A card slid across cloth slows at a constant rate, so the time to stop
+ * grows with the square root of the distance: t = k * sqrt(d), d in felt
+ * percent. Carrie's own card leaves her hand (32 away) and takes 453ms; a far corner
+ * (about 80) takes about 715.
+ */
+const DEAL_K = 80;
+/** Carrie's own card leaves from her hand, docked under the felt's edge. */
+const HAND_FROM_Y = 112;
+function dealMs(x: number, y: number, fromY = DEAL_FROM.y): number {
+  return Math.round(DEAL_K * Math.sqrt(Math.hypot(x - DEAL_FROM.x, y - fromY)));
+}
+/** Constant deceleration: position is quadratic in time (ease-out quad). */
+const SLIDE_EASE = "cubic-bezier(0.5, 1, 0.89, 1)";
+const DEALS = DEMO_SEATS.map((seat) => {
+  // Carrie's card waits for her hand 5 to turn edge-on before it lifts.
+  const start = DEAL_ORDER.indexOf(seat.id) * DEMO_DEAL_STAGGER_MS + (seat.id === "carrie" ? TURN_OFF_MS : 0);
+  const ms = seat.id === "carrie" ? dealMs(seat.x, seat.y, HAND_FROM_Y) : dealMs(seat.x, seat.y);
+  return { id: seat.id, start, ms, lands: start + ms };
+});
+const LANDINGS = DEALS.map((d) => d.lands).sort((a, b) => a - b);
+const HAND = ["1", "2", "3", "5", "8", "13"];
 
-function DealAndReveal() {
-  // The deal is over before the flip starts; the number lands after the last
-  // card is face-up. Read from the same beat sheet the real table uses — these
-  // were hardcoded literals, which reintroduced exactly the four-clocks drift
-  // the beat sheet exists to prevent.
-  const dealt = HERO_HAND.length * DEAL_STAGGER_MS;
-  const flipBase = dealt + CARD_HOP_MS;
+function FeltDemo() {
+  const { calm } = useMotionPreference();
+  const [paused, setPaused] = useState(false);
+  const [done, setDone] = useState(false);
+  const [run, setRun] = useState(0);
+  const playState = paused ? "paused" : "running";
+  const flipBase = LANDINGS[LANDINGS.length - 1] + CARD_HOP_MS;
+  const revealAt = flipBase;
+  // The status line, one state at a time: 0..5 cards down, then revealed.
+  const statuses = [
+    ...LANDINGS.map((_, k) => ({ text: `Voting · ${k} of 5 down`, from: k === 0 ? 0 : LANDINGS[k - 1], to: LANDINGS[k] })),
+    { text: "Voting · 5 of 5 down", from: LANDINGS[LANDINGS.length - 1], to: revealAt },
+  ];
+  const carrie = DEALS.find((d) => d.id === "carrie")!;
+  const anim = (value: string): CSSProperties | undefined => (calm ? undefined : { animation: value, animationPlayState: playState });
+  // Carrie's card starts on the hand card's rect, so the 5 travels from her hand
+  // into the deal instead of swapping in place.
+  const carrieDeal = useRef<HTMLSpanElement>(null);
+  const handFive = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const deal = carrieDeal.current;
+    const five = handFive.current;
+    if (!deal || !five) return;
+    const slot = deal.parentElement!.getBoundingClientRect();
+    const hand = five.getBoundingClientRect();
+    deal.style.setProperty("--fx", `${hand.left + hand.width / 2 - (slot.left + slot.width / 2)}px`);
+    deal.style.setProperty("--fy", `${hand.top + hand.height / 2 - (slot.top + slot.height / 2)}px`);
+    deal.style.setProperty("--fs", `${five.offsetWidth / deal.offsetWidth}`);
+  }, [run]);
 
   return (
-    <div aria-hidden className="flex flex-col items-center gap-5">
-      <div className="flex items-end gap-1.5">
-        {HERO_HAND.map((v, i) => {
-          const rot = (i - (HERO_HAND.length - 1) / 2) * 1.6;
+    <div data-demo-wrap className="flex w-full max-w-[640px] flex-col gap-3">
+      <div data-demo-cap className="flex min-h-11 items-center gap-3 text-sm text-(color:--tt-ink-soft)">
+        <TtIcon name="k-poker" size={16} />
+        <span>A planning poker round, as Carrie sees it</span>
+        {!calm && (
+          <button
+            type="button"
+            data-demo-toggle
+            onClick={() => {
+              if (!done) return setPaused((p) => !p);
+              setDone(false);
+              setPaused(false);
+              setRun((r) => r + 1);
+            }}
+            className={buttonQuiet + " ml-auto inline-flex items-center gap-2"}
+          >
+            <TtIcon name={done ? "replay" : paused ? "play" : "pause"} size={16} />
+            {done ? "Replay" : paused ? "Play" : "Pause"}
+          </button>
+        )}
+      </div>
+      <div
+        key={run}
+        data-demo=""
+        data-felt="table"
+        role="img"
+        aria-label={`A planning poker round on PLAT-412: five teammates play their cards face down, the cards turn over, and the result lands: ${DEMO_RESULT.sentence}`}
+      >
+        {DEMO_SEATS.map((seat) => {
+          const order = DEAL_ORDER.indexOf(seat.id);
+          const deal = DEALS[DEMO_SEATS.indexOf(seat)];
+          const turn = flipBase + flipStartsAt(order);
           return (
-            <span
-              key={i}
-              className="relative flex h-[90px] w-16 items-center justify-center rounded-card border border-line bg-surface font-mono text-ink shadow-rest"
-              style={
-                {
-                  "--rot": `${rot.toFixed(1)}deg`,
-                  fontSize: "var(--text-num-card)",
-                  animation:
-                    `deal-in ${CARD_DEAL_MS}ms linear ${i * DEAL_STAGGER_MS}ms both, ` +
-                    `flip-in var(--dur-flip) linear ${flipBase + flipStartsAt(i)}ms both`,
-                } as CSSProperties
-              }
+            <div
+              key={seat.id}
+              data-dseat={seat.side}
+              data-you={seat.id === "carrie" ? "" : undefined}
+              style={{ "--x": seat.x, "--y": seat.y, "--yp": seat.yp } as CSSProperties}
             >
-              {v}
+              <Avatar name={seat.name} hue={seat.hue} icon={seat.icon} size="lg" decorative />
+              <span data-dname>{seat.name}</span>
+              <span data-dslot style={{ "--tilt": `${seat.tilt}deg` } as CSSProperties}>
+                <span
+                  data-deal
+                  ref={seat.id === "carrie" ? carrieDeal : undefined}
+                  style={anim(`${seat.id === "carrie" ? "tt-demo-hand-deal" : "tt-demo-deal"} ${deal.ms}ms ${SLIDE_EASE} ${deal.start}ms both`)}
+                >
+                  <span data-pcard="face" data-demo-face style={anim(`flip-in var(--dur-flip) linear ${turn + TURN_OFF_MS}ms both`)}>
+                    {seat.vote}
+                  </span>
+                  {!calm && <span data-pcard="back" data-demo-back style={anim(`tt-demo-turn-off ${TURN_OFF_MS}ms cubic-bezier(.55,0,1,.45) ${turn}ms forwards`)} />}
+                </span>
+              </span>
+            </div>
+          );
+        })}
+        <div data-dmid>
+          <p data-dstory>
+            <span data-ref>PLAT-412</span> Retry failed webhook deliveries
+          </p>
+          <p data-dstatus>
+            {!calm &&
+              statuses.map((st, k) => (
+                <span key={k} data-status-step style={anim(`tt-window ${Math.max(1, st.to - st.from)}ms linear ${st.from}ms`)}>
+                  {st.text}
+                </span>
+              ))}
+          </p>
+        </div>
+      </div>
+      {/* Carrie's hand, docked under the table like the real room; her 5 goes down with her deal. */}
+      <div key={`hand-${run}`} data-dhand aria-hidden>
+        {HAND.map((v, i) => {
+          const fan = { "--r": `${(i - 2.5) * 5}deg`, "--dy": `${Math.abs(i - 2.5) ** 2 * 1.2}px` } as CSSProperties;
+          if (v !== "5")
+            return (
+              <span key={v} data-pcard="face" style={fan}>
+                {v}
+              </span>
+            );
+          // The 5 turns edge-on in place; the dashed slot it leaves stays put.
+          return (
+            <span key={v} data-hand-slot style={fan}>
+              <span
+                ref={handFive}
+                data-pcard="face"
+                data-mine=""
+                data-played={calm ? "" : undefined}
+                style={anim(`tt-hand-play ${TURN_OFF_MS}ms cubic-bezier(.55,0,1,.45) ${carrie.start - TURN_OFF_MS}ms forwards`)}
+              >
+                {v}
+              </span>
             </span>
           );
         })}
       </div>
-      {/* The one number the room agreed on. `settled` is the token for a
-          decision at rest — not `go`, which is the act of confirming, and not
-          `accent`, which is a live state. */}
-      <span
-        className="hidden font-mono leading-none tabular-nums sm:block"
-        style={{
-          fontSize: "var(--text-num-result)",
-          color: "var(--color-settled)",
-          animation: `stamp-in 350ms var(--ease-settle) ${flipBase + resultStampsAt(HERO_HAND.length)}ms both`,
-        }}
-      >
-        {HERO_RESULT}
-      </span>
+      {/* The same people strip the room shows, dropping in once the result lands. */}
+      <Felt key={`dist-${run}`} variant="slim" aria-hidden style={{ padding: "20px clamp(14px, 3vw, 24px)" }}>
+        <VoteDistribution
+          votes={DEMO_VOTES}
+          voterIds={DEMO_SEATS.map((s) => s.id)}
+          deck={DEMO_DECK}
+          person={(id) => { const p = DEMO_SEATS.find((s) => s.id === id)!; return { ...p, name: `${p.name} ${p.last}` }; }}
+          me="carrie"
+          still={calm}
+          paused={paused}
+          onSettled={() => setDone(true)}
+          delay={flipBase + TURN_OFF_MS + resultStampsAt(DEAL_ORDER.length)}
+        />
+      </Felt>
     </div>
+  );
+}
+
+/** "From a link to a seat": the three real pieces a newcomer meets, in order. */
+function LinkToSeat() {
+  const arrow = (
+    <li data-step-arrow aria-hidden className="flex text-(color:--tt-ink-mute)">
+      <TtIcon name="chev" />
+    </li>
+  );
+  return (
+    <section data-steps aria-labelledby="link-to-seat" className="mx-auto flex w-full max-w-[1240px] flex-col gap-4 px-4 pb-10 sm:px-6">
+      <h2 id="link-to-seat" className="font-display text-lg font-bold">
+        From a link to a seat
+      </h2>
+      <ol data-steps-card className="tt-card grid gap-4 p-4 sm:p-6">
+        <li data-step>
+          <span data-lnk className="font-mono text-[13px]">
+            <TtIcon name="link" size={16} />
+            <span>parley.example/o/acme/s/platform-team#c=K7QM4PXY</span>
+          </span>
+          <p>Someone shares the invite link. The code is built in.</p>
+        </li>
+        {arrow}
+        <li data-step>
+          <span className="flex items-center gap-2.5">
+            <Avatar name="Levi" hue={170} icon="a-2601050" size="lg" decorative />
+            <span data-mini-name>Levi</span>
+          </span>
+          <p>You pick a face and type a name.</p>
+        </li>
+        {arrow}
+        <li data-step>
+          <Felt variant="flat" className="flex items-center gap-2.5 px-3 py-2">
+            <span className="flex">
+              <Avatar name="Yolanda" hue={120} icon="a-7060352" size="sm" decorative />
+              <Avatar name="Kyle" hue={200} icon="a-4113030" size="sm" decorative />
+              <span data-you-ring>
+                <Avatar name="Levi" hue={170} icon="a-2601050" size="sm" decorative />
+              </span>
+            </span>
+            <span data-mini-in>You’re in</span>
+          </Felt>
+          <p>You’re at the table. No account in open mode.</p>
+        </li>
+      </ol>
+    </section>
   );
 }
 
@@ -170,7 +355,7 @@ function whoIsHere(session: SessionSummary, members: Person[], meId?: string): s
   const named = members
     .filter((m) => m.at?.sessionId === session.id)
     .sort((a, b) => Number(b.userId === meId) - Number(a.userId === meId))
-    .map((m) => (m.userId === meId ? "You" : safeDisplayName(m.name).split(/\s+/)[0]));
+    .map((m) => (m.userId === meId ? "You" : safeDisplayName(m.name)));
   const others = Math.max(0, session.here - named.length);
   if (named.length === 0) {
     if (others === 0) return "Nobody at the table yet";
@@ -182,7 +367,7 @@ function whoIsHere(session: SessionSummary, members: Person[], meId?: string): s
     if (shown.length === 1) return shown[0] === "You" ? "You are at the table" : `${shown[0]} at the table`;
     return `${shown[0]} and ${shown[1]} at the table`;
   }
-  return `${shown.join(", ")} and ${rest} other${rest === 1 ? "" : "s"} at the table`;
+  return `${listNames([...shown, `${rest} other${rest === 1 ? "" : "s"}`])} at the table`;
 }
 
 /**
@@ -199,7 +384,7 @@ function SeatedCards({ here }: { here: number }) {
     // a dashed `line` edge is 1.17:1 on the dark surface and all but vanishes.
     // rounded-sm rather than rounded-chip, because 8px on a 22px card rounds
     // it into a lozenge.
-    return <span aria-hidden className="h-[30px] w-[22px] shrink-0 rounded-sm border-2 border-dashed border-line-strong" />;
+    return <span aria-hidden className="h-[30px] w-[22px] shrink-0 rounded-sm border-2 border-dashed border-(--tt-line-strong)" />;
   }
   const shown = Math.min(here, handCap);
   return (
@@ -207,7 +392,7 @@ function SeatedCards({ here }: { here: number }) {
       {Array.from({ length: shown }, (_, i) => (
         <span
           key={i}
-          className="-ml-2 flex h-[30px] w-[22px] items-center justify-center rounded-sm border border-line-strong bg-card-back shadow-rest first:ml-0"
+          className="-ml-2 flex h-[30px] w-[22px] items-center justify-center rounded-sm border border-(--tt-line-strong) bg-(--tt-card-back) shadow-(--tt-shadow-card-play) first:ml-0"
           style={
             {
               "--rot": `${((i - (shown - 1) / 2) * 5).toFixed(1)}deg`,
@@ -215,11 +400,11 @@ function SeatedCards({ here }: { here: number }) {
             } as CSSProperties
           }
         >
-          <span className="h-1.5 w-1.5 rotate-45 border border-pip opacity-55" />
+          <span className="h-1.5 w-1.5 rotate-45 border border-(--tt-signal) opacity-55" />
         </span>
       ))}
       {here > handCap && (
-        <span className="ml-1.5 font-mono text-[11px] tabular-nums text-ink-faint">+{here - handCap}</span>
+        <span className="ml-1.5 font-mono text-xs tabular-nums text-(color:--tt-ink-mute)">+{here - handCap}</span>
       )}
     </span>
   );
@@ -239,7 +424,7 @@ function KudoWaitingCue({ className = "", lead = true }: { className?: string; l
     <span className={"block basis-full " + className}>
       {lead && <span className="sr-only">, </span>}
       <span
-        className="block w-fit max-w-full truncate rounded-r-chip border-l-2 border-pip bg-surface-hi py-px pr-2 pl-1.5 text-[13px] leading-[18px] font-semibold text-ink-soft shadow-rest"
+        className="block w-fit max-w-full truncate rounded-r-(--tt-r-control) border-l-2 border-(--tt-signal) bg-(--tt-raised) py-px pr-2 pl-1.5 text-[13px] leading-[18px] font-semibold text-(color:--tt-ink-soft) shadow-(--tt-edge-card)"
       >
         A thank-you is waiting
       </span>
@@ -279,7 +464,7 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
   return (
     <section
       aria-labelledby={headingId}
-      className="w-full rounded-panel border border-line bg-surface px-6 py-6 shadow-rest sm:px-8"
+      className="tt-card w-full px-6 py-6 sm:px-8"
     >
       <h1
         id={headingId}
@@ -287,23 +472,23 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
       >
         {space.name}
       </h1>
-      <p className="mt-1.5 text-sm text-ink-soft">
-        The table you sat at last{orgName ? `, in ${orgName}` : ""}.
+      <p className="mt-1.5 text-sm text-(color:--tt-ink-soft)">
+        The space you were in last{orgName ? `, in ${orgName}` : ""}.
       </p>
       {space.kudoWaiting && <KudoWaitingCue className="mt-3" lead={false} />}
 
       {open.length > 0 && (
-        <ul aria-label="Rounds open now" className="mt-5 flex flex-col gap-2">
-          {open.map((s) => (
+        <ul aria-label="Rooms open now" className="mt-5 flex flex-col gap-2">
+          {open.map((s, i) => (
             <li key={s.id}>
               <Link
                 to={`/session/${s.id}`}
-                className="flex items-center gap-4 rounded-card border border-line bg-surface-hi px-4 py-3 shadow-rest transition hover:shadow-lift"
+                className="tt-card tt-card-link tt-card-row px-4 py-3"
               >
                 <SeatedCards here={s.here} />
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 font-bold">{s.title || kindLabel(s.kind, s.kindDisplay)}</span>
-                  <span className="block text-sm text-ink-soft">{whoIsHere(s, members, meId)}</span>
+                  <span className="block text-sm text-(color:--tt-ink-soft)">{whoIsHere(s, members, meId)}</span>
                 </span>
                 {/* Below sm there is no room for the word, but poker and
                     standup still have to be told apart: the kind's object
@@ -316,8 +501,9 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
                 </span>
                 {/* An empty round is a door, not an invitation: nobody is
                     waiting on you, so it does not get the accent's weight. */}
-                <span className={"shrink-0 text-sm font-bold " + (s.here > 0 ? "text-accent" : "text-ink-soft")}>
-                  {s.here > 0 ? "Join" : "Open"}
+                {/* The first open round is the view's one edged lead (#1183). */}
+                <span className={i === 0 ? "tt-btn tt-btn-piece shrink-0 pointer-events-none" : "shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-ink)" : "text-(color:--tt-ink-soft)")}>
+                  Join
                 </span>
               </Link>
             </li>
@@ -325,14 +511,14 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
         </ul>
       )}
       {detail.isSuccess && open.length === 0 && (
-        <p className="mt-5 flex items-center gap-3 text-sm text-ink-soft">
+        <p className="mt-5 flex items-center gap-3 text-sm text-(color:--tt-ink-soft)">
           <SeatedCards here={0} />
-          No round open. The table is quiet until someone deals.
+          No room open right now.
         </p>
       )}
 
-      <Link to={spacePath(space.orgSlug, space.slug)} className={(open.length > 0 ? buttonQuiet : buttonPrimary) + " mt-6 inline-flex items-center justify-center max-w-full [overflow-wrap:anywhere]"}>
-        Go to {space.name}
+      <Link to={spacePath(space.orgSlug, space.slug)} className={(open.length > 0 ? buttonQuiet : buttonLead) + " mt-6 inline-flex items-center justify-center max-w-full [overflow-wrap:anywhere]"}>
+        Open {space.name}
       </Link>
     </section>
   );
@@ -353,6 +539,8 @@ function sameOriginPath(raw: string): string | null {
   }
 }
 
+type PendingCreate = { name: string; org?: string; accountId?: string; conflict?: boolean };
+
 export function Landing() {
   const navigate = useNavigate();
   const me = useMe();
@@ -368,7 +556,21 @@ export function Landing() {
   const fullAccount = isFullAccount(me.data);
   const mine = useQuery({
     queryKey: ["my-spaces"],
-    queryFn: () => api<Membership[]>("GET", "/api/spaces"),
+    queryFn: async ({ signal }) => {
+      // The oldest supported browsers cannot combine signals with AbortSignal.any.
+      const controller = new AbortController();
+      const cancelRead = () => controller.abort(signal.reason);
+      if (signal.aborted) cancelRead();
+      else signal.addEventListener("abort", cancelRead, { once: true });
+
+      const deadline = setTimeout(() => controller.abort(), 10_000);
+      try {
+        return await api<Membership[]>("GET", "/api/spaces", undefined, undefined, controller.signal);
+      } finally {
+        clearTimeout(deadline);
+        signal.removeEventListener("abort", cancelRead);
+      }
+    },
     enabled: fullAccount,
     retry: false,
   });
@@ -385,12 +587,17 @@ export function Landing() {
   });
   const orgs = myOrgs.data ?? [];
   const noOrg = fullAccount && myOrgs.isSuccess && orgs.length === 0;
+  const [creatingOrg, setCreatingOrg] = useState(false);
   // Which org the list is showing. Null is "all of them", which is what a
   // single-org instance always shows — there is nothing to switch between.
   const [orgFilter, setOrgFilter] = useState<string | null>(null);
   // Where a new space goes, when somebody picked. Left unpicked, it follows
   // the switcher — a create should land in the org on screen — and the picker
   // shows that, so a filter never silently retargets a create.
+  // "Start a space" from an org's directory arrives as ?create=<org>: the form
+  // is the point of the visit, aimed at the org the person came from.
+  // Derived from the URL each render, and only honored for an org the person
+  // belongs to: anything else is the ordinary page.
   const [createOrg, setCreateOrg] = useState("");
   const [find, setFind] = useState("");
   const qc = useQueryClient();
@@ -399,10 +606,19 @@ export function Landing() {
   // Raspberry Pi. A control that stays live and silent through it reads as
   // broken even though the latch below makes a second press harmless.
   const [busy, setBusy] = useState(false);
-  // Only a create that never reached the server is worth pressing again. When
-  // navigate fails after a successful create, the latch stays shut and a retry
-  // button would be inert next to an error — the list link is the way on.
   const [canRetry, setCanRetry] = useState(false);
+  const [createUncertain, setCreateUncertain] = useState<PendingCreate | null>(null);
+  const [checkedSpaces, setCheckedSpaces] = useState(false);
+  const pendingCreate = useRef<PendingCreate | null>(null);
+  const refreshSpaces = mine.refetch;
+  const checkCreatedSpace = useCallback(async (attempt: PendingCreate) => {
+    setCheckedSpaces(false);
+    // A resumed create may finish while the initial list is still loading.
+    await qc.cancelQueries({ queryKey: ["my-spaces"], exact: true });
+    if (pendingCreate.current !== attempt) return;
+    const result = await refreshSpaces();
+    if (pendingCreate.current === attempt) setCheckedSpaces(result.isSuccess);
+  }, [qc, refreshSpaces]);
   const fieldId = useId();
   const inviteHelpId = useId();
   const orgFieldId = useId();
@@ -412,8 +628,11 @@ export function Landing() {
 
   // The org a create is sent to. Omitted when the page cannot say — the
   // server then uses the instance's default org, which is what it always did.
+  const [searchParams] = useSearchParams();
+  const createParam = searchParams.get("create");
+  const arrivedFrom = orgs.find((o) => !!createParam && o.slug === createParam) ?? null;
   const soleOrg = orgs.length === 1 ? orgs[0].slug : undefined;
-  const targetOrg = createOrg || orgFilter || orgs[0]?.slug;
+  const targetOrg = createOrg || arrivedFrom?.slug || orgFilter || orgs[0]?.slug;
 
   // Both the resume effect and the gate can finish the same pending name, and
   // either can win the race. One shared latch makes the loser a no-op while a
@@ -426,27 +645,45 @@ export function Landing() {
   // it (and busy), which is the ordinary in-flight-guard behavior.
   const creating = useRef(false);
   const doCreate = useCallback(
-    async (spaceName: string, org?: string) => {
-      if (creating.current) return;
+    async (spaceName: string, org?: string, retry?: PendingCreate) => {
+      if (creating.current || (pendingCreate.current && pendingCreate.current !== retry)) return;
       creating.current = true;
       setBusy(true);
       setError("");
       setCanRetry(false);
-      let sp: SpaceView;
+      let address: string;
       try {
-        sp = await api<SpaceView>("POST", "/api/spaces", org ? { name: spaceName, org } : { name: spaceName });
+        const sp = await api<SpaceView>("POST", "/api/spaces", org ? { name: spaceName, org } : { name: spaceName });
+        const slug = /^[a-z0-9-]+$/;
+        if (typeof sp?.slug !== "string" || !slug.test(sp.slug) ||
+            typeof sp.orgSlug !== "string" || !slug.test(sp.orgSlug)) {
+          throw new ApiProtocolError();
+        }
+        address = spacePath(sp.orgSlug, sp.slug);
       } catch (e) {
-        creating.current = false;
         setBusy(false);
+        if (retry || e instanceof ApiProtocolError || e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
+          const conflict = e instanceof ApiError && e.status === 409 && e.message === "that space name is taken — pick another";
+          const attempt = { name: spaceName, org, accountId: me.data?.id, conflict };
+          pendingCreate.current = attempt;
+          setCreateUncertain(attempt);
+          setFind("");
+          setOrgFilter("");
+          if (retry && e instanceof ApiError && e.status < 500 && !conflict) setError(errorText(e));
+          void checkCreatedSpace(attempt);
+          creating.current = false;
+          return;
+        }
+        creating.current = false;
         setCanRetry(true);
         setError(errorText(e));
         return;
       }
-      // Past this line the space exists on the server. Anything that goes
-      // wrong from here is a problem with showing it, not with making it, so
-      // the latch stays shut: a second press must never buy a second space.
+      // A valid create receipt settles the attempt even if navigation fails.
+      pendingCreate.current = null;
+      setCreateUncertain(null);
       try {
-        navigate(spacePath(sp.orgSlug ?? "", sp.slug));
+        navigate(address);
       } catch (e) {
         // The space is real but we could not go there. Refresh the list so it
         // shows up as a link rather than leaving the visitor on a dead page
@@ -458,16 +695,24 @@ export function Landing() {
         // sentence that is true for them; the stack goes to the console for
         // whoever runs the server.
         console.error(e);
-        qc.invalidateQueries({ queryKey: ["my-spaces"] });
-        setBusy(false);
-        setError("The space was created, but we couldn't open it. It's in your list below.");
-        return;
+        void qc.invalidateQueries({ queryKey: ["my-spaces"] });
+        setName("");
+        setError("The space was created, but we couldn't open it. Check your spaces for it.");
       }
       creating.current = false;
       setBusy(false);
     },
-    [navigate, qc],
+    [checkCreatedSpace, me.data?.id, navigate, qc],
   );
+
+  function finishChecking(attempt: PendingCreate) {
+    if (creating.current || !checkedSpaces || pendingCreate.current !== attempt) return;
+    pendingCreate.current = null;
+    setCreateUncertain(null);
+    setCheckedSpaces(false);
+    setError("");
+    setName("");
+  }
 
   // Signing in is a full page navigation, so the submit that triggered it never
   // ran. Coming back with a name still pending finishes that create instead of
@@ -556,49 +801,51 @@ export function Landing() {
   const findable = spaces.length > 6;
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      {/* The page corner, not the column's — main is capped, so an absolute
-          corner would strand this in dead space on a wide screen. Absolute —
-          it scrolls away with the page — until 2xl: main is max-w-6xl (1152px)
-          plus a 24px pad, so at 768 or 1280 the right-hand list runs within
-          ~24-88px of the edge and a fixed pill (16px in, ~80px wide with its
-          label) sat on the Join links once scrolled. From 1536 the gutter is
-          over 200px and the pill fits in it. */}
-      <div
-        className="absolute z-10 2xl:fixed"
-        style={{ top: "calc(1rem + var(--safe-top))", right: "calc(1rem + var(--safe-right))" }}
-      >
-        <ThemeToggle />
-      </div>
+    <div data-world="tabletop" data-landing className="flex min-h-dvh flex-col">
+      {/* One header row: the brand, the outside links and the theme. In the
+          flow, so nothing on the page can sit under it at any width. */}
+      <header data-lp-top className="flex min-h-14 items-center gap-2 px-4">
+        <Link to="/" data-brand className="inline-flex min-h-11 items-center gap-2.5 font-display text-lg font-bold tracking-[-0.02em]">
+          <Logo size={26} />
+          Parley
+        </Link>
+        <span className="flex-1" />
+        <a className="tt-btn tt-btn-ghost max-sm:hidden! text-(color:--tt-ink-soft)" href="https://www.letsparley.io">
+          Docs
+        </a>
+        <a className="tt-btn tt-btn-ghost max-sm:hidden! text-(color:--tt-ink-soft)" href="https://github.com/lets-parley/parley">
+          Source
+        </a>
+        <TtThemeToggle />
+      </header>
 
       {/* text-center used to cascade from here into every paragraph. Prose
           reads left; only the lockup and the CTA row are centered. A returning
           account's page is a list to act on, so it is top-aligned: a centered
           column re-centered itself on every filter click. */}
       <main
+        data-hero={!settling && stranger && !guestRoomId && !arrivedFrom ? "" : undefined}
         className={
           "mx-auto flex w-full flex-1 flex-col items-center gap-7 px-4 py-6 sm:px-6 " +
           (wide ? "max-w-6xl justify-start pt-16 sm:pt-20" : "max-w-2xl justify-center")
         }
       >
-        {!settling && stranger && <DealAndReveal />}
 
-        {/* The wordmark is a brand mark, not the document's heading. */}
+        {/* The wordmark lives in the header row; this is the pitch. */}
         <div className={"flex flex-col gap-3 " + (wide ? "items-start self-stretch" : "items-center")}>
-          <div className="flex items-center gap-3">
-            <Logo size={wide ? 30 : 26} />
-            <span
-              className={
-                (wide ? "text-[1.7rem]" : "text-3xl") +
-                " font-display font-bold tracking-[-0.02em]"
-              }
-            >
-              Parley
-            </span>
-          </div>
-          {!settling && stranger && !guestRoomId && (
+          {!settling && arrivedFrom && !guestRoomId && (
+            <>
+              <Link to={orgPath(arrivedFrom.slug)} className="tt-link self-center text-sm">
+                Back to {arrivedFrom.name} spaces
+              </Link>
+              <h1 className="text-balance font-display text-[clamp(1.75rem,5vw,2.5rem)] font-bold leading-[1.1] tracking-[-0.02em]">
+                Start a space in {arrivedFrom.name}
+              </h1>
+            </>
+          )}
+          {!settling && stranger && !guestRoomId && !arrivedFrom && (
             <h1 className="max-w-[18ch] text-balance text-center font-display text-[clamp(2rem,6vw,3.25rem)] font-bold leading-[1.05] tracking-[-0.02em]">
-              Name a table. Share the link. Start the round.
+              Name a space. Share the link. Start the round.
             </h1>
           )}
         </div>
@@ -607,10 +854,10 @@ export function Landing() {
             seat somewhere. Naming that, with the way back, beats leaving them to
             guess why the space list and the pitch below don't apply to them. */}
         {guestRoomId && (
-          <p className="max-w-md text-ink-soft text-pretty">
+          <p className="max-w-md text-(color:--tt-ink-soft) text-pretty">
             You're here as a guest, from a link — this page is for accounts, not
-            your table.{" "}
-            <Link to={`/session/${guestRoomId}`} className="font-bold underline">
+            your room.{" "}
+            <Link to={`/session/${guestRoomId}`} className="tt-link">
               Back to your room
             </Link>
           </p>
@@ -618,12 +865,13 @@ export function Landing() {
 
         {/* The pitch is for someone deciding. Someone with spaces already decided,
             and their list should not sit below an advertisement for it. */}
-        {!settling && stranger && !guestRoomId && (
-          <p className="max-w-[68ch] text-pretty text-ink-soft">
-            <span className="sm:hidden">Planning poker and standups for your team.</span>
-            <span className="hidden sm:inline">Planning poker, daily standups and kudos for your team, at your table.</span>
+        {!settling && stranger && !guestRoomId && !arrivedFrom && (
+          <p className="max-w-[68ch] text-pretty text-center text-(color:--tt-ink-soft)">
+            Planning poker, daily standups, retrospectives and kudos for your team, at your table.
           </p>
         )}
+
+        {!settling && stranger && !guestRoomId && !arrivedFrom && <JoinCodeBox />}
 
         {/* Who the server thinks you are, and the way out. Without it a shared
             machine, or a second account, has no door on this page — the space
@@ -631,13 +879,13 @@ export function Landing() {
         {fullAccount && me.data && !guestRoomId && (
           <p
             className={
-              "flex items-center gap-3 text-sm text-ink-soft " + (wide ? "self-stretch" : "")
+              "flex items-center gap-3 text-sm text-(color:--tt-ink-soft) " + (wide ? "self-stretch" : "")
             }
           >
             <Avatar name={me.data.name} hue={me.data.avatarHue} icon={me.data.avatarIcon} size="sm" decorative />
             <span>
               {oidc ? "Signed in as " : "Seated as "}
-              <span className="font-bold text-ink">{safeDisplayName(me.data.name)}</span>
+              <span className="font-bold text-(color:--tt-ink)">{safeDisplayName(me.data.name)}</span>
             </span>
             {/* Open mode has no sign-out: ending the seat there strands its spaces. */}
             {oidc && (
@@ -673,15 +921,28 @@ export function Landing() {
         {!guestRoomId && noOrg && (
           <section
             aria-label="No org yet"
-            className="w-full max-w-md rounded-card border border-line bg-surface px-5 py-4"
+            className="tt-card w-full max-w-md px-5 py-4"
           >
             <h2 className="font-display text-xl">You're signed in, but not in an org yet</h2>
-            <p className="mt-2 text-sm text-ink-soft text-pretty">
-              Spaces live inside an org, and your account isn't in one. Ask an
-              administrator to add you — they map your identity provider's groups
-              onto the orgs on this instance.
-            </p>
-            <p className="mt-3 text-sm text-ink-soft text-pretty">
+            {mode.data?.mode === "oidc" ? (
+              <>
+                <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
+                  Spaces live inside an org, and your account isn't in one. Create
+                  your own to start on your own, or wait for someone to add you.
+                </p>
+                <button type="button" className={buttonPrimary + " mt-3"} onClick={() => setCreatingOrg(true)}>
+                  Create an org
+                </button>
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
+                Spaces live inside an org, and your account isn't in one. Ask an
+                administrator to add you — they map your identity provider's groups
+                onto the orgs on this server.
+              </p>
+            )}
+            {creatingOrg && <CreateOrgDialog onClose={() => setCreatingOrg(false)} />}
+            <p className="mt-3 text-sm text-(color:--tt-ink-soft) text-pretty">
               Signed in as <span className="font-bold">{me.data?.name}</span>.
             </p>
           </section>
@@ -690,7 +951,7 @@ export function Landing() {
         {!guestRoomId && !noOrg && (
           <>
             {mine.isError && (
-              <p className="flex items-center gap-3 text-sm text-ink-soft">
+              <p className="flex items-center gap-3 text-sm text-(color:--tt-ink-soft)">
                 Couldn't load your spaces.
                 <button type="button" className={buttonQuiet} onClick={() => mine.refetch()}>
                   Try again
@@ -725,14 +986,14 @@ export function Landing() {
                   them, so nothing moves when it lands. */}
               {fullAccount && settling && (
                 <>
-                  <div aria-hidden className="flex h-56 flex-col gap-3 rounded-panel border border-line bg-surface p-6 lg:col-start-1 lg:row-start-1">
-                    <span className="h-9 w-2/3 rounded-card bg-felt-deep" />
-                    <span className="h-4 w-1/2 rounded-card bg-felt-deep" />
+                  <div aria-hidden className="tt-card flex h-56 flex-col gap-3 p-6 lg:col-start-1 lg:row-start-1">
+                    <span className="h-9 w-2/3 rounded-(--tt-r-control) bg-(--tt-sunken)" />
+                    <span className="h-4 w-1/2 rounded-(--tt-r-control) bg-(--tt-sunken)" />
                   </div>
-                  <div aria-hidden className="flex flex-col gap-2 rounded-panel border border-line bg-surface p-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-                    <span className="h-9 rounded-card bg-felt-deep" />
-                    <span className="h-9 rounded-card bg-felt-deep" />
-                    <span className="h-9 w-2/3 rounded-card bg-felt-deep" />
+                  <div aria-hidden className="tt-card flex flex-col gap-2 p-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+                    <span className="h-9 rounded-(--tt-r-control) bg-(--tt-sunken)" />
+                    <span className="h-9 rounded-(--tt-r-control) bg-(--tt-sunken)" />
+                    <span className="h-9 w-2/3 rounded-(--tt-r-control) bg-(--tt-sunken)" />
                   </div>
                 </>
               )}
@@ -741,8 +1002,8 @@ export function Landing() {
                 {/* Worth saying until the list says it for them: once someone has
                     a few tables they know how they got there. Above the form,
                     because a joiner reads down to the first field and stops. */}
-                {!settling && spaces.length <= 1 && (
-                  <p className={"text-pretty text-sm text-ink-soft " + (wide ? "self-stretch px-1" : "max-w-md self-center text-center")}>
+                {!settling && !arrivedFrom && spaces.length <= 1 && (
+                  <p className={"text-pretty text-sm text-(color:--tt-ink-soft) " + (wide ? "self-stretch px-1" : "max-w-md self-center text-center")}>
                     Joining a teammate? Open the link they sent you.
                   </p>
                 )}
@@ -750,17 +1011,19 @@ export function Landing() {
                 {!settling && (
                   <form
                     onSubmit={submit}
+                    data-create={stranger && !arrivedFrom ? "inline" : "panel"}
                     className={
-                      "flex w-full flex-col gap-3 self-center rounded-panel border border-line bg-surface p-5 shadow-rest sm:flex-row sm:flex-wrap sm:items-end " +
-                      (wide ? "" : "max-w-md")
+                      "flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end " +
+                      (stranger && !arrivedFrom ? "max-w-[440px]" : "tt-card self-center p-5")
                     }
                   >
                     <div className="min-w-0 flex-1 sm:min-w-48">
-                      <label htmlFor={fieldId} className={"mb-2 block " + labelText}>
+                      <label htmlFor={fieldId} className="mb-2 block text-sm font-bold text-(color:--tt-ink)">
                         {known ? "New space" : "Name your space"}
                       </label>
                       <input
                         id={fieldId}
+                        autoFocus={!!arrivedFrom}
                         name="space-name"
                         autoComplete="off"
                         className={inputClass}
@@ -780,7 +1043,7 @@ export function Landing() {
                         switcher click changed the answer without a word. */}
                     {fullAccount && multiOrg && (
                       <div className="sm:w-40">
-                        <label htmlFor={orgFieldId} className={"mb-2 block " + labelText}>
+                        <label htmlFor={orgFieldId} className="mb-2 block text-sm font-bold text-(color:--tt-ink)">
                           Org
                         </label>
                         <select
@@ -799,21 +1062,46 @@ export function Landing() {
                     )}
                     <button
                       type="submit"
+                      // The stranger page's one lead, once a name makes it pressable; the join box auto-submits and has no button.
+                      data-lead={stranger && !arrivedFrom && name.trim() && !busy ? "" : undefined}
                       className={buttonPrimary + " shrink-0"}
-                      disabled={!name.trim() || busy}
+                      disabled={!name.trim() || busy || (createUncertain !== null && !ownPath)}
                     >
                       {busy ? "Creating…" : ownPath ? "Open that space" : "Create a space"}
                     </button>
                     {stranger && !ownPath && (
-                      <p id={inviteHelpId} className="text-sm text-ink-soft sm:basis-full">
-                        You’ll get a link and a passcode to share.
+                      <p id={inviteHelpId} className="text-sm text-(color:--tt-ink-soft) sm:basis-full">
+                        You’ll get a link and a join code to share.
                       </p>
                     )}
                   </form>
                 )}
 
+                {createUncertain && (
+                  <div className="tt-alert flex flex-wrap items-center gap-3">
+                    <p role="alert">
+                      {createUncertain.conflict
+                        ? "That name is already in use in the same org. Check your spaces for it."
+                        : "Your space may have been created. Check your spaces for it."}
+                    </p>
+                    <button type="button" className={buttonQuiet + " font-bold"} onClick={() => void checkCreatedSpace(createUncertain)} disabled={mine.isFetching || busy}>
+                      Refresh your spaces
+                    </button>
+                    {checkedSpaces && createUncertain.org && createUncertain.accountId && createUncertain.accountId === me.data?.id && !createUncertain.conflict && (
+                      <button type="button" className={buttonQuiet + " font-bold"} disabled={busy || mine.isFetching}
+                        onClick={() => void doCreate(createUncertain.name, createUncertain.org, createUncertain)}>
+                        Retry the same create
+                      </button>
+                    )}
+                    {checkedSpaces && (
+                      <button type="button" className={buttonQuiet} onClick={() => finishChecking(createUncertain)} disabled={busy || mine.isFetching}>
+                        Done checking
+                      </button>
+                    )}
+                  </div>
+                )}
                 {error && (
-                  <p id={errorId} role="alert" className="flex items-center gap-3 font-bold text-stop">
+                  <p id={errorId} role="alert" className="tt-alert flex items-center gap-3">
                     <span>{error}</span>
                     {canRetry && (
                       <button
@@ -828,10 +1116,16 @@ export function Landing() {
                   </p>
                 )}
 
+                {/* A code from a teammate works for someone with spaces too. */}
+                {!settling && wide && !arrivedFrom && (
+                  <div className="tt-card w-full p-5">
+                    <JoinCodeBox bare />
+                  </div>
+                )}
               </div>
 
               <div className={wide ? "lg:col-start-2 lg:row-span-2 lg:row-start-1" : "contents"}>
-                {!settling && (known || orgs.length > 0) && (
+                {!settling && !arrivedFrom && (known || orgs.length > 0) && (
                   <div className="flex w-full flex-col gap-4">
                     {(multiOrg || findable) && (
                       <div className="flex flex-wrap items-center gap-3">
@@ -843,7 +1137,7 @@ export function Landing() {
                           <div
                             role="group"
                             aria-label="Show spaces from"
-                            className="flex flex-wrap items-center gap-2"
+                            data-btn-group=""
                           >
                             {[{ slug: null as string | null, name: "All orgs" }, ...orgs].map((o) => {
                               const on = orgFilter === o.slug;
@@ -853,12 +1147,7 @@ export function Landing() {
                                   type="button"
                                   aria-pressed={on}
                                   onClick={() => setOrgFilter(o.slug)}
-                                  className={
-                                    "rounded-full border px-3.5 py-1.5 text-sm font-bold transition " +
-                                    (on
-                                      ? "border-accent bg-accent-soft text-ink"
-                                      : "border-line-strong text-ink-soft hover:bg-felt-deep")
-                                  }
+                                  className="tt-btn"
                                 >
                                   {o.name}
                                 </button>
@@ -914,28 +1203,33 @@ export function Landing() {
                       if (needle && rows.length === 0) return null;
                       const title = orgName(slug);
                       const headingId = `${panelIdBase}-${slug}`;
+                      const named = multiOrg || org?.role === "admin";
+                      // Without a visible name or a list there is no header
+                      // row; Browse sits in the body copy instead.
+                      const header = named || rows.length > 0;
                       return (
                         <section
                           key={slug}
                           aria-labelledby={headingId}
-                          className="rounded-panel border border-line bg-surface shadow-rest"
+                          data-spaces-panel
+                          className="tt-card"
                         >
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-5 py-3">
+                          <div className={header ? "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 pt-3" : "sr-only"}>
                             {/* On a one-org instance with no admin the org's
                                 name tells a member nothing ("Default"), so it
                                 names the panel for a screen reader only. */}
                             <h2
                               id={headingId}
-                              className={"font-display text-[15px] font-bold" + (multiOrg || org?.role === "admin" ? "" : " sr-only")}
+                              className={"font-display text-[15px] font-bold" + (named ? "" : " sr-only")}
                             >
                               {title}
                             </h2>
-                            {org && (
+                            {org && header && (
                               <span className="ml-auto flex items-center gap-4 text-sm">
                                 <Link
                                   to={orgPath(slug)}
                                   aria-label={`Browse ${title}`}
-                                  className="py-1 text-ink-soft underline underline-offset-2 hover:text-ink"
+                                  className="tt-link py-1!"
                                 >
                                   Browse
                                 </Link>
@@ -943,7 +1237,7 @@ export function Landing() {
                                   <Link
                                     to={pluginsPath(slug)}
                                     aria-label={`Plugins in ${title}`}
-                                    className="py-1 text-ink-soft underline underline-offset-2 hover:text-ink"
+                                    className="tt-link py-1!"
                                   >
                                     Plugins
                                   </Link>
@@ -951,7 +1245,7 @@ export function Landing() {
                                 {org.role === "admin" && (
                                   <Link
                                     to={catalogPath}
-                                    className="py-1 text-ink-soft underline underline-offset-2 hover:text-ink"
+                                    className="tt-link py-1!"
                                   >
                                     Catalog
                                   </Link>
@@ -975,7 +1269,7 @@ export function Landing() {
                                 <li key={sp.orgSlug + "/" + sp.slug}>
                                   <Link
                                     to={spacePath(sp.orgSlug, sp.slug)}
-                                    className="flex flex-wrap items-start justify-between gap-x-3 rounded-card px-3 py-2.5 font-bold hover:bg-felt-deep"
+                                    className="flex flex-wrap items-start justify-between gap-x-3 rounded-(--tt-r-control) px-3 py-2.5 font-bold hover:bg-(--tt-sunken)"
                                   >
                                     {/* items-start: the glyphs on the right keep
                                         to the name's first line whether or not
@@ -994,16 +1288,16 @@ export function Landing() {
                                       <span className="ml-auto flex h-6 shrink-0 items-center self-start">
                                         <SeatedCards here={(sp.here ?? 0) > 0 ? 1 : 0} />
                                         <span className="sr-only">
-                                          , round open
+                                          , room open
                                           {(sp.here ?? 0) > 0 ? `, ${sp.here} at the table` : ""}
                                         </span>
                                       </span>
                                     )}
                                     {sp.protected && mixedLocks && (
-                                      <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-ink-faint">
+                                      <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-(color:--tt-ink-mute)">
                                         <LockGlyph />
-                                        <span className="font-mono text-[11px] font-normal tracking-[0.06em]">
-                                          <span className="sr-only">, </span>room code
+                                        <span className="font-display text-xs font-normal">
+                                          <span className="sr-only">, </span>join code
                                         </span>
                                       </span>
                                     )}
@@ -1015,8 +1309,20 @@ export function Landing() {
                             // A list that failed to load says so once, above;
                             // repeating "none here" in every panel would claim
                             // an answer the page never got.
-                            !mine.isError && <p className="px-5 py-4 text-sm text-ink-soft">
-                              No tables of yours here yet. Browse to find your team's, or name one below.
+                            !mine.isError && <p className="px-5 py-4 text-sm text-(color:--tt-ink-soft)">
+                              No spaces of yours here yet.{" "}
+                              {org && !header ? (
+                                <Link
+                                  to={orgPath(slug)}
+                                  aria-label={`Browse ${title}`}
+                                  className="tt-link"
+                                >
+                                  Browse
+                                </Link>
+                              ) : (
+                                "Browse"
+                              )}{" "}
+                              to find your team's, or name one.
                             </p>
                           )}
                         </section>
@@ -1026,7 +1332,7 @@ export function Landing() {
                         that appears already holding its text is often not
                         announced at all (WCAG 4.1.3). empty:sr-only takes the
                         silent one out of the flow without leaving the tree. */}
-                    <p role="status" className="px-1 text-sm text-ink-soft empty:sr-only">
+                    <p role="status" className="px-1 text-sm text-(color:--tt-ink-soft) empty:sr-only">
                       {needle && shown.length === 0 ? `No space of yours matches “${find.trim()}”.` : ""}
                     </p>
                   </div>
@@ -1058,21 +1364,26 @@ export function Landing() {
             }}
           />
         )}
+        {/* After the pitch and the join code in reading order; at width the
+            grid lifts it into the right-hand column. */}
+        {!settling && stranger && !arrivedFrom && <FeltDemo />}
       </main>
+
+      {!settling && stranger && !guestRoomId && !arrivedFrom && <LinkToSeat />}
 
       {/* A stranger had no way to learn more and no exit. These are the things
           that exist and are checkable — docs, source, license, releases.
           Nothing here claims adoption, customers or benchmarks, because none
           exist. Outside main, so it is the page's contentinfo landmark. */}
-      <footer className="flex flex-wrap items-center justify-center gap-x-5 px-4 pb-6 pt-2 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+      <footer className="flex flex-wrap items-center justify-center gap-x-5 px-4 pb-6 pt-2 text-[13px] font-semibold text-(color:--tt-ink-soft)">
         <span className="py-2">Self-hosted · one binary, your database</span>
-        <a className="inline-block py-2 hover:text-ink" href="https://www.letsparley.io">
+        <a className="tt-link inline-block py-2!" href="https://www.letsparley.io">
           Documentation
         </a>
-        <a className="inline-block py-2 hover:text-ink" href="https://github.com/lets-parley/parley">
+        <a className="tt-link inline-block py-2!" href="https://github.com/lets-parley/parley">
           Source · MIT
         </a>
-        <a className="inline-block py-2 hover:text-ink" href="https://github.com/lets-parley/parley/releases">
+        <a className="tt-link inline-block py-2!" href="https://github.com/lets-parley/parley/releases">
           Releases
         </a>
       </footer>

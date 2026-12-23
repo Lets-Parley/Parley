@@ -6,7 +6,7 @@ description: What a Parley plugin can and cannot do, and the mechanism behind ea
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/plugin/host.go", "internal/plugin/hostfn.go", "internal/plugin/fetch.go", "internal/plugin/breaker.go", "internal/plugin/kinds.go", "internal/plugin/grants.go", "internal/session/registry.go", "internal/api/plugins.go", "internal/api/pluginpanels.go", "internal/api/pluginpanels_test.go", "internal/db/migrations/0031_plugins.sql", "internal/db/migrations/0032_plugin_pending_upgrade.sql", "internal/db/migrations/0047_plugin_pending_kinds.sql", "internal/api/fanout.go", "web/src/pages/SessionPage.tsx", "web/src/lib/pluginBridge.ts", "web/src/components/PluginPanel.tsx", "scripts/guard-mutation.sh", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/standup_webhook.go", "internal/plugin/describe.go", "internal/plugin/pin.go", "internal/db/migrations/0050_plugin_install_digest.sql", "internal/api/security.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrations/0076_native_retro.sql", "internal/plugin/host.go", "internal/plugin/hostfn.go", "internal/plugin/fetch.go", "internal/plugin/breaker.go", "internal/plugin/kinds.go", "internal/plugin/grants.go", "internal/session/registry.go", "internal/api/plugins.go", "internal/api/pluginpanels.go", "internal/api/pluginpanels_test.go", "internal/db/migrations/0031_plugins.sql", "internal/db/migrations/0032_plugin_pending_upgrade.sql", "internal/db/migrations/0047_plugin_pending_kinds.sql", "internal/api/fanout.go", "web/src/pages/SessionPage.tsx", "web/src/lib/pluginBridge.ts", "web/src/components/PluginPanel.tsx", "scripts/guard-mutation.sh", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/api/pluginframe.go", "internal/api/pluginframe_bootstrap.js", "internal/api/router.go", "cmd/parley/main.go", "internal/api/standup_webhook.go", "internal/plugin/describe.go", "internal/plugin/pin.go", "internal/db/migrations/0050_plugin_install_digest.sql", "internal/api/security.go", "internal/api/pluginaudit.go", "web/src/pages/PluginsPage.tsx"]} />
 
 A Parley plugin is a WebAssembly module run in-process by
 [Extism](https://extism.org/) over [wazero](https://wazero.io/). Both are pure
@@ -125,6 +125,13 @@ reaches a hook from a cache that a job filled.
 
 A plugin that draws something gets a rectangle, not the page.
 
+Each replica allows 120 frame requests per IPv4 address or IPv6 /64 in a fixed
+10-second window across all plugins. The replica tracks up to 4,096 clients per
+window. Additional clients share one overflow budget. Excess requests receive
+HTTP 429 with `Retry-After` before any bundle lookup. A shared proxy can pool
+users into one budget unless [trusted proxy headers](/reference/configuration/)
+are configured.
+
 Its UI is served from `/plugin-ui/<name>/<version>` and embedded in an iframe
 with `sandbox="allow-scripts"` — and **nothing else**. `allow-same-origin` is
 the attribute that would undo the whole thing: with it the frame shares the
@@ -138,6 +145,10 @@ Plugin UI cannot make a network request at all — no fetch, no socket, no
 beacon, no image. That is what makes a capability grant enforceable, because
 every byte the plugin sees has to come through the host, and it is also why an
 air-gapped install works.
+
+The host registers the public route `GET /plugin-ui/<name>/<version>` on every
+boot, even when `PLUGIN_DIR` is unset and no plugin is installed. A missing UI
+yields 404 on lookup. The route never falls back to the application.
 
 The host assembles the frame by inlining the bridge bootstrap and the plugin's
 UI bundle. A loose UI bundle lives beside its WASM file as
@@ -224,7 +235,9 @@ For a room the plugin does provide, the view is built field by field rather
 than filtered: the envelope's session fields, the roster, and the document the
 kind's own `StateFunc` already built for every member. The space and org a room
 belongs to are never written into it. A plugin with no `session:read` grant is
-handed nothing at all, in any room.
+handed nothing at all, in any room. A `session:read` grant scoped to one session
+counts only in that room: the server leaves it off the grants it sends with
+every other room, so the frame is built no view of them.
 
 ### Actions are host-mediated
 
@@ -233,7 +246,13 @@ same route the user's own click would hit. The plugin never receives a
 credential and can only ask for what the user could already do — and the server
 re-authorizes every call regardless of what was asked. `X-Parley-Plugin-Route`
 names the plugin so `org_audit_log` records which surface an action came from.
-It authorizes nothing, and it is checked against **this org's** installs before
+It authorizes nothing, but it does restrict: the server refuses (403) an action
+carrying it unless the room's kind is provided by that install, so a frame's
+action never reaches a planning poker or standup room, or another plugin's
+room — the same rule that decides what the frame may read. The host page sets
+the header on every action a frame proposes, and the frame cannot send a request
+of its own: it runs at an opaque origin, which the CSRF check refuses. The
+header is also checked against **this org's** installs before
 it is written: an unchecked header would let any visitor write arbitrary text
 into an org's audit log, and an unscoped check would let a plugin any tenant
 installed vouch for an action in every other tenant's room. The record names the
@@ -304,7 +323,10 @@ MessageChannel as a nested panel or a full-room ceremony — opaque origin, no
 ]} />
 
 Design tokens are pushed into the frame over the same port, so plugin UI
-re-themes with the app without being able to read the app.
+re-themes with the app without being able to read the app. They are sixteen
+colors and the words `light` or `dark`, nothing else; the
+[Plugin API](/reference/plugin-api/#theme-and-styling) says what each color is
+for.
 
 ## A plugin that owns a ceremony
 
@@ -334,9 +356,9 @@ version without applying the staged kinds, and nothing replays them: the
 install runs the new version with its old ceremonies until it is uploaded
 again. Finish the rollout, then approve.
 
-The shipped proof is the [retrospective plugin](/features/retrospective/):
-columns, cards, hidden authorship, grouping, dot voting and action items, with
-no commit under `internal/` or `web/src`.
+The built-in [retrospective](/features/retrospective/) runs outside the
+plugin frame. Installing a ceremony with the same display name gives it
+no access to native boards.
 
 The room itself is the same sandboxed iframe a nested poker panel uses, filling
 the session chrome rather than an `h-64` strip. The envelope carries the
@@ -356,7 +378,7 @@ never offered the kind, is refused when it names it — the same
 rooms never block the owning org's uninstall. The refusal is enforced twice:
 in the registry the create handler checks, and in the insert itself, which
 carries the space's own org in its predicate so a kind cannot be claimed
-between the check and the write. The two core kinds belong to no org and stay
+between the check and the write. The three core kinds belong to no org and stay
 available to every one of them.
 
 ### A plugin reaches its own ceremonies and nothing else
@@ -370,7 +392,7 @@ hidden vote in the room into a readable one. A grant cannot narrow that, since
 an unscoped `session:patch` means "any session id" and a scoped one is chosen
 by whoever writes the manifest. So the boundary is structural instead: every
 call resolves the room's `session_kinds` row and requires that its `provider`
-is this install's name **and** its `org_id` this install's org. The two core
+is this install's name **and** its `org_id` this install's org. The three core
 kinds are `provider = 'core'` with no org, so they are provided by no install
 and are closed to every plugin on the instance — a plugin can neither read a
 poker room nor reveal one.
@@ -480,7 +502,7 @@ That page is where the grant model becomes real, so its wording is treated as
 part of the boundary rather than as copy:
 
 - **A grant is named by what it permits in consequence.** "Can send anything it
-  holds — including session data it has read — to any subdomain of
+  holds — including room data it has read — to any subdomain of
   `example.com`" rather than `fetch: *.example.com`.
 - **Every wildcard is expanded, in full, at install time.** The screen shows
   worked examples of what an entry covers and what it deliberately does not
@@ -531,9 +553,15 @@ part of the boundary rather than as copy:
   cannot tell the plugin that needs the access from the one asking for the
   world.
 - **The theme reset is drawn in literal colors.** A theme pack owns every
-  color token in the app, so a reset control styled with those tokens can be
-  made invisible by the pack it exists to undo. That one control uses no theme
-  variable at all.
+  solid color in the app, so a reset control styled with those tokens can be
+  made invisible by the pack it exists to undo. While a pack is applied in this
+  browser, the Plugins admin page names it beside a **Reset** button, both drawn
+  with no theme variable at all. A viewer who is not an admin sees that line on
+  the page too. The pack's own values are checked to be `#rrggbb` and set one
+  property at a time, so nothing an author writes is parsed as CSS. Reset always
+  clears the pack from this browser, at once and whatever the server answers; it
+  then asks the server to record the reset, and the audit entry exists only if
+  that request succeeds.
 
 ## Writing a plugin
 
@@ -546,9 +574,14 @@ library.
 
 ## What is out of scope
 
-There is no central plugin registry. A `.parley` bundle in `PLUGIN_DIR` is
-verified against `PLUGIN_TRUSTED_KEYS` at boot and stored in the database, and a
-stored bundle is re-verified by each replica and runs only while its signing
-key is still trusted. Loose `.wasm` files in `PLUGIN_DIR` are legacy and
-unsigned, read only where no bundle is stored for that name and version. An install is pinned to the digest and key id it was installed from and runs only those bytes; see [the bundle reference](/reference/plugin-bundle/#installing-by-digest). Approving the grants is still the operator's decision. There are no per-plugin Postgres schemas and no
-auth-provider plugins.
+There is no central plugin registry. `PLUGIN_DIR` is optional. At boot every
+`*.parley` file in it is verified against `PLUGIN_TRUSTED_KEYS` and stored in
+the plugin catalog. Parley logs and skips refused files. The host starts even
+without a directory. It loads or compiles the module before enabling an
+install. Each replica re-verifies stored bundles against its trust policy.
+Legacy unsigned files in `PLUGIN_DIR` can supply code and UI only when no
+bundle is stored for that name and version. An install pinned to a digest
+runs only those bytes. See [the bundle
+reference](/reference/plugin-bundle/#installing-by-digest). Approving the
+grants is still the operator's decision. There are no per-plugin Postgres
+schemas and no auth-provider plugins.

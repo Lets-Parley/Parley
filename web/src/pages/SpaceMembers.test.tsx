@@ -4,6 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import type { Me, SpaceView } from "../lib/api";
 import { SpaceSettingsPage } from "./SpaceSettingsPage";
+import { devVersion, noOrgMemberships, noPluginPanels } from "../test/queryFixtures";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 const me: Me = { id: "ada", name: "Ada", avatarHue: 40 };
 
@@ -25,6 +29,9 @@ vi.mock("../lib/api", async () => {
     api: vi.fn(async (method: string, path: string, body?: unknown) => {
       if (path === "/api/me") return me;
       if (path === "/api/auth") return { mode: "open" };
+      if (method === "GET" && path === "/api/orgs") return noOrgMemberships;
+      if (method === "GET" && path === "/version") return devVersion;
+      if (method === "GET" && path === "/api/orgs/acme/plugins/panels") return noPluginPanels;
       if (method === "GET" && path.endsWith("/decks")) return [];
       if (method === "GET" && path.startsWith("/api/orgs/acme/spaces/")) return view;
       calls.push([method, path, body]);
@@ -67,17 +74,18 @@ describe("Space settings member management", () => {
     renderApp(<SpaceSettingsPage />, { route: "/o/acme/s/platform-team/settings", path: "/o/:org/s/:slug/settings" });
 
     const main = within(await screen.findByRole("main"));
-    await userEvent.click(main.getByRole("button", { name: "Manage Bob" }));
-    await userEvent.click(main.getByRole("button", { name: "Make member: Bob" }));
+    await userEvent.click(main.getByRole("button", { name: "Actions for Bob" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Make member" }));
     expect(calls).toContainEqual([
       "POST",
       "/api/orgs/acme/spaces/platform-team/members/bob/role",
       { role: "member" },
     ]);
 
-    await userEvent.click(main.getByRole("button", { name: "Remove: Bob" }));
+    await userEvent.click(main.getByRole("button", { name: "Actions for Bob" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remove from space…" }));
     expect(calls.some(([method, path]) => method === "DELETE" && path.endsWith("/members/bob"))).toBe(false);
-    await userEvent.click(main.getByRole("button", { name: "Remove Bob from space" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Bob" }));
     expect(calls).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team/members/bob", undefined]);
   });
 
@@ -93,17 +101,14 @@ describe("Space settings member management", () => {
 
     // Ada is the only owner: neither demoting nor removing her is on offer.
     const main = within(await screen.findByRole("main"));
-    await userEvent.click(main.getByRole("button", { name: "Manage Ada" }));
-    const demote = main.getByRole("button", { name: "Make member: Ada" });
-    expect(demote.hasAttribute("disabled")).toBe(true);
-    expect(main.getByRole("button", { name: "Remove: Ada" }).hasAttribute("disabled")).toBe(true);
-    await userEvent.click(demote);
-    await userEvent.click(main.getByRole("button", { name: "Remove: Ada" }));
-    expect(calls.filter(([, path]) => path.includes("/members/"))).toEqual([]);
+    await userEvent.click(main.getByRole("button", { name: "Actions for Ada" }));
+    expect(screen.getByRole("menuitem", { name: "Make member" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("menuitem", { name: "Remove from space…" }).hasAttribute("disabled")).toBe(true);
+    await userEvent.keyboard("{Escape}");
     // Bob is a plain member, so both of his controls stay live.
-    await userEvent.click(main.getByRole("button", { name: "Manage Bob" }));
-    expect(main.getByRole("button", { name: "Make owner: Bob" }).hasAttribute("disabled")).toBe(false);
-    expect(main.getByRole("button", { name: "Remove: Bob" }).hasAttribute("disabled")).toBe(false);
+    await userEvent.click(main.getByRole("button", { name: "Actions for Bob" }));
+    expect(screen.getByRole("menuitem", { name: "Make owner" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("menuitem", { name: "Remove from space…" }).hasAttribute("disabled")).toBe(false);
     expect(calls.filter(([, path]) => path.includes("/members/"))).toEqual([]);
   });
 
@@ -115,14 +120,14 @@ describe("Space settings member management", () => {
     renderApp(<SpaceSettingsPage />, { route: "/o/acme/s/platform-team/settings", path: "/o/:org/s/:slug/settings" });
 
     const main = within(await screen.findByRole("main"));
-    expect(await main.findByText("Only you, for now")).toBeTruthy();
-    expect(main.queryByRole("button", { name: /Make member|^Remove/ })).toBe(null);
+    expect(await main.findByText(/Only you, for now/)).toBeTruthy();
+    expect(main.queryByRole("button", { name: /Actions for/ })).toBe(null);
   });
 
-  it("puts Access before Members", async () => {
+  it("puts Access before People", async () => {
     renderApp(<SpaceSettingsPage />, { route: "/o/acme/s/platform-team/settings", path: "/o/:org/s/:slug/settings" });
     const access = await screen.findByRole("heading", { name: "Access" });
-    const members = screen.getByRole("heading", { name: "Members" });
+    const members = screen.getByRole("heading", { name: "People" });
     expect(access.compareDocumentPosition(members) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

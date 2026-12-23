@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+        image: ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -30,18 +30,19 @@ jobs:
           --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Build embedded frontend
-        working-directory: web
-        run: npm ci && npm test && npm run build
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      - name: Check contributor setup and cleanup
+        run: |
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          scripts/tests/contributor-check-test.sh
       - name: Check formatting
         run: test -z "$(gofmt -l $(git ls-files '*.go'))"
       - name: Vet
@@ -73,21 +74,18 @@ jobs:
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
       - name: Test plugin SDK
         run: node --test sdk/plugin-sdk/test/*.test.mjs sdk/plugin-ui/test/*.test.mjs
-      - name: Test plugindev-tagged routes
+      - name: Check WebSocket delivery sizes, SQL counts, and convergence
         run: |
-          set -o pipefail
-          go test -json -timeout 20m -p 1 -race -tags plugindev ./internal/api | tee plugindev-test-output.json | jq -j 'select(.Action=="output") | .Output'
-        env:
-          TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
-      - name: Reject skipped plugindev tests
-        run: |
-          skipped=$(jq -rs '
-            [.[] | select(.Action=="output" and .Test == null and (.Output | test("no test files"))) | .Package] as $empty
-            | .[] | select(.Action=="skip")
-            | select(.Test != null or (.Package as $p | $empty | index($p) | not))
-            | .Package + (if .Test then "." + .Test else " (whole package)" end)
-          ' plugindev-test-output.json)
-          test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
+          ulimit -v 6291456
+          export GOMAXPROCS=4
+          go build -p 1 -o "$RUNNER_TEMP/parley-votebench-app" ./cmd/parley
+          go run -p 1 ./internal/votebench -parley "$RUNNER_TEMP/parley-votebench-app" > "$RUNNER_TEMP/vote-delivery.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: vote-delivery
+          path: ${{ runner.temp }}/vote-delivery.json
+          if-no-files-found: ignore
       - name: Check known Go vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
@@ -102,7 +100,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+        image: ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -113,7 +111,7 @@ jobs:
           --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -121,7 +119,7 @@ jobs:
       - name: Build embedded frontend
         working-directory: web
         run: npm ci && npm run build
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -147,12 +145,15 @@ jobs:
           ' test-output.json)
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
 
-  guard-mutation:
-    name: plugin guard mutation
+  # The dev-register route only exists under -tags plugindev, and the
+  # route-table tests have to walk it. Its own job so the go job does not run
+  # internal/api's suite twice end to end.
+  go-plugindev:
+    name: go plugindev
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+        image: ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -163,14 +164,67 @@ jobs:
           --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build embedded frontend
+        working-directory: web
+        run: npm ci && npm run build
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Database-test opt-out must be unset
+        run: test -z "${PARLEY_SKIP_DB_TESTS:-}"
+      - name: Test plugindev-tagged routes
+        run: |
+          set -o pipefail
+          go test -json -timeout 20m -p 1 -race -tags plugindev ./internal/api | tee plugindev-test-output.json | jq -j 'select(.Action=="output") | .Output'
+        env:
+          TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
+      - name: Reject skipped plugindev tests
+        run: |
+          skipped=$(jq -rs '
+            [.[] | select(.Action=="output" and .Test == null and (.Output | test("no test files"))) | .Package] as $empty
+            | .[] | select(.Action=="skip")
+            | select(.Test != null or (.Package as $p | $empty | index($p) | not))
+            | .Package + (if .Test then "." + .Test else " (whole package)" end)
+          ' plugindev-test-output.json)
+          test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
+
+  guard-mutation:
+    name: plugin guard mutation ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    # The catalog is hundreds of mutations run one after another; each shard
+    # scores every fourth. The gate sees the matrix as one result, so every
+    # shard has to pass.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    services:
+      postgres:
+        image: ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
       # The sandbox has a frontend half, so this leg mutates web/src too — and
       # internal/api embeds web/dist, so the app has to be built before any Go
       # package that imports it will even compile.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -188,6 +242,8 @@ jobs:
         run: ./scripts/guard-mutation.sh
         env:
           TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
+          GUARD_SHARD: ${{ strategy.job-index }}
+          GUARD_SHARDS: ${{ strategy.job-total }}
 
   web:
     name: web
@@ -197,14 +253,36 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: npm run lint
+      - run: ./node_modules/.bin/tsc --ignoreConfig --noEmit --module nodenext ../sdk/plugin-sdk/test/optional-hook.ts
+      - run: node --test ../scripts/tests/check-changed-lint.test.mjs
+      - name: Lint and check changed lines
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base=$(git merge-base "$(jq -er '.pull_request.base.sha' "$GITHUB_EVENT_PATH")" HEAD) ;;
+            merge_group) base=$(jq -er '.merge_group.base_sha' "$GITHUB_EVENT_PATH") ;;
+            push) base=$(jq -er '.before' "$GITHUB_EVENT_PATH") ;;
+          esac
+          lint_status=0
+          npm run --silent lint -- --format json > "$RUNNER_TEMP/web-lint.json" || lint_status=$?
+          node scripts/check-changed-lint.mjs "$base" HEAD "$RUNNER_TEMP/web-lint.json"
+          exit "$lint_status"
+      - name: Unit and behavior tests
+        run: npm test
       - run: npm run build
+      - run: node --test ../scripts/tests/write-third-party-notices.test.mjs
+      - run: npm run typecheck:stories
+      - run: npm run build-storybook
+      - run: npx playwright install --with-deps chromium-headless-shell
+      - name: Story a11y and interaction tests
+        run: npm run test:stories
       # Same allow-list mechanism as the site job below. picomatch
       # GHSA-fc5q-39xc-vjpf reaches web/ only through vite/vitest/tinyglobby
       # (build and test time, never embedded) and has no patched release yet;
@@ -233,12 +311,14 @@ jobs:
         working-directory: site
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci
+      - run: node --test scripts/check-internal-links.test.mjs
+      - run: node --test scripts/roadmap.test.mjs
       - run: npm run build
       # npm audit cannot ignore an advisory, so high and critical findings are
       # read from its JSON and only ids in the allow-list are let through. They
@@ -249,6 +329,17 @@ jobs:
           SITE_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
         run: |
           npm audit --json > "$RUNNER_TEMP/audit.json" || true
+          # Keep moderate issues visible on every site run while the high/critical gate below stays in place.
+          moderate=$(jq -r '[.vulnerabilities[].via[] | objects
+            | select(.severity == "moderate") | .url | sub(".*/"; "")] | unique | .[]' "$RUNNER_TEMP/audit.json")
+          {
+            printf '### Moderate documentation dependency advisories\n\n'
+            if [ -n "$moderate" ]; then
+              printf '%s\n' "$moderate" | sed 's/^/- /'
+            else
+              printf 'None reported.\n'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
           # A report without the key would read as clean, so refuse it.
           found=$(jq -er '[.vulnerabilities[].via[] | objects
             | select(.severity == "high" or .severity == "critical")
@@ -272,7 +363,7 @@ jobs:
       # satisfied while nothing was reviewed at all.
       - name: Review dependency changes
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
           base-ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
@@ -285,7 +376,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           # actionlint is outside go.sum; caching here would publish an
@@ -317,20 +408,32 @@ jobs:
         run: scripts/check-agents-budget.sh
       - name: Test agents budget checker
         run: scripts/tests/check-agents-budget-test.sh
+      - name: Test mutation harness isolation
+        env:
+          NODE_OPTIONS: --max-old-space-size=512
+        run: prlimit --as=8589934592 -- timeout 30s scripts/tests/guard-mutation-test.sh
       - name: Test release workflow policy
         run: scripts/tests/release-workflow-test.sh
+      - name: Test release chart push retry
+        run: scripts/tests/release-chart-push-test.sh
+      - name: Test published release inventory verifier
+        run: |
+          sudo apt-get install --yes --no-install-recommends python3-yaml
+          scripts/tests/verify-release-inventory-test.sh
       - name: Test CI docker smoke uses hardened compose
         run: scripts/tests/ci-workflow-test.sh
       - name: Test Dockerfile FIPS target
         run: scripts/tests/dockerfile-fips-test.sh
       - name: Test image pin checker
         run: scripts/tests/check-image-pins-test.sh
+      - name: Test image mirror script
+        run: scripts/tests/mirror-images-test.sh
       - name: Test screenshot freshness checker
         run: scripts/tests/check-screenshot-freshness-test.sh
       - name: Test Meet add-on setup script
         run: scripts/tests/meet-setup-test.sh
       - name: Check pinned image digests still resolve
-        run: scripts/check-image-pins.sh .github/workflows/*.yml
+        run: scripts/check-image-pins.sh .github/workflows/*.yml .github/mirror/Dockerfile internal/votebench/process.go
 
   # A ceremony delivered as a plugin is the plugin system's whole claim, and it
   # is the one claim nobody was checking. This leg checks it: a pull request that
@@ -368,6 +471,8 @@ jobs:
           fetch-tags: true
       - name: Test the release pin checkers
         run: scripts/tests/check-release-pins-test.sh
+      - name: Check published quickstart snippets and asset failures
+        run: scripts/tests/release-quickstart-test.sh
       - name: Test the release cutter
         run: scripts/tests/cut-release-test.sh
       - name: Check every release pin agrees with site/src/version.mjs
@@ -380,20 +485,31 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - name: Test and build the retrospective plugin
-        run: |
-          make -C plugins/retrospective all bundle
-          git diff --exit-code -- plugins/retrospective/dist/retrospective-0.2.0.ui.js plugins/retrospective/dist/retrospective-0.2.0.slots.json
       - name: Test and bundle the example plugins
         run: |
           for p in hello settings-demo; do
             make -C "plugins/$p" test bundle
           done
 
+      - name: Test Lean Coffee and sign a disposable installation fixture
+        run: |
+          node sdk/plugin-sdk/src/cli.js keygen "$RUNNER_TEMP/coffee"
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" \
+            --working-directory="$PWD" --setenv="PATH=$PATH" -p MemoryMax=3G -p TasksMax=128 \
+            make -j1 -C plugins/lean-coffee test KEY="$RUNNER_TEMP/coffee.key"
+          mkdir coffee
+          cp "$RUNNER_TEMP/coffee.pub" plugins/lean-coffee/dist/*.parley coffee/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coffee-install
+          path: coffee/
+          retention-days: 1
+
   docker:
+    needs: plugin-ceremonies
     name: docker build and smoke
     runs-on: ubuntu-24.04
     steps:
@@ -412,6 +528,14 @@ jobs:
           docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml up -d --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:8080/readyz
           curl -fsS http://127.0.0.1:8080/ | grep -qi '<div id="root">'
+          # The notices ship twice: served by the app, and as files in the image.
+          notices=$(mktemp -d)
+          docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml cp app:/third-party-notices/. "$notices"
+          cmp NOTICE "$notices/NOTICE.txt"
+          for notice in NOTICE.txt fonts.tsv geist-license.txt geist-mono-license.txt javascript-licenses.md; do
+            test -s "$notices/$notice"
+            curl -fsS "http://127.0.0.1:8080/third-party-notices/$notice" | cmp - "$notices/$notice"
+          done
           # The released image must report the version it was built from. A
           # missing --build-arg leaves the Dockerfile default ("dev") in the
           # binary, which is exactly how a published release shipped unstamped.
@@ -434,6 +558,37 @@ jobs:
           docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml logs app > /tmp/parley-ci-boot.txt 2>&1
           grep -q '"fips140":"off"' /tmp/parley-ci-boot.txt \
             || { echo "default image boot line is missing fips140=off"; cat /tmp/parley-ci-boot.txt >&2; exit 1; }
+      - name: Smoke test the documented Compose proxy settings
+        run: scripts/tests/compose-proxy-smoke.sh
+      - name: Verify sign-in through the source and release Compose files
+        run: node scripts/tests/compose-auth-test.mjs
+      - name: Check settings in source and generated release Compose
+        run: |
+          set -eu
+          scripts/tests/compose-settings-test.sh docker-compose.yml
+          output=$(mktemp -d)
+          trap 'rm -rf "$output"' EXIT
+          scripts/render-release-manifests.sh v1.2.3 sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef "$output"
+          scripts/tests/compose-settings-test.sh "$output/parley-v1.2.3-compose.yml"
+      - name: Smoke test Compose settings
+        run: scripts/tests/compose-settings-smoke.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Prepare Retro browser checks
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium-headless-shell
+      - name: Verify native Retro on fresh Compose
+        run: scripts/tests/retro-image-smoke.sh parley:ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coffee-install
+          path: coffee
+      - name: Install and exercise Lean Coffee
+        run: scripts/tests/coffee-smoke.sh parley:ci coffee/*.parley coffee/coffee.pub
+
       - name: Export image
         run: docker save parley:ci | gzip > parley-ci.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -444,6 +599,7 @@ jobs:
           if-no-files-found: error
 
   docker-fips:
+    needs: plugin-ceremonies
     name: docker fips build and smoke
     runs-on: ubuntu-24.04
     steps:
@@ -457,7 +613,7 @@ jobs:
           docker network create parley-ci-fips
           docker run -d --name parley-ci-fips-db --network parley-ci-fips \
             -e POSTGRES_USER=parley -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=parley \
-            postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+            ghcr.io/lets-parley/mirror/postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
           for _ in $(seq 1 30); do
             docker exec parley-ci-fips-db pg_isready -U parley && break
             sleep 1
@@ -481,6 +637,23 @@ jobs:
           grep -q '"fips140":"on"' /tmp/parley-ci-fips-boot.txt \
             || { echo "FIPS image boot line is missing fips140=on"; cat /tmp/parley-ci-fips-boot.txt >&2; exit 1; }
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Prepare Retro browser checks
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium-headless-shell
+      - name: Verify native Retro on fresh Compose
+        run: scripts/tests/retro-image-smoke.sh parley:ci-fips
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coffee-install
+          path: coffee
+      - name: Install and exercise Lean Coffee
+        run: scripts/tests/coffee-smoke.sh parley:ci-fips coffee/*.parley coffee/coffee.pub
+
   buildx-arg-passthrough:
     name: build-push-action arg passthrough
     runs-on: ubuntu-24.04
@@ -495,7 +668,15 @@ jobs:
       # cheaply: single-platform, loaded straight into the local daemon, and
       # checked with the binary's own `-version` flag so it needs no
       # database or running server.
+      # Builder images from Parley's own GHCR mirror (.github/mirror), pinned to Docker
+      # Hub's digests: the runners' anonymous pulls elsewhere are refused at times. QEMU is set up
+      # here only so the release's mirror `image:` input is exercised before a tag.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: ghcr.io/lets-parley/mirror/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=ghcr.io/lets-parley/mirror/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - name: Build via build-push-action with the release build-arg
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -513,6 +694,20 @@ jobs:
             echo "expected -version to report buildx-arg-check, got: ${reported:-<empty>}" >&2
             exit 1
           fi
+      # The release attaches BuildKit SBOMs, and BuildKit pulls its scanner
+      # (docker/buildkit-syft-scanner) from Docker Hub; no mirror carries it.
+      # Same build, cached, so a scanner the runners cannot pull fails a pull
+      # request instead of spending a release tag.
+      - name: Build with the release's SBOM attestation
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          sbom: true
+          provenance: mode=max
+          build-args: |
+            VERSION=buildx-arg-check
+          outputs: type=oci,dest=/tmp/parley-sbom-check.tar
 
   container-scan:
     name: container scan
@@ -529,7 +724,7 @@ jobs:
         run: gunzip --stdout parley-ci.tar.gz | docker load
       - name: Scan image
         id: scan
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: parley:ci
           fail-build: true
@@ -1347,12 +1542,13 @@ jobs:
   gate:
     name: required / gate
     if: always()
-    needs: [go, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, chart, buildx-arg-passthrough, guard-mutation, core-untouched, plugin-ceremonies, release-pins]
+    needs: [go, go-plugindev, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, chart, buildx-arg-passthrough, guard-mutation, core-untouched, plugin-ceremonies, release-pins]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every check
         run: |
           test "${{ needs.go.result }}" = success
+          test "${{ needs.go-plugindev.result }}" = success
           test "${{ needs.go-fips.result }}" = success
           test "${{ needs.web.result }}" = success
           test "${{ needs.site.result }}" = success

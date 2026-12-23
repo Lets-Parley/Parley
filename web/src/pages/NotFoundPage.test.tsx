@@ -8,7 +8,8 @@ describe("NotFoundPage", () => {
     document.title = "Parley";
     renderApp(<NotFoundPage />);
     expect(document.title).toBe("Page not found");
-    expect(screen.getByRole("link", { name: "Back to your spaces" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("heading", { level: 2, name: "Have a join code?" })).toBeTruthy();
     cleanup();
     expect(document.title).toBe("Parley");
   });

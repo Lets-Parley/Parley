@@ -1,5 +1,5 @@
 {
-  // The tests, and only the tests, get Node's globals: cue.test.ts reads
+  // The tests, and only the tests, get Node's globals: tokens.test.ts reads
   // tokens.css off disk, because vitest stubs CSS imports and the test has to
   // see the literal hex. Application code is typechecked by tsconfig.app.json,
   // which excludes these files and grants no "node" types — so a stray

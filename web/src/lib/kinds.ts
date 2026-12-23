@@ -1,4 +1,4 @@
-import { lazy, type ComponentType } from "react";
+import { lazy, type ComponentType, type ReactNode } from "react";
 import type { Deck, Envelope, Me } from "./api";
 import type { ConnectionStatus } from "./socket";
 
@@ -6,6 +6,9 @@ import type { ConnectionStatus } from "./socket";
 // import would put both rooms in the front page's entry chunk.
 const PokerRoom = lazy(() =>
   import("../pages/PokerRoom").then((m) => ({ default: m.PokerRoom })),
+);
+const RetroRoom = lazy(() =>
+  import("../pages/RetroRoom").then((m) => ({ default: m.RetroRoom })),
 );
 const StandupRoom = lazy(() =>
   import("../pages/StandupRoom").then((m) => ({ default: m.StandupRoom })),
@@ -25,6 +28,10 @@ export type RoomProps = {
   kickReason?: string;
   /** Somebody else was removed. Re-fired per removal, never per render. */
   kicked?: { userId: string; seq: number } | null;
+  /** The people here, for a room that seats them at its own table. */
+  seats?: ReactNode;
+  /** This is the first board after a reconnect: what it shows is not news. */
+  catchUp?: boolean;
 };
 
 /**
@@ -187,12 +194,12 @@ export const KINDS: KindDef[] = [
       {
         key: "openVoting",
         label: "Wait for everyone who has joined, even if they have dropped off",
-        hint: "Open voting: the round waits for everyone who has joined, connected or not. It never reveals by itself.",
+        hint: "Open voting: the round waits for everyone who has joined, connected or not. Auto-reveal waits for them too.",
         default: false,
       },
       {
         key: "antics",
-        label: "Table antics",
+        label: "Table effects",
         hint: "Decorative effects on the table, like a tumbleweed when nobody has voted.",
         default: false,
       },
@@ -235,6 +242,12 @@ export const KINDS: KindDef[] = [
       },
     ],
   },
+  {
+    id: "core.retro",
+    label: "Retrospective",
+    titlePlaceholder: "Sprint 43 retrospective",
+    Room: RetroRoom,
+  },
 ];
 
 /**
@@ -252,7 +265,10 @@ export function getKind(id: string): KindDef | undefined {
  * no table of plugin kinds here: a name belongs to the data it came with.
  */
 export function kindLabel(id: string, display?: string): string {
-  return getKind(id)?.label ?? (display || id);
+  const builtin = getKind(id);
+  if (builtin) return builtin.label;
+  const name = display || id;
+  return name === "Retrospective" ? "Retrospective (plugin)" : name;
 }
 
 /** The config a new session of this kind starts with: each field's default. */

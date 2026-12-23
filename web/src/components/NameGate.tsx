@@ -7,8 +7,11 @@ import {
   openSessionLapsed,
   rememberOpenSession,
 } from "../lib/sessionMemory";
-import { Modal, buttonPrimary, inputClass, labelClass } from "./Modal";
-import { listenForNotificationChanges } from "../lib/notificationSettings";
+import { Modal, buttonLead, inputClass, labelClass } from "./Modal";
+import { FaceStrip } from "./FacePicker";
+import { presets } from "../lib/face";
+import { useToast } from "../lib/ui";
+import { keepPendingSettings, listenForNotificationChanges } from "../lib/notificationSettings";
 
 /**
  * Which sign-in flow this server uses. Asked once and cached: it is fixed at
@@ -28,6 +31,9 @@ export function useAuthMode() {
  * that already holds a link-bound identity keeps this from asking a route it
  * knows it is refused.
  */
+/** `/api/me` answers, merged at cache-write time; a setQueryData write is not one. */
+const answers = new WeakSet<Me>();
+
 export function useMe(enabled = true) {
   const qc = useQueryClient();
   const query = useQuery({
@@ -40,6 +46,7 @@ export function useMe(enabled = true) {
         // recover into — remembering them would show the expired-session
         // gate after Leave room or link expiry.
         if (!me.linkSessionId) rememberOpenSession(me.name);
+        answers.add(me);
         return me;
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
@@ -49,6 +56,9 @@ export function useMe(enabled = true) {
         throw e;
       }
     },
+    // Merged as the cache is written, not when the read returns: a save can end in between.
+    structuralSharing: (_old: unknown, fresh: unknown) =>
+      fresh && answers.has(fresh as Me) ? keepPendingSettings(fresh as Me) : fresh,
     staleTime: Infinity,
     retry: false,
   });
@@ -74,14 +84,19 @@ export function useMe(enabled = true) {
 // resolves, the copy changes: continuing mints a *new* anonymous identity,
 // and the previous memberships stay with the orphaned one. Pretending that is
 // a first visit is how someone ends up a stranger at their own space.
+/** Said when the seat stands but the face did not save. */
+export const FACE_NOT_SAVED = "Your face did not save. You are seated with your initials.";
+
 export function NameGate({
   beforePublish,
   onDone,
   onCancel,
   because,
+  opaque = true,
+  signIn,
 }: {
   beforePublish?: () => Promise<void>;
-  onDone?: (me: Me) => void;
+  onDone?: (me: Me, faceSaved: boolean) => void;
   // Without a way out, Escape closes the dialog and leaves the caller believing
   // the gate is still up: the button that opened it goes dead and only a reload
   // recovers. A caller that can be returned to passes this, and Escape and the
@@ -90,6 +105,11 @@ export function NameGate({
   // What the visitor was in the middle of. The gate interrupts something, and
   // saying what makes it read as a step rather than an ambush.
   because?: string;
+  // The solid cover hides what sits behind the gate. A caller with nothing
+  // secret behind it (a space's own door) passes false.
+  opaque?: boolean;
+  /** The provider dialog's own words, for a visitor who is not taking a seat. */
+  signIn?: { title: string; body: string };
 }) {
   const qc = useQueryClient();
   const mode = useAuthMode();
@@ -100,19 +120,31 @@ export function NameGate({
   const lapsed = remembered.lapsed && !fresh;
   const [name, setName] = useState(lapsed ? remembered.lastName : "");
   const [error, setError] = useState("");
+  // The same preset the signed-link door starts from: a face, not a blank disc.
+  const [icon, setIcon] = useState(presets[9].id);
+  const toast = useToast();
   const fieldId = useId();
   const errorId = useId();
 
-  if (mode.data?.mode === "oidc") return <SigninGate onCancel={onCancel} because={because} />;
+  if (mode.data?.mode === "oidc") return <SigninGate onCancel={onCancel} because={because} {...signIn} />;
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit() {
     try {
-      const me = await api<Me>("POST", "/api/me", { name });
+      let me = await api<Me>("POST", "/api/me", { name });
+      // The seat is taken first; a face that fails to save leaves initials,
+      // changeable later from the profile. The join body never carries it.
+      let faceSaved = true;
+      if (icon) {
+        me = await api<Me>("PATCH", "/api/me/avatar", { icon }).catch(() => {
+          faceSaved = false;
+          toast(FACE_NOT_SAVED);
+          return me;
+        });
+      }
       if (beforePublish) await beforePublish();
       rememberOpenSession(me.name);
-      qc.setQueryData(["me"], me);
-      onDone?.(me);
+      qc.setQueryData(["me"], keepPendingSettings(me));
+      onDone?.(me, faceSaved);
     } catch (err) {
       setError(errorText(err));
     }
@@ -122,15 +154,19 @@ export function NameGate({
   const submitLabel = lapsed ? "Take a seat as a new guest" : "Take a seat";
 
   return (
-    <Modal title={title} onClose={onCancel} opaque>
-      <form onSubmit={submit} className="flex flex-col gap-3">
-        {because && <p className="text-sm font-bold text-ink text-pretty">{because}</p>}
-        <p className="text-sm text-ink-soft text-pretty">
+    <div data-world="tabletop" className="contents">
+    <Modal title={title} onClose={onCancel} opaque={opaque}>
+      <form onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void submit();
+      }} className="flex flex-col gap-3">
+        {because && <p className="text-sm font-bold text-(color:--tt-ink) text-pretty">{because}</p>}
+        <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
           {lapsed ? (
             <>
               This browser no longer has your seat, usually because its cookie
               was cleared or expired. Continuing makes a{" "}
-              <strong className="font-bold text-ink">new guest</strong> identity
+              <strong className="font-bold text-(color:--tt-ink)">new guest</strong> identity
               on this device; your previous name and memberships stay with the
               old one.
             </>
@@ -157,18 +193,19 @@ export function NameGate({
             data-autofocus
           />
         </div>
+        <FaceStrip name={name.trim() || "You"} value={icon} onChange={setIcon} />
         {error && (
-          <p id={errorId} role="alert" className="text-sm font-bold text-stop">
+          <p id={errorId} role="alert" className="tt-alert">
             {error}
           </p>
         )}
-        <button type="submit" className={buttonPrimary} disabled={!name.trim()}>
+        <button type="submit" data-lead="" className="tt-btn tt-btn-signal touch-hit" disabled={!name.trim()}>
           {submitLabel}
         </button>
         {lapsed && (
           <button
             type="button"
-            className="self-center text-sm font-bold text-ink-soft underline underline-offset-2 hover:text-ink"
+            className="tt-link touch-hit self-center"
             onClick={() => {
               clearSessionMemory();
               setName("");
@@ -180,31 +217,43 @@ export function NameGate({
         )}
       </form>
     </Modal>
+    </div>
   );
 }
 
 // A full page navigation, not fetch: the identity provider needs to own the
 // browser for a moment, and it may want to show its own login screen.
-function SigninGate({ onCancel, because }: { onCancel?: () => void; because?: string }) {
+function SigninGate({
+  onCancel,
+  because,
+  title = "Sign in to take a seat",
+  body = "This Parley signs you in through your organization. You'll come straight back here, and what you have typed is held while you go.",
+}: {
+  onCancel?: () => void;
+  because?: string;
+  title?: string;
+  body?: string;
+}) {
   const next = window.location.pathname + window.location.search;
   return (
-    <Modal title="Sign in to take a seat" onClose={onCancel} opaque>
+    <div data-world="tabletop" className="contents">
+    <Modal title={title} onClose={onCancel} opaque>
       <div className="flex flex-col gap-3">
-        {because && <p className="text-sm font-bold text-ink text-pretty">{because}</p>}
-        <p className="text-sm text-ink-soft text-pretty">
-          This Parley signs you in through your
-          organization. You'll come straight back here, and what you have typed
-          is held while you go.
+        {because && <p className="text-sm font-bold text-(color:--tt-ink) text-pretty">{because}</p>}
+        <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
+          {body}
         </p>
         <a
           href={`/auth/login?next=${encodeURIComponent(next)}`}
           data-autofocus
-          className={buttonPrimary + " text-center"}
+          data-lead=""
+          className={buttonLead + " text-center"}
         >
           Continue to sign in
         </a>
       </div>
     </Modal>
+    </div>
   );
 }
 

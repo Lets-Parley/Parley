@@ -1,12 +1,12 @@
 ---
 title: Observability
-description: What Parley emits, what it does not, and where to get the rest.
+description: "What Parley emits, structured JSON logs and request IDs, what it does not, and where to get the rest."
 ---
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp source={["internal/api/custody/custody.go", "cmd/parley/main.go", "internal/api/router.go", "internal/api/metrics.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/store/users.go", "internal/api/custody/store.go", "internal/api/ics.go"]} />
+<VerifiedStamp source={["internal/api/custody/custody.go", "cmd/parley/main.go", "internal/api/router.go", "internal/api/metrics.go", "internal/api/room_delivery.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/store/users.go", "internal/api/custody/store.go", "internal/api/ics.go", "internal/api/links.go", "internal/api/spaces.go"]} />
 
 This is a short page, and honestly so.
 
@@ -121,16 +121,18 @@ reads on the admin hub's Audit log tab, and those same writes also emit this lin
 | `auth.signout` | `DELETE /api/me` |
 | `space.create` | A space is created |
 | `space.delete` | An owner deletes a space |
-| `space.passcode.rotate` | A member issues a new room code |
-| `space.passcode.remove` | A member opens the space |
+| `space.passcode.rotate` | An owner issues a new room code for a protected space |
+| `space.passcode.protect` | An owner adds a room code to an open space |
+| `space.passcode.remove` | An owner opens the space |
 | `space.member.add` | Someone joins a space |
 | `space.member.remove` | An owner removes a member |
 | `space.member.role` | An owner promotes or demotes a member |
-| `link.mint` | A facilitator mints a guest link |
-| `link.revoke` | A facilitator revokes a guest link |
+| `org.member.enroll` | An invite adds someone to an org, or refuses to |
+| `link.mint` | The room's facilitator or an owner of its space mints a guest link |
+| `link.revoke` | The room's facilitator or an owner of its space revokes a guest link |
 | `ics.mint`, `ics.revoke` | A personal calendar feed is minted or revoked. The token is not on the line |
 | `ics.feed` | A calendar fetch. `target` is `/ics/[redacted]`; the token is not on the line |
-| `space.rename`, `space.visibility`, `space.archive`, `space.unarchive`, `space.claim`, `space.delete`, `space.add_owner`, `member.role`, `member.revoke`, `member.restore`, `org.purge` | The matching `org_audit_log` write |
+| `space.rename`, `space.visibility`, `space.archive`, `space.unarchive`, `space.claim`, `space.delete`, `space.add_owner`, `member.role`, `member.revoke`, `member.restore`, `org.invites_enroll`, `org.invite.create`, `org.invite.rotate`, `org.invite.revoke`, `org.purge`, `org.create` | The matching `org_audit_log` write |
 | `plugin.install`, `plugin.upgrade`, `plugin.upgrade_requested`, `plugin.upgrade_approved`, `plugin.enable`, `plugin.disable`, `plugin.uninstall`, `plugin.action`, `theme.install`, `theme.reset` | The matching `org_audit_log` write |
 
 An inbound `X-Request-Id` is honored only when the socket peer is inside
@@ -155,8 +157,7 @@ response always echoes the id that was used.
 
 Parley does run a handful of background goroutines, started from
 `cmd/parley/main.go` and `internal/api/router.go`. With `METRICS_ENABLED=true`,
-the listener's reconnects are also a counter; the others are still judged by
-their log line.
+the listener's reconnects and room delivery attempts also have counters.
 
 - **Session notification listener** (`router.go`, `a.listen`) — holds a
   dedicated Postgres connection open for `LISTEN`/`NOTIFY` fan-out between
@@ -164,6 +165,19 @@ their log line.
   dropped, reconnecting"` at `ERROR` with a growing `backoff`, which means the
   replica cannot re-establish its listen connection to Postgres.
   `parley_listener_reconnects_total` counts each of those drops.
+- **Room delivery retries** (`room_delivery.go`) — after a mutation commits,
+  the replica attempts the local snapshot and peer notification concurrently.
+  Notification has a one-second deadline. Snapshot delivery has one second for
+  I/O and admission to the WebSocket hub, plus the configured plugin slot and
+  invocation budget when a plugin host is present. Once the hub accepts an event,
+  it processes it in order. Socket writers have their own write deadlines.
+  Each path has a worker and at most 128 pending rooms. It retries a stable
+  failure up to three times. A newer failure for the same room gets its own retry
+  budget. Starting an attempt moves the room behind other rooms that are already
+  due. When another broadcast holds a room's snapshot gate, the worker defers
+  that room without spending a retry and continues with other due rooms.
+  Snapshot retries read current state. A replica reconnecting its listener
+  resynchronizes the rooms it still holds.
 - **Presence sweeper** (`router.go`, `a.sweepPresence`) — clears stale
   presence rows on a fixed interval. Stuck: `"could not sweep stale presence
   rows"` at `ERROR` on every tick.
@@ -261,8 +275,24 @@ They describe this replica's pool only.
 | --- | --- | --- |
 | `parley_ws_connections` | gauge | WebSocket connections this process currently holds. Per replica, not cluster-wide. |
 | `parley_listener_reconnects_total` | counter | Times this replica's `LISTEN` connection dropped and began reconnecting. |
-| `parley_passcode_throttled_total` | counter | Times a room-code, invite-handle or link-token guess was refused because the caller's budget was spent. |
+| `parley_room_delivery_stage_seconds` | histogram | SQL commit for poker votes, snapshot build, JSON encode by audience, WebSocket data write, and cross-replica notification arrival. |
+| `parley_room_delivery_coalesced_total` | counter | Local snapshot requests covered by another rebuild. |
+| `parley_room_delivery_notifications_received_total` | counter | Room-change notifications received from other replicas. |
+| `parley_room_delivery_failures_total` | counter | Failed room delivery attempts on this replica, labeled `path="local"` or `path="notify"`. |
+| `parley_room_delivery_repairs_total` | counter | Pending room deliveries cleared after a successful send, with the same path labels. |
+| `parley_passcode_throttled_total` | counter | Times a room-code, invite-handle, org-invite or link-token guess was refused because the caller's budget was spent. |
+| `parley_join_code_lookup_throttled_total` | counter | Times a join-code lookup was refused because the caller's hourly budget was spent. |
 | `parley_identity_throttled_total` | counter | Times open-mode identity creation or link redemption was refused by the hourly identity quota. |
+
+The delivery histogram's labels are `stage`, `audience`, and `outcome`.
+Its `vote_commit` stage covers the SQL COMMIT call. `state_build` covers
+the room snapshot read, and `encode` covers member or guest JSON generation.
+`socket_write` covers the server's WebSocket data write. `notify_arrival`
+measures from before submitting the Postgres notification to the moment a
+second replica's listener receives it. That stage requires synchronized
+clocks and metrics-enabled senders and receivers. Notifications missing a
+timestamp still increment the receipt counter. Measure client decode and
+browser rendering separately.
 
 Request rate and latency still come from the reverse proxy, which already sees
 every request. `/readyz` remains the blackbox availability probe.

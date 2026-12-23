@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { NameGate, useMe } from "./NameGate";
 import { renderApp } from "../test/render";
 import type { Me } from "../lib/api";
+import { keepPendingSettings } from "../lib/notificationSettings";
 import {
   clearSessionMemory,
   rememberOpenSession,
@@ -42,6 +43,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("NameGate", () => {
+  // A direct session link renders the gate with no shell around it.
+  it("brings its own Tabletop scope", async () => {
+    mockAuth("open");
+    renderApp(<NameGate onDone={() => {}} />);
+    const heading = await screen.findByRole("heading", { name: /what should we call you/i });
+    expect(heading.closest('[data-world="tabletop"]')).not.toBe(null);
+  });
+
   it("asks a first-time open-mode visitor for a name", async () => {
     mockAuth("open");
     renderApp(<NameGate onDone={() => {}} />);
@@ -96,6 +105,30 @@ describe("NameGate", () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it("never lets a delayed sign-in answer publish settings older than a read already shown", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
+      if (String(input) === "/api/auth") return json({ mode: "open" });
+      if (String(input) === "/api/me" && init?.method === "POST") {
+        await held;
+        return json({ ...minted, notificationSounds: false, announceThrows: false, settingsVersion: 0 }, 201);
+      }
+      return json({ error: "not signed in" }, 401);
+    }));
+    const { queryClient } = renderApp(<NameGate />);
+    await userEvent.type(await screen.findByLabelText(/your name/i), "Ada");
+    await userEvent.click(screen.getByRole("button", { name: /take a seat/i }));
+    // A read of the same person at v1 was shown before the POST answered.
+    queryClient.setQueryData(["me"], keepPendingSettings({ ...minted, notificationSounds: false, announceThrows: true, settingsVersion: 1 }));
+    release();
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === "POST")).toBe(true));
+    await waitFor(() => expect(queryClient.getQueryData<Me>(["me"])?.name).toBe("Ada"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(queryClient.getQueryData<Me>(["me"])).toMatchObject({ announceThrows: true, settingsVersion: 1 });
+  });
+
   it("still mints a new open-mode identity from the expired state", async () => {
     rememberOpenSession("Ada Lovelace");
     const fetchMock = mockAuth("open");
@@ -107,7 +140,8 @@ describe("NameGate", () => {
     await userEvent.type(screen.getByLabelText(/your name/i), "Ada");
     await userEvent.click(screen.getByRole("button", { name: /take a seat as a new guest/i }));
 
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith(minted));
+    // The fake server answers the avatar save 401, so the face is reported unsaved.
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(minted, false));
     const posts = fetchMock.mock.calls.filter(
       ([path, init]) => String(path) === "/api/me" && (init as RequestInit | undefined)?.method === "POST",
     );

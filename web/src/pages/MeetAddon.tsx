@@ -1,4 +1,6 @@
+import { kindLabel } from "../lib/kinds";
 import { estimateLabel, isPlanningStory } from "../lib/derive";
+import { joinRefusal } from "../lib/joinRefusal";
 import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -24,12 +26,15 @@ import {
 import { spaceApi, spacePath } from "../lib/paths";
 import { useSession } from "../lib/useSession";
 import { PresentPage } from "./PresentPage";
+import { buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
 import type { ConnectionStatus } from "../lib/socket";
-import { buttonPrimary, buttonQuiet } from "../components/Modal";
-
-const button =
-  buttonPrimary + " px-4 text-[13px]";
-const row = "touch-hit w-full rounded-chip border border-line-strong bg-surface px-3 py-2 text-left transition hover:bg-felt-deep active:bg-felt-deep";
+// Each Meet frame root carries the Tabletop scope, so the library classes draw.
+const world = "flex min-h-dvh flex-col bg-(--tt-ground)";
+const ink = "text-(color:--tt-ink)";
+const button = buttonPrimary;
+const row = "tt-btn tt-btn-quiet tt-btn-row touch-hit";
+const soft = "text-(color:--tt-ink-soft)";
+const title = "font-(family-name:--tt-font-display) text-xl font-bold";
 
 /**
  * The embedded token for this frame, read once from sessionStorage and pushed
@@ -153,12 +158,12 @@ function MeetSignIn({ onToken }: { onToken: (token: string) => void }) {
     };
   }, [onToken]);
 
-  if (error) return <p role="alert">{error} Reload the add-on to try again.</p>;
-  if (!handoff) return <p className="text-ink-faint">Getting a sign-in code…</p>;
+  if (error) return <p role="alert" className="tt-alert">{error} Reload the add-on to try again.</p>;
+  if (!handoff) return <p className={soft}>Getting a sign-in code…</p>;
   const url = `${location.origin}${handoff.signinPath}`;
   return (
     <section className="flex flex-col gap-3">
-      <h1 className="font-display text-xl font-bold">Sign in to Parley</h1>
+      <h1 className={title}>Sign in to Parley</h1>
       <p>
         Your code is <strong className="font-mono text-lg">{handoff.displayCode}</strong>. Type it on the
         page that opens.
@@ -195,7 +200,7 @@ export function MeetSidePanel() {
     connectMeet("sidepanel").then(setClient, () => setClient(null));
   }, []);
   return (
-    <main className="flex min-h-dvh flex-col gap-4 p-4 text-ink">
+    <main data-world="tabletop" className={world + " gap-4 p-4 " + ink}>
       {token ? <Rooms client={client} onSignedOut={() => setToken("")} /> : <MeetSignIn onToken={setToken} />}
     </main>
   );
@@ -204,7 +209,7 @@ export function MeetSidePanel() {
 function LoadError({ message, error, retry, pending }: { message: string; error: unknown; retry: () => void; pending: boolean }) {
   return (
     <div className="flex flex-col gap-2">
-      <p role="alert">{message} {errorText(error)}</p>
+      <p role="alert" className="tt-alert">{message} {errorText(error)}</p>
       <button type="button" className={button} disabled={pending} onClick={retry}>
         {pending ? "Trying again…" : "Try again"}
       </button>
@@ -227,11 +232,11 @@ function Rooms({ client, onSignedOut }: { client: MeetSidePanel | null; onSigned
   }, [expired, onSignedOut]);
 
   if (!me.data && me.error && !expired) return <LoadError message="Couldn’t load your profile." error={me.error} retry={() => void me.refetch()} pending={me.isFetching} />;
-  if (!me.data) return <p className="text-ink-faint">Loading…</p>;
+  if (!me.data) return <p className={soft}>Loading…</p>;
   if (sessionId)
     return (
       <>
-        <button type="button" className="self-start underline" onClick={() => setSessionId("")}>
+        <button type="button" className="tt-link self-start" onClick={() => setSessionId("")}>
           Back to rooms in {space?.name}
         </button>
         <Room id={sessionId} me={me.data} client={client} />
@@ -240,7 +245,7 @@ function Rooms({ client, onSignedOut }: { client: MeetSidePanel | null; onSigned
   if (space)
     return (
       <>
-        <button type="button" className="self-start underline" onClick={() => setSpace(null)}>
+        <button type="button" className="tt-link self-start" onClick={() => setSpace(null)}>
           All spaces
         </button>
         <Space space={space} onPick={setSessionId} />
@@ -248,10 +253,10 @@ function Rooms({ client, onSignedOut }: { client: MeetSidePanel | null; onSigned
     );
   return (
     <section className="flex flex-col gap-2">
-      <h1 className="font-display text-xl font-bold">Your spaces</h1>
+      <h1 className={title}>Your spaces</h1>
       {spaces.error && <LoadError message="Couldn’t load your spaces." error={spaces.error} retry={() => void spaces.refetch()} pending={spaces.isFetching} />}
-      {spaces.isPending && <p className="text-ink-faint">Loading your spaces…</p>}
-      {spaces.data?.length === 0 && <p>You are not in any space yet. <a className="underline" href="/" target="_blank" rel="noreferrer">Open Parley in a browser tab</a> to join a space.</p>}
+      {spaces.isPending && <p className={soft}>Loading your spaces…</p>}
+      {spaces.data?.length === 0 && <p>You are not in any space yet. <a className="tt-link" href="/" target="_blank" rel="noreferrer">Open Parley in a browser tab</a> to join a space.</p>}
       <ul className="flex flex-col gap-2">
         {spaces.data?.map((s) => (
           <li key={`${s.orgSlug}/${s.slug}`}>
@@ -272,7 +277,7 @@ function Space({ space, onPick }: { space: Membership; onPick: (id: string) => v
   const [passcode, setPasscode] = useState("");
   const [error, setError] = useState("");
   if (!view.data && view.error) return <LoadError message={`Couldn’t load ${space.name}.`} error={view.error} retry={() => void view.refetch()} pending={view.isFetching} />;
-  if (!view.data) return <p className="text-ink-faint">Loading…</p>;
+  if (!view.data) return <p className={soft}>Loading…</p>;
 
   // The same door as the Parley tab: a non-member presents the passcode.
   if (!view.data.members) {
@@ -282,20 +287,20 @@ function Space({ space, onPick }: { space: Membership; onPick: (id: string) => v
         await api("POST", `${spaceApi(space.orgSlug, space.slug)}/join`, { passcode });
         await qc.invalidateQueries({ queryKey: key });
       } catch (err) {
-        setError(errorText(err));
+        setError(joinRefusal(err));
       }
     };
     return (
-      <form className="flex flex-col gap-2" onSubmit={join}>
-        <h1 className="font-display text-xl font-bold">{view.data.name}</h1>
-        <label htmlFor="meet-passcode">Room code</label>
+      <form className="flex flex-col gap-2" onSubmit={(e) => void join(e)}>
+        <h1 className={title}>{view.data.name}</h1>
+        <label htmlFor="meet-passcode">Join code</label>
         <input
           id="meet-passcode"
-          className="rounded-chip border border-line-strong bg-surface px-3 py-2"
+          className={inputClass}
           value={passcode}
           onChange={(e) => setPasscode(e.target.value)}
         />
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert" className="tt-alert">{error}</p>}
         <button type="submit" className={button}>
           Join
         </button>
@@ -305,13 +310,13 @@ function Space({ space, onPick }: { space: Membership; onPick: (id: string) => v
   const live = (view.data.sessions ?? []).filter((s) => !s.endedAt);
   return (
     <section className="flex flex-col gap-2">
-      <h1 className="font-display text-xl font-bold">{view.data.name}</h1>
-      {live.length === 0 && <p>No room is open in this space. <a className="underline" href={spacePath(space.orgSlug, space.slug)} target="_blank" rel="noreferrer">Open this space in Parley</a> to start one.</p>}
+      <h1 className={title}>{view.data.name}</h1>
+      {live.length === 0 && <p>No room is open in this space. <a className="tt-link" href={spacePath(space.orgSlug, space.slug)} target="_blank" rel="noreferrer">Open this space in Parley</a> to start one.</p>}
       <ul className="flex flex-col gap-2">
         {live.map((s) => (
           <li key={s.id}>
             <button type="button" className={row} onClick={() => onPick(s.id)}>
-              {s.title} <span className="text-ink-faint">· {s.kind}</span>
+              {s.title} <span className={soft}>· {kindLabel(s.kind, s.kindDisplay)}</span>
             </button>
           </li>
         ))}
@@ -326,21 +331,38 @@ function Room({ id, me, client }: { id: string; me: Me; client: MeetSidePanel | 
   const [shareError, setShareError] = useState("");
   const env = session.data;
   if (!env && session.error) return <LoadError message="Could not load this room." error={session.error} retry={() => void session.refetch()} pending={session.isFetching} />;
-  if (!env) return <p role="status" className="text-ink-faint">Loading…</p>;
+  if (!env) return <p role="status" className={soft}>Loading…</p>;
   if (session.status === "kicked" || session.status === "removed") {
-    return <p role="alert" className="text-sm text-ink-soft">
+    return <p role="alert" className={"text-sm " + soft}>
       {session.status === "kicked" ? "You were removed from this room." : "You no longer have access to this space. Ask an owner for an invite to rejoin."}
       {session.kickReason && <span className="mt-2 block">{session.kickReason}</span>}
     </p>;
   }
   const facilitator = env.facilitatorId === me.id;
+  async function showOnMainStage() {
+    if (!client || sharing || session.status !== "live") return;
+    setSharing(true);
+    setShareError("");
+    try {
+      await client.startActivity({
+        mainStageUrl: location.origin + MAIN_STAGE_PATH,
+        additionalData: JSON.stringify({ sessionId: id }),
+      });
+    } catch (error) {
+      setShareError(`Could not show this room on the main stage. ${errorText(error)} Try again.`);
+    } finally {
+      setSharing(false);
+    }
+  }
   return (
     <section className="flex flex-col gap-3">
-      <h1 className="font-display text-xl font-bold">{env.title}</h1>
+      <h1 className={title}>{env.title}</h1>
       {session.status !== "live" && (
-        <div role="status" className="rounded-chip border border-line bg-accent-soft p-3 text-sm text-ink">
-          {session.status === "stale" ? "Connection lost — showing the last saved room state. Voting is paused." : "Reconnecting — voting is paused. Votes already saved are kept."}
-          {session.status === "stale" && <button type="button" className={buttonQuiet + " mt-2"} onClick={() => void session.refetch()}>Retry now</button>}
+        <div role="status" className="tt-note flex-col items-start">
+          {env.kind !== "poker"
+            ? session.status === "stale" ? "Connection lost — showing the last saved room state." : "Reconnecting…"
+            : session.status === "stale" ? "Connection lost — showing the last saved room state. Voting is paused." : "Reconnecting — voting is paused. Votes already saved are kept."}
+          {session.status === "stale" && <button type="button" className={buttonQuiet} onClick={() => void session.refetch()}>Retry now</button>}
         </div>
       )}
       {facilitator && client && !env.endedAt && (
@@ -349,30 +371,16 @@ function Room({ id, me, client }: { id: string; me: Me; client: MeetSidePanel | 
           className={button + " min-w-44 self-start"}
           disabled={sharing || session.status !== "live"}
           aria-busy={sharing || undefined}
-          onClick={async () => {
-            if (sharing || session.status !== "live") return;
-            setSharing(true);
-            setShareError("");
-            try {
-              await client.startActivity({
-                mainStageUrl: location.origin + MAIN_STAGE_PATH,
-                additionalData: JSON.stringify({ sessionId: id }),
-              });
-            } catch (error) {
-              setShareError(`Could not show this room on the main stage. ${errorText(error)} Try again.`);
-            } finally {
-              setSharing(false);
-            }
-          }}
+          onClick={() => void showOnMainStage()}
         >
           {sharing ? "Showing…" : "Show on main stage"}
         </button>
       )}
-      {shareError && <p role="alert" className="text-sm text-stop">{shareError}</p>}
+      {shareError && <p role="alert" className="tt-alert">{shareError}</p>}
       {env.kind === "poker" ? (
         <VotePad key={`${env.id}:${env.state.currentStoryId}:${env.state.roundVersion}:${env.revealed}`} env={env} myId={me.id} status={session.status} />
       ) : (
-        <a className="underline" href={`/session/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer">
+        <a className="tt-link" href={`/session/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer">
           Open this room in Parley
         </a>
       )}
@@ -388,7 +396,7 @@ function VotePad({ env, myId, status }: { env: Envelope; myId: string; status: C
   const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  if (env.endedAt) return <p role="status">This session has ended. <a className="underline" href={`/session/${encodeURIComponent(env.id)}`} target="_blank" rel="noreferrer">Open the results in Parley</a>.</p>;
+  if (env.endedAt) return <p role="status">This room has ended. <a className="tt-link" href={`/session/${encodeURIComponent(env.id)}`} target="_blank" rel="noreferrer">Open the results in Parley</a>.</p>;
   if (env.participants.find((participant) => participant.userId === myId)?.spectator) return <p role="status">You are watching this round. Rejoin in Parley to vote.</p>;
   if (!story) return <p>Waiting for the facilitator to pick a story.</p>;
   // The envelope exposes who voted, not the caller's own value pre-reveal
@@ -414,7 +422,7 @@ function VotePad({ env, myId, status }: { env: Envelope; myId: string; status: C
   return (
     <>
       <h2 className="text-lg font-bold">{story.title || story.ref || "Ad hoc round"}</h2>
-      {story.parentId && <div className="text-sm text-ink-soft">
+      {story.parentId && <div className={"text-sm " + soft}>
         <p>Parent context: {parent?.title || parent?.ref || "Original ticket"}</p>
         <ul aria-label="Sibling estimates">
           {st.stories.filter(s => s.parentId === story.parentId && s.id !== story.id && isPlanningStory(s)).map(s => <li key={s.id} className="break-words">{s.title || s.ref} · {estimateLabel(s)}</li>)}
@@ -423,7 +431,7 @@ function VotePad({ env, myId, status }: { env: Envelope; myId: string; status: C
       {env.revealed ? (
         <p>Votes are revealed{story.estimate ? ` — estimate ${story.estimate}` : ""}.</p>
       ) : (
-        <div role="group" aria-label="Your vote" className="grid grid-cols-4 gap-2">
+        <div role="group" aria-label="Your vote" data-vote-pad="" className="grid grid-cols-4 gap-2">
           {st.deck.values.map((v) => (
             <button
               key={v}
@@ -431,7 +439,7 @@ function VotePad({ env, myId, status }: { env: Envelope; myId: string; status: C
               disabled={pending || status !== "live"}
               aria-pressed={mine === v}
               aria-label={v === "coffee" ? "Coffee break" : v === "?" ? "Unsure" : undefined}
-              className="touch-hit rounded-card border border-line-strong bg-surface py-3 font-mono transition hover:bg-felt-deep active:translate-y-px aria-pressed:bg-accent aria-pressed:text-accent-ink disabled:opacity-50 disabled:hover:bg-surface disabled:active:translate-y-0"
+              className="tt-btn tt-btn-quiet touch-hit"
               onClick={() => void vote(v)}
             >
               {v}
@@ -439,9 +447,9 @@ function VotePad({ env, myId, status }: { env: Envelope; myId: string; status: C
           ))}
         </div>
       )}
-      <p role="status" className="min-h-5 text-sm text-ink-soft">{pending ? "Sending vote…" : picked && !error ? "Vote saved — hidden until reveal." : ""}</p>
-      {error && <p role="alert">{error}</p>}
-      <p className="text-sm text-ink-soft">
+      <p role="status" className={"min-h-5 text-sm " + soft}>{pending ? "Sending vote…" : picked && !error ? "Vote saved — hidden until reveal." : ""}</p>
+      {error && <p role="alert" className="tt-alert">{error}</p>}
+      <p className={"text-sm " + soft}>
         {story.votedUserIds.length} of {env.participants.filter((p) => !p.spectator).length} voted
       </p>
     </>
@@ -460,14 +468,14 @@ export function MeetMainStage() {
   }, []);
   if (!token)
     return (
-      <main className="flex min-h-dvh items-center justify-center p-8">
+      <main data-world="tabletop" className={world + " items-center justify-center p-8 " + ink}>
         <MeetSignIn onToken={setToken} />
       </main>
     );
-  if (sessionId === null) return <p className="p-8 text-center text-ink-faint">Pulling up a chair…</p>;
+  if (sessionId === null) return <p data-world="tabletop" className={world + " p-8 text-center " + soft}>Pulling up a chair…</p>;
   if (!sessionId)
     return (
-      <p className="p-8 text-center text-ink-faint">
+      <p data-world="tabletop" className={world + " p-8 text-center " + soft}>
         No room was shared to the main stage. Pick one in the Parley side panel and show it again.
       </p>
     );

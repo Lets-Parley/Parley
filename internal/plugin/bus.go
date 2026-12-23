@@ -12,7 +12,10 @@ import (
 
 // Event is one thing that happened.
 type Event struct {
-	ID      int64
+	ID int64
+	// OrgID is the org the event happened in. Plugin deliveries never leave
+	// it; an event without one reaches core subscribers only.
+	OrgID   string
 	Topic   string
 	Payload json.RawMessage
 }
@@ -75,15 +78,18 @@ func (b *Bus) WithEvents(ctx context.Context, events []Event, fn func(pgx.Tx) er
 			).Scan(&ev.ID); err != nil {
 				return fmt.Errorf("recording %s: %w", ev.Topic, err)
 			}
-			// One delivery per enabled install that holds an events grant for
-			// this topic. The grant is the subscription.
+			// One delivery per enabled install in the event's org that holds an
+			// events grant for this topic. The grant is the subscription; the
+			// org predicate keeps same-named installs in other orgs out, and a
+			// null org matches nothing.
 			if _, err := tx.Exec(ctx, `
 				insert into plugin_deliveries (event_id, install_id)
 				select $1, i.id
 				from plugin_installs i
 				join plugin_grants g on g.install_id = i.id
 				where i.enabled and g.capability = $2 and g.scope = $3
-				on conflict do nothing`, ev.ID, CapabilityEvents, ev.Topic); err != nil {
+				  and i.org_id = $4::uuid
+				on conflict do nothing`, ev.ID, CapabilityEvents, ev.Topic, nullable(ev.OrgID)); err != nil {
 				return fmt.Errorf("queueing deliveries for %s: %w", ev.Topic, err)
 			}
 			ev.Payload = payload
@@ -104,4 +110,11 @@ func (b *Bus) WithEvents(ctx context.Context, events []Event, fn func(pgx.Tx) er
 		}
 	}
 	return nil
+}
+
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

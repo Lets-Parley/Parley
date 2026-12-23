@@ -64,6 +64,25 @@ func randomSuffix(t *testing.T) string {
 	return hex.EncodeToString(b[:])
 }
 
+// Install itself notifies the host, so the ceremony is on the live registry
+// before Install returns. A later ReconcileKinds is a repair, not the offer.
+func TestAFirstInstallOffersItsKindBeforeItReturns(t *testing.T) {
+	pool := testPool(t)
+	s := &Store{Pool: pool}
+	kinds := session.NewRegistry()
+	h := NewHost(s, HostConfig{})
+	h.Kinds = kinds
+
+	kind := kindName(t)
+	installWithKinds(t, s, testOrgID, KindDef{
+		Kind: kind, Display: "Board",
+		Actions: []ActionDef{{Name: "add-card", Verb: http.MethodPost}},
+	})
+	if !kinds.KnownInOrg(testOrgID, kind) {
+		t.Fatal("a first install did not offer its declared kind before it returned")
+	}
+}
+
 // The whole point of this issue: a ceremony arrives with an install and is on
 // offer while that install is enabled, without a restart and without a commit
 // to a core package.
@@ -179,7 +198,7 @@ func TestCSVRowsSucceedsForARegisteredPluginKind(t *testing.T) {
 	if err := r.Register(k); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := r.CSVRows(session.Envelope{
+	rows, err := r.CSVRows(t.Context(), session.Envelope{
 		ID: "s1", Kind: k.Name, Title: "Retro", Phase: "open",
 		State: map[string]any{"note": "hello"},
 	})
@@ -206,7 +225,7 @@ func TestPluginCSVSanitizesAFormulaCell(t *testing.T) {
 	if k.CSV == nil {
 		t.Fatal("a plugin-provided kind has no CSV exporter")
 	}
-	rows, err := k.CSV(session.Envelope{
+	rows, err := k.CSV(t.Context(), session.Envelope{
 		ID: "s1", Kind: k.Name, Title: "Retro", Phase: "open",
 		State: json.RawMessage(`{"note":"=HYPERLINK"}`),
 	})
@@ -231,7 +250,7 @@ func TestPluginCSVSanitizesAFormulaCell(t *testing.T) {
 
 func TestPluginCSVSanitizesAFormulaHeader(t *testing.T) {
 	k := pluginKindForCSV(t)
-	rows, err := k.CSV(session.Envelope{
+	rows, err := k.CSV(t.Context(), session.Envelope{
 		ID: "s1", Kind: k.Name, Title: "Retro", Phase: "open",
 		State: json.RawMessage(`{"=HYPERLINK":"ok"}`),
 	})
@@ -795,5 +814,26 @@ func TestApprovalRefusesAKindTakenWhileItWaited(t *testing.T) {
 	}
 	if st.Install.Version != "1.0.0" {
 		t.Fatalf("a refused approval bumped the version to %s", st.Install.Version)
+	}
+}
+
+// A session:read grant scoped to one session reaches the room frame only in
+// that room: describe.go promises "that room only", and the browser builds
+// a view for any room whose grant list names session:read.
+func TestAScopedSessionReadGrantReachesOnlyItsRoom(t *testing.T) {
+	scoped := State{Grants: []Grant{{Capability: CapabilitySessionRead, Scope: "room-a"}, {Capability: CapabilityLog}}}
+	if got := strings.Join(pluginUI(scoped, "room-a").Grants, ","); got != "log,session:read" {
+		t.Fatalf("in the scoped room the grants are %q, want log,session:read", got)
+	}
+	for _, room := range []string{"room-b", ""} {
+		if got := strings.Join(pluginUI(scoped, room).Grants, ","); got != "log" {
+			t.Fatalf("outside the scope (%q) the grants are %q, want log", room, got)
+		}
+	}
+	unscoped := State{Grants: []Grant{{Capability: CapabilitySessionRead}}}
+	for _, room := range []string{"room-a", "room-b"} {
+		if got := strings.Join(pluginUI(unscoped, room).Grants, ","); got != "session:read" {
+			t.Fatalf("an unscoped grant in %q is %q, want session:read", room, got)
+		}
 	}
 }

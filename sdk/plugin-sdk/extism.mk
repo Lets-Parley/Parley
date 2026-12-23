@@ -2,7 +2,7 @@
 # Makefile after setting GUEST_SRC (the files concatenated into the guest, in
 # order). It downloads pinned, checksummed extism-js and binaryen into .cache,
 # compiles plugin.wasm, and `make bundle` packs dist/<name>-<version>.parley
-# (KEY=<file> signs it). Pins match plugins/retrospective/Makefile.
+# (KEY=<file> signs it).
 
 SDK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
 PARLEY_PLUGIN := node $(SDK_DIR)src/cli.js

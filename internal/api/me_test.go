@@ -432,8 +432,8 @@ func TestRenamePreservesIDAndRotatesToken(t *testing.T) {
 
 // Two POSTs on one cookie both enter handlePostMe already resolved — the same
 // window two tabs hit after resolvePrincipal — then serialize on Rename. The
-// loser must not look like a server fault: 401, cookie cleared, winner intact.
-func TestConcurrentRenameLoserGets401AndClearsCookie(t *testing.T) {
+// loser must not look like a server fault: 401, cookie untouched, winner intact.
+func TestConcurrentRenameLoserGets401AndKeepsWinnerCookie(t *testing.T) {
 	pool := testPool(t)
 	users := &store.Users{Pool: pool}
 	a := &app{users: users, authMode: ModeOpen}
@@ -514,14 +514,14 @@ func TestConcurrentRenameLoserGets401AndClearsCookie(t *testing.T) {
 	if loser.body["error"] != "session ended" {
 		t.Fatalf("loser error = %v, want session ended (distinct from a store fault)", loser.body["error"])
 	}
-	cleared := false
+	// The loser must not touch the cookie at all: a browser applies both
+	// responses' Set-Cookie in arrival order, so a clear landing after the
+	// winner's rotation signs the person out and the seat gate then mints a
+	// second user.
 	for _, c := range loser.cookies {
-		if c.Name == sessionCookie && c.MaxAge < 0 {
-			cleared = true
+		if c.Name == sessionCookie {
+			t.Fatalf("loser set the session cookie (%+v); it would overwrite the winner's", c)
 		}
-	}
-	if !cleared {
-		t.Fatal("loser did not clear the session cookie")
 	}
 
 	var newCookie *http.Cookie
@@ -582,6 +582,7 @@ func TestRenameStoreFailureStillReturns500(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("rename store failure = %d, want 500", rec.Code)
 	}
+	checkJSONErrorHeaders(t, rec.Header())
 	var body map[string]any
 	json.NewDecoder(rec.Body).Decode(&body)
 	if body["error"] != "could not update name" {
@@ -639,6 +640,76 @@ func TestLogoutReportsTokenDeletionFailure(t *testing.T) {
 		if cookie.Name == sessionCookie && cookie.MaxAge < 0 {
 			t.Fatal("logout cleared the browser cookie after database revocation failed")
 		}
+	}
+}
+
+func TestIdentityErrorMediaContract(t *testing.T) {
+	srv := testServerWith(t, testPool(t), Options{
+		AllowedOrigin: "http://example.test",
+		Limits:        Limits{IdentityIPHourly: 1, IdentityGlobalHourly: 20},
+	})
+	for _, tc := range []struct {
+		name, method, path, body, message string
+		status                            int
+		throttled                         bool
+	}{
+		{"missing identity", http.MethodGet, "/api/me", "", "not signed in", http.StatusUnauthorized, false},
+		{"invalid name", http.MethodPost, "/api/me", `{"name":""}`, "name must be 1-64 characters", http.StatusBadRequest, false},
+		{"broken JSON", http.MethodPost, "/api/me", "{", "invalid JSON body", http.StatusBadRequest, false},
+		{"rate limit", http.MethodPost, "/api/me", `{"name":"Blocked"}`, "too many identities created — try again after the current hour", http.StatusTooManyRequests, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.throttled {
+				if resp := postMeFrom(t, srv, "Allowed", ""); resp.StatusCode != http.StatusCreated {
+					t.Fatalf("first create = %d, want 201", resp.StatusCode)
+				}
+			}
+			req, err := http.NewRequestWithContext(t.Context(), tc.method, srv.URL+tc.path, strings.NewReader(tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tc.status {
+				t.Errorf("status = %d, want %d", resp.StatusCode, tc.status)
+			}
+			checkJSONErrorHeaders(t, resp.Header)
+			var body map[string]string
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || len(body) != 1 || body["error"] != tc.message {
+				t.Errorf("error response = %v, decode error = %v, want %q", body, err, tc.message)
+			}
+			if tc.throttled {
+				retryAfter, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+				if err != nil || retryAfter < 1 || retryAfter > 3600 {
+					t.Errorf("Retry-After = %q, want seconds until the hourly reset", resp.Header.Get("Retry-After"))
+				}
+			}
+		})
+	}
+
+	resp, err := srv.Client().Get(srv.URL + "/ics/not-a-feed-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound || resp.Header.Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("calendar error = %d %q, want plain-text 404", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}
+
+func checkJSONErrorHeaders(t *testing.T, header http.Header) {
+	t.Helper()
+	if got := header.Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", got)
+	}
+	if got := header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
 	}
 }
 

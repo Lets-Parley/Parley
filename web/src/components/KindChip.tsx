@@ -1,5 +1,20 @@
-import type { CSSProperties } from "react";
+import { TtIcon } from "./TtIcon";
+import { useContext, type CSSProperties, type ReactNode } from "react";
 import { kindLabel } from "../lib/kinds";
+import { KindOptions } from "../lib/kindIcon";
+
+export function KindImage({ kind, png, size = 18, children }: {
+  kind?: string;
+  png?: string;
+  size?: number;
+  children?: ReactNode;
+}) {
+  const options = useContext(KindOptions);
+  const icon = png ?? options?.find((o) => o.plugin && o.kind === kind)?.icon_png;
+  return icon
+    ? <img src={`data:image/png;base64,${icon}`} alt="" width={size} height={size} className="inline-block shrink-0 align-middle" />
+    : children ?? null;
+}
 
 /*
  * How a session kind names itself: a small object taken from its own room,
@@ -26,16 +41,17 @@ export function KindChip({ kind, display, label = true, size = "md" }: Props) {
       <Card size={size} />
     ) : kind === "standup" ? (
       <Round size={size} />
+    ) : kind === "core.retro" ? (
+      <TtIcon name="k-retro" size={size === "lg" ? 20 : 16} />
     ) : size === "lg" ? (
-      // The picker offers plugin kinds too; they get one neutral piece.
-      <Piece />
+      <KindImage kind={kind} size={40}><Piece /></KindImage>
     ) : null;
 
   if (!object) {
     return (
       <span
         title={name}
-        className="inline-block max-w-full min-w-0 truncate rounded-full border border-line px-2 py-0.5 align-middle text-[11px] font-semibold text-ink-soft"
+        className="inline-block max-w-full min-w-0 truncate rounded-(--tt-r-badge) border border-(color:--tt-line) px-2 py-0.5 align-middle text-xs font-semibold text-(color:--tt-ink-soft)"
       >
         {name}
       </span>
@@ -54,7 +70,7 @@ export function KindChip({ kind, display, label = true, size = "md" }: Props) {
         "inline-flex items-center " +
         // The picker's label sets its own size, weight and color (it bolds
         // the chosen kind); a row's token sets them here.
-        (size === "lg" ? "min-w-0 max-w-full flex-col gap-2 text-center" : "shrink-0 gap-2 text-[13px] font-semibold text-ink-soft")
+        (size === "lg" ? "min-w-0 max-w-full flex-col gap-2 text-center" : "shrink-0 gap-2 text-[13px] font-semibold text-(color:--tt-ink-soft)")
       }
     >
       {object}
@@ -75,8 +91,8 @@ const MOTION = "transition-[rotate,translate] duration-[var(--dur-lift)] ease-[v
 
 /*
  * The table's face-down card (`Table.tsx`, state "back"): card-back, its
- * diamond pip, dealt at an angle. The pip never themes — it is the same brass
- * on both backs, by design.
+ * diamond pip in the same Felt Ink Soft as the card's frame, dealt at an angle.
+ * A kind icon is never marigold.
  */
 function Card({ size }: { size: Size }) {
   return (
@@ -84,7 +100,7 @@ function Card({ size }: { size: Size }) {
       data-token="card"
       aria-hidden="true"
       className={
-        "grid shrink-0 -rotate-6 place-items-center bg-card-back shadow-rest " +
+        "grid shrink-0 -rotate-6 place-items-center bg-(--tt-card-back) shadow-(--tt-edge-card) " +
         (size === "lg"
           ? `h-[46px] w-[34px] rounded-[6px] ${MOTION} group-hover:rotate-0 group-hover:-translate-y-1`
           : "h-6 w-[18px] rounded-[4px]")
@@ -92,7 +108,7 @@ function Card({ size }: { size: Size }) {
     >
       <span
         className={
-          "rotate-45 border-pip opacity-85 " +
+          "rotate-45 border-(color:--tt-felt-ink-soft) opacity-85 " +
           (size === "lg" ? "h-3 w-3 border-2" : "h-[7px] w-[7px] border-[1.5px]")
         }
       />
@@ -122,7 +138,7 @@ function Round({ size }: { size: Size }) {
       data-token="round"
       aria-hidden="true"
       className={
-        "relative shrink-0 rounded-full border-ink-soft " +
+        "relative shrink-0 rounded-full border-(color:--tt-ink-soft) " +
         (lg ? "h-10 w-10 border-2" : "h-[22px] w-[22px] border-[1.5px]")
       }
     >
@@ -130,14 +146,14 @@ function Round({ size }: { size: Size }) {
         <span
           key={deg}
           data-seat
-          className="absolute left-1/2 top-1/2 rounded-full bg-ink-soft"
+          className="absolute left-1/2 top-1/2 rounded-full bg-(--tt-ink-soft)"
           style={{ ...at(dot), transform: `rotate(${deg}deg) translateY(-${radius}px)` }}
         />
       ))}
       <span
         data-speaker
         className={
-          `absolute left-1/2 top-1/2 rounded-full bg-accent ${SPEAKER_SEAT} ` +
+          `absolute left-1/2 top-1/2 rounded-full bg-(--tt-action) ${SPEAKER_SEAT} ` +
           (lg ? `${MOTION} group-hover:rotate-[360deg]` : "")
         }
         style={{ ...at(speaker), transform: `translateY(-${radius}px)` }}
@@ -159,7 +175,7 @@ function Piece() {
       stroke="currentColor"
       strokeWidth="1.6"
       strokeLinejoin="round"
-      className="shrink-0 text-ink-soft"
+      className="shrink-0 text-(color:--tt-ink-soft)"
     >
       <path d="M5 8h3.5a2 2 0 1 1 4 0H16v3.5a2 2 0 1 1 0 4V19H5z" />
     </svg>

@@ -1,41 +1,41 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { TOUCH_HIT } from "../lib/breakpoints";
+import { progressText } from "../lib/derive";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  errorCode,
   errorText,
+  isLiveRoom,
   type Deck,
   type Person,
-  type SessionProgress,
   type SessionSummary,
   type SpaceView,
 } from "../lib/api";
-import { useAuthMode, useMe, NameGate } from "../components/NameGate";
+import { useAuthMode, useMe, NameGate, FACE_NOT_SAVED } from "../components/NameGate";
 import { isFullAccount } from "../lib/links";
 import { openSessionLapsed } from "../lib/sessionMemory";
 import { AppShell, Logo } from "../components/AppShell";
 import { PluginChrome } from "../components/PluginChrome";
-import { KindChip } from "../components/KindChip";
+import { KindChip, KindImage } from "../components/KindChip";
 import { Avatar } from "../components/Avatar";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { Kudos, type ThankRequest } from "../components/Kudos";
 import { StandupTrend } from "../components/StandupTrend";
 import { EmptyTable } from "../components/EmptyTable";
 import {
   Modal,
-  buttonDanger,
-  buttonGo,
+  buttonLead,
   buttonPrimary,
   buttonQuiet,
   inputClass,
   labelClass,
-  labelText,
 } from "../components/Modal";
-import { useCopy, useToast } from "../lib/ui";
-import { TOUCH_HIT } from "../lib/breakpoints";
+import { useCopy, useTheme, useToast } from "../lib/ui";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
-import { inviteLink } from "../lib/invite";
+import { dropParkedInvite, invitedRoom, inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
 import {
   KINDS,
   defaultConfig,
@@ -48,17 +48,22 @@ import {
   type KindChoice,
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
+import { EnrollDeadEnd, EnrollOffer } from "../components/EnrollOffer";
+import { CodeInput, type CodeInputHandle } from "../components/CodeInput";
+import { joinRefusal } from "../lib/joinRefusal";
+import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
+import { KIND_ICON } from "../lib/kindIcon";
+import { TtIcon } from "../components/TtIcon";
+import { ConfirmDialog, Impact } from "../components/ConfirmDialog";
 import { Pending } from "../components/Pending";
-
-// "" is the All tab; every other value is a kind's wire id.
-const CORE_TABS = [{ id: "", label: "All" }, ...KINDS];
 
 /**
  * The credential an invite arrived with: a passcode read out of the URL
  * fragment, or a handle that waited out a sign-in round trip. Exactly one of
  * them is ever set, and the join door takes either.
  */
-type Invite = { passcode?: string; handle?: string };
+// typed: entered in the gate, not carried by a link, so a mismatch is a typo.
+type Invite = { passcode?: string; handle?: string; typed?: boolean };
 
 /**
  * The passcode an invite link carried, taken from the URL fragment.
@@ -105,19 +110,17 @@ function takeInviteCode(org: string, slug: string): Invite {
  * further to roughly one sign-in trip. Same shape as the pending space name on
  * the landing page, for the same reason.
  */
-const pendingInviteKey = "parley:pending-invite";
 // A sign-in round trip takes seconds. Five minutes is already generous, and it
 // is the server's own limit on the handle too — expiring it here first only
 // saves a call that would be refused anyway.
 const pendingInviteMaxAgeMs = 5 * 60 * 1000;
 
-/** Reads the parked handle and drops it: one attempt, so a refused invite
- *  lands on the gate rather than being retried on every mount. */
+/** Reads the parked handle and leaves it there, so a reload of the sign-in gate
+ *  keeps it. The join that presents it drops it. */
 function takeParkedInvite(org: string, slug: string): Invite {
   let raw: string | null = null;
   try {
     raw = sessionStorage.getItem(pendingInviteKey);
-    sessionStorage.removeItem(pendingInviteKey);
   } catch {
     // Storage can be unavailable — a locked-down browser, or a test runner
     // started with webstorage off. An invite that cannot be parked still
@@ -156,7 +159,7 @@ async function parkInvite(org: string, slug: string, code: string): Promise<void
   if (!code) return;
   try {
     const { handle } = await api<{ handle: string }>("POST", `${spaceApi(org, slug)}/invite`, { passcode: code });
-    sessionStorage.setItem(pendingInviteKey, JSON.stringify({ handle, org, slug, at: Date.now() }));
+    parkInviteHandle(org, slug, handle);
   } catch {
     // See takeParkedInvite: parking is a convenience, never a requirement. A
     // visitor whose handle could not be minted or stored is asked for the
@@ -173,43 +176,16 @@ function daysAgo(iso: string): number {
   return Math.max(0, Math.round((start(new Date()) - start(new Date(iso))) / 86_400_000));
 }
 
-// English, like every other word on the page. `auto` is what says "today" and
-// "yesterday" rather than "0 days ago" and "1 day ago".
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-
-/** "today", "yesterday", "6 days ago", "3 weeks ago": the page's one way of
- *  saying how long ago something was. */
-function ago(iso: string): string {
-  const days = daysAgo(iso);
-  if (days < 14) return relative.format(-days, "day");
-  if (days < 60) return relative.format(-Math.round(days / 7), "week");
-  return relative.format(-Math.round(days / 30), "month");
-}
-
-// British English only for the serial comma: "Dana, Bojan and Jalynn", which
-// is how the page has always joined a list of names.
-const names = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
 
 /** The day a session was made: the time if that was today, the date otherwise. */
 function sessionDate(iso: string): string {
   const d = new Date(iso);
   if (daysAgo(iso) === 0) {
-    return `Today · ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+    return `Today · ${d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`;
   }
-  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
-/**
- * How far a room has got, or "" when there is nothing to count: a kind that
- * reports no progress, or a room with no stories and nobody queued yet.
- * `ended` drops the poker total — the logbook's question is what the room
- * came to, not what it left undone.
- */
-function progressText(p: SessionProgress | null, ended = false): string {
-  if (!p || p.total === 0) return "";
-  if (p.kind === "standup") return `${p.answered} of ${p.total} answered`;
-  return ended ? `${p.settled} settled` : `${p.settled} of ${p.total} settled`;
-}
 
 /**
  * Who is in a live room, as a sentence. Only `present` is named, and it holds
@@ -222,17 +198,7 @@ function whoIsIn(s: SessionSummary): string {
   if (named.length === 0) return "";
   const more = s.here - named.length;
   const all = more > 0 ? [...named, `${more} more`] : named;
-  return `${names.format(all)} ${all.length === 1 ? "is" : "are"} in`;
-}
-
-/** The viewer's own memory of one space's Logbook. Storage can refuse, and
- *  closed is where the Logbook starts anyway. */
-function logbookRemembered(key: string): boolean {
-  try {
-    return localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
+  return `${listNames(all)} ${all.length === 1 ? "is" : "are"} in`;
 }
 
 export function SpacePage() {
@@ -242,31 +208,23 @@ export function SpacePage() {
   const authMode = useAuthMode();
   const say = useToast();
   const [needName, setNeedName] = useState(false);
+  // Each refusal, with the code it refused (none for a handle) and the code
+  // entered while that join was in flight.
+  const [refusals, setRefusals] = useState<{ n: number; code?: string; next?: string }>({ n: 0 });
+  // One join at a time: a full code entered while one is in flight waits for a
+  // refusal.
+  const joining = useRef(false);
+  const unsent = useRef<string>(undefined);
   const [creating, setCreating] = useState(false);
   // The kind a first-run button asked for; the header button leaves it unset.
   const [startKind, setStartKind] = useState<string>();
-  const copyInvite = useCopy();
+  // Run again from History names the room it repeats.
+  const [startTitle, setStartTitle] = useState<string>();
+  const [params] = useSearchParams();
+  const showHistory = params.get("state") === "history";
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [picked, setKind] = useState("");
-  // Per space: a logbook opened in one space says nothing about another's.
-  // Held by key, not as one flag, because moving between spaces keeps this
-  // component mounted.
-  const logbookKey = `parley:logbook-open:${org}/${slug}`;
-  const [logbookToggled, setLogbookToggled] = useState<Record<string, boolean>>({});
-  const logbookOpen = logbookToggled[logbookKey] ?? logbookRemembered(logbookKey);
   const searchRef = useRef<HTMLInputElement>(null);
-  const searchHintId = useId();
-  const searchHint = "Press / to focus search";
-  const sessionsHeading = useRef<HTMLHeadingElement>(null);
-  const logbookSummary = useRef<HTMLElement>(null);
-  // Counts requests from the sidebar to show every session. Focus moves in an
-  // effect because the Logbook may only exist once the filters are cleared,
-  // and the phone sheet has to finish handing focus back before it is taken.
-  const [showAll, setShowAll] = useState(0);
-  useEffect(() => {
-    if (showAll) (logbookSummary.current ?? sessionsHeading.current)?.focus();
-  }, [showAll]);
   // Held across the name prompt so a joiner presents the invite exactly once.
   const [pending, setPending] = useState<Invite>({});
   // Read on the first render, before anything can navigate: an invite link
@@ -274,13 +232,42 @@ export function SpacePage() {
   // it. Empty for a link pasted without one, which is the ordinary case.
   const [invited] = useState<Invite>(() => takeInviteCode(org, slug));
   /** The room whose manage dialog is open, if any. */
-  const [managing, setManaging] = useState<SessionSummary | null>(null);
+  const [managing, setManaging] = useState<{ room: SessionSummary } | null>(null);
+  // A dismissed editor can be reopened before its write settles.
+  const roomWrites = useRef(new Set<string>());
+  const [writingRooms, setWritingRooms] = useState<ReadonlySet<string>>(() => new Set());
+
+  function openRoomManager(room: SessionSummary) {
+    setManaging({ room });
+  }
+
+  function writeRoom(roomId: string, write: () => Promise<unknown>) {
+    if (roomWrites.current.has(roomId)) return;
+    roomWrites.current.add(roomId);
+    setWritingRooms(new Set(roomWrites.current));
+    return Promise.resolve().then(write).finally(() => {
+      roomWrites.current.delete(roomId);
+      setWritingRooms(new Set(roomWrites.current));
+    });
+  }
   // A Thank pressed on a sidebar row, handed to the kudos wall. A new object
   // per press, so thanking the same person twice opens the form twice.
   const [thank, setThank] = useState<ThankRequest | null>(null);
   // One attempt only. A refused passcode must land on the gate with the error
   // showing, not retry itself forever against a code that will never work.
   const [autoJoined, setAutoJoined] = useState(false);
+  // A signed-in person outside the org, holding an invite: asked before they
+  // are added to it, never enrolled on load. The org's name comes from the
+  // server's preview, which answers only once the invite checks out; the
+  // strings are the dead ends.
+  const [enrollOffer, setEnrollOffer] = useState<
+    { invite: Invite; orgName: string } | "refused" | "stale" | "expired" | null
+  >(null);
+  const [enrollError, setEnrollError] = useState("");
+  const [enrolling, setEnrolling] = useState(false);
+  const navigate = useNavigate();
+  // A room invite names its room; once in, that is where they land.
+  const room = invitedRoom(`?${params.toString()}`);
 
   const space = useQuery({
     queryKey: ["space", org, slug],
@@ -297,6 +284,42 @@ export function SpacePage() {
   // its own POST. A failed stamp is a slightly stale sort order, nothing to
   // interrupt anyone about.
   const isMember = space.data?.members !== undefined;
+  const inviteURL = isMember && space.data
+    ? inviteLink(org, space.data.slug, space.data.passcode ?? "")
+    : null;
+  const [copied, setCopied] = useState<{ url: string; lifetime: AbortSignal } | null>(null);
+  const copiedInvite = copied !== null && copied.url === inviteURL && !copied.lifetime.aborted;
+  // A completion from before passcode rotation cannot confirm the new invite.
+  const inviteLifetime = useRef<AbortSignal | null>(null);
+  const inviteTimer = useRef<number | undefined>(undefined);
+  const copyingInvite = useRef(false);
+  useLayoutEffect(() => {
+    const lifetime = new AbortController();
+    inviteLifetime.current = lifetime.signal;
+    return () => {
+      lifetime.abort();
+      window.clearTimeout(inviteTimer.current);
+    };
+  }, [inviteURL]);
+
+  async function copyInvite() {
+    const lifetime = inviteLifetime.current;
+    if (!inviteURL || !lifetime || copyingInvite.current) return;
+    copyingInvite.current = true;
+    try {
+      await navigator.clipboard.writeText(inviteURL);
+      if (!lifetime.aborted) {
+        say("Invite link copied — it seats them in one click");
+        setCopied({ url: inviteURL, lifetime });
+        window.clearTimeout(inviteTimer.current);
+        inviteTimer.current = window.setTimeout(() => setCopied(null), 1500);
+      }
+    } catch {
+      if (!lifetime.aborted) say("Could not copy — copy it by hand.");
+    } finally {
+      copyingInvite.current = false;
+    }
+  }
   // Cookie Max-Age (and mid-view 401) look like a first visit on the wire —
   // stranger space JSON, no members. Key on remembered open-mode seat, not on
   // a cached roster, so cold reload still gets "Your seat expired". When
@@ -307,6 +330,9 @@ export function SpacePage() {
     if (!isMember) return;
     api("POST", `${spaceApi(org, slug)}/seen`).catch(() => {});
   }, [org, slug, isMember]);
+  useEffect(() => {
+    if (isMember && room) void navigate(`/session/${room}`, { replace: true });
+  }, [isMember, room, navigate]);
 
   // "/" jumps to search, the way it does on most list pages — but only when
   // the viewer is not already typing somewhere, and never out from under an
@@ -344,7 +370,9 @@ export function SpacePage() {
       // state above survives, so nothing is written anywhere and no handle is
       // minted. Only the provider gate leaves the page, and only that case
       // needs something that survives the trip.
-      if (authMode.data?.mode === "oidc") {
+      // An unread mode (its read failed) parks too: a spare handle expires in
+      // five minutes, a missed one strands the visitor with nothing to type.
+      if (authMode.data?.mode !== "open") {
         await parkInvite(org, slug, invite.passcode ?? "");
       }
       setNeedName(true);
@@ -356,29 +384,57 @@ export function SpacePage() {
   // An invite link seats you without a second step. It runs at most once — a
   // refused code leaves the gate up with the error on it rather than looping.
   useEffect(() => {
-    if ((!invited.passcode && !invited.handle) || autoJoined || isMember || me.isLoading) return;
+    // The sign-in mode decides what attemptJoin does with the invite (park a
+    // handle, offer enrollment), and the code is already out of the address
+    // bar: going before that answer loses the invite under a provider.
+    if ((!invited.passcode && !invited.handle) || autoJoined || isMember || me.isLoading || authMode.isLoading) return;
     setAutoJoined(true);
     // attemptJoin closes over this render's state; the guards above are what
     // keep it to a single run, not the dependency list.
     attemptJoin(invited);
-  }, [invited, autoJoined, isMember, me.isLoading]);
+  }, [invited, autoJoined, isMember, me.isLoading, authMode.isLoading]);
 
-  async function doJoin(invite: Invite = {}) {
+  async function doJoin(invite: Invite = {}, note?: string) {
+    if (joining.current) {
+      unsent.current = invite.passcode;
+      return;
+    }
+    joining.current = true;
+    unsent.current = undefined;
     try {
       // A handle if one survived the round trip, the typed passcode otherwise.
       // Never both: the join door spends whichever it is handed.
       const credential = invite.handle ? { handle: invite.handle } : invite.passcode ? { passcode: invite.passcode } : {};
+      // One attempt per handle: a refused invite lands on the gate.
+      if (invite.handle) dropParkedInvite();
       await api("POST", `${spaceApi(org, slug)}/join`, credential);
+      // Nor may a spare handle outlive the join, or a reload would post it.
+      dropParkedInvite();
       setError("");
+      setPending({});
       qc.invalidateQueries({ queryKey: ["space", org, slug] });
-      say("You're seated — pull up a chair");
+      say(note ?? "You're seated — pull up a chair");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not join.");
+      // Outside the org: the join door refuses before it looks at the code.
+      // Under a provider (or a mode that could not be read) an invite may add
+      // them, so check the invite and ask first; the server refuses the rest. A missing space is a different 404 and never offers anything.
+      if (errorCode(e) === "not_org_member" && authMode.data?.mode !== "open" && (invite.handle || invite.passcode)) {
+        setPending({});
+        void previewEnroll(invite);
+        return;
+      }
+      setError(joinRefusal(e, !!invite.handle));
+      // The Gate empties its cells and focuses the first, unless they already hold a newer code.
+      const next = unsent.current;
+      setRefusals((r) => ({ n: r.n + 1, code: invite.handle ? undefined : invite.passcode, next }));
+      setPending({});
+    } finally {
+      joining.current = false;
     }
   }
 
   if (space.isLoading) {
-    return <Pending>Finding the table…</Pending>;
+    return <Pending>Finding the space…</Pending>;
   }
   // Only the *first* read failing means there is no table. With a poll
   // running, a background refetch failure sets isError while the cached space
@@ -386,11 +442,72 @@ export function SpacePage() {
   // working page with an error on one flaky response.
   if (!space.data) {
     return (
-      <DeadEnd title="No table here, or it isn't open to you." why="Check the link with your team." />
+      <DeadEnd title="No space here, or it isn't open to you." why="Check the link with your team." />
     );
   }
 
   const sp = space.data;
+
+  // The dead end a refused invite lands on, by the server's code; anything
+  // else (a throttle, a session that cannot use invites) is only reported.
+  function enrollDeadEnd(e: unknown): "refused" | "stale" | "expired" | null {
+    const code = errorCode(e);
+    if (code === "enroll_refused") return "refused";
+    if (code === "join_code_mismatch") return "stale";
+    if (code === "invite_expired") return "expired";
+    return null;
+  }
+
+  async function previewEnroll(invite: Invite) {
+    const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
+    try {
+      const r = await api<{ org: { name: string } }>("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, preview: true });
+      setEnrollOffer({ invite, orgName: r.org.name });
+    } catch (e) {
+      const end = enrollDeadEnd(e);
+      if (end === "stale" && invite.typed) {
+        // A typo, not a changed code: back to the gate with the join refusal.
+        setError(joinRefusal(e, false));
+        setRefusals((r) => ({ n: r.n + 1, code: invite.passcode }));
+      } else if (end) setEnrollOffer(end);
+      else setError(errorText(e));
+    }
+  }
+
+  async function enroll(invite: Invite, orgName: string) {
+    if (enrolling) return;
+    setEnrolling(true);
+    try {
+      const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
+      await api("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, room: !!room });
+      dropParkedInvite();
+      setEnrollOffer(null);
+      void qc.invalidateQueries({ queryKey: ["space", org, slug] });
+      say(`You're in ${orgName}`);
+    } catch (e) {
+      const end = enrollDeadEnd(e);
+      if (end) setEnrollOffer(end);
+      else setEnrollError(errorText(e));
+    } finally {
+      setEnrolling(false);
+    }
+  }
+
+  if (typeof enrollOffer === "string") {
+    return <EnrollDeadEnd kind={enrollOffer} spaceName={sp.name} />;
+  }
+  if (enrollOffer && !isMember) {
+    const { invite: offer, orgName } = enrollOffer;
+    return (
+      <EnrollOffer
+        orgName={orgName}
+        spaceName={sp.name}
+        error={enrollError}
+        busy={enrolling}
+        onJoin={() => void enroll(offer, orgName)}
+      />
+    );
+  }
 
   // Members-only spaces don't leak their contents — the gate says so plainly
   // and points at the one way in.
@@ -404,16 +521,36 @@ export function SpacePage() {
           locked={sp.protected}
           authMode={authMode.data?.mode}
           error={error}
-          onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
+          onJoin={(passcode) => { void attemptJoin(passcode ? { passcode, typed: true } : {}); }}
+          refusals={refusals}
+          named={isFullAccount(me.data)}
+          // A code found on Home or carried by a link is held, never shown: after the
+          // name dialog is canceled, this is the way back in.
+          onResume={(pending.handle || pending.passcode) && !needName ? () => void attemptJoin(pending) : undefined}
         />
         {sessionLapsed ? (
           <NameGate beforePublish={() => scrubSpaceAfterRemint(qc, org, slug)} />
         ) : (
           needName && (
             <NameGate
-              onDone={() => {
+              because={`Pick a name to join ${sp.name}`}
+              opaque={false}
+              onCancel={() => {
                 setNeedName(false);
-                doJoin(pending);
+                // Back to where the visitor was, once: the resume button (which
+                // autofocuses), else the last cell they filled. Never after they
+                // have started typing in the cells.
+                requestAnimationFrame(() => {
+                  const at = document.activeElement;
+                  if (at?.closest("[data-code-cells], [data-gate-resume]")) return;
+                  const filled = document.querySelectorAll<HTMLElement>("[data-code-cells] input[data-filled]");
+                  (filled[filled.length - 1] ?? document.querySelector<HTMLElement>("[data-code-cells] input"))?.focus();
+                });
+              }}
+              onDone={(_me, faceSaved) => {
+                setNeedName(false);
+                // The seat toast would replace the face warning, so the warning rides on it.
+                doJoin(pending, faceSaved ? undefined : FACE_NOT_SAVED);
               }}
             />
           )
@@ -423,41 +560,13 @@ export function SpacePage() {
   }
 
   const all = sp.sessions ?? [];
-  // Plugin kinds follow the built-ins: the ones the space offers, then any a
-  // listed session still carries (an install since disabled). Each is named
-  // by the data it came with.
-  const kindTabs = [...CORE_TABS];
-  for (const [id, display] of [
-    ...(sp.kindOptions ?? []).filter((o) => o.plugin).map((o) => [o.kind, o.display] as const),
-    ...all.map((o) => [o.kind, o.kindDisplay] as const),
-  ])
-    if (!kindTabs.some((t) => t.id === id)) kindTabs.push({ id, label: kindLabel(id, display) });
-  // A picked kind that has left the list (its last session was deleted) is
-  // All again, rather than an empty list with nothing pressed.
-  // The filter controls only exist past six sessions; a filter set earlier
-  // must not keep hiding rows once they are gone.
-  const hasFilters = all.length > 6;
-  const kind = hasFilters && kindTabs.some((t) => t.id === picked) ? picked : "";
-  // A kind's name only tells rows apart when the list mixes kinds.
-  const mixedKinds = !kind && all.some((o) => o.kind !== all[0].kind);
-  const q = hasFilters ? query.trim().toLowerCase() : "";
-  const filtered = all
-    // Kinds compare by exact wire id — a namespaced id like "acme.retro" has
-    // no label to lowercase, and "pokerful" is not "poker".
-    // Newest first, as the server returns it; the groups below already put
-    // live rooms first and ended ones last.
-    .filter((s) => (!kind || s.kind === kind) && (!q || s.title.toLowerCase().includes(q)));
-  // Ended beats any count: a room that has ended is never "on the table".
-  const live = filtered.filter((s) => !s.endedAt && s.here > 0);
-  const open = filtered.filter((s) => !s.endedAt && s.here === 0);
-  const ended = filtered.filter((s) => !!s.endedAt);
-  const narrowed = !!q || !!kind;
-  const matchCount =
-    filtered.length === 0
-      ? "No sessions match"
-      : filtered.length === 1
-        ? "1 session matches"
-        : `${filtered.length} sessions match`;
+  // Find a room narrows the rooms still open; the logbook keeps ended ones.
+  const q = query.trim().toLowerCase();
+  const open = all.filter((s) => !s.endedAt && (!q || s.title.toLowerCase().includes(q)));
+  // Ended beats any count: a room that has ended is never live.
+  const live = open.filter(isLiveRoom);
+  const idle = open.filter((s) => !isLiveRoom(s));
+  const ended = all.filter((s) => s.endedAt);
   // What a new session may be: the server omits any kind retired in place.
   // An older server sends no list at all, and offers everything as before.
   // Plugin kinds follow the built-ins, offered by the server's display name.
@@ -470,10 +579,22 @@ export function SpacePage() {
   // Hiding a control is a courtesy; the server enforces the same rule and
   // answers 403 to a member who reaches the route another way.
   const canManage = (sp.members ?? []).find((m) => m.userId === me.data?.id)?.role === "owner";
+  const canStart = (k: string) => offered.some((o) => o.id === k);
+  const runAgain = (s: SessionSummary) => {
+    setStartKind(s.kind);
+    setStartTitle(s.title);
+    setCreating(true);
+  };
 
   return (
     <>
     <AppShell
+      // The one invite, in the header: the link with the join code built in.
+      actions={
+        <ActionMenu label="Invite" trigger={<><TtIcon name="link" /><span>Invite</span></>} triggerClassName={buttonQuiet + " inline-flex items-center gap-1.5"}>
+          {() => <InviteStrip url={inviteURL ?? ""} passcode={sp.passcode ?? ""} onCopyInvite={() => void copyInvite()} copied={copiedInvite} />}
+        </ActionMenu>
+      }
       orgSlug={org}
       spaceSlug={sp.slug}
       spaceName={sp.name}
@@ -483,263 +604,151 @@ export function SpacePage() {
       // has is who the server says is sitting in a live session right now.
       presence={(sp.members ?? []).filter((m) => m.at).map((m) => m.userId)}
       sessions={all}
+      kindOptions={sp.kindOptions}
       canManage={canManage}
       navExtra={<PluginChrome slot="nav" orgSlug={org} />}
       onThank={(userId) => setThank({ userId })}
-      onShowAllSessions={() => {
-        // The sidebar counts every session; a filter or a shut Logbook would
-        // leave this page showing fewer than it just promised.
-        setQuery("");
-        setKind("");
-        setLogbookToggled((t) => ({ ...t, [logbookKey]: true }));
-        setShowAll((n) => n + 1);
-      }}
     >
-      {/* Two columns from xl: the sessions, and beside them the space's own
-          things — kudos, then standup participation. Narrower, the same
-          order stacks, so the source order is the reading order at every
-          width. */}
-      <div className="mx-auto max-w-[760px] py-9 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))] sm:pl-[max(2rem,var(--safe-left))] sm:pr-[max(2rem,var(--safe-right))] xl:grid xl:max-w-[1180px] xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start xl:gap-10">
-        <div className="min-w-0">
-        <InviteStrip org={org} slug={sp.slug} passcode={sp.passcode ?? ""} />
-
-        <div className="mb-5 flex items-center justify-between gap-4">
-          <h2 ref={sessionsHeading} tabIndex={-1} className="text-[22px] font-bold tracking-tight">
-            Sessions
-          </h2>
-          {offered.length > 0 && (
-            <button
-              className={buttonPrimary}
-              onClick={() => {
-                setStartKind(undefined);
-                setCreating(true);
-              }}
-            >
-              New session
-            </button>
-          )}
-        </div>
-
-        {/* Search and filters earn their row once the list outgrows a glance,
-            the same threshold the org directory uses. */}
-        {hasFilters && (
-          <div className="mb-5 flex flex-wrap items-center gap-2.5">
-            <label className="flex min-w-[180px] flex-1 items-center gap-2 rounded-full border border-line-strong bg-surface px-3.5 py-2 text-ink-faint focus-within:border-accent">
-              <svg
-                aria-hidden="true"
-                width="16"
-                height="16"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                className="shrink-0"
-              >
-                <circle cx="7" cy="7" r="4.6" />
-                <path d="M10.4 10.4 14 14" />
-              </svg>
-              <input
-                ref={searchRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search sessions"
-                aria-label="Search sessions"
-                aria-keyshortcuts="/"
-                aria-describedby={searchHintId}
-                className="-my-2 w-full bg-transparent py-2 text-[13px] text-ink"
-              />
-              <kbd
-                aria-hidden="true"
-                title={searchHint}
-                className="hidden shrink-0 cursor-help rounded-[6px] border border-line-strong px-1.5 font-mono text-[11px] leading-[18px] text-ink-faint sm:inline-block"
-              >
-                /
-              </kbd>
-              <span id={searchHintId} className="sr-only">{searchHint}</span>
-            </label>
-            <div role="group" aria-label="Filter by kind" className="flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-felt-deep p-[3px]">
-              {kindTabs.map((k) => (
-                <button
-                  key={k.id}
-                  onClick={() => setKind(k.id)}
-                  aria-pressed={kind === k.id}
-                  className={
-                    `${TOUCH_HIT} inline-flex max-w-[11rem] shrink-0 items-center rounded-full px-4 text-xs font-bold ` +
-                    (kind === k.id ? "bg-surface text-ink shadow-rest" : "text-ink-soft")
-                  }
-                >
-                  <span className="truncate" title={k.label}>
-                    {k.label}
-                  </span>
-                </button>
-              ))}
-            </div>
-            {narrowed && (
+      {showHistory ? (
+        <History
+          name={sp.name}
+          back={spacePath(org, sp.slug)}
+          sessions={ended}
+          canStart={canStart}
+          onRunAgain={runAgain}
+          onManage={canManage ? openRoomManager : undefined}
+        />
+      ) : (
+      <div data-space="">
+        <div data-space-col="">
+          <div data-space-head="">
+            <h1>{sp.name}</h1>
+            {all.some((s) => !s.endedAt) && (
+              <label data-find="">
+                <span className="sr-only">Find a room</span>
+                <TtIcon name="search" size={16} />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Find a room"
+                  aria-keyshortcuts="/"
+                />
+              </label>
+            )}
+            {offered.length > 0 && (
               <button
+                type="button"
+                // A populated space leads with New room, unless a room is live: then its Join leads (#1376).
+                // An empty space leads with its own start (#1183).
+                data-lead={(all.length > 0 && live.length === 0) || undefined}
+                className={all.length > 0 && live.length === 0 ? buttonLead : "tt-btn tt-btn-quiet"}
                 onClick={() => {
-                  setQuery("");
-                  setKind("");
+                  setStartKind(undefined);
+                  setStartTitle(undefined);
+                  setCreating(true);
                 }}
-                className={`${TOUCH_HIT} inline-flex items-center px-3 text-xs font-bold text-accent`}
               >
-                Clear
+                <TtIcon name="plus" size={16} />
+                New room
               </button>
             )}
           </div>
-        )}
 
-        {/* Sighted viewers see the list change; this says how much it did. */}
-        <p role="status" aria-live="polite" className="sr-only">
-          {narrowed ? matchCount : ""}
-        </p>
-
-        {all.length === 0 ? (
-          <EmptyTable
-            heading="Nothing on the table yet"
-            body={`Share the invite, then start a round. Everyone in ${sp.name} can pull up a chair.`}
-            actions={
-              <>
-                <button
-                  className={buttonQuiet}
-                  onClick={() =>
-                    void copyInvite(
-                      inviteLink(org, sp.slug, sp.passcode ?? ""),
-                      "Invite link copied — it seats them in one click",
-                    )
-                  }
-                >
-                  Copy invite link
-                </button>
-                {offered.some((k) => k.id === "poker") && (
-                  <button
-                    className={buttonPrimary}
-                    onClick={() => {
-                      setStartKind("poker");
-                      setCreating(true);
-                    }}
-                  >
-                    Start a poker round
-                  </button>
-                )}
-                {offered.some((k) => k.id === "standup") && (
-                  <button
-                    className={buttonQuiet}
-                    onClick={() => {
-                      setStartKind("standup");
-                      setCreating(true);
-                    }}
-                  >
-                    Start a standup
-                  </button>
-                )}
-              </>
-            }
-          />
-        ) : filtered.length === 0 ? (
-          <p className="px-2 py-9 text-center text-sm text-ink-soft">
-            Nothing matches {q ? `“${query}”` : "these filters"}
-            {kind ? ` in ${kindTabs.find((t) => t.id === kind)!.label} sessions` : ""}.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-5">
-            {live.length > 0 && (
-              <ul aria-label="On the table now" className="flex flex-col gap-3">
-                {live.map((s) => (
-                  <LiveCard
-                    key={s.id}
-                    s={s}
-                    members={sp.members ?? []}
-                    showKind={mixedKinds}
-                    onManage={canManage ? () => setManaging(s) : undefined}
-                  />
-                ))}
-              </ul>
-            )}
-
-            {open.length > 0 && (
-              <ul
-                aria-label="Open rooms"
-                className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface"
-              >
-                {open.map((s) => (
-                  <SessionRow key={s.id} s={s} showKind={mixedKinds} onManage={canManage ? () => setManaging(s) : undefined} />
-                ))}
-              </ul>
-            )}
-
-            {ended.length > 0 && (
-              <details
-                open={logbookOpen}
-                onToggle={(e) => {
-                  const next = e.currentTarget.open;
-                  setLogbookToggled((t) => ({ ...t, [logbookKey]: next }));
-                  try {
-                    localStorage.setItem(logbookKey, next ? "1" : "0");
-                  } catch {
-                    // Remembering is a convenience; the logbook still opens and closes.
-                  }
-                }}
-                className="group overflow-hidden rounded-card border border-line bg-surface"
-              >
-                <summary ref={logbookSummary} className="flex min-h-11 list-none items-center gap-2 px-5 py-2.5 text-[13px] font-bold text-ink-soft hover:bg-surface-hi [&::-webkit-details-marker]:hidden">
-                  <svg
-                    aria-hidden="true"
-                    width="12"
-                    height="12"
-                    viewBox="0 0 12 12"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    className="shrink-0 transition-transform group-open:rotate-90"
-                  >
-                    <path d="M4.5 2.5 8 6l-3.5 3.5" />
-                  </svg>
-                  {`Logbook · ${ended.length} ended`}
-                </summary>
-                <ul aria-label="Ended sessions" className="divide-y divide-line border-t border-line">
-                  {ended.map((s) => (
-                    <SessionRow key={s.id} s={s} showKind={mixedKinds} onManage={canManage ? () => setManaging(s) : undefined} />
-                  ))}
+          {all.length === 0 ? (
+            <EmptyTable
+              heading="No rooms yet"
+              body={`Share the link from Invite above, then start a room. Everyone in ${sp.name} can pull up a chair.`}
+              actions={
+                <>
+                  {offered.some((k) => k.id === "poker") && (
+                    <button type="button" className="tt-btn tt-btn-piece" onClick={() => { setStartKind("poker"); setStartTitle(undefined); setCreating(true); }}>
+                      Start a poker room
+                    </button>
+                  )}
+                  {offered.some((k) => k.id === "standup") && (
+                    <button type="button" className="tt-btn tt-btn-quiet" onClick={() => { setStartKind("standup"); setStartTitle(undefined); setCreating(true); }}>
+                      Start a standup
+                    </button>
+                  )}
+                  {offered.some((k) => k.id === "core.retro") && (
+                    <button type="button" className="tt-btn tt-btn-quiet" onClick={() => { setStartKind("core.retro"); setStartTitle(undefined); setCreating(true); }}>
+                      Start a retrospective
+                    </button>
+                  )}
+                </>
+              }
+            />
+          ) : (
+            <>
+              <div data-space-open="">
+              {live.length > 0 && (
+                <section aria-labelledby="live-now" data-space-section="">
+                  <h2 id="live-now">Live now</h2>
+                  <ul data-live-grid="">
+                    {live.map((s, i) => <LiveRoom key={s.id} s={s} lead={i === 0} members={sp.members ?? []} onManage={canManage ? openRoomManager : undefined} />)}
+                  </ul>
+                </section>
+              )}
+              {idle.length > 0 && (
+                <ul aria-label="Open rooms" data-idle-rows="">
+                  {idle.map((s) => <IdleRow key={s.id} s={s} onManage={canManage ? openRoomManager : undefined} />)}
                 </ul>
-              </details>
-            )}
-          </div>
-        )}
-
-        {/* The server sends the newest 50 and no more, so a search that finds
-            nothing at the cap has not proven the session never existed. */}
-        {all.length >= SESSION_CAP && (
-          <p className="mt-3 px-1 text-xs text-ink-faint">{`Showing the latest ${SESSION_CAP} sessions`}</p>
-        )}
-
+              )}
+              {q && open.length === 0 && (
+                <p data-space-quiet="">No room here matches. The logbook below keeps ended rooms.</p>
+              )}
+              </div>
+              {/* Sighted viewers see the rooms narrow; this says how far. */}
+              <p role="status" aria-live="polite" className="sr-only">
+                {q ? `${open.length} ${open.length === 1 ? "room matches" : "rooms match"}` : ""}
+              </p>
+              {ended.length > 0 && (
+                <section aria-labelledby="logbook" data-space-section="">
+                  <div data-section-head="">
+                    <h2 id="logbook">Logbook</h2>
+                    <span>What each room produced</span>
+                  </div>
+                  <Logbook
+                    caption="Recently ended rooms"
+                    rows={ended.slice(0, LOGBOOK_ROWS)}
+                    canStart={canStart}
+                    onRunAgain={runAgain}
+                    onManage={canManage ? openRoomManager : undefined}
+                    foot={
+                      <Link to="?state=history" data-logbook-all="" className={TOUCH_HIT}>
+                        <TtIcon name="clock" size={16} />
+                        {`All ${ended.length} ended rooms`}
+                        <TtIcon name="chev" size={16} />
+                      </Link>
+                    }
+                  />
+                </section>
+              )}
+              {/* The server sends the newest 50 and no more. */}
+              {all.length >= SESSION_CAP && <p data-space-quiet="">{`Showing the latest ${SESSION_CAP} rooms`}</p>}
+            </>
+          )}
         </div>
 
-        {/* Sticky only where a viewport is tall enough to hold the column
-            whole; a shorter one scrolls it with the page rather than hiding
-            its foot. */}
-        <div className="mt-8 flex flex-col gap-6 xl:mt-0 [@media(min-width:80rem)_and_(min-height:56rem)]:sticky [@media(min-width:80rem)_and_(min-height:56rem)]:top-6">
-          {/* Ceremony-independent on purpose: the wall sits on the space
-              itself, so thanking somebody never waits for a session to be
-              open. */}
-          <Kudos
-            org={org}
-            slug={sp.slug}
-            members={sp.members}
-            meId={me.data?.id ?? ""}
-            thank={thank}
-          />
+        {/* The space's own things: standup rhythm, then kudos. Below the rooms
+            on narrower screens, in the same reading order. */}
+        <aside aria-label="Team" data-space-aside="">
           {all.some((s) => s.kind === "standup") && <StandupTrend org={org} slug={sp.slug} />}
-        </div>
+          <Kudos org={org} slug={sp.slug} members={sp.members} meId={me.data?.id ?? ""} thank={thank} />
+        </aside>
       </div>
+      )}
 
       {managing && (
         <RoomManageModal
           org={org}
           slug={sp.slug}
-          room={managing}
-          onClose={() => setManaging(null)}
+          room={managing.room}
+          busy={writingRooms.has(managing.room.id)}
+          runWrite={(write) => writeRoom(managing.room.id, write)}
+          onClose={() => setManaging((current) => current === managing ? null : current)}
           onChanged={() => qc.invalidateQueries({ queryKey: ["space", org, slug] })}
           onError={say}
         />
@@ -751,6 +760,7 @@ export function SpacePage() {
           slug={sp.slug}
           kinds={offered}
           initialKind={startKind}
+          initialTitle={startTitle}
           onClose={() => setCreating(false)}
         />
       )}
@@ -762,160 +772,269 @@ export function SpacePage() {
   );
 }
 
+/** Ended rooms the space page shows before "All N ended rooms". */
+const LOGBOOK_ROWS = 4;
+
+/** The owner's ⋯ on an open room: the same Rename or delete the logbook has. */
+function OpenRoomMenu({ s, onManage }: { s: SessionSummary; onManage?: (s: SessionSummary) => void }) {
+  if (!onManage) return null;
+  return (
+    <span data-room-menu="">
+      <ActionMenu label={`Actions for ${s.title}`} triggerTip="Room actions" trigger={<TtIcon name="more" />} triggerClassName="tt-btn tt-btn-icon" menu>
+        {(close) => (
+          <button type="button" role="menuitem" className={menuItem} onClick={() => (close(), onManage(s))}>Rename or delete…</button>
+        )}
+      </ActionMenu>
+    </span>
+  );
+}
+
+function KindGlyph({ s }: { s: SessionSummary }) {
+  return <KindImage kind={s.kind}><TtIcon name={KIND_ICON[s.kind] ?? "catalog"} /></KindImage>;
+}
+
 /**
- * A room with people in it right now, lifted above the list. The Rejoin link
- * is the card's one way in and names the room it opens, so a screen reader
- * hears "Rejoin Sprint 12 grooming" rather than a row of bare "Rejoin"s.
+ * A live room: a felt card the whole of which is the link in, with what is
+ * happening, who is there and a signal Join.
  */
-function LiveCard({
-  s,
-  members,
-  showKind,
-  onManage,
-}: {
-  s: SessionSummary;
-  /** The roster, for each named person's face: `present` carries names only. */
-  members: Person[];
-  showKind: boolean;
-  onManage?: () => void;
-}) {
+function LiveRoom({ s, members, lead, onManage }: { s: SessionSummary; members: Person[]; lead: boolean; onManage?: (s: SessionSummary) => void }) {
   const progress = progressText(s.progress);
   const who = whoIsIn(s);
+  const more = s.here - s.present.length;
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-card border border-line border-l-[3px] border-l-go bg-surface-hi py-4 pl-5 pr-4 shadow-lift">
-      {/* A 14rem basis, so on a phone the buttons wrap under the title
-          rather than squeezing it down to an ellipsis. */}
-      <div className="min-w-0 flex-[1_1_14rem]">
-        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-soft">
-          On the table now
-        </p>
-        <p className="mt-1 truncate text-[19px] font-bold tracking-tight">{s.title}</p>
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">
-          <KindChip kind={s.kind} display={s.kindDisplay} label={showKind} />
-          <span className="font-mono text-[12px] font-semibold">{`${s.here} here`}</span>
-          {progress && <span className="tabular-nums">{progress}</span>}
-          <span>{sessionDate(s.createdAt)}</span>
-        </p>
-        {who && (
-          <p className="mt-2.5 flex items-center gap-2.5 text-[13px] text-ink-soft">
-            {/* Decoration beside the sentence that names them. Each face sits
-                over the one after it, so the facilitator's brass dot, first
-                in line, is never covered by its neighbor. */}
-            <span data-faces aria-hidden="true" className="flex shrink-0">
-              {s.present.map((p, i) => {
-                const m = members.find((x) => x.userId === p.id);
-                return (
-                  <span key={p.id} className={"relative flex" + (i > 0 ? " -ml-[7px]" : "")} style={{ zIndex: s.present.length - i }}>
-                    <Avatar
-                      name={p.name}
-                      hue={m?.avatarHue ?? 0}
-                      icon={m?.avatarIcon}
-                      size="sm"
-                      facilitator={p.facilitator}
-                      decorative
-                    />
-                  </span>
-                );
-              })}
-            </span>
-            <span className="min-w-0 text-pretty">{who}</span>
-          </p>
-        )}
-      </div>
-      {/* Its own line on a phone, with Rejoin taking the width. */}
-      <div className="flex shrink-0 items-center gap-2 max-sm:w-full">
-        <Link
-          to={`/session/${s.id}`}
-          aria-label={`Rejoin ${s.title}`}
-          className={`${buttonGo} ${TOUCH_HIT} inline-flex items-center justify-center whitespace-nowrap max-sm:flex-1`}
-        >
-          Rejoin
-        </Link>
-        {onManage && (
-          <button onClick={onManage} aria-label={`Manage ${s.title}`} className={`${buttonQuiet} ${TOUCH_HIT} shrink-0`}>
-            Manage
-          </button>
-        )}
-      </div>
+    <li>
+      <Link to={`/session/${s.id}`} data-felt="slim" data-live-room="">
+        <span data-live-title="">
+          <KindGlyph s={s} />
+          {s.title}
+        </span>
+        <span data-live-meta="">
+          {[kindLabel(s.kind, s.kindDisplay), progress, `${s.here} here`].filter(Boolean).join(" · ")}
+        </span>
+        <span data-live-foot="">
+          <span data-live-stack="" aria-hidden="true">
+            {s.present.map((p) => {
+              const m = members.find((x) => x.userId === p.id);
+              return <Avatar key={p.id} name={p.name} hue={m?.avatarHue ?? 0} icon={m?.avatarIcon} size="sm" facilitator={p.facilitator} decorative />;
+            })}
+            {more > 0 && <span data-live-more="">{`+${more}`}</span>}
+          </span>
+          {who && <span className="sr-only">{who}</span>}
+          <span className={lead ? "tt-btn tt-btn-piece" : "tt-btn tt-btn-quiet"} data-live-join="" data-lead={lead || undefined}>
+            Join
+            <TtIcon name="arrow-r" size={16} />
+          </span>
+        </span>
+      </Link>
+      <OpenRoomMenu s={s} onManage={onManage} />
     </li>
   );
 }
 
-/**
- * One row of the open list or the logbook. The link is named outright, kind
- * first, the way the sidebar names it, and Manage follows it as a sibling:
- * a control nested in an anchor is neither reliably clickable nor announced
- * as its own thing, and after the link is the order the eye reads them in.
- */
-function SessionRow({ s, showKind, onManage }: { s: SessionSummary; showKind: boolean; onManage?: () => void }) {
-  const ended = !!s.endedAt;
-  const age = `active ${ago(s.lastActivityAt)}`;
-  const outcome = ended ? progressText(s.progress, true) : "";
+/** A room still open with nobody in it: one quiet row, Join at its end. */
+function IdleRow({ s, onManage }: { s: SessionSummary; onManage?: (s: SessionSummary) => void }) {
+  const meta = [kindLabel(s.kind, s.kindDisplay), progressText(s.progress), "nobody here"].filter(Boolean).join(" · ");
   return (
-    // With Manage beside it the row must be taller than the 44px button, or
-    // neighboring buttons meet across the divider.
-    <li className={"flex items-center gap-2 " + (onManage ? "py-1.5 pr-3" : "")}>
-      <Link
-        to={`/session/${s.id}`}
-        aria-label={[kindLabel(s.kind, s.kindDisplay), s.title, ended ? "ended" : age, outcome].filter(Boolean).join(" · ")}
-        // On a phone the chip sits above the title, so the title keeps the
-        // row's width instead of truncating beside it.
-        className={
-          "flex min-w-0 flex-1 items-center gap-3.5 px-5 hover:bg-surface-hi max-sm:flex-col max-sm:items-start max-sm:gap-1.5 max-sm:pr-2 " +
-          (ended ? "py-2.5" : "py-3.5")
-        }
-      >
-        {/* A fixed column, so titles line up whether the kind reads "Poker"
-            or "Standup" — or shows its object alone. */}
-        <span
-          className={
-            "flex min-w-0 shrink-0 max-sm:w-auto max-sm:max-w-full " +
-            (showKind || !getKind(s.kind) ? "w-24" : "w-6 justify-center")
-          }
-        >
-          <KindChip kind={s.kind} display={s.kindDisplay} label={showKind} />
+    <li>
+      <Link to={`/session/${s.id}`} data-idle-row="">
+        <KindGlyph s={s} />
+        <span data-idle-title="">{s.title}</span>
+        <span data-idle-meta="">{meta}</span>
+        <span className="tt-btn tt-btn-quiet" data-idle-join="">
+          Join
+          <TtIcon name="arrow-r" size={16} />
         </span>
-        {ended ? (
-          <>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-ink-soft max-sm:w-full">
-              <span className="font-semibold">{s.title}</span>
-              {` · ${sessionDate(s.createdAt)}`}
-            </span>
-            {/* What the room came to. Settled estimates are the agreed
-                outcome, so plum; a standup's answers are a count, not a
-                decision, so they stay quiet ink. */}
-            {outcome &&
-              (s.progress?.kind === "poker" ? (
-                <span className="shrink-0 rounded-full border border-settled/45 px-2 font-mono text-[12px] leading-5 font-medium text-settled">
-                  {outcome}
-                </span>
-              ) : (
-                <span className="shrink-0 text-xs tabular-nums text-ink-faint">{outcome}</span>
-              ))}
-          </>
-        ) : (
-          <>
-            <span className="min-w-0 flex-1 max-sm:w-full">
-              <span className="block truncate text-[15px] font-bold">{s.title}</span>
-              <span className="mt-0.5 block truncate text-xs text-ink-faint">
-                {sessionDate(s.createdAt)}
-                {/* No room for a second column on a phone: the age joins
-                    the date line instead. */}
-                <span className="sm:hidden">{` · ${age}`}</span>
-              </span>
-            </span>
-            <span className="hidden shrink-0 text-xs text-ink-faint sm:inline">
-              {age}
-            </span>
-          </>
-        )}
       </Link>
-      {onManage && (
-        <button onClick={onManage} aria-label={`Manage ${s.title}`} className={`${buttonQuiet} ${TOUCH_HIT} shrink-0`}>
-          Manage
-        </button>
-      )}
+      <OpenRoomMenu s={s} onManage={onManage} />
     </li>
+  );
+}
+
+/** "7 of 9 settled" as text, with the same proportion drawn beside it. */
+function Agreement({ text, part, of }: { text: string; part: number; of: number }) {
+  return (
+    <span data-agree="">
+      <span>{text}</span>
+      <span data-ratio="" aria-hidden="true">
+        <i style={{ width: `${of ? Math.min(100, Math.round((part / of) * 100)) : 0}%` }} />
+      </span>
+    </span>
+  );
+}
+
+/** What a room produced, as a big number and its unit. */
+function Outcome({ s }: { s: SessionSummary }) {
+  const p = s.progress;
+  if (p?.kind === "core.retro") return <span>{progressText(p)}</span>;
+  if (p?.kind === "poker" && p.total > 0)
+    return <span><b data-outcome="">{p.total}</b> <span>{p.total === 1 ? "story" : "stories"}</span></span>;
+  if (p?.kind === "standup" && p.answered > 0) return <span><b data-outcome="">{p.answered}</b> <span>spoke</span></span>;
+  return <span data-outcome-none="">–</span>;
+}
+
+function Details({ s }: { s: SessionSummary }) {
+  const p = s.progress;
+  return p?.kind === "poker" && p.total > 0 ? <Agreement text={progressText(p)} part={p.settled} of={p.total} /> : null;
+}
+
+/** How long a room ran, from its creation to its close: minutes, then hours, then days. */
+function ranFor(s: SessionSummary): string {
+  const min = Math.max(1, Math.round((Date.parse(s.endedAt!) - Date.parse(s.createdAt)) / 60000));
+  if (min < 60) return `${min} min`;
+  if (min < 180) return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
+}
+
+/**
+ * The logbook: one table, on the space page (latest few) and in History
+ * (every ended room). Each row's actions sit behind its ⋯ menu.
+ */
+function Logbook({
+  caption,
+  rows,
+  canStart,
+  onRunAgain,
+  onManage,
+  foot,
+}: {
+  caption: string;
+  rows: SessionSummary[];
+  canStart: (kind: string) => boolean;
+  onRunAgain: (s: SessionSummary) => void;
+  onManage?: (s: SessionSummary) => void;
+  foot?: ReactNode;
+}) {
+  return (
+    <div data-logbook="">
+      <table>
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr>
+            <th><span className="sr-only">Kind</span></th>
+            <th>Room</th>
+            <th>Outcome</th>
+            <th data-hide-sm="">Details</th>
+            <th><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s) => {
+            const label = kindLabel(s.kind, s.kindDisplay);
+            return (
+              <tr key={s.id}>
+                <td><span role="img" aria-label={label}><KindGlyph s={s} /></span></td>
+                <td>
+                  <Link to={`/session/${s.id}`} data-logbook-room="" className={TOUCH_HIT}>{s.title}</Link>
+                  <div data-logbook-sub=""><span>{sessionDate(s.endedAt!)}</span>{" · "}<span>{ranFor(s)}</span></div>
+                </td>
+                <td>
+                  <Outcome s={s} />
+                  <div data-show-sm=""><Details s={s} /></div>
+                </td>
+                <td data-hide-sm=""><Details s={s} /></td>
+                <td data-logbook-act="">
+                  <ActionMenu
+                    label={`Actions for ${s.title}, ${sessionDate(s.endedAt!)}`}
+                    triggerTip="Room actions"
+                    trigger={<TtIcon name="more" />}
+                    triggerClassName="tt-btn tt-btn-icon"
+                    menu
+                  >
+                    {(close) => (
+                      <>
+                        <Link role="menuitem" to={`/session/${s.id}`} className={menuItem} onClick={close}>View summary</Link>
+                        {s.canExport && (
+                          <a role="menuitem" href={`/api/sessions/${s.id}/export.csv`} className={menuItem} onClick={close}>Download CSV</a>
+                        )}
+                        {canStart(s.kind) && (
+                          <button type="button" role="menuitem" className={menuItem} onClick={() => (close(), onRunAgain(s))}>Run again</button>
+                        )}
+                        {onManage && (
+                          <>
+                            <MenuDivider />
+                            <button type="button" role="menuitem" className={menuItem} onClick={() => (close(), onManage(s))}>Rename or delete…</button>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </ActionMenu>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {foot && <div data-logbook-foot="">{foot}</div>}
+    </div>
+  );
+}
+
+/**
+ * Every ended room, newest first, with a kind filter and a search
+ * (`?state=history`).
+ */
+function History({
+  name,
+  back,
+  sessions,
+  canStart,
+  onRunAgain,
+  onManage,
+}: {
+  name: string;
+  /** The space page this History belongs to. */
+  back: string;
+  sessions: SessionSummary[];
+  canStart: (kind: string) => boolean;
+  onRunAgain: (s: SessionSummary) => void;
+  onManage?: (s: SessionSummary) => void;
+}) {
+  const [kind, setKind] = useState("");
+  const [query, setQuery] = useState("");
+  const kinds = [...new Map(sessions.map((s) => [s.kind, kindLabel(s.kind, s.kindDisplay)])).entries()];
+  const q = query.trim().toLowerCase();
+  const shown = sessions.filter((s) => (!kind || s.kind === kind) && (!q || s.title.toLowerCase().includes(q)));
+  const count = shown.length === sessions.length ? `${sessions.length} ended rooms` : `${shown.length} of ${sessions.length} ended rooms`;
+  return (
+    <div data-space="" data-history="">
+      <div data-space-col="">
+        <Link to={back} data-history-back="" className={TOUCH_HIT}>
+          <TtIcon name="chev-l" size={16} />
+          {name}
+        </Link>
+        <div data-space-head="">
+          <h1>History</h1>
+          <span data-space-quiet="" aria-live="polite">{count}</span>
+        </div>
+        <div data-history-tools="">
+          <div role="group" aria-label="Kind" data-btn-group="">
+            {[["", "All"] as [string, string], ...kinds].map(([id, label]) => (
+              <button key={id} type="button" className="tt-btn" aria-pressed={kind === id} onClick={() => setKind(id)}>
+                <KindImage kind={id} size={16} />{label}
+              </button>
+            ))}
+          </div>
+          <label data-find="">
+            <span className="sr-only">Search ended rooms</span>
+            <TtIcon name="search" size={16} />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search ended rooms" />
+          </label>
+        </div>
+        {shown.length === 0 ? (
+          <div data-history-empty="">
+            <b>{sessions.length === 0 ? "No room has ended yet" : q ? `No ended rooms match “${query.trim()}”` : "No ended rooms of this kind"}</b>
+            {sessions.length > 0 && (
+              <button type="button" className="tt-btn tt-btn-quiet" onClick={() => { setKind(""); setQuery(""); }}>
+                Clear filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <Logbook caption="Ended rooms" rows={shown} canStart={canStart} onRunAgain={onRunAgain} onManage={onManage} />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -927,6 +1046,9 @@ function Gate({
   authMode,
   error,
   onJoin,
+  onResume,
+  refusals,
+  named,
 }: {
   name: string;
   org: string;
@@ -935,76 +1057,75 @@ function Gate({
   authMode?: "open" | "oidc";
   error: string;
   onJoin: (passcode?: string) => void;
+  onResume?: () => void;
+  refusals: { n: number; code?: string; next?: string };
+  named: boolean;
 }) {
-  const [code, setCode] = useState("");
   const joinErrorId = useId();
-  const codeFieldId = useId();
+  // Resume submits the held credential only while the cells still show it.
+  const [edited, setEdited] = useState(false);
+  // A refused code is cleared, so retyping cannot fire a join per keystroke.
+  const cells = useRef<CodeInputHandle>(null);
+  useEffect(() => {
+    if (!refusals.n) return;
+    // A late refusal for a code the visitor has already typed over keeps their
+    // typing, and sends the code that could not go while the join was in flight.
+    const shown = cells.current?.value() ?? "";
+    if (refusals.next && refusals.next !== refusals.code && shown === refusals.next) onJoin(shown);
+    else if (!refusals.code || shown === refusals.code) cells.current?.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal, read at that moment
+  }, [refusals.n]);
+  const resumable = !!onResume;
+  useEffect(() => {
+    if (resumable) setEdited(false);
+  }, [resumable]);
+
+  // A standalone page: no shell mounts the theme, so apply the saved one.
+  useTheme();
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-8">
+    <main data-world="tabletop" data-join className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4 sm:p-8">
       <div className="flex items-center gap-2 opacity-80">
         <Logo />
-        <span className="text-base font-bold">Parley</span>
+        <span className="font-display text-base font-bold">Parley</span>
       </div>
-      <div className="w-full max-w-[420px] rounded-panel border border-line bg-surface px-10 py-9 text-center shadow-rest">
-        <h1 className="text-2xl font-bold tracking-tight">{name}</h1>
-        <p className="mt-2 inline-block rounded-chip bg-felt-deep px-2.5 py-1 font-mono text-[11px] text-ink-faint">
+      <div className="tt-card w-full max-w-[420px] px-5 py-9 text-center sm:px-10">
+        <h1 className="font-display text-2xl font-bold tracking-tight">{name}</h1>
+        <p className="tt-mono mt-2 inline-block max-w-full rounded-(--tt-r-control) bg-(--tt-sunken) px-2.5 py-1 text-(color:--tt-ink-soft) [overflow-wrap:anywhere]">
           {spacePath(org, slug)}
         </p>
-        <div className="my-6 h-px bg-line" />
+        <div className="my-6 h-px bg-(--tt-line)" />
 
         {locked ? (
           <>
-            <p className="text-sm text-ink-soft text-pretty">
-              Enter the room code from your teammate.
+            <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
+              Enter the join code from your teammate.
               {authMode === "oidc"
                 ? " Your team account is required to join."
-                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
+                : authMode === "open" && !named ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <label htmlFor={codeFieldId} className={labelText + " mb-1.5 mt-4 block text-left"}>
-              Room code
-            </label>
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (code.trim()) onJoin(code.trim());
-              }}
-            >
-              <input
-                id={codeFieldId}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Room code"
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? joinErrorId : undefined}
-                maxLength={12}
-                autoFocus
-                className="min-w-0 flex-1 rounded-chip border bg-surface-hi px-3.5 py-2.5 text-center font-mono text-sm tracking-[0.16em] uppercase"
-                style={{ borderColor: error ? "var(--color-stop)" : "var(--color-line-strong)" }}
-              />
-              <button
-                type="submit"
-                disabled={!code.trim()}
-                className="shrink-0 rounded-chip bg-accent px-4 py-2.5 text-[13px] font-bold text-accent-ink disabled:opacity-50"
-              >
-                Join
+            {onResume && !edited && (
+              <button data-gate-resume="" data-lead="" autoFocus className="tt-btn tt-btn-signal touch-hit mt-4" onClick={onResume}>
+                Take a seat
               </button>
-            </form>
-            {error && <p id={joinErrorId} role="alert" className="mt-2 text-left text-xs font-semibold text-stop text-pretty">{error}</p>}
+            )}
+            <div className="mt-4 text-left" onInput={() => setEdited(true)} onPaste={() => setEdited(true)}>
+              {/* The same cells as the join-code box: auto-submit on the last one, legacy 6 on Enter or paste. */}
+              <CodeInput ref={cells} label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} errorKey={refusals.n} autoFocus={!onResume} />
+            </div>
           </>
         ) : (
           <>
-            <p className="text-sm text-ink-soft text-pretty">
+            <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
               This space is open — the link is the invite.
               {authMode === "oidc"
                 ? " Your team account is required to join."
-                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
+                : authMode === "open" && !named ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <button className={buttonPrimary + " mt-5"} onClick={() => onJoin()}>
+            <button data-lead="" className="tt-btn tt-btn-signal touch-hit mt-5" onClick={() => onJoin()}>
               Take a seat
             </button>
-            {error && <p id={joinErrorId} role="alert" className="mt-3 text-sm font-bold text-stop">{error}</p>}
+            {error && <p id={joinErrorId} role="alert" className="tt-alert mt-3">{error}</p>}
           </>
         )}
       </div>
@@ -1020,49 +1141,37 @@ function Gate({
  * instead. An open space has no code to show, so the strip says so in the same
  * one line rather than rendering a bordered panel around the word "Open".
  */
-function InviteStrip({ org, slug, passcode }: { org: string; slug: string; passcode: string }) {
+export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; passcode: string; onCopyInvite: () => void; copied: boolean }) {
   const copyText = useCopy();
+  const linkId = useId();
+  const codeId = useId();
 
   return (
-    <div
-      data-testid="invite-strip"
-      className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-3"
-    >
-      <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-        {passcode ? "Room code" : "Access"}
-      </span>
-      {passcode ? (
-        /* Never break the code itself — it is the one string here that gets
-           read out loud. */
-        <span className="whitespace-nowrap font-mono text-[15px] font-semibold tracking-[0.16em]">
-          {passcode}
-        </span>
-      ) : (
-        <span className="text-[13px] text-ink-soft">
-          Open — anyone with the link can take a seat.
-        </span>
-      )}
-      <span className="flex-1" />
-      <button
-        className={buttonQuiet}
-        title={
-          passcode
-            ? "Copies the link with the room code inside, so one click seats them"
-            : "Copies the link to this space"
-        }
-        onClick={() =>
-          void copyText(
-            inviteLink(org, slug, passcode),
-            "Invite link copied — it seats them in one click",
-          )
-        }
-      >
-        Copy invite link
-      </button>
-      {passcode && (
-        <button className={buttonQuiet} onClick={() => void copyText(passcode, "Room code copied")}>
-          Copy room code
+    <div data-testid="invite-strip" data-invite="">
+      <label htmlFor={linkId}>
+        Invite link
+        <span>{passcode ? "The join code is built in; nothing to type." : "Open: anyone with the link can take a seat."}</span>
+      </label>
+      <div data-invite-row="">
+        <input id={linkId} readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+        <button
+          type="button"
+          data-lead=""
+          className="tt-btn tt-btn-piece"
+          title={passcode ? "Copies the link with the join code inside, so one click seats them" : "Copies the link to this space"}
+          onClick={onCopyInvite}
+        >
+          {copied ? "Copied" : "Copy invite link"}
         </button>
+      </div>
+      {passcode && (
+        <div data-invite-code="">
+          <span id={codeId}>Join code</span>
+          {/* Never break the code itself — it is read out loud. */}
+          <button type="button" className="tt-btn tt-btn-quiet" aria-describedby={codeId} aria-label={`Copy join code ${passcode}`} onClick={() => void copyText(passcode, "Join code copied")}>
+            {passcode}
+          </button>
+        </div>
       )}
     </div>
   );
@@ -1072,10 +1181,12 @@ function InviteStrip({ org, slug, passcode }: { org: string; slug: string; passc
  * Renaming and deleting one room. Owners only — closing a room is the
  * facilitator's call because it ends a meeting, while deleting discards one.
  */
-function RoomManageModal({
+export function RoomManageModal({
   org,
   slug,
   room,
+  busy,
+  runWrite,
   onClose,
   onChanged,
   onError,
@@ -1083,51 +1194,58 @@ function RoomManageModal({
   org: string;
   slug: string;
   room: SessionSummary;
+  busy: boolean;
+  runWrite: (write: () => Promise<unknown>) => Promise<unknown> | undefined;
   onClose: () => void;
   onChanged: () => void;
   onError: (msg: string) => void;
 }) {
   const say = useToast();
   const [title, setTitle] = useState(room.title);
-  const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [renameError, setRenameError] = useState("");
   const titleFieldId = useId();
 
   const trimmed = title.trim();
 
-  async function rename(e: FormEvent) {
+  function rename(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    try {
-      await api("PATCH", `${spaceApi(org, slug)}/sessions/${room.id}`, { title: trimmed });
-      onChanged();
-      say("Session renamed");
-      onClose();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not rename this session.");
-      setBusy(false);
-    }
+    if (busy || !trimmed || trimmed === room.title) return;
+    setRenameError("");
+    runWrite(() => api("PATCH", `${spaceApi(org, slug)}/sessions/${room.id}`, { title: trimmed }))?.then(
+      () => {
+        onChanged();
+        say("Room renamed");
+        onClose();
+      },
+      (err: unknown) => {
+        const message = err instanceof Error ? err.message : "Could not rename this room.";
+        setRenameError(message);
+        onError(message);
+      },
+    );
   }
 
-  async function destroy() {
-    setBusy(true);
-    try {
-      await api("DELETE", `${spaceApi(org, slug)}/sessions/${room.id}`);
-      onChanged();
-      say(`${room.title} is gone`);
-      onClose();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not delete this session.");
-      setBusy(false);
-      setConfirming(false);
-    }
+  function destroy() {
+    if (busy) return;
+    runWrite(() => api("DELETE", `${spaceApi(org, slug)}/sessions/${room.id}`))?.then(
+      () => {
+        onChanged();
+        say(`${room.title} is gone`);
+        onClose();
+      },
+      (err: unknown) => {
+        onError(err instanceof Error ? err.message : "Could not delete this room.");
+        setConfirming(false);
+      },
+    );
   }
 
   return (
-    <Modal title={`Manage ${room.title}`} onClose={onClose} width="26rem">
-      <form onSubmit={rename} className="mt-2">
-        <label htmlFor={titleFieldId} className={labelText + " mb-2 block"}>
-          Session title
+    <Modal title={`Rename or delete ${room.title}`} onClose={onClose} width="26rem">
+      <form onSubmit={rename} aria-busy={busy} className="mt-2">
+        <label htmlFor={titleFieldId} className={labelClass}>
+          Room name
         </label>
         <input
           id={titleFieldId}
@@ -1138,9 +1256,11 @@ function RoomManageModal({
           autoFocus
           data-autofocus
         />
+        {renameError && <p role="alert" className="mt-2 text-sm text-(color:--tt-stop)">{renameError}</p>}
         <div className="mt-3 flex justify-end">
           <button
             type="submit"
+            data-lead={!confirming || undefined}
             className={buttonPrimary}
             disabled={busy || !trimmed || trimmed === room.title}
           >
@@ -1149,31 +1269,21 @@ function RoomManageModal({
         </div>
       </form>
 
-      <div className="my-4 h-px bg-line" />
+      <div className="my-4 h-px bg-(--tt-line)" />
 
-      {confirming ? (
-        <div>
-          <p className="text-[13px] text-ink-soft text-pretty">
-            This deletes {room.title} and everything estimated or said in it,
-            for everyone. It cannot be undone.
-          </p>
-          <div className="mt-3 flex justify-end gap-3">
-            <button className={buttonQuiet} disabled={busy} onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-            <button
-              className={buttonDanger + " disabled:opacity-50"}
-              disabled={busy}
-              onClick={() => void destroy()}
-            >
-              {busy ? "Deleting…" : "Delete for everyone"}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button className={buttonQuiet} onClick={() => setConfirming(true)}>
-          Delete this session
-        </button>
+      <button className={buttonQuiet} disabled={busy} onClick={() => setConfirming(true)}>
+        Delete this room…
+      </button>
+      {confirming && (
+        <ConfirmDialog
+          title={`Delete ${room.title}?`}
+          action="Delete for everyone"
+          blocked={busy}
+          onConfirm={destroy}
+          onCancel={() => setConfirming(false)}
+        >
+          <Impact rows={[{ icon: "trash", tone: "warn", text: `This deletes ${room.title} and everything estimated or said in it, for everyone. It cannot be undone.` }]} />
+        </ConfirmDialog>
       )}
     </Modal>
   );
@@ -1191,11 +1301,12 @@ function localNowMinute(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function NewSessionModal({
+export function NewSessionModal({
   org,
   slug,
   kinds,
   initialKind,
+  initialTitle,
   onClose,
 }: {
   org: string;
@@ -1204,13 +1315,15 @@ function NewSessionModal({
   kinds: KindChoice[];
   /** Preselects a kind; absent or not offered, the first one is chosen. */
   initialKind?: string;
+  /** Prefills the title, for Run again. */
+  initialTitle?: string;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
   const first = kinds.find((k) => k.id === initialKind) ?? kinds[0];
   const isKindChosen = Boolean(initialKind && kinds.some((k) => k.id === initialKind));
   const [kind, setKind] = useState(first);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle ?? "");
   const [config, setConfig] = useState(() => defaultConfig(first));
   // Instants as typed, "YYYY-MM-DDTHH:MM" in the viewer's own zone. Converted
   // only on submit, so switching a mode away and back keeps what was typed.
@@ -1315,19 +1428,19 @@ function NewSessionModal({
   }
 
   return (
-    <Modal title={isKindChosen ? `New ${first.label.toLowerCase()} session` : "New session"} onClose={onClose} width="480px" anchor="top">
+    <Modal title={isKindChosen ? `New ${first.label.toLowerCase()} room` : "New room"} onClose={onClose} width="480px" anchor="top">
       {/* noValidate: the cutoff's min is a hint for the picker, not a native
           gate — the past check runs in submit() so its message lands in the
           dialog's own alert line instead of a browser validation bubble. */}
       <form onSubmit={submit} aria-busy={busy} noValidate>
         {/* A native radio group in a fieldset, the same pattern as Mode below
-            and the avatar picker in ProfileDialog: one tab stop, arrow keys,
+            elsewhere in this form: one tab stop, arrow keys,
             the group's name and the selected state all come from the
             platform. The input is only visually hidden, so it keeps its place
             in the tab order and its focus ring lands on the chip. */}
         {/* A legend's own top margin is not laid out inside its fieldset, so
             the fieldset carries the mt-4 the old "Kind" span had. */}
-        {/* Arriving from "Start a poker round", the kind is already the
+        {/* Arriving from "Start a poker room", the kind is already the
             answer; asking again is a click spent confirming it. */}
         {!isKindChosen && (
         <fieldset className="mt-4 min-w-0 border-0 p-0">
@@ -1337,10 +1450,10 @@ function NewSessionModal({
               <label
                 key={k.id}
                 className={
-                  "group flex max-w-full flex-1 basis-32 cursor-pointer items-center justify-center rounded-chip px-2.5 py-2.5 text-sm has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
+                  "group flex max-w-full flex-1 basis-32 cursor-pointer items-center justify-center rounded-(--tt-r-control) px-2.5 py-2.5 text-sm has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-(--tt-focus) " +
                   (kind.id === k.id
-                    ? "border-2 border-accent bg-accent-soft font-bold"
-                    : "border border-line-strong font-semibold text-ink-soft hover:bg-felt-deep")
+                    ? "border border-transparent bg-(--tt-sunken) font-bold text-(color:--tt-ink) shadow-[inset_0_0_0_2px_var(--tt-ink)]"
+                    : "border border-(--tt-line-strong) font-semibold text-(color:--tt-ink-soft) hover:bg-(--tt-sunken)")
                 }
               >
                 <input
@@ -1376,7 +1489,7 @@ function NewSessionModal({
           autoFocus
           data-autofocus
         />
-        <p id="session-title-hint" className="mb-4 mt-1 text-[13px] text-ink-faint">
+        <p id="session-title-hint" className="mb-4 mt-1 text-[13px] text-(color:--tt-ink-mute)">
           Optional. Left blank, it's called “{defaultTitle}”.
         </p>
 
@@ -1392,10 +1505,10 @@ function NewSessionModal({
                 <label
                   key={d.id}
                   className={
-                    "cursor-pointer rounded-chip px-3.5 py-3 text-left has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
+                    "cursor-pointer rounded-(--tt-r-control) px-3.5 py-3 text-left has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-(--tt-focus) " +
                     (isChosen(config[f.key], d)
-                      ? "border-2 border-accent bg-accent-soft"
-                      : "border border-line-strong hover:bg-felt-deep")
+                      ? "border border-transparent bg-(--tt-sunken) shadow-[inset_0_0_0_2px_var(--tt-ink)]"
+                      : "border border-(--tt-line-strong) hover:bg-(--tt-sunken)")
                   }
                 >
                   <input
@@ -1407,17 +1520,17 @@ function NewSessionModal({
                   />
                   <span className="block text-[13px] font-bold">{d.name}</span>
                   {d.caption ? (
-                    <span className="mt-1 block text-[13px] text-ink-soft">{d.caption}</span>
+                    <span className="mt-1 block text-[13px] text-(color:--tt-ink-soft)">{d.caption}</span>
                   ) : (
                   /* The chips size to their words and wrap: a custom deck may
                       hold 8-character ordinals ("smallest", "largerly"), which
                       a fixed-width chip on a nowrap row ran together into an
                       unreadable smear at 375px. */
-                  <span className="mt-2 flex flex-wrap gap-1">
+                  <span className="mt-2 flex flex-wrap gap-0.5">
                     {d.sample.map((v) => (
                       <span
                         key={v}
-                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-line bg-surface px-1 font-mono text-[0.65rem]"
+                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-[3px] font-mono text-xs"
                       >
                         {v}
                       </span>
@@ -1461,7 +1574,7 @@ function NewSessionModal({
                 }
               />
               {spec.hint && (
-                <p id={`${groupName}-${spec.key}-hint`} className="mt-1 text-[13px] text-ink-faint text-pretty">
+                <p id={`${groupName}-${spec.key}-hint`} className="mt-1 text-[13px] text-(color:--tt-ink-mute) text-pretty">
                   {spec.hint}
                 </p>
               )}
@@ -1488,7 +1601,7 @@ function NewSessionModal({
                 aria-describedby={spec.hint ? `${groupName}-${spec.key}-hint` : undefined}
               />
               {spec.hint && (
-                <p id={`${groupName}-${spec.key}-hint`} className="mt-1 text-[13px] text-ink-faint text-pretty">
+                <p id={`${groupName}-${spec.key}-hint`} className="mt-1 text-[13px] text-(color:--tt-ink-mute) text-pretty">
                   {spec.hint}
                 </p>
               )}
@@ -1496,32 +1609,33 @@ function NewSessionModal({
           ))}
 
         {(kind.toggles ?? []).map((t) => (
-          <label key={t.key} className="mt-4 flex items-start gap-3 text-sm text-ink-soft">
+          <label key={t.key} className="mt-4 flex items-start gap-3 text-sm text-(color:--tt-ink-soft)">
             <input
               type="checkbox"
-              className="mt-0.5"
+              className="tt-check mt-0.5"
               checked={config[t.key] === true}
               onChange={(e) => setConfig({ ...config, [t.key]: e.target.checked })}
             />
             <span>
-              <span className="block font-semibold text-ink">{t.label}</span>
-              {t.hint && <span className="mt-0.5 block text-[13px] text-ink-faint">{t.hint}</span>}
+              <span className="block font-semibold text-(color:--tt-ink)">{t.label}</span>
+              {t.hint && <span className="mt-0.5 block text-[13px] text-(color:--tt-ink-mute)">{t.hint}</span>}
             </span>
           </label>
         ))}
 
         {error && (
-          <p id={`${groupName}-error`} role="alert" className="mt-4 text-sm font-bold text-stop text-pretty">
+          <p id={`${groupName}-error`} role="alert" className="tt-alert mt-4 text-pretty">
             {error}
           </p>
         )}
 
-        <div className="mt-6 flex justify-end gap-2.5">
+        {/* Pinned: the body scrolls under it, so Start room is always in reach. */}
+        <div data-modal-foot="" className="sticky -bottom-6 -mx-6 -mb-6 mt-6 flex justify-end gap-2.5 border-t border-(--tt-line) bg-(--tt-surface) px-6 py-4">
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={buttonPrimary} disabled={busy}>
-            {busy ? "Starting…" : "Start session"}
+          <button type="submit" data-lead="" className={buttonPrimary} disabled={busy}>
+            {busy ? "Starting…" : "Start room"}
           </button>
         </div>
       </form>

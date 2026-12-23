@@ -119,6 +119,12 @@ describe("redactSession", () => {
     expect(JSON.stringify(out)).not.toContain('"plugin"');
   });
 
+  it("never hands the frame a throw opt-out: throws live in the host", () => {
+    const env = pluginKindEnvelope();
+    const withPrefs = { ...env, participants: env.participants.map((p) => ({ ...p, acceptsThrows: false })) } as Envelope;
+    expect(JSON.stringify(redactSession(withPrefs, READ, RETRO, "u2"))).not.toContain("acceptsThrows");
+  });
+
   it("tells the frame which participant is looking, and null when the host does not know", () => {
     expect(redactSession(pluginKindEnvelope(), READ, RETRO, "u2")!.selfId).toBe("u2");
     expect(redactSession(pluginKindEnvelope(), READ, RETRO)!.selfId).toBe(null);
