@@ -165,6 +165,11 @@ via the locked toolchain, `npm run lint` (oxlint) for `web/`, actionlint on
 shellcheck 0.9.0 on tracked shell scripts in `scripts/`, `site/scripts/`, and
 `deploy/`. Write US English (en-US) everywhere.
 
+On public surfaces (site, README, release titles, social cards, directory
+listings), write "Parley planning poker" on the first mention wherever the
+category is not already clear, and keep the category in titles. "Parley" alone
+is a crowded name.
+
 ## Commits and branches
 
 Commit messages are Conventional Commits: lowercase, imperative, and say what
