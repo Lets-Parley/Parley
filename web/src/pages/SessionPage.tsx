@@ -438,7 +438,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           // Falling through to a room here would point one kind's controls at
           // another kind's state, so an unknown kind gets no room at all.
           <p className="p-8 text-center text-(color:--tt-ink-soft) text-pretty">
-            This Parley doesn't know how to open a “{env.kind}” session. It may
+            This Parley doesn't know how to open a “{env.kind}” room. It may
             need a newer version.
           </p>
         )}

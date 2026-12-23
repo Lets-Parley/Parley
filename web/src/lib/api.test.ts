@@ -160,6 +160,11 @@ describe("errorText", () => {
 
   it("says room where the server says session", () => {
     expect(errorText(new ApiError(409, "this session has ended"))).toBe("This room has ended");
+    expect(errorText(new ApiError(409, "story limit reached for this session"))).toBe("story limit reached for this room");
+    expect(errorText(new ApiError(400, "that story is not in this session"))).toBe("that story is not in this room");
+    expect(errorText(new ApiError(400, "an estimate has to be a card from this session's deck"))).toBe("an estimate has to be a card from this room's deck");
+    expect(errorText(new ApiError(409, "that vote is not in this session's deck"))).toBe("that vote is not in this room's deck");
+    expect(errorText(new ApiError(500, "could not update session config"))).toBe("could not update room settings");
     expect(errorText(new ApiError(422, "the bundle is not signed by a key this instance trusts"))).toBe("the bundle is not signed by a key this server trusts");
     expect(errorText(new ApiError(409, "that session kind name is already taken on this instance: retro"))).toBe("that room kind name is already taken on this server: retro");
     expect(errorText(new ApiError(422, "coffee: the stored bundle for this name and version is not trusted by this instance (bundle is signed by a key this instance does not trust)"))).toBe("coffee: the stored bundle for this name and version is not trusted by this server (bundle is signed by a key this server does not trust)");
