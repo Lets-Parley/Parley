@@ -644,7 +644,7 @@ function InviteSetting({ org }: { org: string }) {
   const selfService = !!saved.data?.selfService;
   // Org policy, not a filter: a card of its own, shaped like Retention.
   return (
-    <section aria-labelledby="invites" data-invite-row className="tt-card tt-pad mb-4 flex flex-wrap items-end justify-between gap-3">
+    <section aria-labelledby="invites" data-invite-policy className="tt-card tt-pad mb-4 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0 max-w-prose">
         <h2 id="invites" className="tt-h2">Invites</h2>
         <p data-invite-setting className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
