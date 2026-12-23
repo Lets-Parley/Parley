@@ -353,6 +353,16 @@ describe("org admin hub", () => {
       expect(screen.getByText(/anyone signed in who has a space's join code or invite link becomes a member of this org/)).toBeTruthy();
     });
 
+    it("keeps the Invites card in its own row, with its own spacing", async () => {
+      render("/o/acme/admin/members");
+      const select = await screen.findByLabelText("Invite links add people to");
+      const row = screen.getByRole("region", { name: "Invites" });
+      expect(row.contains(select)).toBe(true);
+      expect(select.closest(".tt-toolbar")).toBeNull();
+      // SpacePage's invite row hook forces a 6px gap over the card's own.
+      expect(row.matches("[data-invite-row]")).toBe(false);
+    });
+
     it("explains instead of offering a choice in a self-service org", async () => {
       selfService = true;
       render("/o/acme/admin/members");
