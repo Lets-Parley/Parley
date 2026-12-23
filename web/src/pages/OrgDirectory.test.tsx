@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
@@ -599,6 +599,20 @@ describe("OrgDirectory tabs", () => {
 });
 
 describe("OrgDirectory, an empty org and a join code", () => {
+  it("leaves the join-code box out when the server says lookup is off", async () => {
+    me = { id: "dana", name: "Dana Whitfield", avatarHue: 12, joinCodeLookup: false };
+    renderApp(
+      <Routes>
+        <Route path="/o/:org" element={<OrgDirectory />} />
+      </Routes>,
+      { route: "/o/acme" },
+    );
+    await screen.findByRole("heading", { name: "Start your own" });
+    await waitFor(() => expect(vi.mocked(api).mock.calls.some((c) => c[1] === "/api/me")).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByRole("heading", { name: "Have a join code?" })).toBeNull();
+  });
+
   it("puts the join-code box in the empty state and lands through the org-scoped entry", async () => {
     me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
     const original = vi.mocked(api).getMockImplementation()!;

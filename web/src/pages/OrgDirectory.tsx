@@ -237,9 +237,11 @@ export function OrgDirectory() {
                   Start a space
                 </Link>
               </div>
-              <div data-home-card="">
-                <JoinCodeBox as="h3" bare />
-              </div>
+              {!meQuery.isPending && me?.joinCodeLookup !== false && (
+                <div data-home-card="">
+                  <JoinCodeBox as="h3" bare />
+                </div>
+              )}
             </div>
           </section>
         )}

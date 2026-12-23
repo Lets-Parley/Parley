@@ -138,7 +138,8 @@ by path, so the rule admits those pods to port 8080 as a whole. See
 Whether `POST /api/join-codes/lookup` resolves a join code typed on the
 landing page. Must parse as a boolean; anything else stops the process. Off,
 every lookup answers the same 404 as an unknown code; invite links and the
-space door keep working. Turn it off on an instance exposed to the internet
+space door keep working, and Home hides the join-code box from signed-in people.
+Turn it off on an instance exposed to the internet
 behind a proxy that cannot set `TRUST_PROXY_HEADERS`. See
 [Authorization](/security/authorization/#join-code-lookup).
 </EnvVar>
