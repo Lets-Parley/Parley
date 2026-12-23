@@ -111,7 +111,7 @@ One-line refusals; mechanisms are in the linked anchors.
 19. [Org param](docs/agents/http.md#org-param): org from `orgFrom(ctx)` after `requireOrgMember`.
 20. [Tenancy](docs/agents/http.md#tenancy): org membership ≠ space org; foreign slug → 404.
 21. [One query](docs/agents/http.md#one-query): anonymous space landing stays `BySlugInOrg`.
-22. [No org prefix](docs/agents/http.md#no-org-prefix): session tree + link redeem stay unscoped.
+22. [No org prefix](docs/agents/http.md#no-org-prefix): session tree + link redeem and preview stay unscoped.
 23. [Paths](docs/agents/http.md#paths): space URLs from `web/src/lib/paths.ts`.
 24. [Legacy slug](docs/agents/http.md#legacy-slug): `/s/{slug}` only caller's orgs; 302.
 25. [Visibility](docs/agents/http.md#visibility): listing ≠ entry; don't cross-write passcode/visibility.

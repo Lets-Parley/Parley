@@ -447,7 +447,8 @@ var routeScoping = map[string]string{
 	// mints the identity an org prefix would require. Session ids are
 	// globally-unique uuids and Spaces.IsMemberOrLinkGuest is the
 	// authorization that replaces org scoping here.
-	"POST /api/links/redeem": "anonymous-exempt",
+	"POST /api/links/redeem":  "anonymous-exempt",
+	"POST /api/links/preview": "anonymous-exempt",
 	// An org invite's token names its org; the caller is not in it yet.
 	"POST /api/org-invites/redeem": "non-slug",
 	// The join-code lookup names no org or slug: the code alone is the
@@ -545,7 +546,7 @@ func TestEveryRouteIsScopeClassified(t *testing.T) {
 	}
 	// Named explicitly rather than left to the loop: these are the routes a
 	// signed link depends on, and the reason they must never move.
-	for _, key := range []string{"POST /api/links/redeem", "GET /api/sessions/{id}/"} {
+	for _, key := range []string{"POST /api/links/redeem", "POST /api/links/preview", "GET /api/sessions/{id}/"} {
 		if routeScoping[key] != "anonymous-exempt" {
 			t.Errorf("%s must stay anonymous-exempt: a link guest has no org to put in a URL", key)
 		}
