@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
-import { ApiError, api } from "../lib/api";
+import { ApiError, NetworkError, api } from "../lib/api";
 import { linkGuestFor } from "../lib/links";
 import { LinkPage } from "./LinkPage";
 
@@ -21,12 +21,16 @@ let redeem: () => unknown = () => ({
   me: { id: "guest-1", name: "Priya", avatarHue: 200 },
 });
 
+// What the preview route answers with.
+let preview: () => unknown = () => ({ title: "Sprint 12" });
+
 vi.mock("../lib/api", async () => {
   const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
     api: vi.fn(async (_method: string, path: string) => {
       if (path === "/api/auth") return { mode: "open" };
+      if (path === "/api/links/preview") return preview();
       if (path === "/api/links/redeem") return redeem();
       if (path === "/api/me/avatar") return avatar();
       throw new Error(`unexpected api call: ${path}`);
@@ -49,6 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.history.replaceState(null, "", "/");
+  preview = () => ({ title: "Sprint 12" });
   avatar = () => ({ id: "guest-1", name: "Priya", avatarHue: 200, avatarIcon: "ada" });
   redeem = () => ({
     sessionId: "sess-1",
@@ -64,6 +69,35 @@ describe("LinkPage", () => {
     await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
     expect((screen.getByRole("button", { name: "Joining…" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // #1385: the guest can check the room before spending one of the link's uses.
+  it("names the room before the link is redeemed, as plain text", async () => {
+    preview = () => ({ title: "<b>Payments</b> refinement" });
+    renderApp(<LinkPage />, { route: "/link" });
+
+    expect(await screen.findByText("Your seat in <b>Payments</b> refinement")).toBeTruthy();
+    expect(screen.queryByText("Your seat in this room")).toBeNull();
+    const mock = (api as unknown as { mock: { calls: unknown[][] } }).mock;
+    expect(mock.calls.filter(([, path]) => String(path).startsWith("/api/links/"))).toEqual([
+      ["POST", "/api/links/preview", { token: "tok-abc" }],
+    ]);
+  });
+
+  it.each<[string, () => unknown]>([
+    ["is refused", () => Promise.reject(new ApiError(404, "this link is not valid"))],
+    ["is throttled", () => Promise.reject(new ApiError(429, "too many tries"))],
+    ["cannot reach the server", () => Promise.reject(new NetworkError("Failed to fetch"))],
+    ["never answers", () => new Promise(() => {})],
+  ])("joins as before when the preview %s", async (_, answer) => {
+    preview = answer;
+    renderApp(<LinkPage />, { route: "/link" });
+
+    await userEvent.type(await screen.findByLabelText("Your name"), "Priya");
+    expect(screen.getByText("Your seat in this room")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
+    await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
   });
 
   // The fragment is the credential. It must not survive into a bookmark, the
@@ -99,7 +133,7 @@ describe("LinkPage", () => {
 
     await waitFor(() => expect(navigated).toEqual(["/session/sess-1"]));
     const mock = (api as unknown as { mock: { calls: unknown[][] } }).mock;
-    expect(mock.calls.map(([, path]) => path)).toEqual(["/api/links/redeem", "/api/me/avatar"]);
+    expect(mock.calls.map(([, path]) => path)).toEqual(["/api/links/preview", "/api/links/redeem", "/api/me/avatar"]);
     expect(mock.calls.filter(([, path]) => path === "/api/me/avatar")).toEqual([["PATCH", "/api/me/avatar", { icon: "a-2024071" }]]);
     expect(linkGuestFor("sess-1")?.me.avatarIcon).toBe("ada");
   });
@@ -128,8 +162,7 @@ describe("LinkPage", () => {
     expect(screen.getAllByText(said)).toHaveLength(2); // the inline message and the live region
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement).toBe(field);
-    const mock = (api as unknown as { mock: { calls: unknown[][] } }).mock;
-    expect(mock.calls).toEqual([]);
+    expect(calls()).toEqual([]);
 
     await userEvent.type(field, "P");
     expect(screen.queryByText(said)).toBeNull();

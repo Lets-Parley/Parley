@@ -61,6 +61,7 @@ sit at.
   created. A saved deck is a template — a session copies the cards, so editing
   or deleting a deck never changes a room that is already dealing them.
 - **Hidden votes.** Nobody sees a value until the facilitator hits **Reveal**.
+  Votes stay on the server until the round is revealed, not just hidden in the browser.
   Teams that prefer the last vote to open the round turn on **auto-reveal**.
 - **Open voting** for a team that is not all in the room at once: the round
   waits for everyone who has been in *this* room rather than only whoever is
@@ -106,7 +107,7 @@ Existing plugin rooms remain separate. See the
 - **One memorable link per team.** `/o/acme/s/platform-team`, and that's the URL
   you paste in chat. A space lives inside an organization, so its address always
   names both.
-- **Protected by default.** New spaces get an 8-character room code. People
+- **Protected by default.** New spaces get an 8-character join code. People
   enter the code, pick a name, and they're in. The space page shows the code
   and a one-click invite; an owner can mint a new code from
   `/o/<org>/s/<slug>/settings`, or open the space so the link alone is the invite.
@@ -159,7 +160,7 @@ Existing plugin rooms remain separate. See the
 | | |
 |---|---|
 | ![Standup in progress](docs/screenshot-standup.png) | ![The space page](docs/screenshot-space.png) |
-| A standup mid-rotation, timer running | Sessions, roster, and the room code |
+| A standup mid-rotation, timer running | Sessions, roster, and the join code |
 
 ![The same round in dark mode](docs/screenshot-poker-dark.png)
 
@@ -238,7 +239,7 @@ flag; if it doesn't match how people actually reach the server, boards will
 sit at "reconnecting" or logins won't stick (see Troubleshooting).
 
 `AUTH_MODE=open` is for a trusted network. A public deployment needs a space
-room code or an external SSO/authentication proxy plus request and connection
+join code or an external SSO/authentication proxy plus request and connection
 abuse controls at the ingress.
 
 ### Against a Postgres you already run
@@ -396,7 +397,7 @@ replica count. And the liveness probe hits `/healthz`, which never touches the
 database, because a DB blip must not restart the pod and drop every WebSocket.
 
 Parley runs on more than one replica: WebSocket fanout goes through Postgres
-`LISTEN`/`NOTIFY`, presence and the room-code throttle are rows in Postgres, and
+`LISTEN`/`NOTIFY`, presence and the join-code throttle are rows in Postgres, and
 pods that boot together serialize their migrations behind an advisory lock. The
 chart defaults to one replica, so an upgrade never doubles a running install's
 pods behind your back; `--set replicaCount=2` opts in. This needs **chart 0.4.1 or
@@ -421,7 +422,7 @@ Parley runs in one of two modes, set by `AUTH_MODE` and fixed at boot.
 
 **`open`** is the default and the original: no accounts at all. People type a
 name and take a seat. Nothing to administer, nothing to
-provision, and a stranger with the link and the room code is a participant.
+provision, and a stranger with the link and the join code is a participant.
 
 **`oidc`** hands sign-in to your identity provider. There is no vendor-specific
 code in Parley — it is a plain OpenID Connect relying party that reads the
@@ -458,7 +459,7 @@ Two things worth knowing before you switch a running instance:
 - **Ordinary anonymous sessions stop working under OIDC.** Switching back
   to open mode can restore access for unexpired sessions. Signed-link guests
   retain their scoped access, so review outstanding links. New federated
-  accounts can rejoin an existing space with its room code. Prior votes and
+  accounts can rejoin an existing space with its join code. Prior votes and
   entries stay with the original records.
 
 Names come from the provider's claims — `name`, then `preferred_username`, then
@@ -469,21 +470,21 @@ does not sign anyone out of the identity provider.
 ## Security model
 
 In `open` mode Parley has **no user accounts**. A space is guarded by a shared
-room code, not by identity: anyone holding the code can join, see the roster,
+join code, not by identity: anyone holding the code can join, see the roster,
 vote, and write their own standup entry. Joins are broadcast to the room, so
 lurking is visible. Open mode is trusted-network-only. A public deployment
-needs a room code or an external SSO/authentication proxy in front of the whole
+needs a join code or an external SSO/authentication proxy in front of the whole
 instance, plus ingress abuse controls.
 
-Room codes work the same either way. Identity says who you are; the code says
+Join codes work the same either way. Identity says who you are; the code says
 which room you may enter. Signing in does not by itself get anyone into a
 space — per-user and per-team access to a space is still on the roadmap.
 
-New room codes are 8 characters from a 25-character alphabet (older 6-character codes keep working at the space door), and wrong guesses
+New join codes are 8 characters from a 25-character alphabet (older 6-character codes keep working at the space door), and wrong guesses
 are throttled per client address. They are stored **readable** in the database
-on purpose: a room code is meant to be read off the space page by any member
+on purpose: a join code is meant to be read off the space page by any member
 and passed on, the way a Meet or Zoom code is, so hashing it would only mean
-nobody could ever see it again. Treat a database dump as disclosing the room
+nobody could ever see it again. Treat a database dump as disclosing the join
 codes of every space — but not any member's identity. Session cookies remain
 opaque random tokens stored hashed, so a backup still contains no credentials
 that impersonate a person. Any member can read and share the code;
@@ -574,7 +575,7 @@ an existing volume.
   the other cause is that this instance lost its listener for cross-instance
   session changes; it reconnects on its own, and the log line naming the
   reconnect says so.
-- **"that room code doesn't match this space".** Codes are 8 characters (older spaces may keep a 6-character code) and
+- **"that join code doesn't match this space".** Codes are 8 characters (older spaces may keep a 6-character code) and
   case-insensitive; spaces and hyphens are ignored. After eight wrong tries
   from one address, wait a minute before trying again.
 - **Nobody can start the standup.** The rotation is built from whoever has the
@@ -609,7 +610,7 @@ parallel makes them fight over the schema. See
 | Path | What lives there |
 |---|---|
 | `cmd/parley` | main — config, boot, graceful shutdown |
-| `internal/api` | HTTP router, identity, spaces, sessions, room codes |
+| `internal/api` | HTTP router, identity, spaces, sessions, join codes |
 | `internal/poker`, `internal/standup`, `internal/retro` | the session kinds |
 | `internal/session` | the registry the kinds plug into, plus CSV |
 | `internal/hub` | WebSocket fan-out and presence |
@@ -625,9 +626,11 @@ migration seeding its `session_kinds` row, and an entry in
 
 ## Roadmap
 
-Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) has the
-direction — Now, Next, Later, and what is still only being explored — and the
-[project board](https://github.com/orgs/Lets-Parley/projects/1) has the detail.
+Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) is the
+maintained roadmap, and the
+[site roadmap](https://www.letsparley.io/project/roadmap/) is generated from it.
+See the [project board](https://github.com/orgs/Lets-Parley/projects/1) and
+linked issues for live status.
 
 ## Contributing
 

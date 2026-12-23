@@ -1,6 +1,6 @@
 ---
 title: Parley compared
-description: How self-hosted Parley compares with Thunderdome, Parabol, PlanITpoker, Pointing Poker and Geekbot, including where each is ahead.
+description: How self-hosted Parley compares with Thunderdome, Parabol, Skrüm, PlanITpoker, Pointing Poker and Geekbot, including where each is ahead.
 head:
   - tag: title
     content: "Parley vs Thunderdome, Parabol and other tools"
@@ -11,13 +11,13 @@ head:
 ---
 
 Parley is a self-hosted planning poker and standup tool. If you are looking
-for a Thunderdome alternative, a Parabol alternative, a PlanITpoker or Pointing
-Poker alternative, or a Geekbot alternative for standups, this page sets out
+for a Thunderdome alternative, a Parabol alternative, a Skrüm alternative, a
+PlanITpoker or Pointing Poker alternative, or a Geekbot alternative for standups, this page sets out
 what each one does, as honestly as we can, including where the others are
 ahead.
 
 The claims about other projects were checked against their own sites and
-repositories on **2026-12-14**, and each one links to its source. Projects
+repositories on **2026-12-23**, and each one links to its source. Projects
 move; if something here is out of date, open a pull request. Claims about
 Parley come from this documentation and the source; everything Parley does
 not do is in [Known limitations](/known-limitations/). Geekbot is an async
@@ -25,21 +25,24 @@ standup bot for Slack and Microsoft Teams, so it is compared on standups only.
 
 ## At a glance
 
-| | Parley | Thunderdome | Parabol | PlanITpoker | Pointing Poker | Geekbot |
-| --- | --- | --- | --- | --- | --- | --- |
-| Planning poker | Built in | Built in | Built in ("Sprint Poker") | Built in | Built in | No |
-| Standups | Built in, live round-robin or async | Async check-ins | Check-ins and async "Team Prompt" standups | Not stated | Not stated | Async standups in Slack and Teams |
-| Retrospectives | Built in | Built in | Built in, with several templates | Not stated | Built in | No |
-| Story mapping | No | Yes | No | Not stated | Not stated | No |
-| Hosted option | No | Yes, thunderdome.dev | Yes, parabol.co | Yes, planitpoker.com | Yes, pointingpoker.com | Yes, geekbot.com |
-| Self-hosting | One Go binary plus Postgres | Single Go binary plus PostgreSQL | Node.js, PostgreSQL, Valkey (commercial license for production) | Not stated | Not stated | Not stated |
-| License | MIT | Apache-2.0 | Business Source License 1.1 | Not stated | Not stated | Not stated |
+| | Parley | Thunderdome | Parabol | Skrüm | PlanITpoker | Pointing Poker | Geekbot |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Planning poker | Built in | Built in | Built in ("Sprint Poker") | Built in | Built in | Built in | No |
+| Standups | Built in, live round-robin or async | Async check-ins | Check-ins and async "Team Prompt" standups | Not stated | Not stated | Not stated | Async standups in Slack and Teams |
+| Retrospectives | Built in | Built in | Built in, with several templates | Built in, 52 built-in templates | Not stated | Built in | No |
+| Story mapping | No | Yes | No | Not stated | Not stated | Not stated | No |
+| Hosted option | No | Yes, thunderdome.dev | Yes, parabol.co | Not stated | Yes, planitpoker.com | Yes, pointingpoker.com | Yes, geekbot.com |
+| Self-hosting | One Go binary plus Postgres | Single Go binary plus PostgreSQL | Node.js, PostgreSQL, Valkey (commercial license for production) | One container image plus PostgreSQL, MariaDB, MySQL or SQLite | Not stated | Not stated | Not stated |
+| License | MIT | Apache-2.0 | Business Source License 1.1 | AGPL-3.0-or-later | Not stated | Not stated | Not stated |
 
 "Not stated" means the project's own pages do not say, not that it lacks the
 feature.
 
 ## Parley
 
+- **Hidden votes are enforced by the server:** Votes stay on the server until the round is revealed, not just hidden in the browser.
+- **Deployment:** one Go binary with the frontend embedded, plus Postgres. No
+  hosted service.
 - **Built in:** [planning poker](/features/planning-poker/), a
   [daily standup](/features/daily-standup/) that runs live (round-robin with a
   per-person timer) or [async](/features/async-standup-guide/),
@@ -63,8 +66,6 @@ feature.
   mode only) lets facilitators import issues and separately authorize writing
   saved estimates. Parley also supports a signed standup webhook per space
   and CSV export of a session. See [Known limitations](/known-limitations/).
-- **Deployment:** one Go binary with the frontend embedded, plus Postgres. No
-  hosted service.
 - **Google Meet:** an [add-on](/operations/google-meet/) the operator deploys
   themselves; it needs Parley served over `https`.
 - **Organizations** are flat: no nested teams or departments.
@@ -73,7 +74,8 @@ feature.
 
 [Thunderdome](https://thunderdome.dev/) is an Apache-2.0 project offering
 planning poker, sprint retrospectives, story mapping and team check-ins,
-described as asynchronous stand-ups with kudos for teammates
+described as asynchronous stand-ups with kudos for teammates, alongside
+projects with boards and backlogs, roadmaps and a wiki
 ([README](https://github.com/StevenWeathers/thunderdome-planning-poker)).
 Its README describes it as "a single Go binary that needs only PostgreSQL"
 and points to an
@@ -87,7 +89,7 @@ GitLab, Linear and Forgejo and write points back to Jira or Linear, and its
 retrospectives can be shared as PDF or Markdown. It states that "you won't find
 AI-driven features in the product".
 
-**Where Thunderdome is ahead:** story mapping, import from more trackers (GitHub, GitLab, Linear and Forgejo
+**Where Thunderdome is ahead:** story mapping, project boards and a wiki, import from more trackers (GitHub, GitLab, Linear and Forgejo
 as well as Jira), writing points to Linear, more sign-in options than
 Parley, and a hosted option if you do not want to run anything.
 
@@ -107,8 +109,9 @@ T-shirt or custom scales, usable asynchronously; agenda-driven check-ins;
 async standups via "Team Prompt"; anonymous team health surveys; real-time
 collaborative pages; a shared task board; and integrations including Jira
 Cloud and Data Center, GitHub, GitLab, Linear, Azure DevOps, Slack, Mattermost
-and Google Calendar. It says Parabol can be self-hosted, including in
-air-gapped environments, on Node.js with PostgreSQL and Valkey. Its
+and Google Calendar. It is offered as a hosted service at parabol.co, and the
+README says it can also be self-hosted, including in air-gapped environments,
+on Node.js with PostgreSQL and Valkey. Its
 [pricing page](https://www.parabol.co/pricing/) lists a free Starter plan with
 limits, a paid Team plan and a custom Enterprise plan, with SAML SSO and
 on-prem hosting under Enterprise.
@@ -117,6 +120,26 @@ on-prem hosting under Enterprise.
 issue-tracker and chat integrations, collaborative pages and a task board, and
 a hosted service. **Where Parley differs:** Parley is MIT, so running it in
 production needs no commercial agreement.
+
+## Skrüm
+
+[Skrüm](https://arnaud-ritti.github.io/skrum/) is an AGPL-3.0-or-later project
+offering retrospectives, planning poker, whiteboards, surveys and games
+([README](https://github.com/arnaud-ritti/skrum)). It runs as one container
+image on PostgreSQL, MariaDB, MySQL or SQLite. Sign-in is by password or
+passkey, with two-factor authentication, or single sign-on through Google,
+GitHub, Microsoft Entra or any OpenID Connect provider, and guests can join a
+session through a link. It has
+[52 built-in retrospective templates](https://arnaud-ritti.github.io/skrum/docs/retrospectives/templates/). Its
+planning poker [imports tasks](https://arnaud-ritti.github.io/skrum/docs/planning-poker/tasks-and-imports/) from
+Jira Cloud, Jira Data Center, Linear and GitHub, and can
+[write estimates back](https://arnaud-ritti.github.io/skrum/docs/integrations/overview/). We found no mention of
+standups or a hosted service on its pages.
+
+**Where Skrüm is ahead:** many more retrospective templates, whiteboards,
+surveys and games, import and estimate write-back for Linear and GitHub as well
+as Jira, and more sign-in options. **Where Parley differs:** Parley runs
+standups and is MIT.
 
 ## PlanITpoker
 
@@ -174,8 +197,10 @@ outbound standup integration is one signed webhook per space.
   network under the MIT license.
 - **Thunderdome** if you need story mapping, or want poker, retros and
   check-ins together with tracker write-back.
-- **Parabol** if retrospectives are the main event, you want a wide choice of
-  templates and tracker integrations, or you would rather not host anything.
+- **Parabol** if retrospectives are the main event or you want a wide choice of
+  templates and tracker integrations, whether hosted or self-hosted.
+- **Skrüm** if you want retrospectives from many templates, whiteboards and
+  surveys next to planning poker, on your own server.
 - **PlanITpoker** or **Pointing Poker** if you only need quick, hosted poker
   and have no wish to run or administer anything.
 - **Geekbot** if your team lives in Slack or Teams and you want standups

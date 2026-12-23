@@ -839,7 +839,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     await userEvent.clear(zone);
     await userEvent.type(zone, "Asia/Tokyo");
     queryClient.setQueryData(key, { schedule: { ...saved, enabled: false, windowMinutes: 180 } });
-    await waitFor(() => expect((p.getByLabelText("Window (minutes)") as HTMLInputElement).value).toBe("180"));
+    await waitFor(() => expect((p.getByLabelText("Window (hours)") as HTMLInputElement).value).toBe("3"));
     expect(zone.value).toBe("Asia/Tokyo");
     await userEvent.click(save);
     expect(puts()[0][2]).toMatchObject({ weekdays: [1, 3, 5], timezone: "Asia/Tokyo", windowMinutes: 180, enabled: false });
@@ -858,7 +858,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     expect(on(checkbox(p, "Sun"))).toBe(false);
     expect((p.getByLabelText("Opens") as HTMLInputElement).value).toBe("09:30");
     expect((p.getByLabelText("Time zone") as HTMLInputElement).value).toBe("Europe/Berlin");
-    expect((p.getByLabelText("Window (minutes)") as HTMLInputElement).value).toBe("120");
+    expect((p.getByLabelText("Window (hours)") as HTMLInputElement).value).toBe("2");
     expect(on(checkbox(p, "Start an async standup on schedule"))).toBe(true);
 
     await userEvent.click(checkbox(p, "Wed"));
@@ -870,9 +870,9 @@ describe("SpaceSettingsPage standup schedule", () => {
     const zone = p.getByLabelText("Time zone");
     await userEvent.clear(zone);
     await userEvent.type(zone, "America/Chicago");
-    const windowField = p.getByLabelText("Window (minutes)");
+    const windowField = p.getByLabelText("Window (hours)");
     await userEvent.clear(windowField);
-    await userEvent.type(windowField, "90");
+    await userEvent.type(windowField, "1.5");
     await userEvent.click(checkbox(p, "Start an async standup on schedule"));
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
 
@@ -951,38 +951,30 @@ describe("SpaceSettingsPage standup schedule", () => {
     expect((p.getByLabelText("Time zone") as HTMLInputElement).value).toBe("Europe/Berlin");
   });
 
-  // The server's own message for this refusal is "windowMinutes must be
-  // between 1 and 1440"; the client check reads the same way rather than
-  // parroting it, since the field is never sent as JSON here.
-  it("refuses a fractional window and sends nothing", async () => {
-    schedule = saved;
+  it("keeps a window that is not a round number of hours to the minute", async () => {
+    schedule = { ...saved, windowMinutes: 100 };
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
-    await waitFor(() => expect(on(checkbox(p, "Mon"))).toBe(true));
-
-    const windowField = p.getByLabelText("Window (minutes)");
-    await userEvent.clear(windowField);
-    await userEvent.type(windowField, "90.5");
+    await waitFor(() => expect((p.getByLabelText("Window (hours)") as HTMLInputElement).value).toBe("1.67"));
+    expect(p.getByText("Closes at 11:10 AM Europe/Berlin, after 1 h 40 min")).toBeTruthy();
+    // Saving another field must not turn the shown 1.67 into the stored value.
+    await userEvent.click(checkbox(p, "Tue"));
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
-
-    const alert = await p.findByRole("alert");
-    expect(alert.textContent).toBe("The window has to be a whole number of minutes from 1 to 1440.");
-    expect(puts()).toEqual([]);
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0][2]).toMatchObject({ windowMinutes: 100 });
   });
 
-  it("refuses a window outside 1-1440 and sends nothing", async () => {
+  it.each(["", "0", "0.001", "24.5"])("refuses a window of %j hours and sends nothing", async (typed) => {
     schedule = saved;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
     await waitFor(() => expect(on(checkbox(p, "Mon"))).toBe(true));
 
-    const windowField = p.getByLabelText("Window (minutes)");
-    await userEvent.clear(windowField);
-    await userEvent.type(windowField, "1441");
+    fireEvent.change(p.getByLabelText("Window (hours)"), { target: { value: typed } });
     await userEvent.click(p.getByRole("button", { name: "Save schedule" }));
 
     const alert = await p.findByRole("alert");
-    expect(alert.textContent).toBe("The window has to be a whole number of minutes from 1 to 1440.");
+    expect(alert.textContent).toBe("The window has to be from 1 minute to 24 hours.");
     expect(puts()).toEqual([]);
   });
 
@@ -991,10 +983,10 @@ describe("SpaceSettingsPage standup schedule", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const p = await panel();
     await waitFor(() => expect(on(checkbox(p, "Mon"))).toBe(true));
-    const windowField = p.getByLabelText("Window (minutes)") as HTMLInputElement;
-    expect(windowField.min).toBe("1");
-    expect(windowField.max).toBe("1440");
-    expect(windowField.step).toBe("1");
+    const windowField = p.getByLabelText("Window (hours)") as HTMLInputElement;
+    expect(windowField.min).toBe("0");
+    expect(windowField.max).toBe("24");
+    expect(windowField.step).toBe("0.5");
   });
 
   it("is operable from the keyboard alone", async () => {
@@ -1028,7 +1020,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     expect(await p.findByText("Mon, Wed, Fri")).toBeTruthy();
     // The same clock the owner's form uses for Closes at.
     expect(p.getByText("9:30 AM Europe/Berlin")).toBeTruthy();
-    expect(p.getByText(/120 minutes/)).toBeTruthy();
+    expect(p.getByText("2 hours")).toBeTruthy();
     expect(p.queryByRole("button", { name: "Save schedule" })).toBe(null);
     expect(p.queryAllByRole("switch")).toEqual([]);
     expect(p.queryByRole("button", { name: "Mon" })).toBeNull();

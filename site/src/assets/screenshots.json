@@ -47,7 +47,6 @@
         "web/src/components/MemberCard.tsx",
         "web/src/components/FacilitatorControls.tsx",
         "web/src/components/AppShell.tsx",
-        "web/src/components/NotificationSoundButton.tsx",
         "web/src/pages/SessionPage.tsx",
         "web/src/components/ConnectionBanner.tsx",
         "web/src/tokens.css",
@@ -66,7 +65,6 @@
         "web/src/components/ActionMenu.tsx",
         "web/src/components/Table.tsx",
         "web/src/components/AppShell.tsx",
-        "web/src/components/NotificationSoundButton.tsx",
         "web/src/pages/SessionPage.tsx",
         "web/src/components/ConnectionBanner.tsx",
         "web/src/tokens.css"
@@ -144,7 +142,6 @@
       "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
-        "web/src/components/NotificationSoundButton.tsx",
         "web/src/pages/SessionPage.tsx",
         "web/src/components/MemberCard.tsx",
         "web/src/components/FacilitatorControls.tsx",
@@ -161,7 +158,6 @@
       "shot_at": "8d205cc9500414585ff4525578cb48d566ffe02b",
       "depicts": [
         "web/src/pages/StandupRoom.tsx",
-        "web/src/components/NotificationSoundButton.tsx",
         "web/src/pages/SessionPage.tsx",
         "web/src/components/Commitments.tsx",
         "web/src/components/Avatar.tsx",
@@ -245,7 +241,6 @@
         "web/src/components/AwayDays.tsx",
         "web/src/components/AppShell.tsx",
         "web/src/pages/SessionPage.tsx",
-        "web/src/components/NotificationSoundButton.tsx",
         "web/src/components/FacilitatorControls.tsx",
         "web/src/components/Avatar.tsx",
         "web/src/tokens.css"

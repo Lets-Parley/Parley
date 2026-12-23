@@ -49,12 +49,17 @@ export function errorCode(e: unknown): string | undefined {
 }
 
 /**
- * "Session" and "this instance" are the API's words; the app says room and this
- * server. Whole sentences only, so a message that
+ * "Session", "this instance" and "room code" are the API's words; the app says
+ * room, this server and join code. Whole sentences only, so a message that
  * merely contains one of those words passes through as the server wrote it.
  */
 const APP_WORDS: Record<string, string> = {
   "this session has ended": "This room has ended",
+  "story limit reached for this session": "story limit reached for this room",
+  "that story is not in this session": "that story is not in this room",
+  "an estimate has to be a card from this session's deck": "an estimate has to be a card from this room's deck",
+  "that vote is not in this session's deck": "that vote is not in this room's deck",
+  "could not update session config": "could not update room settings",
   "standup webhooks need PLUGIN_SECRET_KEY set on this instance, so the signing secret can be stored encrypted":
     "standup webhooks need PLUGIN_SECRET_KEY set on this server, so the signing secret can be stored encrypted",
   "that host is not on this instance's webhook allowlist; the operator sets STANDUP_WEBHOOK_HOSTS":

@@ -39,6 +39,7 @@ export function LinkPage() {
   // token; the wipe below is idempotent and lives in an effect instead.
   const [token] = useState(readLinkToken);
   const [name, setName] = useState("");
+  const [title, setTitle] = useState("");
   // A preset to start from: a guest sees a face, not a blank disc.
   const [icon, setIcon] = useState(presets[9].id);
   const [tried, setTried] = useState(false);
@@ -53,6 +54,16 @@ export function LinkPage() {
   const headingId = useId();
 
   useEffect(clearLinkToken, []);
+
+  // Names the room before a redemption is spent on it. Any failure is silent:
+  // the page works without a title, and only redeeming says a link is dead.
+  useEffect(() => {
+    if (!token) return;
+    api<{ title: string }>("POST", "/api/links/preview", { token }).then(
+      (r) => setTitle(r.title),
+      () => {},
+    );
+  }, [token]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -122,11 +133,11 @@ export function LinkPage() {
               <span data-yourseat="" aria-hidden>
                 <Avatar name={shown} icon={icon} px={32} decorative />
               </span>
-              <span>
+              <span className="[overflow-wrap:anywhere]">
                 <span data-nm="" title={shown}>
                   {shown}
                 </span>
-                Your seat in this room
+                {`Your seat in ${title || "this room"}`}
               </span>
             </p>
           </Felt>

@@ -44,7 +44,9 @@ Two routes stay outside the org prefix on purpose. `/api/sessions/...` does,
 because a link guest belongs to no org and no space: it has no org slug to put
 in a URL and no membership one could be derived from, so an org-prefixed
 session tree would 404 every signed link ever issued. `POST /api/links/redeem`
-does, because it mints the identity an org prefix would require.
+does, because it mints the identity an org prefix would require, and
+`POST /api/links/preview` does, because its caller holds the same link and no
+identity yet.
 
 `GET /ics/{token}` is a third outsider, and its own class: token-auth. A
 calendar client has no cookie and no org. The token in the path is the
@@ -354,6 +356,15 @@ code path — but authorization treats it as a capability, not a membership.
 **The URL is the credential.** Anyone holding the link can redeem it until it
 expires (24 hours) or the facilitator or a space owner revokes it. Send it the way you would send
 a join code.
+
+**A live link shows the room's title before it is redeemed.** The join page posts
+the token to `POST /api/links/preview`, which answers with the title and nothing
+else: no space, org, facilitator, participants, room kind, counts, ids or expiry.
+It spends no redemption, creates no identity and sets no cookie. A link that is
+wrong, malformed, expired, revoked or used up, or whose room has ended or been
+deleted, gets one identical `404`. Wrong tokens are charged to the same
+per-address budget as redeeming, so the preview adds no extra guesses. The token
+travels only in the request body and is never logged.
 
 A link guest may read the one room the link names, take part in it, read their
 own identity, pick their own avatar, and end their own session — and may do

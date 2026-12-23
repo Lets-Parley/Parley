@@ -10,27 +10,27 @@ For implementation status, see the GitHub Project:
 [Parley Roadmap](https://github.com/orgs/Lets-Parley/projects/1)
 
 Project maintainers update this file when priorities change and reconcile the
-published priorities with the project board during weekly backlog review. Entries
-under Now and entries with an explicit Status need at least one Tracking issue.
-The scheduled check reviews tracked entries across the published roadmap and
-reports closed issues and unavailable GitHub data separately. The docs build
-generates the site summary from this file without querying project data.
-Edits to this file alone publish on the next scheduled daily site build.
+published priorities with the project board during weekly backlog review. When a
+tracked issue closes, remove it from active work and record it under Completed
+if it shipped. Entries under Now and entries with an explicit Status need at
+least one Tracking issue. The scheduled check reviews tracked entries across the
+published roadmap and reports closed issues and unavailable GitHub data
+separately. The docs build generates the site summary from this file without
+querying project data. Edits to this file alone publish on the next scheduled
+daily site build.
 
 ## Now
 
 Work in progress or expected in the current development cycle.
 
-### Tabletop usability fixes
+### Independent ticket splitting
 
-A usability review of the finished Tabletop pages found an invite button with
-an invisible label, a full table whose cards cannot be matched to seats, join
-paths that skip the face picker, and settings that save in seven different
-ways. Fix the 19 serious findings first, then consistency, wording and accent
-use by theme.
+Split an oversized ticket into stories the team estimates one at a time. The
+original ticket stays as context while each child story keeps its own estimate
+and its dependencies on its siblings.
 
-- Status: Backlog
-- Tracking: [#1367](https://github.com/lets-parley/parley/issues/1367)
+- Status: In Progress
+- Tracking: [#788](https://github.com/lets-parley/parley/issues/788)
 
 ## Next
 
@@ -78,6 +78,18 @@ GitHub publication already creates issues from approved splits. Updating
 existing GitHub issues is a separate proposal.
 
 - Tracking: [#391](https://github.com/lets-parley/parley/issues/391), under [#378](https://github.com/lets-parley/parley/issues/378)
+
+### Space automations
+
+A space owner writes the team's estimation conventions down once: "votes two
+cards apart, talk and re-vote", "13 or more, consider splitting". Every room in
+the space shows the matching hint after a reveal. The first version only
+suggests. A rule never saves an estimate, resets a round, or reads a vote
+before the reveal, and no condition can name a person. Rules that act, run on
+a schedule, or reach outside Parley each come later as a separate step.
+
+- Status: Backlog
+- Tracking: [#1197](https://github.com/lets-parley/parley/issues/1197)
 
 ## Later
 
@@ -171,8 +183,8 @@ Ideas under consideration, not committed to.
 - White-label theming, for anyone hosting Parley on someone else's behalf
 - Configurable timers for poker and standup — as one control rather than a
   ceremony of its own ([#380](https://github.com/lets-parley/parley/issues/380))
-- Feature flags, once there is a third ceremony to turn off; machinery in
-  search of a problem while there are two ([#381](https://github.com/lets-parley/parley/issues/381))
+- Feature flags to enable and disable modules per instance
+  ([#381](https://github.com/lets-parley/parley/issues/381))
 - Slack: a card posted when a session ends. The bot that runs a standup in a
   thread is a fight with the bots, on the axis where Parley is weakest
   ([#382](https://github.com/lets-parley/parley/issues/382))
@@ -188,6 +200,17 @@ Ideas under consideration, not committed to.
   ([#727](https://github.com/lets-parley/parley/issues/727))
 
 ## Completed
+
+### v0.34.0
+
+- Retrospectives are built in, with hidden authorship, grouping, voting and
+  action items. Existing plugin rooms remain separate
+  ([#1476](https://github.com/lets-parley/parley/pull/1476))
+
+### v0.33.0
+
+- The Tabletop usability follow-up fixed room layouts, join flows, settings
+  and accent use ([#1367](https://github.com/lets-parley/parley/issues/1367))
 
 ### v0.29.0
 

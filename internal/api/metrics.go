@@ -69,6 +69,12 @@ func newMetrics(pool *pgxpool.Pool, h *hub.Hub) *metrics {
 			Help: "Times a join-code lookup was refused because the caller's hourly budget was spent.",
 		}),
 	}
+	// Publish both bounded paths at zero so a scraper can distinguish healthy
+	// delivery from missing instrumentation.
+	for _, path := range []roomDeliveryPath{roomSnapshot, roomNotify} {
+		m.roomDeliveryFailures.WithLabelValues(path.label())
+		m.roomDeliveryRepairs.WithLabelValues(path.label())
+	}
 	reg.MustRegister(
 		collectors.NewGoCollector(),
 		m.deliveryStages,

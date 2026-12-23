@@ -8,9 +8,12 @@
  * was missed would 404.
  */
 
-/** The SPA route for a space. */
+/**
+ * The SPA route for a space. A slug read from the route arrives decoded, so
+ * both halves are encoded to stay one segment each.
+ */
 export function spacePath(org: string, slug: string): string {
-  return `/o/${org}/s/${slug}`;
+  return `/o/${encodeURIComponent(org)}/s/${encodeURIComponent(slug)}`;
 }
 
 /** The SPA route for a space's settings. */
@@ -20,7 +23,7 @@ export function spaceSettingsPath(org: string, slug: string): string {
 
 /** The API base for one space. Sub-resources append to it. */
 export function spaceApi(org: string, slug: string): string {
-  return `/api/orgs/${org}/spaces/${slug}`;
+  return `/api/orgs/${encodeURIComponent(org)}/spaces/${encodeURIComponent(slug)}`;
 }
 
 /** The API for a space's saved decks. One deck appends its id. */

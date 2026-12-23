@@ -99,14 +99,14 @@ func done(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func writeMutationError(w http.ResponseWriter, err error, fallback string) {
+func writeMutationError(ctx context.Context, w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrNotFacilitator):
 		http.Error(w, `{"error":"only the facilitator can do that"}`, http.StatusForbidden)
 	case errors.Is(err, store.ErrSessionEnded):
 		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
 	default:
-		http.Error(w, `{"error":"`+fallback+`"}`, http.StatusInternalServerError)
+		httprequest.WriteServerError(ctx, w, err, fallback)
 	}
 }
 
@@ -145,7 +145,7 @@ func putEntry(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 			return err
 		})
 	if err != nil {
-		writeMutationError(w, err, "could not save your update")
+		writeMutationError(r.Context(), w, err, "could not save your update")
 		return
 	}
 	done(w, r, ac)
@@ -258,7 +258,7 @@ func setReady(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 			return err
 		})
 	if err != nil {
-		writeMutationError(w, err, "could not save your readiness")
+		writeMutationError(r.Context(), w, err, "could not save your readiness")
 		return
 	}
 	done(w, r, ac)
@@ -341,7 +341,7 @@ func start(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 			return err
 		})
 	if err != nil {
-		writeMutationError(w, err, "could not start the standup")
+		writeMutationError(r.Context(), w, err, "could not start the standup")
 		return
 	}
 	done(w, r, ac)
@@ -363,7 +363,7 @@ func wrapUp(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 	}
 	var cfg Config
 	if err := json.Unmarshal(ac.Session.Config, &cfg); err != nil {
-		writeMutationError(w, err, "could not read this standup's settings")
+		writeMutationError(r.Context(), w, err, "could not read this standup's settings")
 		return
 	}
 	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, true,
@@ -391,7 +391,7 @@ func wrapUp(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 		return
 	}
 	if err != nil {
-		writeMutationError(w, err, "could not extend the turn")
+		writeMutationError(r.Context(), w, err, "could not extend the turn")
 		return
 	}
 	done(w, r, ac)
@@ -518,7 +518,7 @@ func advance(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, markS
 		return
 	}
 	if err != nil {
-		writeMutationError(w, err, "could not advance the standup")
+		writeMutationError(r.Context(), w, err, "could not advance the standup")
 		return
 	}
 	done(w, r, ac)

@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -176,10 +177,14 @@ func (p *Provider) Exchange(ctx context.Context, code, pkceVerifier, nonce strin
 		Email             string `json:"email"`
 	}
 	// Claims are best-effort: a provider that sends only "sub" still yields a
-	// usable account, just with a duller name.
-	_ = idToken.Claims(&claims)
+	// usable account, just with a duller name. A failure is logged, not returned.
+	nameErr := idToken.Claims(&claims)
 	var all map[string]any
-	_ = idToken.Claims(&all)
+	allErr := idToken.Claims(&all)
+	if err := cmp.Or(nameErr, allErr); err != nil {
+		slog.Warn("could not decode every claim in the id_token; sign-in continues, but the display name or org membership may be incomplete",
+			"claim", undecodedClaim(err))
+	}
 
 	return Identity{
 		Issuer:    idToken.Issuer,
@@ -187,6 +192,21 @@ func (p *Provider) Exchange(ctx context.Context, code, pkceVerifier, nonce strin
 		Name:      displayName(claims.Name, claims.PreferredUsername, claims.Email, idToken.Subject),
 		OrgClaims: p.orgClaims(all),
 	}, nil
+}
+
+// undecodedClaim names the claim a decode failed on. The error itself is never
+// logged: encoding/json puts the offending value in some of its messages. Only
+// the names Parley asks for are returned, so nothing in the token can choose
+// what reaches the log.
+func undecodedClaim(err error) string {
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &typeErr) {
+		switch typeErr.Field {
+		case "name", "preferred_username", "email":
+			return typeErr.Field
+		}
+	}
+	return "unknown"
 }
 
 // orgClaims reads the configured group claim. A provider may send it as an

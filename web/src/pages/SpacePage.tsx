@@ -35,7 +35,7 @@ import {
 import { useCopy, useTheme, useToast } from "../lib/ui";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
-import { invitedRoom, inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
+import { dropParkedInvite, invitedRoom, inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
 import {
   KINDS,
   defaultConfig,
@@ -115,13 +115,12 @@ function takeInviteCode(org: string, slug: string): Invite {
 // saves a call that would be refused anyway.
 const pendingInviteMaxAgeMs = 5 * 60 * 1000;
 
-/** Reads the parked handle and drops it: one attempt, so a refused invite
- *  lands on the gate rather than being retried on every mount. */
+/** Reads the parked handle and leaves it there, so a reload of the sign-in gate
+ *  keeps it. The join that presents it drops it. */
 function takeParkedInvite(org: string, slug: string): Invite {
   let raw: string | null = null;
   try {
     raw = sessionStorage.getItem(pendingInviteKey);
-    sessionStorage.removeItem(pendingInviteKey);
   } catch {
     // Storage can be unavailable — a locked-down browser, or a test runner
     // started with webstorage off. An invite that cannot be parked still
@@ -209,10 +208,13 @@ export function SpacePage() {
   const authMode = useAuthMode();
   const say = useToast();
   const [needName, setNeedName] = useState(false);
-  // Each refusal, with the code it refused (none for a handle).
-  const [refusals, setRefusals] = useState<{ n: number; code?: string }>({ n: 0 });
-  // One join at a time: a full code typed while one is in flight sends nothing.
+  // Each refusal, with the code it refused (none for a handle) and the code
+  // entered while that join was in flight.
+  const [refusals, setRefusals] = useState<{ n: number; code?: string; next?: string }>({ n: 0 });
+  // One join at a time: a full code entered while one is in flight waits for a
+  // refusal.
   const joining = useRef(false);
+  const unsent = useRef<string>(undefined);
   const [creating, setCreating] = useState(false);
   // The kind a first-run button asked for; the header button leaves it unset.
   const [startKind, setStartKind] = useState<string>();
@@ -393,13 +395,21 @@ export function SpacePage() {
   }, [invited, autoJoined, isMember, me.isLoading, authMode.isLoading]);
 
   async function doJoin(invite: Invite = {}, note?: string) {
-    if (joining.current) return;
+    if (joining.current) {
+      unsent.current = invite.passcode;
+      return;
+    }
     joining.current = true;
+    unsent.current = undefined;
     try {
       // A handle if one survived the round trip, the typed passcode otherwise.
       // Never both: the join door spends whichever it is handed.
       const credential = invite.handle ? { handle: invite.handle } : invite.passcode ? { passcode: invite.passcode } : {};
+      // One attempt per handle: a refused invite lands on the gate.
+      if (invite.handle) dropParkedInvite();
       await api("POST", `${spaceApi(org, slug)}/join`, credential);
+      // Nor may a spare handle outlive the join, or a reload would post it.
+      dropParkedInvite();
       setError("");
       setPending({});
       qc.invalidateQueries({ queryKey: ["space", org, slug] });
@@ -415,7 +425,8 @@ export function SpacePage() {
       }
       setError(joinRefusal(e, !!invite.handle));
       // The Gate empties its cells and focuses the first, unless they already hold a newer code.
-      setRefusals((r) => ({ n: r.n + 1, code: invite.handle ? undefined : invite.passcode }));
+      const next = unsent.current;
+      setRefusals((r) => ({ n: r.n + 1, code: invite.handle ? undefined : invite.passcode, next }));
       setPending({});
     } finally {
       joining.current = false;
@@ -469,6 +480,7 @@ export function SpacePage() {
     try {
       const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
       await api("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, room: !!room });
+      dropParkedInvite();
       setEnrollOffer(null);
       void qc.invalidateQueries({ queryKey: ["space", org, slug] });
       say(`You're in ${orgName}`);
@@ -1046,7 +1058,7 @@ function Gate({
   error: string;
   onJoin: (passcode?: string) => void;
   onResume?: () => void;
-  refusals: { n: number; code?: string };
+  refusals: { n: number; code?: string; next?: string };
   named: boolean;
 }) {
   const joinErrorId = useId();
@@ -1056,9 +1068,11 @@ function Gate({
   const cells = useRef<CodeInputHandle>(null);
   useEffect(() => {
     if (!refusals.n) return;
-    // A late refusal for a code the visitor has already typed over keeps their typing.
+    // A late refusal for a code the visitor has already typed over keeps their
+    // typing, and sends the code that could not go while the join was in flight.
     const shown = cells.current?.value() ?? "";
-    if (!refusals.code || shown === refusals.code) cells.current?.reset();
+    if (refusals.next && refusals.next !== refusals.code && shown === refusals.next) onJoin(shown);
+    else if (!refusals.code || shown === refusals.code) cells.current?.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal, read at that moment
   }, [refusals.n]);
   const resumable = !!onResume;

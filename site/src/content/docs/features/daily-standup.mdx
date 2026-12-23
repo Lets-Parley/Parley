@@ -18,7 +18,7 @@ import roundDark from "../../../assets/standup-round-dark.png";
 import blockersLight from "../../../assets/blockers-roundup-light.png";
 import blockersDark from "../../../assets/blockers-roundup-dark.png";
 
-<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/suggestion.go", "internal/api/standup_suggestion.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/pages/StandupSummaryPage.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/NotificationSoundButton.tsx", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "web/src/pages/SpaceSettingsPage.tsx", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx"]} />
+<VerifiedStamp source={["internal/standup/state.go", "internal/standup/routes.go", "internal/standup/suggestion.go", "internal/api/standup_suggestion.go", "internal/standup/commitments.go", "internal/standup/kudos.go", "web/src/pages/StandupRoom.tsx", "web/src/pages/StandupSummaryPage.tsx", "web/src/components/Commitments.tsx", "web/src/tokens.css", "web/src/lib/notifications.ts", "web/src/components/AsyncDigest.tsx", "web/src/lib/kinds.ts", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/api/standup_webhook.go", "web/src/pages/SpaceSettingsPage.tsx", "internal/standup/ics.go", "internal/api/ics.go", "internal/standup/mentions.go", "internal/api/standup_mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/sessions.go", "internal/session/registry.go", "internal/api/standup_away.go", "web/src/components/AwayDays.tsx", "web/src/components/StandupTrend.tsx", "web/src/pages/SpacePage.tsx", "web/src/components/StandupSchedulePanel.tsx", "internal/api/kudos.go", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx"]} />
 
 A standup session is three text fields per person — yesterday, today, blockers —
 and an order to speak in.
@@ -399,8 +399,9 @@ The trend adds only a rounded team ratio to that. `GET
 A space owner can give the space a standup schedule under **Standup schedule**
 on the space's settings page, or through
 `PUT /api/orgs/{org}/spaces/{slug}/standup-schedule`: the weekdays, a local open
-time, an IANA time zone such as `America/New_York`, a window in minutes, and
-whether it is on. A new schedule starts in the browser's own time zone, and the
+time, an IANA time zone such as `America/New_York`, a window, and whether it is
+on. The page takes the window in hours, and fractions such as 1.5 work; the API
+field is `windowMinutes`, from 1 to 1440. A new schedule starts in the browser's own time zone, and the
 zone field suggests the names the browser knows, but the server decides: a
 refusal is shown beside the form as written. Members see the schedule on the
 same page without the form; a signed-link guest does not reach the page at

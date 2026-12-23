@@ -162,11 +162,11 @@ describe("type floor", () => {
 });
 
 /** Every source file under web/src that ships (no tests, no stories). */
-function shippedSources(dir: string, out: string[] = []): string[] {
+function shippedSources(dir: string, ext = /\.(tsx|css)$/, out: string[] = []): string[] {
   for (const f of readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, f.name);
-    if (f.isDirectory()) shippedSources(p, out);
-    else if (/\.(tsx|css)$/.test(f.name) && !/\.(test|stories)\./.test(f.name)) out.push(p);
+    if (f.isDirectory()) shippedSources(p, ext, out);
+    else if (ext.test(f.name) && !/\.(test|stories)\./.test(f.name)) out.push(p);
   }
   return out;
 }
@@ -243,7 +243,7 @@ describe("no eyebrows", () => {
 // US English: lists and dates format as en-US, never hand-joined prose.
 describe("en-US formatting", () => {
   it("has no en-GB locale and no hand-joined \"a, b and c\" lists", () => {
-    const bad = shippedSources(__dirname).filter((p) => /\.tsx$/.test(p)).flatMap((p) => {
+    const bad = shippedSources(__dirname, /\.tsx?$/).filter((p) => p !== path.join(__dirname, "lib/displayName.ts")).flatMap((p) => {
       const src = readFileSync(p, "utf8");
       // Lists go through listNames (lib/displayName.ts), the one Intl.ListFormat("en-US").
       return [/["']en-GB["']/, /Intl\.ListFormat/, /join\(", "\)\} and /, /\}, \$\{[^}]*\} and /]

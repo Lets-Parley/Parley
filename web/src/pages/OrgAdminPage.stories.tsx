@@ -132,7 +132,7 @@ export const InvitesAddToOrg: Story = {
     // Org policy sits in its own row, never among the member filters.
     const select = await within(canvasElement).findByLabelText("Invite links add people to");
     await expect(select.closest(".tt-toolbar")).toBeNull();
-    await expect(select.closest("[data-invite-row]")).not.toBeNull();
+    await expect(select.closest("[data-invite-policy]")).not.toBeNull();
   },
 };
 /** A claimed org whose invites seat people in their space only. */

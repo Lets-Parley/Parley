@@ -57,10 +57,10 @@ describe("the entry and admin views' words", () => {
   // "join code" everywhere (#1401). Anchors and file names (preceded by # - /)
   // keep the old words so inbound links hold, as do the notes on the throttle
   // bypass fixed in an old release.
-  const ROOM_CODE = /(?<![\w/#-])room[\s-]+codes?\b(?!\s+throttle\s+(?:bypass|that could be bypassed))/i;
+  const ROOM_CODE = /(?<!id="|[\w/#-])room[\s-]+codes?\b(?!\s+throttle\s+(?:bypass|that could be bypassed))/i;
   const docs = path.resolve(__dirname, "../../site/src/content/docs");
-  // Release history stays as written. The two security pages wait for #1605.
-  const SKIPPED = ["project/releases.mdx", "security/authentication.mdx", "security/overview.mdx"];
+  // Release history stays as written.
+  const SKIPPED = ["project/releases.mdx"];
   const pages = readdirSync(docs, { recursive: true, encoding: "utf-8" }).filter((f) => f.endsWith(".mdx") && !SKIPPED.includes(f));
   it.each(pages)("docs %s says join code", (page) => {
     expect(readFileSync(path.join(docs, page), "utf-8").match(ROOM_CODE)?.[0]).toBeUndefined();

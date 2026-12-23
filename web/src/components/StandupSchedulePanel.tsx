@@ -57,6 +57,11 @@ function clock(time: string, add = 0): string {
   return `${h % 12 || 12}:${String(total % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 const closesAt = (openTime: string, windowMinutes: number) => (windowMinutes >= 1 ? clock(openTime, windowMinutes) : "");
+/** A window for reading: half hours as hours, anything finer to the minute. */
+function duration(minutes: number): string {
+  if (minutes % 30) return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+}
 
 /**
  * When the space's scheduled async standups open, and for how long.
@@ -108,7 +113,7 @@ export function StandupSchedulePanel({
             <dt>Opens</dt>
             <dd>{clock(current.openTime) || current.openTime} {current.timezone}</dd>
             <dt>Window</dt>
-            <dd>{current.windowMinutes} minutes</dd>
+            <dd>{duration(current.windowMinutes)}</dd>
             <dt>Status</dt>
             <dd>{current.enabled ? "On" : "Paused"}</dd>
           </dl>
@@ -125,15 +130,17 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
   const say = useToast();
   const id = useId();
   const [defaultZone] = useState(browserZone);
+  const savedMinutes = saved?.windowMinutes ?? 240;
   const baseline = {
     days: saved?.weekdays ?? DEFAULT_DAYS,
     openTime: saved?.openTime ?? "09:00",
     timezone: saved?.timezone ?? defaultZone,
-    windowMinutes: String(saved?.windowMinutes ?? 240),
+    // Shown to two places. Untouched, the stored minutes are sent, not this.
+    hours: String(Math.round((savedMinutes / 60) * 100) / 100),
     enabled: saved?.enabled ?? false,
   };
   const [edits, setEdits] = useState<Partial<typeof baseline>>({});
-  const { days, openTime, timezone, windowMinutes, enabled } = { ...baseline, ...edits };
+  const { days, openTime, timezone, hours, enabled } = { ...baseline, ...edits };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -155,13 +162,13 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
     weekdays: [...days].sort((a, b) => a - b),
     openTime: openTime.slice(0, 5),
     timezone,
-    windowMinutes: Number(windowMinutes),
+    windowMinutes: edits.hours === undefined ? savedMinutes : Math.round(Number(hours) * 60),
     enabled,
   };
   const dirty = days.length !== baseline.days.length || !baseline.days.every((day) => days.includes(day))
     || next.openTime !== baseline.openTime
     || timezone !== baseline.timezone
-    || next.windowMinutes !== Number(baseline.windowMinutes)
+    || next.windowMinutes !== savedMinutes
     || enabled !== baseline.enabled;
   const closes = closesAt(openTime, next.windowMinutes);
 
@@ -169,13 +176,9 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
     e.preventDefault();
     if (!dirty || busy) return;
     setError("");
-    const windowValue = next.windowMinutes;
-    // Caught here so the field's own message — matching the server's
-    // wording — lands beside the form instead of the generic "invalid JSON
-    // body" a fractional or out-of-range number gets from the API, since
-    // Number("90.5") sails right past a server-side integer decode failure.
-    if (!Number.isInteger(windowValue) || windowValue < 1 || windowValue > 1440) {
-      setError("The window has to be a whole number of minutes from 1 to 1440.");
+    // Caught here so the message lands beside the form, in the field's own unit.
+    if (!(next.windowMinutes >= 1 && next.windowMinutes <= 1440)) {
+      setError("The window has to be from 1 minute to 24 hours.");
       return;
     }
     setBusy(true);
@@ -245,21 +248,25 @@ function ScheduleForm({ org, slug, saved }: { org: string; slug: string; saved: 
           {zones.map((z) => <option key={z} value={z} />)}
         </datalist>
         <label className="tt-field" htmlFor={`${id}-window`}>
-          Window (minutes)
+          Window (hours)
           <input
             id={`${id}-window`}
             type="number"
             disabled={busy}
-            inputMode="numeric"
-            min={1}
-            max={1440}
-            step={1}
+            inputMode="decimal"
+            min={0}
+            max={24}
+            step={0.5}
             className="tt-input"
-            value={windowMinutes}
-            onChange={(e) => edit("windowMinutes", e.target.value)}
+            value={hours}
+            onChange={(e) => edit("hours", e.target.value)}
           />
         </label>
-        {closes && <p data-closes="">Closes at {closes} {timezone}</p>}
+        {closes && (
+          <p data-closes="">
+            Closes at {closes} {timezone}{next.windowMinutes % 30 ? `, after ${duration(next.windowMinutes)}` : ""}
+          </p>
+        )}
       </div>
       {error && <p role="alert" className="tt-alert">{error}</p>}
       <div>

@@ -277,6 +277,7 @@ jobs:
       - name: Unit and behavior tests
         run: npm test
       - run: npm run build
+      - run: node --test ../scripts/tests/write-third-party-notices.test.mjs
       - run: npm run typecheck:stories
       - run: npm run build-storybook
       - run: npx playwright install --with-deps chromium-headless-shell
@@ -527,6 +528,14 @@ jobs:
           docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml up -d --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:8080/readyz
           curl -fsS http://127.0.0.1:8080/ | grep -qi '<div id="root">'
+          # The notices ship twice: served by the app, and as files in the image.
+          notices=$(mktemp -d)
+          docker compose -p parley-ci -f docker-compose.yml -f docker-compose.ci.yml cp app:/third-party-notices/. "$notices"
+          cmp NOTICE "$notices/NOTICE.txt"
+          for notice in NOTICE.txt fonts.tsv geist-license.txt geist-mono-license.txt javascript-licenses.md; do
+            test -s "$notices/$notice"
+            curl -fsS "http://127.0.0.1:8080/third-party-notices/$notice" | cmp - "$notices/$notice"
+          done
           # The released image must report the version it was built from. A
           # missing --build-arg leaves the Dockerfile default ("dev") in the
           # binary, which is exactly how a published release shipped unstamped.

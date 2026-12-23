@@ -516,9 +516,8 @@ func (s *Users) CreateForLink(ctx context.Context, name, linkID string, tokenHas
 		return User{}, err
 	}
 
-	tag, err := tx.Exec(ctx, `
-		update session_links set redemptions = redemptions + 1
-		where id = $1 and revoked_at is null and expires_at > now() and redemptions < $2`,
+	tag, err := tx.Exec(ctx,
+		"update session_links set redemptions = redemptions + 1 where id = $1 and "+liveLink,
 		linkID, redemptionCap)
 	if err != nil {
 		return User{}, fmt.Errorf("counting a link redemption: %w", err)

@@ -355,6 +355,7 @@ describe("SessionPage wiring", () => {
         notificationSounds: true,
       })),
     );
+    expect(button.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("restores the saved header state and reports a failed change", async () => {

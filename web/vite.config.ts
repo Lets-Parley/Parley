@@ -9,6 +9,7 @@ const fontExts = new Set(['.woff', '.woff2', '.ttf', '.otf', '.eot'])
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
+    license: { fileName: 'third-party-notices/javascript-licenses.md' },
     assetsInlineLimit(filePath) {
       if (fontExts.has(path.extname(filePath))) {
         return false

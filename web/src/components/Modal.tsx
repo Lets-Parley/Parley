@@ -97,7 +97,10 @@ export function Modal({
 
          With no onClose there is no ✕ and nowhere for a dismissal to be
          reported, so closing would only strand the user behind a blank page.
-         Such a modal is simply not dismissable: cancel the cancel. */
+         Such a modal is simply not dismissable. Cancelling the cancel is not
+         enough on its own: Chromium ignores it on a second Escape, so
+         closedby="none" turns the request off where it is supported. */
+      closedby={onClose ? undefined : "none"}
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();

@@ -44,7 +44,8 @@ not saved to browser storage. The server keeps only a hash, so after closing
 the panel an uncopied link is unrecoverable: revoke it and mint another.
 
 Rooms that have ended cannot mint new links. Existing links to an ended room
-still open the guest view, read-only, without CSV export.
+still open the guest view, read-only, without CSV export, but their join page
+does not name the room.
 Settings still lists a live link to an ended
 room, and you can revoke it there.
 
@@ -100,6 +101,11 @@ There is no second factor and no invitation to accept. **Anyone holding the
 link is the holder** — forward it and you have handed the seat on. Share it the
 way you would share a password, to one person, over a channel you would send a
 password over.
+
+Whoever opens a working link sees the room's title before joining, so they can
+check it is the right meeting. That does not count as a redemption, and it shows
+nothing else about the room. Keep anything a link holder should not read out of
+the title.
 
 Two things reduce the blast radius, and neither of them changes that sentence:
 

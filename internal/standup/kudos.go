@@ -1,6 +1,7 @@
 package standup
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -66,7 +67,7 @@ func giveKudo(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 			return bumpVersion(r, tx, sess)
 		})
 	if err != nil {
-		writeKudoError(w, err)
+		writeKudoError(r.Context(), w, err)
 		return
 	}
 	done(w, r, ac)
@@ -120,7 +121,7 @@ func answerKudo(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 	case errors.Is(err, store.ErrAnswered):
 		http.Error(w, `{"error":"this kudo already has an answer; withdraw it first"}`, http.StatusConflict)
 	default:
-		writeKudoError(w, err)
+		writeKudoError(r.Context(), w, err)
 	}
 }
 
@@ -129,7 +130,7 @@ func answerKudo(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 // ErrNotAMember, which speaks for both parties.
 var errNotAMember = errors.New("only a member of this space can give a kudo")
 
-func writeKudoError(w http.ResponseWriter, err error) {
+func writeKudoError(ctx context.Context, w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errNotAMember):
 		http.Error(w, `{"error":"only members of this space can give kudos"}`, http.StatusForbidden)
@@ -140,6 +141,6 @@ func writeKudoError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrQuotaExceeded):
 		http.Error(w, `{"error":"kudo limit reached for this space"}`, http.StatusConflict)
 	default:
-		writeMutationError(w, err, "could not save your kudo")
+		writeMutationError(ctx, w, err, "could not save your kudo")
 	}
 }

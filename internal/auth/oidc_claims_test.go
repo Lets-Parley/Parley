@@ -1,8 +1,12 @@
 package auth
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -54,6 +58,56 @@ func TestExchangeReadsTheOrgClaimInEveryShape(t *testing.T) {
 			got := signInWith(t, tc.claim, tc.extra).OrgClaims
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("OrgClaims = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A claim Parley cannot decode does not fail a sign-in. It leaves one warning
+// that names the claim, and never anything the provider sent about the person.
+func TestExchangeWarnsOnceWhenClaimsDoNotDecode(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		extra map[string]any
+		// claim is the claim the warning must name; empty means no warning.
+		claim string
+	}{
+		{"claims that decode", map[string]any{"email": "sentinel-770077@example.test"}, ""},
+		{"a claim of the wrong type", map[string]any{"name": 770077}, "name"},
+		{"several of the wrong type", map[string]any{"name": 770077, "preferred_username": 770077, "email": []any{"sentinel-770077"}}, "email"},
+		{"a number the full claim set cannot hold", map[string]any{"sentinel-key": json.Number("770077e999")}, "unknown"},
+		{"both decodes failing", map[string]any{"name": 770077, "sentinel-key": json.Number("770077e999")}, "name"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			extra := map[string]any{"sub": "sentinel-subject", "groups": []any{"platform"}}
+			for k, v := range tc.extra {
+				extra[k] = v
+			}
+			ident := signInWith(t, "", extra)
+			if ident.Subject != "sentinel-subject" || !slices.Equal(ident.OrgClaims, []string{"platform"}) {
+				t.Errorf("identity = %+v, want the subject and groups kept", ident)
+			}
+
+			out := logs.String()
+			want := 1
+			if tc.claim == "" {
+				want = 0
+			}
+			if got := strings.Count(out, "level=WARN"); got != want {
+				t.Fatalf("got %d warnings, want %d: %s", got, want, out)
+			}
+			if tc.claim != "" && !strings.Contains(out, "claim="+tc.claim+"\n") {
+				t.Errorf("the warning does not name claim %q: %s", tc.claim, out)
+			}
+			for _, leak := range []string{"sentinel", "770077", "platform"} {
+				if strings.Contains(out, leak) {
+					t.Errorf("the warning carries %q from the token: %s", leak, out)
+				}
 			}
 		})
 	}

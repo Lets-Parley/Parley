@@ -75,16 +75,8 @@ func writeMutationError(ctx context.Context, w http.ResponseWriter, err error, f
 		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
 	case errors.Is(err, store.ErrQuotaExceeded):
 		http.Error(w, `{"error":"story limit reached for this session"}`, http.StatusConflict)
-	case errors.Is(err, context.Canceled) && ctx.Err() != nil:
-		// A client that aborts an in-flight request is not a server fault:
-		// don't amplify ERROR volume for something the server didn't do
-		// wrong. The status is unchanged for now — flipping it needs its own
-		// look at what clients expect back from an aborted request.
-		slog.Debug(fallback, "error", err)
-		http.Error(w, `{"error":"`+fallback+`"}`, http.StatusInternalServerError)
 	default:
-		slog.Error(fallback, "error", err)
-		http.Error(w, `{"error":"`+fallback+`"}`, http.StatusInternalServerError)
+		httprequest.WriteServerError(ctx, w, err, fallback)
 	}
 }
 
