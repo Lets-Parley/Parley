@@ -399,8 +399,9 @@ The trend adds only a rounded team ratio to that. `GET
 A space owner can give the space a standup schedule under **Standup schedule**
 on the space's settings page, or through
 `PUT /api/orgs/{org}/spaces/{slug}/standup-schedule`: the weekdays, a local open
-time, an IANA time zone such as `America/New_York`, a window in minutes, and
-whether it is on. A new schedule starts in the browser's own time zone, and the
+time, an IANA time zone such as `America/New_York`, a window, and whether it is
+on. The page takes the window in hours, and fractions such as 1.5 work; the API
+field is `windowMinutes`, from 1 to 1440. A new schedule starts in the browser's own time zone, and the
 zone field suggests the names the browser knows, but the server decides: a
 refusal is shown beside the form as written. Members see the schedule on the
 same page without the form; a signed-link guest does not reach the page at
