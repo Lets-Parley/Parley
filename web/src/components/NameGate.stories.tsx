@@ -30,6 +30,8 @@ export const WithReasonDark: Story = { ...WithReason, globals: { ...nameWide.glo
 
 const [signPhone, signWide] = dialogLeads(/^Continue to sign in$/);
 export const SignInPhone: Story = { ...signPhone, parameters: { authMode: "oidc" } };
+/** Someone opening an org invite is not taking a seat. */
+export const SignInForInvite: Story = { ...SignInPhone, args: { signIn: { title: "Sign in to open your invite", body: "You'll come straight back here, and you'll be asked before you join anything." } } };
 export const SignInPhoneDark: Story = { ...SignInPhone, globals: { ...signPhone.globals, theme: "dark" } };
 export const SignInWide: Story = { ...signWide, parameters: { authMode: "oidc" } };
 export const SignInWideDark: Story = { ...SignInWide, globals: { ...signWide.globals, theme: "dark" } };

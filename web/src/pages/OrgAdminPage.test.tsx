@@ -31,9 +31,14 @@ let auditRows: unknown[] | null = null;
 // The org's saved audit retention, in days; null is forever.
 let retention: number | null = null;
 let selfService = false;
+// The claimed org's invite switch, and its one invite link as the server reports it.
+let invitesEnroll = false;
+let link: { createdAt: string; createdBy: string | null } | null = null;
+let authMode = "oidc";
 // A GET status to throw, keyed by path.
 let failGet: Record<string, number> = {};
 let spacesGate: Promise<void> | null = null;
+let linkGate: Promise<void> | null = null;
 const said = (dialog: HTMLElement) => within(dialog).getByRole("status").textContent;
 const toast = () => document.querySelector("[data-toast]")!.textContent;
 
@@ -69,8 +74,15 @@ vi.mock("../lib/api", async () => {
           { userId: "u4", name: "Leo Fischer", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-04-20T12:00:00Z" },
           ...extra,
         ];
+      if (path === "/api/auth") return { mode: authMode };
+      if (path === "/api/orgs/acme/admin/invites/link") {
+        await linkGate;
+        if (method === "GET") return { link };
+        link = method === "POST" ? { createdAt: `2026-05-0${calls.filter((c) => c.startsWith("POST")).length}T10:00:00Z`, createdBy: "Dana Whitfield" } : null;
+        return method === "POST" ? { token: `tok-${link!.createdAt.slice(9, 10)}`, createdAt: link!.createdAt } : undefined;
+      }
       if (path === "/api/orgs/acme/admin/invites/settings")
-        return method === "GET" ? { invitesEnroll: false, selfService } : { ...(body as object), selfService };
+        return method === "GET" ? { invitesEnroll, selfService } : { ...(body as object), selfService };
       if (path === "/api/orgs/acme/admin/audit/settings") return method === "GET" ? { retentionDays: retention } : body;
       if (path === "/api/orgs/acme/admin/audit" && auditRows) return auditRows;
       if (path === "/api/orgs/acme/admin/audit")
@@ -102,6 +114,10 @@ beforeEach(() => {
   auditRows = null;
   retention = null;
   selfService = false;
+  invitesEnroll = false;
+  link = null;
+  linkGate = null;
+  authMode = "oidc";
   failGet = {};
   spacesGate = null;
   vi.mocked(api).mockClear();
@@ -300,7 +316,8 @@ describe("org admin hub", () => {
         "plugin.settings", "plugin.uninstall", "plugin.upgrade", "plugin.upgrade_approved", "plugin.upgrade_requested",
         "space.add_owner", "space.claim", "space.delete", "theme.install", "theme.reset",
         "space.rename", "space.visibility", "space.passcode.rotate", "space.passcode.remove", "space.passcode.protect", "space.archive", "space.unarchive",
-        "member.role", "member.revoke", "member.restore",
+        "member.role", "member.revoke", "member.restore", "member.enroll",
+        "org.invites_enroll", "org.invite.create", "org.invite.rotate", "org.invite.revoke",
       ].concat("audit.retention_changed").sort());
       expect(familyOf("member.revoke")).toBe("members");
       expect(familyOf("space.archive")).toBe("spaces");
@@ -341,6 +358,170 @@ describe("org admin hub", () => {
       render("/o/acme/admin/members");
       expect(await screen.findByText(/Invite links always add people to this org\. This can't be changed/)).toBeTruthy();
       expect(screen.queryByLabelText("Invite links add people to")).toBeNull();
+    });
+
+    describe("org invite link", () => {
+      const card = async () => {
+        render("/o/acme/admin/members");
+        return within((await screen.findByRole("heading", { name: "Org invite link" })).closest<HTMLElement>("[data-org-invite]")!);
+      };
+      const linkCalls = () => calls.filter((c) => c.endsWith("/invites/link") && !c.startsWith("GET"));
+
+      it("makes a link, shows it once to copy, and keeps it out of the caches", async () => {
+        const user = userEvent.setup();
+        invitesEnroll = true;
+        const { queryClient } = render("/o/acme/admin/members");
+        await user.click(await screen.findByRole("button", { name: "Make an org invite link" }));
+        const field = (await screen.findByLabelText("New org invite link")) as HTMLInputElement;
+        expect(field.value).toBe(`${window.location.origin}/invite#t=tok-1`);
+        await user.click(screen.getByRole("button", { name: "Copy link" }));
+        expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/invite#t=tok-1`);
+        expect(screen.getByText(/It has no expiry/)).toBeTruthy();
+        const cached = [
+          ...queryClient.getQueryCache().getAll().map((q) => [q.queryKey, q.state.data]),
+          ...queryClient.getMutationCache().getAll().map((m) => m.state),
+        ];
+        expect(JSON.stringify(cached)).not.toContain("tok-1");
+      });
+
+      it("shows an existing link's age and never the link", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        const c = await card();
+        expect(await c.findByText(new RegExp(`Made ${seenWhen(link.createdAt)} by Leo Fischer\\. .*It was shown once`))).toBeTruthy();
+        expect(c.queryByRole("textbox")).toBeNull();
+        expect(c.queryByRole("button", { name: "Make an org invite link" })).toBeNull();
+      });
+
+      it("replaces and revokes only after a confirm", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        const c = await card();
+        await userEvent.click(await c.findByRole("button", { name: "Replace link…" }));
+        expect(screen.getByRole("dialog", { name: "Replace the org invite link?" }).textContent).toContain("Every copy already sent stops working right away.");
+        expect(linkCalls()).toEqual([]);
+        await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+        const field = (await screen.findByLabelText("New org invite link")) as HTMLInputElement;
+        const [before] = field.value.split("#");
+        expect(document.activeElement).toBe(field);
+        expect(toast()).toBe("Org invite link replaced. Copy the new one.");
+        // A second replace shows another link in the same place, and says so too.
+        await userEvent.click(c.getByRole("button", { name: "Replace link…" }));
+        await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+        await vi.waitFor(() => expect((screen.getByLabelText("New org invite link") as HTMLInputElement).value).toBe(`${before}#t=tok-2`));
+        const again = screen.getByLabelText("New org invite link") as HTMLInputElement;
+        await vi.waitFor(() => expect(document.activeElement).toBe(again));
+        expect(again.selectionEnd).toBe(again.value.length);
+        expect(again.getAttribute("aria-describedby")).toBe(screen.getByText(/switch Admin tabs/).id);
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(linkCalls()).toHaveLength(2);
+        await userEvent.click(screen.getByRole("button", { name: "Revoke link" }));
+        const makeButton = await c.findByRole("button", { name: "Make an org invite link" });
+        await vi.waitFor(() => expect(document.activeElement).toBe(makeButton));
+        expect(screen.queryByLabelText("New org invite link")).toBeNull();
+        expect(linkCalls()).toEqual(["POST /api/orgs/acme/admin/invites/link", "POST /api/orgs/acme/admin/invites/link", "DELETE /api/orgs/acme/admin/invites/link"]);
+      });
+
+      it("explains instead of offering a link while the org takes no invites", async () => {
+        const c = await card();
+        expect(await c.findByText(/To make one, first set/)).toBeTruthy();
+        expect(c.queryByRole("button")).toBeNull();
+      });
+
+      it("says a link is paused, and still lets it be revoked, once the org stops taking invites", async () => {
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: null };
+        const c = await card();
+        expect(await c.findByText(/^This link is paused and adds nobody\. To turn it back on, .* Made /)).toBeTruthy();
+        expect(c.getByText("Paused")).toBeTruthy();
+        expect(c.getAllByRole("button").map((b) => b.textContent)).toEqual(["Revoke link…"]);
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(screen.getByRole("dialog").textContent).toContain("Once revoked, this link can't be turned back on.");
+        // Nothing can be made here, so the heading is where focus lands.
+        await userEvent.click(screen.getByRole("button", { name: "Revoke link" }));
+        await vi.waitFor(() => expect(document.activeElement).toBe(c.getByRole("heading")));
+      });
+
+      it("offers nothing on a server without a sign-in", async () => {
+        authMode = "open";
+        const c = await card();
+        expect(await c.findByText(/This server has no sign-in/)).toBeTruthy();
+        expect(c.queryByRole("button")).toBeNull();
+      });
+
+      it("returns focus to the button a failed write came from", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        fail["POST /api/orgs/acme/admin/invites/link"] = [500, "broken"];
+        fail["DELETE /api/orgs/acme/admin/invites/link"] = [500, "broken"];
+        const c = await card();
+        for (const what of ["Replace", "Revoke"]) {
+          await userEvent.click(await c.findByRole("button", { name: `${what} link…` }));
+          await userEvent.click(screen.getByRole("button", { name: `${what} link` }));
+          expect((await c.findByRole("alert")).textContent).toBe("broken");
+          expect(document.activeElement).toBe(c.getByRole("button", { name: `${what} link…` }));
+        }
+      });
+
+      it("opens no dialog while a write is running", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        let finish = () => {};
+        const c = await card();
+        await userEvent.click(await c.findByRole("button", { name: "Replace link…" }));
+        linkGate = new Promise<void>((done) => (finish = done));
+        await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        finish();
+        await screen.findByLabelText("New org invite link");
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(screen.getByRole("dialog", { name: "Revoke the org invite link?" })).toBeTruthy();
+      });
+
+      it("clears a copy error once a copy works", async () => {
+        const user = userEvent.setup();
+        selfService = true;
+        const c = await card();
+        await user.click(await c.findByRole("button", { name: "Make an org invite link" }));
+        const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
+        onTestFinished(() => write.mockRestore());
+        await user.click(await c.findByRole("button", { name: "Copy link" }));
+        expect((await c.findByRole("alert")).textContent).toContain("copy it by hand");
+        await user.click(c.getByRole("button", { name: "Copy link" }));
+        await vi.waitFor(() => expect(c.queryByRole("alert")).toBeNull());
+      });
+
+      it("never says there is no link when it could not look, and can look again", async () => {
+        selfService = true;
+        failGet["/api/orgs/acme/admin/invites/link"] = 500;
+        const c = await card();
+        expect((await c.findByRole("alert")).textContent).toBe("broken");
+        expect(c.queryByText(/One link that adds people/)).toBeNull();
+        expect(c.queryByRole("button", { name: "Make an org invite link" })).toBeNull();
+        failGet = {};
+        let load = () => {};
+        linkGate = new Promise<void>((done) => (load = done));
+        await userEvent.click(c.getByRole("button", { name: "Try again" }));
+        expect((await c.findByRole("status")).textContent).toBe("Checking for a link…");
+        expect(document.activeElement).toBe(c.getByRole("heading"));
+        load();
+        expect(await c.findByRole("button", { name: "Make an org invite link" })).toBeTruthy();
+        expect(c.queryByRole("alert")).toBeNull();
+      });
+
+      it("shows the server's refusal", async () => {
+        invitesEnroll = true;
+        fail["POST /api/orgs/acme/admin/invites/link"] = [409, "this org does not take invites"];
+        const c = await card();
+        await userEvent.click(await c.findByRole("button", { name: "Make an org invite link" }));
+        expect((await c.findByRole("alert")).textContent).toBe("this org does not take invites");
+      });
+    });
+
+    it("shows how somebody joined in the audit log", async () => {
+      auditRows = [{ id: "e1", createdAt: "2026-05-02T10:00:00Z", actorName: "Priya Raman", action: "member.enroll", spaceSlug: "", detail: "via org invite" }];
+      render("/o/acme/admin/audit");
+      expect(await screen.findByText("via org invite")).toBeTruthy();
     });
 
     it("shortens retention only after a confirm that is not focused", async () => {
@@ -618,7 +799,9 @@ describe("org admin hub", () => {
       await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
       expect(mutations()).toEqual([]);
       expect(d.getByText(/every space in this org/)).toBeTruthy();
-      expect(d.getByText(/live sessions/)).toBeTruthy();
+      expect(d.getByText(/disconnects them from any open room/)).toBeTruthy();
+      expect(d.getByText(/uses a join code gets a new one, so links already sent for it stop working/)).toBeTruthy();
+      expect(d.queryByText(/org invite link/)).toBeNull();
       const go = d.getByRole("button", { name: "Revoke" });
       expect(document.activeElement).toBe(d.getByRole("button", { name: "Cancel" }));
       await userEvent.click(go);
@@ -627,6 +810,18 @@ describe("org admin hub", () => {
       await vi.waitFor(() =>
         expect(queryClient.getQueryState(["admin", "acme", "spaces"])?.isInvalidated).toBe(true),
       );
+    });
+
+    it("says a revoke takes the org invite link too, and hedges while it cannot tell", async () => {
+      link = { createdAt: "2026-03-04T12:00:00Z", createdBy: null };
+      const { dialog, unmount } = await open("Priya Raman");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Revoke…" }));
+      expect(await within(dialog).findByText(/The org invite link stops working too, because they may still have it\. You can make a new one\./)).toBeTruthy();
+      unmount();
+      failGet["/api/orgs/acme/admin/invites/link"] = 500;
+      const again = await open("Priya Raman");
+      await userEvent.click(within(again.dialog).getByRole("button", { name: "Revoke…" }));
+      expect(within(again.dialog).getByText(/If there is an org invite link, it stops working too, because/)).toBeTruthy();
     });
 
     it("offers only Restore on a revoked member", async () => {

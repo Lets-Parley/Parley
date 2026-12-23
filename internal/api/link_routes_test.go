@@ -86,6 +86,9 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	// another identity bound to whichever room that token names, never a
 	// wider one. With no token in the body it is simply a bad request.
 	"POST /api/links/redeem": {status: http.StatusBadRequest},
+	// An org invite makes its holder an org member, so a link guest is refused
+	// at the door (and again in SQL).
+	"POST /api/org-invites/redeem": {status: http.StatusForbidden},
 	// The join-code lookup: the code is the capability, as with the invite
 	// handle it mints, so a link guest reaches the handler. A miss is 404;
 	// TestJoinCodeLookupAllowsALinkGuest covers a hit.
@@ -251,6 +254,9 @@ var linkGuestRouteTable = map[string]linkRouteExpectation{
 	"PATCH /api/orgs/{org}/admin/audit/settings":          {status: http.StatusUnauthorized},
 	"GET /api/orgs/{org}/admin/invites/settings":          {status: http.StatusUnauthorized},
 	"PATCH /api/orgs/{org}/admin/invites/settings":        {status: http.StatusUnauthorized},
+	"GET /api/orgs/{org}/admin/invites/link":              {status: http.StatusUnauthorized},
+	"POST /api/orgs/{org}/admin/invites/link":             {status: http.StatusUnauthorized},
+	"DELETE /api/orgs/{org}/admin/invites/link":           {status: http.StatusUnauthorized},
 
 	// The bound room. Reading it and taking part in it is the whole grant.
 	"GET /api/sessions/{id}/": {status: http.StatusOK},
