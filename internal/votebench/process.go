@@ -59,8 +59,11 @@ func temporaryPostgres(ctx context.Context, dir, pgBin string) (dsn string, stop
 		stop = func() error {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			_, err := command(ctx, "docker", "stop", container)
-			return err
+			// Only cleanup: a finished run keeps its results.
+			if _, err := command(ctx, "docker", "stop", container); err != nil {
+				fmt.Fprintf(os.Stderr, "container %s was not stopped: %v\n", container, err)
+			}
+			return nil
 		}
 	} else {
 		data := filepath.Join(dir, "db")
