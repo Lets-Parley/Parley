@@ -1,3 +1,5 @@
+import { listNames } from "./displayName";
+
 /** Kinds of poker result. No mean of the deck: a split is named, not averaged. */
 export type ResultKind = "Consensus" | "One vote" | "Tie" | "Spread" | "No consensus" | "No numbers" | "No votes";
 
@@ -83,8 +85,6 @@ export function tally(votes: Record<string, string | null | undefined>, voterIds
             : "No consensus";
   return { ...base, kind, modes, top, lo, hi };
 }
-
-const listNames = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 
 /**
  * Two decimals, no trailing zeros, a half as its card: 5, 5.2, 1.17, ½. More
