@@ -3180,7 +3180,7 @@ describe("SpacePage first run", () => {
       const day = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
       await waitFor(() => {
         const create = vi.mocked(api).mock.calls.find(([m, p]) => m === "POST" && String(p).endsWith("/sessions"));
-        expect((create?.[2] as { title: string }).title).toBe(`Poker ${day}`);
+        expect(create?.[2]).toMatchObject({ title: `Poker ${day}` });
       });
     } finally {
       vi.mocked(api).mockImplementation(defaultApi);

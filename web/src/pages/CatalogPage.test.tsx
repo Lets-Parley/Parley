@@ -358,7 +358,7 @@ describe("CatalogPage", () => {
       expect(posts()).toHaveLength(1);
       const [path, init] = posts()[0];
       expect(path).toBe("/api/catalog/bundles");
-      expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/vnd.parley.bundle");
+      expect(init?.headers).toMatchObject({ "Content-Type": "application/vnd.parley.bundle" });
       expect(init?.body).toBe(file);
     });
 
