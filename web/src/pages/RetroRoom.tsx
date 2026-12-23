@@ -2,7 +2,7 @@ import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { action, ApiError, errorText, NetworkError } from "../lib/api";
+import { action, ApiError, errorCode, errorText, NetworkError } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
 import type { RoomProps } from "../lib/kinds";
 import { useMotionPreference } from "../lib/motionPreference";
@@ -30,6 +30,8 @@ type Queued = {
   id: number; text: string; columnId: string; phase: "waiting" | "sending" | "sent" | "refused" | "unknown" | "held";
   /** Written while authors were hidden. */
   hidden: boolean;
+  /** The board as last seen when it was sent. A held note is not sent again until that changes. */
+  tried?: RetroState;
   /** The note on the board that looks like this one, until the server has answered. */
   cardId?: string;
 };
@@ -167,28 +169,30 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
   }
   // One write at a time, including across lanes. A failed note stays recoverable.
   useEffect(() => {
-    const next = queue.find(i => i.phase === "waiting" || i.phase === "held" && !state.revealed);
+    const next = queue.find(i => i.phase === "waiting" || i.phase === "held" && !state.revealed && i.tried !== state);
     if (!live || !next || queue.some(i => i.phase === "sending")) return;
     // It was written in confidence and would now appear with a name on it.
     if (next.hidden && state.revealed) return mark(next.id, "held");
-    mark(next.id, "sending");
-    void attempt(env.id, "add-card", { columnId: next.columnId, text: next.text }).then(() => {
+    setQueue(q => q.map(i => i.id === next.id ? { ...i, phase: "sending", tried: state } : i));
+    void attempt(env.id, "add-card", { columnId: next.columnId, text: next.text, authorsHidden: next.hidden }).then(() => {
       if (line.current.find(i => i.id === next.id)?.cardId) return discard(next.id);
       mark(next.id, "sent");
       // The board normally shows it first. This covers a note that was removed at once.
       setTimeout(() => discard(next.id), PATIENCE_MS);
     }, (err: unknown) => {
       const refused = err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408;
-      if (refused) report(refusal("add-card", err.status, err.message) ?? errorText(err));
+      // Authors were revealed while it was on its way.
+      const exposed = errorCode(err) === "authors_revealed";
+      if (refused && !exposed) report(refusal("add-card", err.status, err.message) ?? errorText(err));
       // Then the note that looked like this one was someone else's.
       const cardId = line.current.find(i => i.id === next.id)?.cardId;
       if (cardId) {
         setMemory(m => ({ ...m, mine: Object.fromEntries(Object.entries(m.mine).filter(([id]) => id !== cardId)) }));
         setArrived({});
       }
-      setQueue(q => q.map(i => i.id === next.id ? { ...i, cardId: undefined, phase: refused ? "refused" : "unknown" } : i));
+      setQueue(q => q.map(i => i.id === next.id ? { ...i, cardId: undefined, phase: exposed ? "held" : refused ? "refused" : "unknown" } : i));
     });
-  }, [env.id, live, queue, state.revealed]);
+  }, [env.id, live, queue, state]);
 
   // Moves and stacks show at once and give way to the board when it agrees.
   const [pending, setPending] = useState<Pending[]>([]);

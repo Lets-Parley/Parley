@@ -18,6 +18,7 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	ErrConflict  = errors.New("conflict")
 	ErrNotFound  = errors.New("not-found")
+	ErrRevealed  = errors.New("authors-revealed")
 )
 
 const (
@@ -160,6 +161,8 @@ type fields struct {
 	Remove     bool           `json:"remove"`
 	Linked     *bool          `json:"linked"`
 	Done       *bool          `json:"done"`
+	// AuthorsHidden says the writer still saw authors as hidden.
+	AuthorsHidden bool `json:"authorsHidden"`
 }
 
 func clean(s string, limit int, optional bool) (string, error) {
