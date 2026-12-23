@@ -296,7 +296,55 @@ async function roomFits(canvasElement: HTMLElement, phone: boolean) {
       const r = part.getBoundingClientRect();
       await expect(overlaps(r, hand), `your seat ${box(r)} clear of the hand ${box(hand)}`).toBe(false);
     }
+    await focusClearsPins(canvasElement);
   }
+}
+
+/** On a phone, Tab and Shift+Tab leave every seat control clear of the pinned tally
+ *  and waiting line as well as the docked hand (#1404), and the line shows its tail. */
+async function focusClearsPins(c: HTMLElement) {
+  const q = (s: string) => c.querySelector<HTMLElement>(s)!;
+  const main = q("main");
+  const line = q("[data-waiting-line]");
+  await expect(line.scrollHeight <= line.clientHeight && line.scrollWidth <= line.clientWidth, `waiting line shows all of "${line.textContent}"`).toBe(true);
+  // The runner's Tab is a real key press; the Storybook UI only has the simulated one.
+  const tab = "__vitest_browser__" in globalThis ? (await import("vitest/browser")).userEvent.tab : userEvent.tab;
+  const buttons = [...c.querySelectorAll<HTMLElement>("[data-seat-user] button")];
+  await expect(buttons.length).toBeGreaterThan(0);
+  const covered: string[] = [];
+  const check = (how: string, b: HTMLElement) => {
+    const r = b.getBoundingClientRect();
+    // The line's felt-colored shadow paints 4px past its box.
+    const pinned = Math.max(q("[data-testid='waiting-count']").getBoundingClientRect().bottom, line.getBoundingClientRect().bottom) + 4;
+    const hand = q("[data-poker-hand]").getBoundingClientRect().top;
+    if (r.top < pinned - 0.5 || r.bottom > hand + 0.5) covered.push(`${how} ${b.getAttribute("aria-label")} ${box(r)}: pinned to ${pinned}, hand from ${hand}`);
+  };
+  const focusFrom = (b: HTMLElement, scrollTop: number) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    main.scrollTop = scrollTop;
+    b.focus();
+  };
+  for (const shift of [false, true]) {
+    const order = shift ? [...buttons].reverse() : buttons;
+    focusFrom(order[0], shift ? main.scrollHeight : 0);
+    for (const [i, b] of order.entries()) {
+      if (i) await tab({ shift });
+      await expect(document.activeElement).toBe(b);
+      check(shift ? "Shift+Tab" : "Tab", b);
+    }
+  }
+  // A neighbor already on screen but under the pinned band, as after scrolling by hand.
+  for (const shift of [false, true]) {
+    const [from, to] = shift ? [buttons[1], buttons[0]] : [buttons[0], buttons[1]];
+    focusFrom(from, 0);
+    main.scrollTop += to.getBoundingClientRect().top - main.getBoundingClientRect().top - 8;
+    await tab({ shift });
+    await expect(document.activeElement).toBe(to);
+    check(`scrolled, then ${shift ? "Shift+Tab" : "Tab"}`, to);
+  }
+  (document.activeElement as HTMLElement | null)?.blur();
+  main.scrollTop = 0;
+  await expect(covered).toEqual([]);
 }
 
 const full = (w: "phone" | "w1024" | "w1440" | "w1920" | "w2560", split: Split = false): Story => ({
@@ -313,6 +361,13 @@ const full = (w: "phone" | "w1024" | "w1440" | "w1920" | "w2560", split: Split =
 });
 
 export const RoomTwelveAt390 = full("phone");
+/** The longest the waiting line gets: everyone it names has a 64-character name. */
+const longNamesEnv = () => {
+  const e = roomEnv(false);
+  for (const i of [2, 4, 6, 8, 10]) e.participants[i].name = `${i} ${LONG_WORD}`.slice(0, 64);
+  return e;
+};
+export const LongWaitingLineAt390: Story = { ...full("phone"), args: { env: longNamesEnv() } };
 export const RoomTwelveAt1024 = full("w1024");
 export const RoomTwelveAt1440 = full("w1440");
 export const RoomTwelveAt1920 = full("w1920");

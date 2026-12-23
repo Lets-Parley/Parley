@@ -355,6 +355,18 @@ function animationStart(layer: HTMLElement): Promise<number> | undefined {
   return first?.ready.then((a) => Number(a.startTime ?? performance.now()));
 }
 
+/** On a phone the pinned waiting line has no fixed height; seats read it to scroll focus clear. */
+function measureWaitingLine(line: HTMLParagraphElement | null) {
+  if (!line || typeof ResizeObserver === "undefined") return;
+  const felt = line.parentElement!;
+  const watch = new ResizeObserver(() => felt.style.setProperty("--waiting-h", `${line.offsetHeight}px`));
+  watch.observe(line);
+  return () => {
+    watch.disconnect();
+    felt.style.removeProperty("--waiting-h");
+  };
+}
+
 export function Table({
   seated,
   spectators,
@@ -961,7 +973,7 @@ export function Table({
           </p>
         )}
         {hasRound && !revealed && waiting && (
-          <p data-waiting-line="" className="-mt-2 mb-3 truncate text-center text-[13px] text-[var(--tt-felt-ink-soft)]">
+          <p ref={measureWaitingLine} data-waiting-line="" className="-mt-2 mb-3 truncate text-center text-[13px] text-[var(--tt-felt-ink-soft)]">
             {waiting}
           </p>
         )}
