@@ -31,10 +31,10 @@ smoke_block=$(printf '%s\n' "$docker_block" | awk '
 test -n "$smoke_block"
 active_smoke=$(printf '%s\n' "$smoke_block" | grep -v '^[[:space:]]*#')
 
-printf '%s\n' "$active_smoke" | grep -Eq 'docker compose .*[[:space:]]up([ [:space:]]|$)' \
+printf '%s\n' "$active_smoke" | grep -E 'docker compose .*[[:space:]]up([ [:space:]]|$)' >/dev/null \
   || { echo "docker smoke does not use docker compose up" >&2; exit 1; }
 
-if printf '%s\n' "$active_smoke" | grep -Eq '^[[:space:]]*docker run( |$)'; then
+if printf '%s\n' "$active_smoke" | grep -E '^[[:space:]]*docker run( |$)' >/dev/null; then
   echo "docker smoke still uses docker run; it must go through compose so hardening keys apply" >&2
   exit 1
 fi
@@ -42,14 +42,14 @@ fi
 # The operator file, not an inline substitute that could drop the keys.
 # The overlay only retags the app image; hardening still comes from the
 # operator file.
-printf '%s\n' "$active_smoke" | grep -Fq 'docker-compose.yml' \
+printf '%s\n' "$active_smoke" | grep -F 'docker-compose.yml' >/dev/null \
   || { echo "docker smoke does not pass docker-compose.yml to compose" >&2; exit 1; }
-printf '%s\n' "$active_smoke" | grep -Fq 'docker-compose.ci.yml' \
+printf '%s\n' "$active_smoke" | grep -F 'docker-compose.ci.yml' >/dev/null \
   || { echo "docker smoke does not apply docker-compose.ci.yml (local image overlay)" >&2; exit 1; }
 
 # --wait fails the step if a healthcheck never passes. A curl retry loop
 # would stay green on a container that is running but never healthy.
-printf '%s\n' "$active_smoke" | grep -Fq -- '--wait' \
+printf '%s\n' "$active_smoke" | grep -F -- '--wait' >/dev/null \
   || { echo "docker smoke does not wait for a healthy container" >&2; exit 1; }
 
 # Hardening keys live on the compose file compose up actually loads.
@@ -62,25 +62,25 @@ app_block=$(printf '%s\n' "$active_compose" | awk '
   in_app { print }
 ')
 test -n "$app_block"
-printf '%s\n' "$app_block" | grep -Eq '^[[:space:]]+read_only: true$' \
+printf '%s\n' "$app_block" | grep -E '^[[:space:]]+read_only: true$' >/dev/null \
   || { echo "compose app service is missing read_only: true" >&2; exit 1; }
-printf '%s\n' "$app_block" | grep -Fq 'cap_drop: [ALL]' \
+printf '%s\n' "$app_block" | grep -F 'cap_drop: [ALL]' >/dev/null \
   || { echo "compose app service is missing cap_drop: [ALL]" >&2; exit 1; }
-printf '%s\n' "$app_block" | grep -Fq 'no-new-privileges:true' \
+printf '%s\n' "$app_block" | grep -F 'no-new-privileges:true' >/dev/null \
   || { echo "compose app service is missing no-new-privileges:true" >&2; exit 1; }
-printf '%s\n' "$app_block" | grep -Fq '/parley", "-healthcheck' \
+printf '%s\n' "$app_block" | grep -F '/parley", "-healthcheck' >/dev/null \
   || { echo "compose app service is missing the /parley -healthcheck probe" >&2; exit 1; }
 
 overlay="$repo_root/docker-compose.ci.yml"
 test -f "$overlay"
 active_overlay=$(grep -v '^[[:space:]]*#' "$overlay")
-printf '%s\n' "$active_overlay" | grep -Eq '^[[:space:]]+image: parley:ci$' \
+printf '%s\n' "$active_overlay" | grep -E '^[[:space:]]+image: parley:ci$' >/dev/null \
   || { echo "docker-compose.ci.yml must set image: parley:ci" >&2; exit 1; }
-if printf '%s\n' "$active_overlay" | grep -Eq 'read_only:[[:space:]]*false'; then
+if printf '%s\n' "$active_overlay" | grep -E 'read_only:[[:space:]]*false' >/dev/null; then
   echo "docker-compose.ci.yml must not disable read_only" >&2
   exit 1
 fi
-if printf '%s\n' "$active_overlay" | grep -Eq 'cap_drop:'; then
+if printf '%s\n' "$active_overlay" | grep -E 'cap_drop:' >/dev/null; then
   echo "docker-compose.ci.yml must not replace app cap_drop" >&2
   exit 1
 fi
