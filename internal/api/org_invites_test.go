@@ -532,7 +532,7 @@ func TestCreateInviteAndMemberRevokeTakeTurns(t *testing.T) {
 			// Their membership row, held here, stops the first write part way.
 			release := e.hold(t, "select 1 from org_members where org_id = $1 and user_id = $2 for update", e.orgID, xID)
 			writes := []func(){revoke, mint}
-			want := http.StatusForbidden
+			want := http.StatusNotFound
 			if tc.mintsFirst {
 				writes = []func(){mint, revoke}
 				want = http.StatusCreated
@@ -555,8 +555,8 @@ func TestCreateInviteAndMemberRevokeTakeTurns(t *testing.T) {
 	}
 }
 
-// CreateInvite reads the actor's role under lock, in the same transaction as
-// the write, so a demotion that commits after the middleware's check counts.
+// CreateInvite reads the acting admin's role under lock, in the same
+// transaction as the write.
 func TestCreateInviteReadsTheRoleUnderLock(t *testing.T) {
 	e := newEnrollEnv(t, true)
 	x, xID := e.person(t, "Xavier")
@@ -671,6 +671,30 @@ func TestEnrollLosingToAnotherEnrollIsAlreadyAMember(t *testing.T) {
 				t.Errorf("cap charged %d, want 0", n)
 			}
 		})
+	}
+}
+
+// A revoked row that appears after the first read is a refusal, not an existing
+// membership, and the hourly cap is not charged for it.
+func TestEnrollRefusesARevokedRowThatAppears(t *testing.T) {
+	e := newEnrollEnv(t, false)
+	if _, err := e.pool.Exec(context.Background(), "update orgs set invites_enroll = true where id = $1", e.orgID); err != nil {
+		t.Fatal(err)
+	}
+	token := e.orgInvite(t)
+	_, adaID := e.person(t, "Ada")
+	commit := e.hold(t, "insert into org_members (org_id, user_id, role, revoked_at) values ($1, $2, 'member', now())", e.orgID, adaID)
+	done := e.redeemAsync(t, token, adaID)
+	waitForLockWaiters(t, e.pool, 1)
+	commit()
+	if r := <-done; r.err != nil || r.out != store.EnrollRefused {
+		t.Fatalf("redeem = %v (%v), want refused", r.out, r.err)
+	}
+	if present, revoked, _ := e.row(t, adaID); !present || !revoked {
+		t.Errorf("present = %v, revoked = %v, want the revoked row untouched", present, revoked)
+	}
+	if n := e.count(t, "select coalesce(sum(attempts), 0) from passcode_attempts where client_digest = $1", store.EnrollCapDigest(e.orgID)); n != 0 {
+		t.Errorf("cap charged %d, want 0", n)
 	}
 }
 

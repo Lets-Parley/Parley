@@ -88,8 +88,8 @@ rows that still carry an org id whose window has passed. Records a purge
 orphaned (their org id is null) are never pruned and stay in Postgres until an
 operator removes them.
 
-Every custody mutation writes one record in the same transaction as the
-change, so a refused or failed action writes nothing. A rename is
+Every custody mutation reads the acting admin's role and writes one record in
+the same transaction as the change, so a refused or failed action writes nothing. A rename is
 `space.rename` with the old and new names (`<old> to <new>`), a visibility
 change is `space.visibility` with the new value, archiving is `space.archive`
 or `space.unarchive`, a role change is `member.role` with the member's user id

@@ -76,7 +76,7 @@ Claim-derived membership never overrides a revocation tombstone. `Orgs.GrantMemb
 
 `POST .../spaces/{slug}/enroll` sits outside `requireOrgMember`, so it never calls `orgFrom`; the org comes from `Spaces.EnrollTargetBySlugs` and is passed to the audit and security log. Only the `/invite` mint from an 8-character code sets `space_invite_handles.enrolls`; never the join-code lookup, an open space or a 6-character code. `Spaces.Enroll` checks the credential first, refuses a revoked row (`GrantMember` semantics) and spends its handle, charges the per-org cap before spending, and inserts only where `users.link_id is null`. Any code change deletes the space's handles in the same transaction, and the mint inserts only while the checked code still holds. Enroll, join, revoke, the passcode setters, the mint and space delete or purge all lock the spaces row first, then handles, `org_members`, members (the lock-order comment on `SetPasscodeAsOwner` lists each); enroll without its space lock deadlocks against a space delete. Revoke also drops handles before it locks `org_members`, a second guard against enroll: either that or enroll's space lock alone prevents that deadlock. `TestWeakInvitesDoNotEnroll`, `TestRevokeRotatesTheCodeAgainstASecondAccount`.
 
-An org's own invite (`org_invites`, one row per org, hash only) enrolls through `POST /api/org-invites/redeem`, outside every org prefix: the org comes from the token, never `orgFrom`. Every refusal is the same 404 body and keeps its throttle charge, so a revoked member cannot tell a live link from a dead one. `Orgs.RedeemInvite` shares `enrollOrgMember` (cap, insert) with `Spaces.Enroll`, and locks orgs, then `org_invites`, then `org_members`; purge takes orgs first too, and rotate, revoke and member revoke wait on the org or invite row. `CreateInvite`, `RedeemInvite` and `dropInvite` all take the org for no key update, never for share: new sharers overtake a waiting revoke. `CreateInvite` also reads the actor's role under lock, in the same transaction as the write. Revoking a member deletes the org's invite in the same transaction. `TestOrgInviteRefusalsAreIdentical`, `TestRedeemLosesToAMemberRevoke`, `TestCreateInviteAndMemberRevokeTakeTurns`, `TestCreateInviteReadsTheRoleUnderLock`, `TestMemberRevokeGetsItsTurn`, `TestRedeemAndPurgeDoNotDeadlock`.
+An org's own invite (`org_invites`, one row per org, hash only) enrolls through `POST /api/org-invites/redeem`, outside every org prefix: the org comes from the token, never `orgFrom`. Every refusal is the same 404 body and keeps its throttle charge, so a revoked member cannot tell a live link from a dead one. `Orgs.RedeemInvite` shares `enrollOrgMember` (cap, insert) with `Spaces.Enroll`, and locks orgs, then `org_invites`, then `org_members`; purge takes orgs first too, and rotate, revoke and member revoke wait on the org or invite row. `RedeemInvite` takes the org for no key update, never for share: new sharers overtake a waiting revoke. `CreateInvite`, `RevokeInvite` and member revoke take the same lock through `lockAdmin` ([#custody](#custody)) before they touch the invite. Revoking a member deletes the org's invite in the same transaction. `TestOrgInviteRefusalsAreIdentical`, `TestRedeemLosesToAMemberRevoke`, `TestCreateInviteAndMemberRevokeTakeTurns`, `TestCreateInviteReadsTheRoleUnderLock`, `TestMemberRevokeGetsItsTurn`, `TestRedeemAndPurgeDoNotDeadlock`.
 
 <a id="org-param"></a>
 
@@ -128,7 +128,7 @@ Two refusals hold the boundary. Open mode is refused `org` visibility before the
 
 ## Org custody is management without access
 
-Four things enforce it.
+Five things enforce it.
 
 (a) Custody handlers live in `internal/api/custody`, which imports neither the session, presence, and hub packages nor `internal/store`. A `go list -deps` test fails the build if that changes, and the two duplicated constant blocks are the deliberate price.
 
@@ -137,6 +137,8 @@ Four things enforce it.
 (c) Custody may only make a space more private. `private` → `org` is 403 there and stays the space owner's alone. An admin who widened a private space could join it as an ordinary org member and have everything by a different door.
 
 (d) Ownership is granted, never transferred — an existing member only, never the admin themself, and never demoting an incumbent.
+
+(e) Every custody write, the org purge included, reads the acting admin's role in the same transaction as the write, through `lockAdmin` (`internal/api/custody/store.go`). It locks the org, then the actor's `org_members` row, both for no key update and never for share: new sharers overtake a waiting exclusive lock. A new write takes its spaces and invite handles first, calls `lockAdmin`, then touches other `org_members` or `members` rows. A refusal goes through `writeFailed`, which answers what `requireOrgMember` and `requireOrgAdmin` answer. A new write joins the table in `TestAdminWritesReadTheActorsRoleInTheirTransaction`.
 
 <a id="revoke"></a>
 

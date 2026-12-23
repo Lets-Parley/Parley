@@ -232,40 +232,39 @@ func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) erro
 // Lock order: spaces (for no key update), then org_members (for share), then
 // members (for share). The space lock is no key update, not for update: it
 // still serializes against deletion and other setters, but lets foreign-key
-// checks (key share) through, which custody AddOwner needs: it locks a members
-// row and then inserts an audit row referencing the space. The passcode update
-// itself stays at no key update, because spaces_passcode_unique is partial and
+// checks (key share) on the space through. The passcode update itself stays at
+// no key update, because spaces_passcode_unique is partial and
 // so is not a key. Writers checked against it:
 //   - Space deletion (Spaces.Delete, custody DeleteSpace, custody purge)
 //     deletes the spaces row first and reaches members and org_members by
 //     cascade: the same order.
 //   - custody.RevokeOrgMember locks the person's spaces (no key update), then
-//     deletes their invite handles, then locks the org (no key update),
-//     deletes its org invite, then locks org_members, then members: the same
-//     order, with the handles, the org and its invite between spaces and
-//     org_members.
+//     deletes their invite handles, then calls lockAdmin, deletes the org's
+//     invite, then locks the other org_members rows, then members.
+//   - Every custody admin write calls lockAdmin, which locks the org (no key
+//     update) and then the actor's org_members row (no key update). It comes
+//     after the write's spaces and handles and before any other org_members or
+//     members row. A purge deletes the org's spaces, then calls it.
 //   - Spaces.Enroll locks the space (no key update), then an invite handle,
 //     then org_members, then members. Its org_members and members inserts take
 //     key share on orgs, users and spaces; the space is already held and a
 //     purge reaches orgs only after the spaces it must first lock.
 //   - Orgs.RedeemInvite touches no space: it locks the org (no key update), then
-//     its org invite, then org_members. custody CreateInvite locks the org (no
-//     key update), then the invite, then the actor's org_members row (share);
-//     RevokeInvite locks the org (no key update), then the invite. A purge locks
-//     the org after its spaces and cascades to the invite and org_members.
+//     its org invite, then org_members. custody CreateInvite and RevokeInvite
+//     call lockAdmin, then write the invite. A purge locks the org after its
+//     spaces and cascades to the invite and org_members.
 //   - Spaces.Join locks the space, then org_members, then members.
 //   - CreateInviteHandle takes share on the space, then inserts a handle.
 //
-// Each of these goes spaces, then invite handles, then the org, then its org
-// invite, then org_members, then members, skipping the ones it does not
-// touch. This function deletes the space's handles right after its space lock:
-// a new code, or none, retires every handle minted from the old one, including
-// the ones that would enroll.
-//   - mutateMembership (SetRole, RemoveMember) lock only members rows. custody
-//     AddOwner locks a members row, then takes key share on the space through
-//     its audit insert, which no key update does not block.
-//   - custody UpdateSpace and ClaimSpace lock spaces first, then insert a new
-//     members row: the same order.
+// Each of these goes spaces, then invite handles, then the org, then
+// org_members, then members, skipping the ones it does not touch. An org's
+// invite is only locked while the org is held, so it has no place of its own
+// in that order. This function deletes the space's handles right after its
+// space lock: a new code, or none, retires every handle minted from the old
+// one, including the ones that would enroll.
+//   - mutateMembership (SetRole, RemoveMember) lock only members rows.
+//   - custody UpdateSpace, AddOwner and ClaimSpace lock the space first (for
+//     update), then call lockAdmin, then touch members: the same order.
 func (s *Spaces) SetPasscodeAsOwner(ctx context.Context, spaceID, actorID, passcode string, audit func(tx pgx.Tx, wasProtected bool) error) error {
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var orgID, prev string

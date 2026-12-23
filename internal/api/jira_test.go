@@ -323,6 +323,7 @@ func TestJiraRevokeDeletesAndRestoreDoesNotRevive(t *testing.T) {
 	e := newJiraEnv(t)
 	ctx := context.Background()
 	_, adminID := e.member(t, "admin")
+	makeOrgAdmin(t, e.pool, adminID)
 	orgs := &store.Orgs{Pool: e.pool}
 	org, err := orgs.Default(ctx)
 	if err != nil {
