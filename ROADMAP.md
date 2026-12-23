@@ -128,8 +128,7 @@ and the less-used one quietly rots.
 ### The rest of the ceremonies
 
 User story mapping, a sprint board, team health checks. Retrospectives with
-grouping, dot voting and action items already ship as a plugin
-([#21](https://github.com/lets-parley/parley/issues/21)).
+grouping, dot voting and action items are already built in.
 The meetings a delivery team already runs, in the tool they already have open.
 
 Most of these will arrive as plugins rather than core features, which is rather

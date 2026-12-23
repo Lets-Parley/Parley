@@ -3,16 +3,13 @@ title: Retrospective
 description: Run a built-in retrospective with hidden authors, grouped notes, votes, stickers, a timer and follow-up actions.
 ---
 
-**Availability.** Native Retro requires a build that includes
-[migration 0076](https://github.com/lets-parley/parley/blob/main/internal/db/migrations/0076_native_retro.sql).
-In v0.33.1, Retro is available only as a plugin. This guide describes the
-[native room](https://github.com/lets-parley/parley/blob/main/web/src/pages/RetroRoom.tsx)
-and its [server implementation](https://github.com/lets-parley/parley/tree/main/internal/retro).
+In a space, create a **Retrospective**. The room is built in, like planning
+poker and standup. It works on a fresh install, in open mode and in every
+organization, with nothing to install or grant.
 
-In a space, create a **Retrospective**. This built-in room (`core.retro`)
-works on a fresh install, in open mode and in every organization. It needs
-no plugin, catalog entry, signing key or grant. **Retrospective (plugin)**
-identifies a separate installed ceremony.
+Built-in retrospectives need v0.34.0 or newer. If you ran the older
+retrospective plugin, its rooms are labeled **Retrospective (plugin)** and
+stay separate. See [Upgrading](#upgrading).
 
 ## Run a retro
 
