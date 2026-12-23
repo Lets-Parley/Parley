@@ -90,6 +90,54 @@ func TestNativeRetro(t *testing.T) {
 	}
 }
 
+func TestRetroRefusesConfidentialNoteAfterReveal(t *testing.T) {
+	srv := testServer(t)
+	fac, id, guest := mintAndRedeemKind(t, srv, "Retro confidence", retro.Name)
+	act := func(actor *http.Cookie, name, body string, want int) map[string]any {
+		t.Helper()
+		res, out := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/"+name, body, actor)
+		if res.StatusCode != want {
+			t.Fatalf("%s %s: got %d want %d %v", name, body, res.StatusCode, want, out)
+		}
+		return out
+	}
+	room := func() (float64, string) {
+		t.Helper()
+		res, out := doJSON(t, srv, "GET", "/api/sessions/"+id, "", fac)
+		if res.StatusCode != 200 {
+			t.Fatalf("reading room: %d %v", res.StatusCode, out)
+		}
+		raw, err := json.Marshal(out["state"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out["version"].(float64), string(raw)
+	}
+	act(guest, "add-card", `{"columnId":"puzzles","text":"before","authorsHidden":true}`, 204)
+	act(fac, "reveal", "{}", 204)
+	version, before := room()
+	out := act(guest, "add-card", `{"columnId":"puzzles","text":"in confidence","authorsHidden":true}`, 409)
+	if out["code"] != "authors_revealed" {
+		t.Fatalf("refusal = %v, want code authors_revealed", out)
+	}
+	if v, after := room(); v != version || after != before {
+		t.Fatalf("refused note changed version %v to %v and state\n%s\nto\n%s", version, v, before, after)
+	}
+	act(guest, "add-card", `{"columnId":"puzzles","text":"confirmed","authorsHidden":false}`, 204)
+	act(guest, "add-card", `{"columnId":"puzzles","text":"no flag"}`, 204)
+	act(fac, "conceal", "{}", 204)
+	act(guest, "add-card", `{"columnId":"puzzles","text":"hidden again","authorsHidden":true}`, 204)
+	_, after := room()
+	for _, text := range []string{"before", "confirmed", "no flag", "hidden again"} {
+		if !strings.Contains(after, `"text":"`+text+`"`) {
+			t.Errorf("missing %q in %s", text, after)
+		}
+	}
+	if strings.Contains(after, "in confidence") {
+		t.Errorf("saved the refused note: %s", after)
+	}
+}
+
 func TestRetroSuccessorRefreshSurvivesDisconnect(t *testing.T) {
 	pool := testPool(t)
 	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin})

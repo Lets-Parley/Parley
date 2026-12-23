@@ -28,8 +28,9 @@ pause, resume, add a minute or clear it. Work continues when time runs out.
    or discard the draft. If you see **Not confirmed**, check the board
    before sending another copy. Notes written while disconnected wait in the
    open tab and post when the room reconnects. They are not saved if you reload
-   or the retro ends first. If authors were revealed in the meantime, the room
-   asks before it posts your note with your name.
+   or the retro ends first. If authors were revealed in the meantime, even
+   while your note was being saved, the room asks before it posts your note
+   with your name.
 2. **Group.** Drag a note onto another and name the group. It takes the
    suggested name if you click away. You can also select
    2 to 50 notes in one column and choose **Group notes**. Drag a note by its
@@ -91,6 +92,11 @@ A closed board is read-only until reopened. Members can download a
 
 The server checks the room, role and ownership before saving changes.
 A rejected action leaves the board unchanged.
+
+`add-card` accepts an optional `authorsHidden: true`, which says the writer
+still saw authors as hidden. If authors are visible by then, the server saves
+nothing and answers **409** with the code `authors_revealed`. Without the field
+the note is posted. The room sends the field with each new note.
 
 - A board holds at most **120 cards**, **30 from any one person**, each up to
   **500 characters**. It allows **40 groups** with names up to 80 characters,

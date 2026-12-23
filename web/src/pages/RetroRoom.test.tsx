@@ -348,7 +348,7 @@ it("keeps your place through a dropped connection and sends what you wrote when 
   expect(screen.getByText("Waiting to reconnect…")).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
   rerender(room());
-  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Written offline" }]]));
+  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Written offline", authorsHidden: true }]]));
 });
 
 it("warns while last retro's items are unanswered", () => {
@@ -400,7 +400,7 @@ it("knows a pasted note when the server has dropped its control characters", asy
   const fetch = accept();
   const { rerender } = render(room());
   write("Ship\u000Bfaster ");
-  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Shipfaster" }]]));
+  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Shipfaster", authorsHidden: true }]]));
   rerender(room({ cards: [...state.cards, { ...card, id: "c7", text: "Shipfaster" }] }));
   expect(screen.getAllByText("Shipfaster")).toHaveLength(1);
   expect(screen.queryByText("Saving…")).toBeNull();
@@ -532,7 +532,7 @@ it("holds a note written in confidence when authors were revealed before it was 
   await screen.findByText("Not sent. Authors are visible now, so it would show your name.");
   expect(fetch).not.toHaveBeenCalled();
   press("Send with my name");
-  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Said in confidence" }]]));
+  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Said in confidence", authorsHidden: false }]]));
 });
 
 it("reorders from the keyboard and from the menu", async () => {
@@ -801,7 +801,46 @@ it("posts a held note once authors are hidden again", async () => {
   rerender(room({ revealed: true }));
   await screen.findByText("Send with my name");
   rerender(room());
-  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Said in confidence" }]]));
+  await waitFor(() => expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Said in confidence", authorsHidden: true }]]));
+});
+
+it("holds a note the server refused because authors were revealed while it was on its way", async () => {
+  const fetch = accept();
+  fetch.mockImplementation(async (_url, init) => JSON.parse(init.body).authorsHidden
+    ? Response.json({ error: "authors are visible now", code: "authors_revealed" }, { status: 409 }) : Response.json({}));
+  const { rerender } = render(room());
+  write("Said in confidence");
+  await screen.findByText("Not sent. Authors are visible now, so it would show your name.");
+  // The answer beat the broadcast. The note waits for news instead of asking again.
+  await act(() => new Promise(done => setTimeout(done, 50)));
+  expect(sent(fetch)).toEqual([["add-card", { columnId: "one", text: "Said in confidence", authorsHidden: true }]]);
+  expect(screen.queryByText(/The board is full/)).toBeNull();
+  rerender(room({ revealed: true }));
+  expect(screen.getByText("Said in confidence")).toBeTruthy();
+  press("Send with my name");
+  await waitFor(() => expect(sent(fetch)).toEqual([
+    ["add-card", { columnId: "one", text: "Said in confidence", authorsHidden: true }],
+    ["add-card", { columnId: "one", text: "Said in confidence", authorsHidden: false }],
+  ]));
+});
+
+it("sends a refused note again once the room changes and authors are still hidden", async () => {
+  const fetch = accept();
+  fetch.mockImplementationOnce(async () => Response.json({ error: "authors are visible now", code: "authors_revealed" }, { status: 409 }));
+  const { rerender } = render(room());
+  write("Said in confidence");
+  await screen.findByText("Send with my name");
+  rerender(room());
+  const note = ["add-card", { columnId: "one", text: "Said in confidence", authorsHidden: true }];
+  await waitFor(() => expect(sent(fetch)).toEqual([note, note]));
+});
+
+it("still says the board is full for any other conflict", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "the board cannot accept that change" }, { status: 409 })));
+  render(room());
+  write("One too many");
+  await screen.findByText("Not saved");
+  expect(screen.getByText("The board is full: 30 notes each, 120 in all.")).toBeTruthy();
 });
 
 it("undoes a stack for a note that was alone in its group", async () => {
