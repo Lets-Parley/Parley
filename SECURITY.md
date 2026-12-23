@@ -145,6 +145,11 @@ These are documented, deliberate, and not bugs:
   abuse controls at the ingress too.
 - **No HSTS or Permissions-Policy header.** Parley does not terminate TLS; set
   these at your reverse proxy.
+- **No HSTS header on the documentation site.** `www.letsparley.io` is hosted on
+  GitHub Pages, which does not let a site set response headers. Plain HTTP
+  redirects to HTTPS there, but no `Strict-Transport-Security` header is sent.
+  This is an accepted limit of the docs host. It does not affect a Parley
+  instance, where your own reverse proxy sets the header.
 - **A session cookie is not bound to an address or device.**
 
 Reports about a Parley instance someone else operates should go to that
