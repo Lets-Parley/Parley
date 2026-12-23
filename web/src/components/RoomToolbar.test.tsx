@@ -14,17 +14,17 @@ const toolbar = (onAction = vi.fn()) =>
   render(<RoomToolbar kind="poker" presentHref="/present" soundOn canManage={false} onAction={onAction} />);
 const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Room options" }));
 
-it("Full celebrations is a checkbox item, on by default, on the app-wide calm preference", async () => {
+it("Celebration animations is a checkbox item, on by default, on the app-wide calm preference", async () => {
   toolbar();
   await openMenu();
-  const calm = screen.getByRole("menuitemcheckbox", { name: "Full celebrations" });
+  const calm = screen.getByRole("menuitemcheckbox", { name: "Celebration animations" });
   expect(calm.getAttribute("aria-checked")).toBe("true");
   await userEvent.click(calm);
   expect(localStorage.getItem("parley:calm")).toBe("1");
   expect(calm.getAttribute("aria-checked")).toBe("false");
 });
 
-it("under OS reduced motion Full celebrations stays focusable, reads off, and does not toggle", async () => {
+it("under OS reduced motion Celebration animations stays focusable, reads off, and does not toggle", async () => {
   vi.stubGlobal("matchMedia", (media: string) => ({
     matches: media === "(prefers-reduced-motion: reduce)",
     media,
@@ -35,7 +35,7 @@ it("under OS reduced motion Full celebrations stays focusable, reads off, and do
   toolbar();
   await openMenu();
   await userEvent.keyboard("{End}");
-  const calm = screen.getByRole("menuitemcheckbox", { name: "Full celebrations · off (system setting)" });
+  const calm = screen.getByRole("menuitemcheckbox", { name: "Celebration animations · off (system setting)" });
   expect(document.activeElement).toBe(calm);
   expect(calm.getAttribute("aria-disabled")).toBe("true");
   expect(calm.getAttribute("aria-checked")).toBe("false");
@@ -109,6 +109,37 @@ it("the Theme icon shows the theme it switches to", () => {
   expect(container.querySelector("[title]")).toBeNull();
 });
 
+it("in the room header on a dark device, the first click leaves system for light", async () => {
+  localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
+  const real = window.matchMedia;
+  window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes("min-width") || q.includes("prefers-color-scheme: dark") })) as typeof window.matchMedia;
+  const slot = document.createElement("div");
+  document.body.appendChild(slot);
+  try {
+    render(
+      <RoomHeaderContext.Provider value={{ slot }}>
+        <RoomToolbar kind="poker" presentHref="/present" soundOn canManage={false} onAction={vi.fn()} />
+      </RoomHeaderContext.Provider>,
+    );
+    const names = ["Theme: system. Switch to light theme", "Theme: light. Switch to dark theme", "Theme: dark. Switch to system theme"];
+    const icons = ["M3.5 4.5h13v9h-13z", "M13.2 10a3.2", "M15.5 12.5A6"];
+    const attrs = [null, "light", "dark"];
+    for (const [i, name] of names.entries()) {
+      const b = screen.getByRole("button", { name });
+      expect(b.querySelector("path")!.getAttribute("d")!.startsWith(icons[i])).toBe(true);
+      expect(document.documentElement.getAttribute("data-theme")).toBe(attrs[i]);
+      await userEvent.click(b);
+    }
+    expect(screen.getByRole("button", { name: names[0] })).toBeTruthy();
+  } finally {
+    window.matchMedia = real;
+    slot.remove();
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-theme");
+  }
+});
+
 it("in the room header, the theme switch cycles system, light and dark", async () => {
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
@@ -119,8 +150,14 @@ it("in the room header, the theme switch cycles system, light and dark", async (
       <RoomToolbar kind="poker" presentHref="/present" soundOn canManage={false} onAction={vi.fn()} />
     </RoomHeaderContext.Provider>,
   );
-  const names = ["Theme: system. Switch to light theme", "Theme: light. Switch to dark theme", "Theme: dark. Switch to system theme"];
-  for (const name of names) await userEvent.click(screen.getByRole("button", { name }));
+  // As the top bar's switch: the icon is the theme in use, and a light device leaves system for dark first.
+  const names = ["Theme: system. Switch to dark theme", "Theme: dark. Switch to light theme", "Theme: light. Switch to system theme"];
+  const icons = ["M3.5 4.5h13v9h-13zM7.5 16.5h5M10 13.5v3", "M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8z", "M13.2 10a3.2"];
+  for (const [i, name] of names.entries()) {
+    const b = screen.getByRole("button", { name });
+    expect(b.querySelector("path")!.getAttribute("d")!.startsWith(icons[i])).toBe(true);
+    await userEvent.click(b);
+  }
   expect(screen.getByRole("button", { name: names[0] })).toBeTruthy();
   expect(localStorage.getItem("parley:theme")).toBeNull();
   expect(document.documentElement.hasAttribute("data-theme")).toBe(false);

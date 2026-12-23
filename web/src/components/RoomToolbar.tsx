@@ -6,7 +6,6 @@ import { createPortal } from "react-dom";
 import { useRoomHeader } from "../lib/roomHeader";
 import { useTheme } from "../lib/ui";
 
-const NEXT_THEME = { system: "light", light: "dark", dark: "system" } as const;
 
 /** Renders into the shell's header actions when there is one. */
 function InRoomHeader({ children }: { children: ReactNode }) {
@@ -22,6 +21,7 @@ const paths = {
   present: "M4.5 4h11A1.5 1.5 0 0 1 17 5.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 11.5v-6A1.5 1.5 0 0 1 4.5 4zM8.5 7l3 1.5-3 1.5zM10 13v3M7 16.5h6",
   volume: "M4 8h2.5L10 5v10l-3.5-3H4zM13 7.5a3.5 3.5 0 0 1 0 5M15 5.5a6.5 6.5 0 0 1 0 9",
   mute: "M4 8h2.5L10 5v10l-3.5-3H4zM13 8l4 4M17 8l-4 4",
+  monitor: "M3.5 4.5h13v9h-13zM7.5 16.5h5M10 13.5v3",
   moon: "M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8z",
   sun: "M13.2 10a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 0 1 6.4 0zM10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1",
   more: "M5 8.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2zM10 8.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2zM15 8.9a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2z",
@@ -36,7 +36,7 @@ const Icon = ({ d, filled = false }: { d: string; filled?: boolean }) => (
   </svg>
 );
 /** A trailing on/off switch drawn from the row's aria-checked. */
-export const MenuSwitch = () => <span aria-hidden="true" data-switch="" className="ml-auto" />;
+export const MenuSwitch = () => <span aria-hidden="true" className="tt-switch ml-auto" />;
 const Switch = MenuSwitch;
 
 const ghost = buttonQuiet + " tt-btn-ghost";
@@ -46,8 +46,8 @@ const ghost = buttonQuiet + " tt-btn-ghost";
  * `onInvite` is given), Present (poker and standup only; retro has no
  * shared-screen view yet), Sounds, Theme (when `onToggleTheme` is given; the
  * icon shows the theme it switches to), and a Room options menu with Export
- * CSV, Full celebrations, and for whoever runs the room Hand off and End. On
- * phones Present and Sounds move into the menu and Theme is hidden. Full celebrations
+ * CSV, Celebration animations, and for whoever runs the room Hand off and End. On
+ * phones Present and Sounds move into the menu and Theme is hidden. Celebration animations
  * (off means calm) is the app-wide motion preference; theme and invite state live with the page.
  */
 export function RoomToolbar({
@@ -62,6 +62,7 @@ export function RoomToolbar({
   canExport = true,
   menuLabel,
   settings,
+  menuFooter,
   present: presentable = true,
 }: {
   kind: RoomKind;
@@ -77,8 +78,10 @@ export function RoomToolbar({
   canExport?: boolean;
   /** Visible text on the options trigger, when another menu sits beside it. */
   menuLabel?: string;
-  /** More on/off rows for the room, listed with Full celebrations. */
+  /** More on/off rows for the room, listed with Celebration animations. */
   settings?: ReactNode;
+  /** A note under the options menu, such as a keyboard hint. */
+  menuFooter?: ReactNode;
   /** False where this room has nothing to put on a shared screen. */
   present?: boolean;
 }) {
@@ -91,11 +94,12 @@ export function RoomToolbar({
   const sound = soundOn !== undefined ? { on: soundOn, toggle: () => onAction("sound") } : header?.sound;
   // In the header the toolbar owns the app theme, so it sits before the menu.
   const theme = useTheme();
-  // In the header it cycles system, light, dark like every other theme switch.
-  const nextTheme = NEXT_THEME[theme.theme];
-  const dark = header?.slot ? nextTheme !== "dark" : isDark;
+  // In the header it is the top bar's switch: it shows the theme in use and
+  // cycles the same way (useTheme's next). Outside, the host passes its own.
+  const dark = header?.slot ? theme.isDark : isDark;
   const toggleTheme = header?.slot ? theme.cycle : onToggleTheme;
-  const themeName = header?.slot ? `Theme: ${theme.theme}. Switch to ${nextTheme} theme` : dark ? "Switch to light theme" : "Switch to dark theme";
+  const themeName = header?.slot ? `Theme: ${theme.theme}. Switch to ${theme.next} theme` : dark ? "Switch to light theme" : "Switch to dark theme";
+  const themeIcon = header?.slot ? { system: paths.monitor, light: paths.sun, dark: paths.moon }[theme.theme] : dark ? paths.sun : paths.moon;
   const canPresent = presentable && (kind === "poker" || kind === "standup");
   const present = { href: presentHref, target: "_blank", rel: "noopener" };
   return (
@@ -119,7 +123,7 @@ export function RoomToolbar({
       </button>}
       {toggleTheme && (
         <button type="button" className={ghost + " tt-btn-icon tt-wide-only"} aria-label={themeName} data-tip={themeName} onClick={toggleTheme}>
-          <Icon d={dark ? paths.sun : paths.moon} />
+          <Icon d={themeIcon} />
         </button>
       )}
       <ActionMenu
@@ -127,6 +131,7 @@ export function RoomToolbar({
         triggerTip={label ? undefined : "Room options"}
         trigger={label ? <><span>{label}</span><Icon d={paths.more} filled /></> : <Icon d={paths.more} filled />}
         triggerClassName={ghost + (label ? "" : " tt-btn-icon")}
+        footer={menuFooter}
         menu
       >
         {(close) => (
@@ -152,8 +157,8 @@ export function RoomToolbar({
             )}
             {toggleTheme && (
               <button type="button" className={menuItem + " tt-phone-only"} onClick={() => (close(), toggleTheme())}>
-                <Icon d={dark ? paths.sun : paths.moon} />
-                {header?.slot ? `${nextTheme[0].toUpperCase()}${nextTheme.slice(1)} theme` : dark ? "Light theme" : "Dark theme"}
+                <Icon d={header?.slot ? { system: paths.monitor, light: paths.sun, dark: paths.moon }[theme.next] : dark ? paths.sun : paths.moon} />
+                {header?.slot ? `${theme.next[0].toUpperCase()}${theme.next.slice(1)} theme` : dark ? "Light theme" : "Dark theme"}
               </button>
             )}
             {settings}
@@ -166,7 +171,7 @@ export function RoomToolbar({
               onClick={() => !reduced && setCalm(!calm)}
             >
               <Icon d={paths.sparkle} />
-              {reduced ? "Full celebrations · off (system setting)" : "Full celebrations"}
+              {reduced ? "Celebration animations · off (system setting)" : "Celebration animations"}
               <Switch />
             </button>
             {canManage && (

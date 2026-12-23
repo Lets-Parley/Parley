@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
-const signal = { fill: "var(--tt-signal)", stroke: "none" };
+// Marigold is me/now only (DESIGN.md); a kind icon is neither, so its accent is ink.
+// The poker icon is a card back, framed like the table's face-down card.
+const signal = { fill: "currentColor", stroke: "none" };
 
 /** The prototype's icon set (design/tabletop/js/proto.js), as far as the shell needs it. */
 const PATHS = {
@@ -36,6 +38,18 @@ const PATHS = {
   chev: <path d="m8 5 5 5-5 5" />,
   "chev-l": <path d="m12 5-5 5 5 5" />,
   "arrow-r": <path d="M4.5 10h11M11 5l5 5-5 5" />,
+  "arrow-u": <path d="M10 15.5v-11M5 9.5l5-5 5 5" />,
+  "arrow-d": <path d="M10 4.5v11M5 10.5l5 5 5-5" />,
+  grip: (
+    <>
+      <circle cx="7.5" cy="5" r="1" fill="currentColor" />
+      <circle cx="12.5" cy="5" r="1" fill="currentColor" />
+      <circle cx="7.5" cy="10" r="1" fill="currentColor" />
+      <circle cx="12.5" cy="10" r="1" fill="currentColor" />
+      <circle cx="7.5" cy="15" r="1" fill="currentColor" />
+      <circle cx="12.5" cy="15" r="1" fill="currentColor" />
+    </>
+  ),
   shuffle: <path d="M4 6h2.5c3 0 4 8 7 8H16M4 14h2.5c1.2 0 2-1.2 2.7-2.6M11 8.5c.7-1.4 1.5-2.5 2.5-2.5H16M14 4l2 2-2 2M14 12l2 2-2 2" />,
   link: <path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9" />,
   replay: <path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 3.5v3h-3" />,
@@ -74,11 +88,10 @@ const PATHS = {
       <path d="M4.5 16.5c.7-3 3-4.6 5.5-4.6s4.8 1.6 5.5 4.6" />
     </>
   ),
-  mark: <path d="M10 5.2 13.4 10 10 14.8 6.6 10z" style={signal} />,
   "k-poker": (
     <>
-      <rect x="5" y="2.5" width="10" height="15" rx="2.2" style={{ fill: "var(--tt-card-back)", stroke: "var(--tt-signal)" }} strokeWidth="1.5" />
-      <path d="M10 6.6 12.6 10 10 13.4 7.4 10z" style={signal} />
+      <rect x="5" y="2.5" width="10" height="15" rx="2.2" style={{ fill: "var(--tt-card-back)", stroke: "var(--tt-felt-ink-soft)" }} strokeWidth="1.5" />
+      <path d="M10 6.6 12.6 10 10 13.4 7.4 10z" style={{ fill: "var(--tt-felt-ink-soft)", stroke: "none" }} />
     </>
   ),
   "k-standup": (

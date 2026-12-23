@@ -412,3 +412,30 @@ func TestDealingAnUndoneTicketOverOldVotesNeedsAFreshRound(t *testing.T) {
 		t.Fatal("a story that was never split lost its round by being selected away and back")
 	}
 }
+
+func TestSplitStoryEditIsFacilitatorOnly(t *testing.T) {
+	split := commitSplitOnDeck(t, "Split story authority", "modified-fibonacci", "Half", "Three")
+	child := split.children[0]
+	before := split.story(t, child)
+	revision := before["contentRevision"]
+
+	fields := fmt.Sprintf(`"title":"Member edit","expectedRevision":%v`, revision)
+	if resp := patchStory(t, split.srv, split.sessionID, child, fields, split.member); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("member edit: %d, want 403", resp.StatusCode)
+	}
+	if got := split.story(t, child); got["title"] != before["title"] || got["contentRevision"] != revision {
+		t.Fatalf("member edit changed the story: %v", got)
+	}
+	// The gate runs before the handler reads the story, so a member learns
+	// nothing about which story ids exist.
+	if resp := patchStory(t, split.srv, split.sessionID, "00000000-0000-0000-0000-000000000000", `"title":"x"`, split.member); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("member edit of unknown story: %d, want 403", resp.StatusCode)
+	}
+	fields = fmt.Sprintf(`"title":"Facilitator edit","expectedRevision":%v`, revision)
+	if resp := patchStory(t, split.srv, split.sessionID, child, fields, split.facilitator); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("facilitator edit: %d, want 204", resp.StatusCode)
+	}
+	if got := split.story(t, child); got["title"] != "Facilitator edit" {
+		t.Fatalf("facilitator edit not applied: %v", got)
+	}
+}

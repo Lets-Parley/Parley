@@ -1,3 +1,4 @@
+import { readBundle } from "../src/bundle.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,8 +29,13 @@ test("scaffold writes a manifest at protocol 1 and verify accepts it", () => {
     const pkg = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     assert.equal(pkg.manifest, 1);
     assert.equal(pkg.kind, "plugin");
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "slots.json"), "utf8")), ["room"]);
+    const ui = readFileSync(join(dir, "ui.js"), "utf8");
+    assert.match(ui, /document\.body\.style\.padding = "20px";/);
+    assert.doesNotMatch(ui, /parley-panel/);
     const built = run("build", dir);
     assert.equal(built.status, 0, built.stderr + built.stdout);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "dist", "example-0.1.0.slots.json"), "utf8")), ["room"]);
     const verified = run("verify", dir);
     assert.equal(verified.status, 0, verified.stderr + verified.stdout);
   } finally {
@@ -183,4 +189,71 @@ test("dev refuses an explicit --key that does not exist instead of creating it",
   assert.notEqual(r.code, 0);
   assert.match(r.out, /missing\.key/);
   assert.equal(r.hits, 0);
+});
+
+test("pack warns only when a ceremony omits slots.json", () => {
+  const dir = mkdtempSync(join(tmpdir(), "parley-plugin-"));
+  try {
+    assert.equal(run("scaffold", dir).status, 0);
+    writeFileSync(join(dir, "plugin.wasm"), "guest");
+    rmSync(join(dir, "slots.json"), { force: true });
+    const missing = run("pack", dir);
+    assert.equal(missing.status, 0, missing.stderr);
+    assert.match(missing.stderr, /slots.json.*panel.*room/);
+    writeFileSync(join(dir, "slots.json"), '["room"]');
+    const declared = run("pack", dir);
+    assert.equal(declared.status, 0, declared.stderr);
+    assert.equal(declared.stderr, "");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pack and build use the same validated UI slots", () => {
+  const dir = mkdtempSync(join(tmpdir(), "parley-plugin-"));
+  try {
+    assert.equal(run("scaffold", dir).status, 0);
+    writeFileSync(join(dir, "plugin.wasm"), "guest");
+    const manifest = join(dir, "manifest.json");
+    const pkg = JSON.parse(readFileSync(manifest));
+    pkg.slots = ["toolbar"];
+    writeFileSync(manifest, JSON.stringify(pkg));
+    const stem = join(dir, "dist", pkg.name + "-" + pkg.version);
+    for (const command of ["build", "pack"]) {
+      const result = run(command, dir);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const archive = readBundle(readFileSync(stem + ".parley"));
+    assert.deepEqual(JSON.parse(archive.entries["slots.json"]), pkg.slots);
+    assert.deepEqual(readFileSync(stem + ".slots.json"), archive.entries["slots.json"]);
+    delete pkg.slots;
+    writeFileSync(manifest, JSON.stringify(pkg));
+    for (const bad of ["{", "null", '"room"', '["bad"]']) {
+      writeFileSync(join(dir, "slots.json"), bad);
+      for (const command of ["build", "pack"]) {
+        assert.notEqual(run(command, dir).status, 0, command + " accepted " + bad);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("build keeps slot cleanup inside dist", () => {
+  const dir = mkdtempSync(join(tmpdir(), "parley-plugin-"));
+  try {
+    assert.equal(run("scaffold", dir).status, 0);
+    const manifest = join(dir, "manifest.json");
+    const pkg = JSON.parse(readFileSync(manifest));
+    rmSync(join(dir, "slots.json"));
+    const other = join(dir, "example-0.1.0.slots.json");
+    writeFileSync(other, "preserve");
+    for (const name of ["../example", "..\\example"]) {
+      writeFileSync(manifest, JSON.stringify({ ...pkg, name }));
+      assert.notEqual(run("build", dir).status, 0);
+      assert.equal(readFileSync(other, "utf8"), "preserve");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -46,8 +46,8 @@ describe("PokerSummary", () => {
       row("5", "Export", null, "pending"),
     ]);
     expect(screen.getByRole("heading", { name: "8 points across 2 stories" })).toBeTruthy();
-    expect(screen.getByText("1 needs review · 1 unestimated · 1 never dealt")).toBeTruthy();
-    expect(cardCaptions()).toEqual(["5Audit logestimated", "3Webhooksestimated", "Credentialsunestimated", "Copyneeds review", "Exportnot dealt"]);
+    expect(screen.getByText("1 needs review · 1 not estimated · 1 to go")).toBeTruthy();
+    expect(cardCaptions()).toEqual(["5Audit logestimated", "3Webhooksestimated", "Credentialsnot estimated", "Copyneeds review", "Exportto go"]);
     const blanks = [...document.querySelectorAll("[data-pl-blank]")].map((el) => `${el.getAttribute("data-pl-blank")}:${el.querySelector("[data-pcard]")!.getAttribute("aria-label")}`);
     expect(blanks).toEqual(["skipped:face-down card", "skipped:face-down card", "slot:empty slot"]);
   });
@@ -58,6 +58,21 @@ describe("PokerSummary", () => {
     expect(screen.queryByText(/points/)).toBeNull();
   });
 
+  it("says how many stories were estimated, not a points total, when only some estimates are numbers", () => {
+    show([row("1", "A", "5", "estimated"), row("2", "B", "L", "estimated")], env(["1", "5", "S", "L"]));
+    expect(screen.getByRole("heading", { name: "2 stories estimated" })).toBeTruthy();
+    expect(screen.queryByText(/points/)).toBeNull();
+  });
+
+  it("rounds the total after summing and leaves removed estimates out", () => {
+    show([
+      row("1", "First", "0.14", "estimated"),
+      row("2", "Second", "0.14", "estimated"),
+      row("3", "Removed", "3", "estimated", { removedAt: "2026-12-08T16:45:00Z" }),
+    ]);
+    expect(screen.getByRole("heading", { name: "0.3 points across 2 stories" })).toBeTruthy();
+  });
+
   it("shows the last round only on the story that kept its votes, as labeled stats", () => {
     show([
       row("1", "Audit log", "5", "estimated", { votes: [{ userId: "carrie", value: "3" }, { userId: "kyle", value: "5" }, { userId: "levi", value: "8" }] }),
@@ -65,13 +80,20 @@ describe("PokerSummary", () => {
     ]);
     const rows = within(screen.getByRole("table", { name: "Stories" })).getAllByRole("row");
     expect(rows[0].textContent).toBe("StoryEstimateLast round");
-    expect(rows[1].textContent).toBe("Audit log5MostNo repeatsMedian5Mean5.33Min3Max8");
+    expect(rows[1].textContent).toBe("Audit log5MostNo repeatsMedian5Mean5.3Min3Max8");
     expect(rows[2].textContent).toBe("Webhooks3");
   });
 
   it("gives a unanimous last round one line, and notes ? and coffee", () => {
     show([row("1", "A", "5", "estimated", { votes: [{ userId: "carrie", value: "5" }, { userId: "kyle", value: "5" }] })]);
-    expect(screen.getByText("Everyone voted 5")).toBeTruthy();
+    expect(Object.fromEntries([...document.querySelectorAll("[data-last-round] dl > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]))).toEqual({ Most: "5 (2 of 2)" });
+  });
+
+  it("gives an ordinal deck Most and its range, never a median or mean", () => {
+    const e = env(["8", "0"]);
+    e.state.deck.ordinal = true;
+    show([row("1", "A", "8", "estimated", { votes: [{ userId: "carrie", value: "8" }, { userId: "kyle", value: "0" }] })], e);
+    expect(Object.fromEntries([...document.querySelectorAll("[data-last-round] dl > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]))).toEqual({ Most: "No repeats", Min: "8", Max: "0" });
   });
 
   it("notes ? and coffee under the stats", () => {
@@ -94,7 +116,7 @@ describe("PokerSummary", () => {
     expect(screen.getByText("2 others voted, then left")).toBeTruthy();
   });
 
-  it("starts the entrance fully transparent", () => {
+  it("rises in at full strength, so Download CSV's edge never fades (#1325)", () => {
     const frames: Keyframe[][] = [];
     Element.prototype.animate = function (f: Keyframe[]) { frames.push(f); return {} as Animation; } as typeof Element.prototype.animate;
     try {
@@ -102,7 +124,8 @@ describe("PokerSummary", () => {
     } finally {
       delete (Element.prototype as Partial<Element>).animate;
     }
-    expect(frames[0][0].opacity).toBe(0);
+    expect(frames[0].some((f) => "opacity" in f)).toBe(false);
+    expect(frames[0][0].transform).not.toBe(frames[0].at(-1)!.transform);
   });
 
   it("says the room had no stories, with no table", () => {

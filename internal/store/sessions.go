@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/lets-parley/parley/internal/retro/board"
 )
 
 var (
@@ -41,18 +43,21 @@ type Session struct {
 	FacilitatorSeenAt time.Time  `json:"-"`
 	CreatedAt         time.Time  `json:"createdAt"`
 	EndedAt           *time.Time `json:"endedAt"`
+	// ThrowsEnabled is the facilitator's room switch for throws.
+	ThrowsEnabled bool `json:"throwsEnabled"`
 }
 
 type Sessions struct {
-	Pool *pgxpool.Pool
+	Pool          *pgxpool.Pool
+	ObserveCommit func(time.Duration, error)
 }
 
-const sessionCols = "id, space_id, kind, title, config, phase, revealed, version, facilitator_id, facilitator_seen_at, created_at, ended_at"
+const sessionCols = "id, space_id, kind, title, config, phase, revealed, version, facilitator_id, facilitator_seen_at, created_at, ended_at, throws_enabled"
 
 func scanSession(row pgx.Row) (Session, error) {
 	var s Session
 	err := row.Scan(&s.ID, &s.SpaceID, &s.Kind, &s.Title, &s.Config, &s.Phase,
-		&s.Revealed, &s.Version, &s.FacilitatorID, &s.FacilitatorSeenAt, &s.CreatedAt, &s.EndedAt)
+		&s.Revealed, &s.Version, &s.FacilitatorID, &s.FacilitatorSeenAt, &s.CreatedAt, &s.EndedAt, &s.ThrowsEnabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, ErrNoSession
 	}
@@ -84,9 +89,9 @@ func (s *Sessions) Create(ctx context.Context, spaceID, kind, title string, conf
 	// live kind do not block each other. A missing row is left to the foreign
 	// key, which names it: locking inside the insert's NOT EXISTS would lock a
 	// retired or wrong-org row instead of the active one.
-	var kindExists bool
+	var pluginOwned bool
 	if err := tx.QueryRow(ctx,
-		"select true from session_kinds where kind = $1 for share", kind).Scan(&kindExists); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		"select org_id is not null from session_kinds where kind = $1 for share", kind).Scan(&pluginOwned); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, fmt.Errorf("locking session kind %q: %w", kind, err)
 	}
 	// The retired-kind guard rides along with the insert so the two see one
@@ -115,6 +120,41 @@ func (s *Sessions) Create(ctx context.Context, spaceID, kind, title string, conf
 	}
 	if err != nil {
 		return Session{}, err
+	}
+	if kind == "core.retro" {
+		if _, err := tx.Exec(ctx, "insert into retro_boards(session_id,document) values ($1,$2)", sess.ID, board.New()); err != nil {
+			return Session{}, fmt.Errorf("initializing retrospective: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+            insert into retro_predecessors(previous_session_id, session_id)
+            select id, $1 from sessions
+            where space_id = $2 and kind = $3 and ended_at is not null
+            order by ended_at desc, id desc limit 1
+            on conflict (previous_session_id) do nothing`, sess.ID, spaceID, kind); err != nil {
+			return Session{}, fmt.Errorf("claiming previous retrospective: %w", err)
+		}
+	}
+	if pluginOwned {
+		// The space row is still locked, so two creates cannot pick different
+		// winners for the same predecessor. The unique claim also survives a
+		// retry after commit. No predecessor or grant means no row to write.
+		if _, err := tx.Exec(ctx, `
+			insert into plugin_session_predecessors (install_id, previous_session_id, session_id)
+			select i.id, previous.id, $1
+			from session_kinds k
+			join spaces sp on sp.id = $2 and sp.org_id = k.org_id
+			join plugin_installs i on i.name = k.provider and i.org_id = sp.org_id and i.enabled
+			join plugin_grants g on g.install_id = i.id and g.capability = 'session:history' and g.scope = ''
+			cross join lateral (
+				select id from sessions
+				where space_id = sp.id and kind = k.kind and ended_at is not null
+				order by ended_at desc, id desc
+				limit 1
+			) previous
+			where k.kind = $3
+			on conflict (install_id, previous_session_id) do nothing`, sess.ID, sess.SpaceID, sess.Kind); err != nil {
+			return Session{}, fmt.Errorf("recording the plugin session predecessor: %w", err)
+		}
 	}
 	return sess, tx.Commit(ctx)
 }
@@ -159,24 +199,27 @@ func (s *Sessions) OfferableKinds(ctx context.Context, orgID string) ([]string, 
 
 // KindOption is one offerable kind as the create dialog shows it. Plugin is
 // true for a kind an install provides, which the browser has no room of its
-// own for and offers by its display name alone.
+// own for.
 type KindOption struct {
+	IconPNG string `json:"icon_png,omitempty"`
 	Kind    string `json:"kind"`
 	Display string `json:"display"`
 	Plugin  bool   `json:"plugin"`
 }
 
-// OfferableKindOptions is OfferableKinds with each kind's display name.
-func (s *Sessions) OfferableKindOptions(ctx context.Context, orgID string) ([]KindOption, error) {
+// OfferableKindOptions is OfferableKinds with labels and icons from trusted signers.
+func (s *Sessions) OfferableKindOptions(ctx context.Context, orgID string, trustedKeyIDs ...string) ([]KindOption, error) {
 	// A kind whose install is switched off stops being offered at once: the
 	// row survives a disable, because a disable is reversible, so it is the
 	// install's own enabled flag that decides.
 	rows, err := s.Pool.Query(ctx, `
-		select k.kind, k.display, k.org_id is not null from session_kinds k
+		select k.kind, k.display, k.org_id is not null,
+		       case when p.bundle_key_id = any($2::text[]) then k.icon_png else '' end
+		from session_kinds k
 		left join plugin_installs p on p.name = k.provider and p.org_id = k.org_id
 		where k.retired_at is null
 		  and (k.org_id is null or (k.org_id = $1 and p.enabled))
-		order by k.kind`, orgID)
+		order by k.kind`, orgID, trustedKeyIDs)
 	if err != nil {
 		return nil, fmt.Errorf("listing offerable session kinds: %w", err)
 	}
@@ -184,7 +227,7 @@ func (s *Sessions) OfferableKindOptions(ctx context.Context, orgID string) ([]Ki
 	out := []KindOption{}
 	for rows.Next() {
 		var o KindOption
-		if err := rows.Scan(&o.Kind, &o.Display, &o.Plugin); err != nil {
+		if err := rows.Scan(&o.Kind, &o.Display, &o.Plugin, &o.IconPNG); err != nil {
 			return nil, fmt.Errorf("scanning an offerable session kind: %w", err)
 		}
 		out = append(out, o)
@@ -259,7 +302,13 @@ func (s *Sessions) withLockedSession(ctx context.Context, id, actorID string, fa
 	if err := fn(tx, sess); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if s.ObserveCommit == nil {
+		return tx.Commit(ctx)
+	}
+	start := time.Now()
+	err = tx.Commit(ctx)
+	s.ObserveCommit(time.Since(start), err)
+	return err
 }
 
 // WithActiveSession locks the session row, revalidates current facilitator
@@ -395,14 +444,24 @@ func (s *Sessions) Rename(ctx context.Context, id, spaceID, title string) error 
 // this is not something a client retries blind, and a 404 is the honest answer
 // when the id names nothing.
 func (s *Sessions) Delete(ctx context.Context, id, spaceID string) error {
-	tag, err := s.Pool.Exec(ctx, "delete from sessions where id = $1 and space_id = $2", id, spaceID)
-	if err != nil {
-		return err
+	_, err := s.DeleteReturningSuccessor(ctx, id, spaceID)
+	return err
+}
+
+// DeleteReturningSuccessor captures the live room to refresh before the
+// predecessor claim cascades away.
+func (s *Sessions) DeleteReturningSuccessor(ctx context.Context, id, spaceID string) (string, error) {
+	var next string
+	err := s.Pool.QueryRow(ctx, `
+        delete from sessions old where old.id=$1 and old.space_id=$2
+        returning coalesce((select s.id::text from retro_predecessors p
+            join sessions s on s.id=p.session_id
+            where p.previous_session_id=old.id and s.space_id=old.space_id
+            and s.kind=old.kind and s.kind='core.retro' and s.ended_at is null),'')`, id, spaceID).Scan(&next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNoSession
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNoSession
-	}
-	return nil
+	return next, err
 }
 
 // SessionSummary is a session plus what the space page shows beside it. None
@@ -439,8 +498,9 @@ type SessionSummary struct {
 	// actually received. This is deliberately narrower than the frozen trend
 	// day's "answered", which also counts "yesterday". Zero for every other
 	// kind.
-	Entries         int
-	EntriesAnswered int
+	Entries                  int
+	EntriesAnswered          int
+	RetroNotes, RetroActions int
 }
 
 // SummariesBySpace is ListBySpace plus each room's activity and progress, in
@@ -471,10 +531,13 @@ func (s *Sessions) summaries(ctx context.Context, where string, arg any) ([]Sess
 		select `+prefixedSessionCols+`,
 		       case when s.ended_at is not null then s.ended_at
 		            else greatest(s.created_at, s.facilitator_seen_at, s.speaker_started_at,
-		                          st.newest, e.newest, p.newest) end,
-		       st.total, st.estimated, e.total, e.answered
+		                          st.newest, e.newest, p.newest, r.updated_at) end,
+		       st.total, st.estimated, e.total, e.answered,
+               coalesce(jsonb_array_length(r.document->'cards'),0),
+               coalesce(jsonb_array_length(r.document->'actionItems'),0)
 		from (select `+sessionCols+`, speaker_started_at from sessions
 		      `+where+`) s
+        left join retro_boards r on r.session_id=s.id
 		cross join lateral (
 		    select count(*) filter (where planning_role='planning' and removed_at is null) as total,
 		           count(*) filter (where estimate is not null and ((parent_id is null and split_revision=0) or accepted_scope_revision=scope_revision) and planning_role='planning' and removed_at is null) as estimated,
@@ -498,8 +561,8 @@ func (s *Sessions) summaries(ctx context.Context, where string, arg any) ([]Sess
 	for rows.Next() {
 		var x SessionSummary
 		if err := rows.Scan(&x.ID, &x.SpaceID, &x.Kind, &x.Title, &x.Config, &x.Phase,
-			&x.Revealed, &x.Version, &x.FacilitatorID, &x.FacilitatorSeenAt, &x.CreatedAt, &x.EndedAt,
-			&x.LastActivityAt, &x.Stories, &x.StoriesEstimated, &x.Entries, &x.EntriesAnswered); err != nil {
+			&x.Revealed, &x.Version, &x.FacilitatorID, &x.FacilitatorSeenAt, &x.CreatedAt, &x.EndedAt, &x.ThrowsEnabled,
+			&x.LastActivityAt, &x.Stories, &x.StoriesEstimated, &x.Entries, &x.EntriesAnswered, &x.RetroNotes, &x.RetroActions); err != nil {
 			return nil, fmt.Errorf("scanning a session summary: %w", err)
 		}
 		out = append(out, x)

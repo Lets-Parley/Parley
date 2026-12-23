@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -14,7 +16,7 @@ import (
 //
 //   - A grant is described by what it *permits in consequence*, not by what it
 //     is called. "fetch: api.example.com" tells an operator nothing; "can send
-//     anything it holds, including session data, to api.example.com" tells them
+//     anything it holds, including room data, to api.example.com" tells them
 //     what they are agreeing to.
 //   - An unscoped grant is never described in the singular. State.Allows treats
 //     an empty scope as "any", so a grant of session:read with no scope covers
@@ -56,7 +58,7 @@ func Describe(g Grant) DescribedGrant {
 	switch g.Capability {
 	case CapabilityFetch:
 		e := ExplainAllowPattern(g.Scope)
-		out.Permits = "Can send anything it holds — including session data it has read — to " + e.Summary + "."
+		out.Permits = "Can send anything it holds — including room data it has read — to " + e.Summary + "."
 		out.Allows, out.Refuses = e.Allows, e.Refuses
 	case CapabilityKV:
 		if g.Scope == "" {
@@ -66,28 +68,31 @@ func Describe(g Grant) DescribedGrant {
 		}
 	case CapabilitySecrets:
 		if g.Scope == "" {
-			out.Permits = "Can store and read back every secret on this instance — API tokens, passwords — encrypted on this server. Combined with any outbound access below, it can send them."
+			out.Permits = "Can store and read back every secret on this server — API tokens, passwords — encrypted on this server. Combined with outbound access, it can send them."
 		} else {
-			out.Permits = fmt.Sprintf("Can store and read back the secret %q, encrypted on this server. Combined with any outbound access below, it can send it.", g.Scope)
+			out.Permits = fmt.Sprintf("Can store and read back the secret %q, encrypted on this server. Combined with outbound access, it can send it.", g.Scope)
 		}
 	case CapabilityLog:
 		out.Permits = "Can write lines into this server's log, where they sit alongside Parley's own."
 	case CapabilitySessionRead:
 		if g.Scope == "" {
-			out.Permits = "Can read the live state of every room running a ceremony this plugin itself provides, in any space in this org: who is seated, which of them is looking at its panel, and whatever that ceremony records. It cannot read a planning poker or standup room, or any other plugin's rooms."
+			out.Permits = "Can read the live state of every room running a ceremony this plugin itself provides, in any space in this org: who is seated, which of them is looking at its panel, and whatever that ceremony records. It cannot read a built-in room (poker, standup or retrospective), or any other plugin's rooms."
 		} else {
-			out.Permits = fmt.Sprintf("Can read the live state of the %q session only, and then only if that room runs a ceremony this plugin provides: who is seated, which of them is looking at its panel, and whatever that ceremony records.", g.Scope)
+			out.Permits = fmt.Sprintf("Can read the live state of the %q room only, and then only if that room runs a ceremony this plugin provides: who is seated, which of them is looking at its panel, and whatever that ceremony records.", g.Scope)
 		}
+	case CapabilitySessionHistory:
+		out.Permits = "Can identify the last completed room of the same ceremony in the same space when a new room is created, and use data it holds from that room in the new one."
+		out.Limits = "Each completed room is linked to at most one successor. The host's space-member projection is withheld from signed-link guests."
 	case CapabilitySessionPatch:
 		if g.Scope == "" {
-			out.Permits = "Can change the live state of every room running a ceremony this plugin itself provides, in any space in this org — move that room's phase, reveal or hide what it is showing everyone in it. It cannot touch a planning poker or standup room, or any other plugin's rooms."
+			out.Permits = "Can change the live state of every room running a ceremony this plugin itself provides, in any space in this org — move that room's phase, reveal or hide what it is showing everyone in it. It cannot touch a built-in room (poker, standup or retrospective), or any other plugin's rooms."
 		} else {
-			out.Permits = fmt.Sprintf("Can change the live state of the %q session only, and then only if that room runs a ceremony this plugin provides — move that room's phase, reveal or hide what it is showing everyone in it.", g.Scope)
+			out.Permits = fmt.Sprintf("Can change the live state of the %q room only, and then only if that room runs a ceremony this plugin provides — move that room's phase, reveal or hide what it is showing everyone in it.", g.Scope)
 		}
 	case CapabilitySessionAct:
 		// Coarse on purpose: there is no per-action grant, and the scope is not
 		// consulted (the bridge checks the capability name alone).
-		out.Permits = "Can take room actions without a click, using the authority of whoever is viewing its panel, including facilitator controls when the viewer is the facilitator, in a room running a ceremony this plugin itself provides. It cannot act in a planning poker or standup room, or any other plugin's rooms."
+		out.Permits = "Can take room actions without a click, using the authority of whoever is viewing its panel, including facilitator controls when the viewer is the facilitator, in a room running a ceremony this plugin itself provides. It cannot act in a built-in room (poker, standup or retrospective), or any other plugin's rooms."
 		out.Limits = "Parley checks each action as that viewer and allows only actions they may take in that room."
 	case CapabilityJobs:
 		out.Permits = "Can schedule its own work to run later on this server, outside any request a person made."
@@ -95,7 +100,7 @@ func Describe(g Grant) DescribedGrant {
 		out.Permits = "Can publish events of its own, which other plugins receive as though Parley had raised them."
 	case CapabilityEvents:
 		if g.Scope == "" {
-			out.Permits = "Is sent a copy of every event Parley raises, payload included."
+			out.Permits = "Receives no events. An events grant must name the event it subscribes to, and this one names none."
 		} else {
 			out.Permits = fmt.Sprintf("Is sent a copy of every %q event, payload included.", g.Scope)
 		}
@@ -107,12 +112,18 @@ func Describe(g Grant) DescribedGrant {
 	return out
 }
 
-// DescribeAll describes a grant set in the order it was given.
+// DescribeAll groups room activity, credentials and outbound transfers,
+// then local storage and background tasks. Scope order stays stable.
 func DescribeAll(grants []Grant) []DescribedGrant {
 	out := make([]DescribedGrant, 0, len(grants))
 	for _, g := range grants {
 		out = append(out, Describe(g))
 	}
+	order := []string{CapabilitySessionRead, CapabilitySessionHistory, CapabilitySessionAct, CapabilitySessionPatch,
+		CapabilitySecrets, CapabilityFetch, CapabilityKV, CapabilityLog, CapabilityEvents, CapabilityEmit, CapabilityJobs}
+	sort.SliceStable(out, func(i, j int) bool {
+		return slices.Index(order, out[i].Capability) < slices.Index(order, out[j].Capability)
+	})
 	return out
 }
 
@@ -136,7 +147,7 @@ func ExplainAllowPattern(pattern string) AllowExplanation {
 	p := strings.ToLower(strings.TrimSpace(pattern))
 	out := AllowExplanation{Pattern: pattern}
 	if err := ValidateAllowPattern(p); err != nil {
-		out.Summary = fmt.Sprintf("%q, which is not a host this instance can enforce — it matches nothing", pattern)
+		out.Summary = fmt.Sprintf("%q, which is not a host this server can enforce — it matches nothing", pattern)
 		return out
 	}
 	if base, ok := strings.CutPrefix(p, "*."); ok {

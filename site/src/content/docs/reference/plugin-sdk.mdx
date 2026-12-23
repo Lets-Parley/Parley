@@ -5,13 +5,15 @@ description: Publishing a plugin with @parley/plugin-sdk, optional UI classes, t
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/settings.js", "sdk/plugin-ui/parley.css", "internal/api/plugindev.go", "internal/api/plugins.go", "internal/plugin/describe.go"]} />
+<VerifiedStamp version="unreleased" source={["sdk/plugin-sdk/src/host.js", "sdk/plugin-sdk/src/cli.js", "sdk/plugin-sdk/src/bundle.js", "sdk/plugin-sdk/src/settings.js", "sdk/plugin-ui/parley.css", "internal/api/plugindev.go", "internal/api/plugins.go", "internal/api/pluginicon.go", "internal/plugin/describe.go", "internal/plugin/grants.go"]} />
 
 `@parley/plugin-sdk` is the guest library: capability-aware methods that fail
 fast in the guest when a grant is missing, then still call the Extism bridge,
 which remains the enforcing check. `@parley/plugin-ui` is optional CSS: add a
 class (`parley-btn`, `parley-panel`, `parley-input`) and the rule uses the host
-color tokens (`--color-accent`, `--color-surface`, `--color-ink`).
+color tokens (`--color-accent`, `--color-surface`, `--color-ink`), so it matches
+the app's own panels, buttons and fields in light and dark. What each token is
+for is in [Theme and styling](/reference/plugin-api/#theme-and-styling).
 
 ```sh
 node sdk/plugin-sdk/src/cli.js scaffold ./my-plugin
@@ -70,24 +72,37 @@ provides, and optional `slots` for UI chrome: `panel`, `room`, `toolbar`,
 `nav`, and `export-menu`, and an optional `settings` schema (see Settings above). An unknown slot is refused at preview and install.
 A plugin that does not declare a slot appears nowhere in that chrome; a UI
 bundle with no sidecar still occupies the nested `panel` so existing installs
-keep working. `parley-plugin build` writes `<name>-<version>.slots.json`
+keep working. Both build and pack use manifest `slots` when present,
+otherwise they read `slots.json`. The selected declaration must be a JSON
+array of supported slots. Use `[]` to mount nowhere. `parley-plugin build` writes `<name>-<version>.slots.json`
 beside the UI bundle. Installing through the operator API still requires `grantsAccepted:
 true`. Consent sentences are not written in the frontend; they come from
 `internal/plugin/describe.go`, next to the guards that enforce them.
+
+### Session kind icons
+
+To include an icon, put its base64 PNG in the kind’s `icon_png` field in
+`manifest.json`. Follow the [size and format limits](/reference/plugin-api/#manifest)
+and sign the bundle. The SDK packs the manifest bytes directly, so changing
+the icon changes the bundle digest. No separate image file goes in the archive.
+
+Admins can preview the artwork before installing. Parley offers it with the
+enabled kind in the installing organization. Omit the field to keep the
+existing fallback.
 
 ## What each grant actually permits
 
 Quoted from `Describe` in `internal/plugin/describe.go`:
 
-- **fetch** (scope is an allowlist host): "Can send anything it holds — including session data it has read — to " plus the expanded host summary.
+- **fetch** (scope is an allowlist host): "Can send anything it holds — including room data it has read — to " plus the expanded host summary.
 - **kv** (unscoped): "Can store and read back data of its own on this server, under any key. It cannot see what another plugin stored."
 - **kv** (scoped): "Can store and read back data of its own on this server, under keys beginning \<scope\>. It cannot see what another plugin stored."
-- **secrets** (unscoped): "Can store and read back every secret on this instance — API tokens, passwords — encrypted on this server. Combined with any outbound access below, it can send them."
+- **secrets** (unscoped): "Can store and read back every secret on this server — API tokens, passwords — encrypted on this server. Combined with any outbound access below, it can send them."
 - **log**: "Can write lines into this server's log, where they sit alongside Parley's own."
 - **session:read** (unscoped): "Can read the live state of every room running a ceremony this plugin itself provides, in any space in this org: who is seated, which of them is looking at its panel, and whatever that ceremony records. It cannot read a planning poker or standup room, or any other plugin's rooms."
 - **session:patch** (unscoped): "Can change the live state of every room running a ceremony this plugin itself provides, in any space in this org — move that room's phase, reveal or hide what it is showing everyone in it. It cannot touch a planning poker or standup room, or any other plugin's rooms."
 - **jobs**: "Can schedule its own work to run later on this server, outside any request a person made."
 - **emit**: "Can publish events of its own, which other plugins receive as though Parley had raised them."
-- **events** (unscoped): "Is sent a copy of every event Parley raises, payload included."
+- **events** (unscoped): refused at install; an events grant must name its event. An upgrade, or approving one already pending, is refused the same way; upload a bundle that names the event. One already stored reads "Receives no events. An events grant must name the event it subscribes to, and this one names none."
 
 An unknown capability is described as: "Parley does not recognize the capability … and cannot say what it permits. Do not grant it."

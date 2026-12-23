@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../test/render";
+import * as apiModule from "../lib/api";
 import type { SessionLink } from "../lib/links";
 import { LinkPanel } from "./LinkPanel";
+import { Modal } from "./Modal";
 
 const link = (over: Partial<SessionLink> = {}): SessionLink => ({
   id: "l1",
@@ -76,6 +78,52 @@ describe("LinkPanel", () => {
     expect(await screen.findByRole("button", { name: "Revoke link 1" })).toBeTruthy();
   });
 
+  it.each(["hanging", "rejected"])("keeps a confirmed mint usable after a %s refresh", async (refresh) => {
+    const { api } = await import("../lib/api");
+    const mock = vi.mocked(api);
+    const original = mock.getMockImplementation()!;
+    let rejectMint!: (error: Error) => void;
+    const refused = new Promise<never>((_, reject) => { rejectMint = reject; });
+    let attempts = 0;
+    let refreshed = false;
+    mock.mockImplementation((async (method: string, path: string) => {
+      if (method === "POST" && ++attempts === 1) return refused;
+      if (method === "GET" && attempts === 2 && !refreshed) {
+        refreshed = true;
+        if (refresh === "rejected") throw new Error("Could not refresh links");
+        return new Promise<never>(() => {});
+      }
+      return original(method, path);
+    }) as typeof api);
+    try {
+      const { queryClient } = renderApp(<LinkPanel sessionId="sess-1" ended={false} />);
+      await screen.findByRole("button", { name: "Revoke link 1" });
+      await userEvent.click(screen.getByRole("button", { name: "Create a guest link" }));
+      const waiting = await screen.findByRole<HTMLButtonElement>("button", { name: "Creating…" });
+      expect(waiting.disabled).toBe(true);
+      await userEvent.click(waiting);
+      expect(attempts).toBe(1);
+
+      await act(async () => rejectMint(new Error("Could not mint link")));
+      expect((await screen.findByRole("alert")).textContent).toContain("Could not mint link");
+      await userEvent.click(screen.getByRole("button", { name: "Create a guest link" }));
+      const credential = await screen.findByLabelText<HTMLInputElement>("Guest link");
+      expect(credential.value).toContain("tok-abc");
+      expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Create another guest link" })).disabled).toBe(false);
+
+      if (refresh === "rejected") {
+        expect((await screen.findByRole("alert")).textContent).toContain("Could not refresh links");
+        await userEvent.click(screen.getByRole("button", { name: "Retry links" }));
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      } else {
+        expect(queryClient.getQueryState(["links", "sess-1"])?.fetchStatus).toBe("fetching");
+      }
+      expect(attempts).toBe(2);
+    } finally {
+      mock.mockImplementation(original);
+    }
+  });
+
   it("keeps each newly created credential available until the panel closes", async () => {
     const { api } = await import("../lib/api");
     const original = vi.mocked(api).getMockImplementation()!;
@@ -134,12 +182,64 @@ describe("LinkPanel", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/could not copy/i);
   });
 
-  it("drops the row when a link is revoked", async () => {
+  it("asks before revoking, then drops the row", async () => {
     renderApp(<LinkPanel sessionId="sess-1" ended={false} />);
     await userEvent.click(await screen.findByRole("button", { name: "Revoke link 1" }));
+    // One click only asks, as Settings does: the same act, the same guard.
+    const dialog = screen.getByRole("dialog", { name: "Revoke link 1?" });
+    expect(dialog.textContent).toMatch(/anyone using it right now is removed from the room\. It has been used 3 times\./);
+    expect(vi.mocked(apiModule.api).mock.calls.some(([m]) => m === "DELETE")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Revoke link" }));
 
     await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke link 1" })).toBe(null));
     expect(screen.getByText(/No guest links/i)).toBeTruthy();
+  });
+
+  it("sends one revoke for a double click on the confirm", async () => {
+    const real = vi.mocked(apiModule.api).getMockImplementation()!;
+    let release = () => {};
+    vi.mocked(apiModule.api).mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === "DELETE") await new Promise<void>((r) => (release = r));
+      return real(method, path, body);
+    });
+    renderApp(<LinkPanel sessionId="sess-1" ended={false} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke link 1" }));
+    await userEvent.dblClick(within(screen.getByRole("dialog", { name: "Revoke link 1?" })).getByRole("button", { name: "Revoke link" }));
+    expect(vi.mocked(apiModule.api).mock.calls.filter(([m]) => m === "DELETE")).toHaveLength(1);
+    release();
+    vi.mocked(apiModule.api).mockImplementation(real);
+  });
+
+  it("Escape on the revoke confirm keeps the guest links dialog and an uncopied link", async () => {
+    const onClose = vi.fn();
+    renderApp(
+      <Modal title="Guest links" onClose={onClose}>
+        <LinkPanel sessionId="sess-1" ended={false} />
+      </Modal>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Create a guest link" }));
+    await screen.findByDisplayValue(/tok-abc/);
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke link 1" }));
+    screen.getByRole("dialog", { name: "Revoke link 1?" }).dispatchEvent(new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Revoke link 1?" })).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue(/tok-abc/)).toBeTruthy();
+  });
+
+  it("shows a failed revoke in the panel and lets Revoke be tried again", async () => {
+    const real = vi.mocked(apiModule.api).getMockImplementation()!;
+    vi.mocked(apiModule.api).mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === "DELETE") throw new Error("link service unavailable");
+      return real(method, path, body);
+    });
+    renderApp(<LinkPanel sessionId="sess-1" ended={false} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke link 1" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Revoke link 1?" })).getByRole("button", { name: "Revoke link" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/link service unavailable/);
+    vi.mocked(apiModule.api).mockImplementation(real);
+    await userEvent.click(screen.getByRole("button", { name: "Revoke link 1" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Revoke link 1?" })).getByRole("button", { name: "Revoke link" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke link 1" })).toBe(null));
   });
 
   // The server refuses to mint on an ended session, so the button must not

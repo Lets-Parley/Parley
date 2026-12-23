@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lets-parley/parley/internal/poker"
+	"github.com/lets-parley/parley/internal/retro"
 	"github.com/lets-parley/parley/internal/session"
 	"github.com/lets-parley/parley/internal/standup"
 )
@@ -48,6 +49,31 @@ type linkGuestVerb struct {
 // TestLinkGuestRouteTable covers the *route* `/api/sessions/{id}/actions/
 // {action}` with one representative verb; this test covers the verbs behind it.
 var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
+	"core.retro": {
+		"add-card":        {body: `{"columnId":"puzzles","text":"new"}`},
+		"delete-card":     {body: `{"cardId":"c1"}`},
+		"edit-card":       {body: `{"cardId":"c2","text":"edited"}`},
+		"group-cards":     {body: `{"cardIds":["c3","c4"]}`},
+		"move-card":       {body: `{"cardId":"c2"}`},
+		"move-group":      {body: `{"groupId":"g7"}`},
+		"vote":            {body: `{"cardId":"c2"}`},
+		"stamp":           {body: `{"cardId":"c2","x":0,"y":0,"kind":"thanks"}`},
+		"remove-stamp":    {body: `{"stampId":"s8"}`},
+		"move-stamp":      {body: `{"stampId":"s9","x":1,"y":1}`},
+		"add-action":      {body: `{"text":"new"}`},
+		"set-owner":       {body: `{"actionId":"a10","owner":"Gus"}`},
+		"set-action-done": {body: `{"actionId":"a10","done":true}`},
+		"link-action":     {body: `{"actionId":"a10","sourceId":"c2","linked":true}`},
+		"delete-action":   {body: `{"actionId":"a11"}`},
+		"set-follow-up":   {refused: true, body: `{"actionId":"a1","status":"done"}`},
+		"reveal":          {facilitatorOnly: true, refused: true},
+		"conceal":         {facilitatorOnly: true, refused: true},
+		"set-stage":       {facilitatorOnly: true, refused: true},
+		"moderate-card":   {facilitatorOnly: true, refused: true},
+		"moderate-stamp":  {facilitatorOnly: true, refused: true},
+		"order-by-votes":  {facilitatorOnly: true, refused: true},
+		"timer":           {facilitatorOnly: true, refused: true},
+	},
 	"poker": {
 		"dependencies":    {facilitatorOnly: true, refused: true},
 		"child":           {facilitatorOnly: true, refused: true},
@@ -63,13 +89,8 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 		"reveal":          {facilitatorOnly: true, refused: true},
 		"reset":           {facilitatorOnly: true, refused: true},
 		"config":          {facilitatorOnly: true, refused: true, body: `{"autoReveal":true}`},
+		"story":           {facilitatorOnly: true, refused: true, body: `{"storyId":"{storyId}","title":"Renamed"}`},
 		"vote":            {body: `{"storyId":"{storyId}","value":"5"}`},
-		// No dispatcher flag, and refused anyway: applyPatch asks
-		// store.WithActiveSession for the facilitator. Editing the backlog is
-		// the facilitator's, so the outcome is right — but the flag and the
-		// outcome disagree, and only a table that records both notices if
-		// either half is dropped.
-		"story": {refused: true, body: `{"storyId":"{storyId}","title":"Renamed"}`},
 	},
 	"standup": {
 		"start": {facilitatorOnly: true, refused: true},
@@ -124,10 +145,29 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 // selected), so pinning one number here would make the guard flaky in exchange
 // for telling us nothing extra about authorization.
 func TestLinkGuestActionVerbs(t *testing.T) {
-	for _, kind := range []session.Kind{poker.Kind(), standup.Kind()} {
+	for _, kind := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind()} {
 		t.Run(kind.Name, func(t *testing.T) {
 			srv := testServer(t)
 			fac, id, guest := mintAndRedeemKind(t, srv, "Verb Table "+kind.Name, kind.Name)
+			if kind.Name == retro.Name {
+				seed := func(name, body string) {
+					t.Helper()
+					resp, result := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/"+name, body, guest)
+					if resp.StatusCode != 204 {
+						t.Fatalf("seed %s: %d %v", name, resp.StatusCode, result)
+					}
+				}
+				for range 6 {
+					seed("add-card", `{"columnId":"puzzles","text":"note"}`)
+				}
+				seed("group-cards", `{"cardIds":["c5","c6"]}`)
+				for range 2 {
+					seed("stamp", `{"cardId":"c2","x":0,"y":0,"kind":"idea"}`)
+				}
+				for range 2 {
+					seed("add-action", `{"text":"task"}`)
+				}
+			}
 			storyID := ""
 			answerID, removeID, dropID, undoID, closedAt := "", "", "", "", ""
 			if kind.Name == "poker" {
@@ -172,6 +212,9 @@ func TestLinkGuestActionVerbs(t *testing.T) {
 						t.Errorf("%s actions/%s as a link guest: got %d, want 403 — it is reserved for the facilitator", kind.Name, name, got)
 					}
 					continue
+				}
+				if kind.Name == retro.Name && got != 204 {
+					t.Errorf("retro guest %s returned %d", name, got)
 				}
 				switch got {
 				case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed:

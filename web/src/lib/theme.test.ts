@@ -1,15 +1,19 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import beacon from "../themes/beacon.theme.json";
 import {
   GATED_PAIRS,
+  PUBLIC_COLORS,
   THEME_TOKENS,
   UNGATED_TOKENS,
   applyThemePack,
   contrastFailures,
-  contrastRatio,
   installThemePack,
   installedThemePack,
+  pairName,
+  pairRatio,
   parseThemePack,
   uninstallThemePack,
   useThemePack,
@@ -20,7 +24,7 @@ import {
 function pack(over: Record<string, unknown> = {}): Record<string, unknown> {
   const mode = Object.fromEntries(THEME_TOKENS.map((t) => [t, "#123456"]));
   return {
-    manifest: 1,
+    manifest: 2,
     kind: "theme",
     id: "test.pack",
     name: "Test Pack",
@@ -36,6 +40,12 @@ function ok(input: unknown): ThemePack {
   return r.pack;
 }
 
+/** A Tabletop token as the pack's own rule carries it. */
+const tt = (token: string) =>
+  (document.querySelector<HTMLStyleElement>("style[data-theme-pack]")?.sheet?.cssRules[0] as CSSStyleRule | undefined)
+    ?.style.getPropertyValue(`--tt-${token}`) ?? "";
+const pub = (token: string) => document.documentElement.style.getPropertyValue(`--color-${token}`);
+
 function errors(input: unknown): string[] {
   const r = parseThemePack(input);
   if (r.ok) throw new Error("expected invalid, but it parsed");
@@ -43,37 +53,30 @@ function errors(input: unknown): string[] {
 }
 
 describe("the frozen token contract", () => {
-  it("is the sixteen color tokens tokens.css declares, and nothing else", () => {
-    expect([...THEME_TOKENS]).toEqual([
-      "felt",
-      "felt-deep",
-      "surface",
-      "surface-hi",
-      "ink",
-      "ink-soft",
-      "ink-faint",
-      "line",
-      "line-strong",
-      "accent",
-      "accent-ink",
-      "accent-soft",
-      "brass",
-      "settled",
-      "go",
-      "stop",
-    ]);
+  it("is the solid color tokens tabletop.css declares, and nothing else", () => {
+    // A new solid color belongs in THEME_TOKENS, or here with the reason a pack cannot set it.
+    const notThemeable = ["card-back", "card-face", "card-ink", /* artwork */ "scrim" /* translucent */];
+    const css = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../tabletop.css"), "utf8");
+    const colors = [...css.matchAll(/--tt-([\w-]+):\s*(?:#[0-9a-f]{3,8}|(?:rgb|hsl|oklch|oklab)a?\([^()]*\))\s*;/gi)].map((m) => m[1]);
+    expect([...new Set(colors)].sort()).toEqual([...THEME_TOKENS, ...notThemeable].sort());
   });
 
   it("requires every token in every declared mode", () => {
     const short = pack();
-    delete (short.modes as Record<string, Record<string, string>>).light.brass;
-    expect(errors(short).join(" ")).toContain("brass");
+    delete (short.modes as Record<string, Record<string, string>>).light["signal-text"];
+    expect(errors(short).join(" ")).toContain("signal-text");
   });
 
   it("refuses a mode that carries an unknown key", () => {
     const extra = pack();
     (extra.modes as Record<string, Record<string, string>>).light["card-back"] = "#000000";
     expect(errors(extra).join(" ")).toContain("card-back");
+  });
+
+  it.each(["card-face", "scrim", "shadow-float", "felt-image"])("refuses %s, which is not a solid palette color", (key) => {
+    const extra = pack();
+    (extra.modes as Record<string, Record<string, string>>).light[key] = "#000000";
+    expect(errors(extra)).toEqual([`light: ${key} is not a themeable token`]);
   });
 
   it("refuses motion tokens, so a theme cannot fight reduced-motion", () => {
@@ -85,7 +88,7 @@ describe("the frozen token contract", () => {
 
 describe("values must be literals", () => {
   it.each([
-    "var(--color-ink)",
+    "var(--tt-ink)",
     "url(https://example.test/beacon.png)",
     "env(safe-area-inset-top)",
     "attr(data-x)",
@@ -110,7 +113,7 @@ describe("values must be literals", () => {
 
 describe("manifest shape", () => {
   it.each([
-    ["a future manifest version", pack({ manifest: 2 })],
+    ["a future manifest version", pack({ manifest: 3 })],
     ["a non-theme kind", pack({ kind: "wasm" })],
     ["an id with punctuation", pack({ id: "test/pack" })],
     ["a non-semver version", pack({ version: "1.0" })],
@@ -123,34 +126,38 @@ describe("manifest shape", () => {
     expect(errors(input).length).toBeGreaterThan(0);
   });
 
+  it("refuses a version 1 pack with one message that asks for a new one", () => {
+    const old = pack({ manifest: 1, modes: { light: { felt: "#EFEEE9" } } });
+    expect(errors(old)).toEqual([
+      "This pack was made for an older version of Parley and no longer works. Ask its author for a version 2 pack.",
+    ]);
+  });
+
   it("collects every problem rather than stopping at the first", () => {
     expect(errors(pack({ id: "test/pack", version: "1.0" })).length).toBeGreaterThan(1);
   });
 });
 
 describe("the contrast gate", () => {
-  it("gates ink on surface-hi", () => {
-    expect(GATED_PAIRS).toContainEqual(
-      expect.objectContaining({ foreground: "ink", background: "surface-hi" }),
-    );
-  });
-
-  it("gates the text drawn on brass", () => {
-    // `brass` is a ground, never a text color: the shipped UI draws
-    // `accent-ink` on it. Gating ink/brass would gate a pair nothing renders.
-    expect(GATED_PAIRS).toContainEqual(
-      expect.objectContaining({ foreground: "accent-ink", background: "brass" }),
-    );
-  });
-
   it("names what it does not gate rather than implying it is safe", () => {
     expect(UNGATED_TOKENS.length).toBeGreaterThan(0);
     for (const note of UNGATED_TOKENS) expect(note.why.length).toBeGreaterThan(0);
   });
 
-  it("measures WCAG ratios", () => {
-    expect(contrastRatio("#FFFFFF", "#000000")).toBeCloseTo(21, 5);
-    expect(contrastRatio("#12202F", "#FFFFFF")).toBeCloseTo(16.49, 1);
+  it("measures WCAG ratios, through a layer too", () => {
+    const at = (foreground: (typeof GATED_PAIRS)[number]["foreground"], background: "#FFFFFF" | "#767676") =>
+      pairRatio({ foreground, background, required: 3, where: "" }, {});
+    expect(at("#000000", "#FFFFFF")).toBeCloseTo(21, 5);
+    expect(at("#767676", "#FFFFFF")).toBeCloseTo(4.54, 2);
+    // Half black over white is rgb(127.5), 4.00:1 on white.
+    expect(at({ color: "#000000", alpha: 0.5, over: "#FFFFFF" }, "#FFFFFF")).toBeCloseTo(4.0, 1);
+  });
+
+  it("measures a pair with card artwork at the artwork's built-in value", () => {
+    const pale = structuredClone(beacon) as ThemePack;
+    // Dark text on a cream table reads, but the cream card faces vanish on it.
+    Object.assign(pale.modes.light!, { felt: "#F6F3EA", "felt-hi": "#F6F3EA", "felt-ink": "#000000" });
+    expect(contrastFailures(pale).map(pairName)).toContain("card-face on felt");
   });
 
   it("fails a low-contrast mode, naming the pair and the ratio", () => {
@@ -165,129 +172,139 @@ describe("the contrast gate", () => {
     expect(contrastFailures(ok(beacon))).toEqual([]);
   });
 
+  it.each(["light", "dark"] as const)("the first-party pack keeps quiet text apart from body text, %s", (mode) => {
+    // Placeholders and disabled controls are drawn in ink-mute. The built-in pair is 2.96:1 in light.
+    const quiet = { foreground: "ink-mute", background: "ink", required: 2.4, where: "" } as const;
+    expect(pairRatio(quiet, beacon.modes[mode])).toBeGreaterThanOrEqual(quiet.required);
+  });
+
   it("holds exactly these pairs to exactly these thresholds", () => {
-    // Hand-written, not derived from GATED_PAIRS' own logic: this is the
-    // pinned contract, so a future edit that quietly drops a pair or
-    // loosens a threshold (e.g. 4.5 -> 3, the WCAG 1.4.11 non-text floor)
-    // shows up as a diff here even though the shape checks above still pass.
-    const expected: [string, string, number][] = [
-      ["ink", "felt", 4.5],
-      ["ink", "felt-deep", 4.5],
-      ["ink", "surface", 4.5],
-      ["ink", "surface-hi", 4.5],
-      ["ink-soft", "felt", 4.5],
-      ["ink-soft", "felt-deep", 4.5],
-      ["ink-soft", "surface", 4.5],
-      ["ink-soft", "surface-hi", 4.5],
-      ["ink-faint", "felt", 4.5],
-      ["ink-faint", "felt-deep", 4.5],
-      ["ink-faint", "surface", 4.5],
-      ["ink-faint", "surface-hi", 4.5],
-      ["ink", "accent-soft", 4.5],
-      ["accent-ink", "accent", 4.5],
-      ["accent-ink", "brass", 4.5],
-      ["accent-ink", "go", 4.5],
-      ["accent-ink", "stop", 4.5],
-      ["brass", "felt", 4.5],
-      ["brass", "felt-deep", 4.5],
-      ["brass", "surface", 4.5],
-      ["brass", "surface-hi", 4.5],
-      ["line-strong", "felt", 3],
-      ["line-strong", "felt-deep", 3],
-      ["line-strong", "surface", 3],
-      ["line-strong", "surface-hi", 3],
-      ["accent", "felt", 4.5],
-      ["accent", "felt-deep", 4.5],
-      ["accent", "surface", 4.5],
-      ["accent", "surface-hi", 4.5],
-      ["go", "felt", 4.5],
-      ["go", "felt-deep", 4.5],
-      ["go", "surface", 4.5],
-      ["go", "surface-hi", 4.5],
-      ["stop", "felt", 4.5],
-      ["stop", "felt-deep", 4.5],
-      ["stop", "surface", 4.5],
-      ["stop", "surface-hi", 4.5],
-      ["settled", "felt", 4.5],
-      ["settled", "felt-deep", 4.5],
-      ["settled", "surface", 4.5],
-      ["settled", "surface-hi", 4.5],
+    // Hand-written, not derived from GATED_PAIRS' own logic: this is the pinned
+    // contract, so an edit that quietly drops a pair or loosens a threshold
+    // shows up as a diff here.
+    const pages = ["ground", "surface", "raised", "sunken"];
+    const cloth = ["felt", "felt-hi"];
+    const expected: [string, string[], number][] = [
+      ...["ink", "ink-soft", "ink-mute", "link", "stop", "signal-text", "go", "action"].map(
+        (t): [string, string[], number] => [t, pages, 4.5],
+      ),
+      ["line-strong", pages, 3],
+      ["focus", pages, 3],
+      ["focus-halo", ["focus", "action"], 3],
+      ["ground", ["ink"], 4.5],
+      ["surface", ["ink"], 4.5],
+      ["dim-ink", ["dim-bg"], 4.5],
+      ["ink", ["signal-wash", "stop-wash", "go at 14% over surface", "sunken at 92% over line-strong"], 4.5],
+      ["signal-text", ["signal-wash"], 4.5],
+      ["stop", ["stop-wash"], 4.5],
+      ["go", pages.map((g) => `go at 16% over ${g}`), 4.5],
+      ["action-ink", ["action", "action at 88% over ground", "go", "stop", "signal-text"], 4.5],
+      ["go-ink", ["go"], 4.5],
+      ["stop-solid-ink", ["stop-solid"], 4.5],
+      ["stop-solid", ["ground", "surface", "raised"], 3],
+      ["signal-on", ["signal", "signal-hi"], 4.5],
+      ["#FFFFFF", ["line-strong"], 3],
+      ["felt-ink", ["felt", "felt-hi", "felt-deep", "#FFFFFF at 18% over felt"], 4.5],
+      ["felt-ink", cloth.map((c) => `#000000 at 32% over ${c}`), 4.5],
+      ["felt-ink-soft", ["felt", "felt-hi", "felt-deep"], 4.5],
+      ["felt-ink-soft", cloth.map((c) => `#000000 at 22% over ${c}`), 4.5],
+      ...cloth.flatMap((c): [string, string[], number][] => [
+        [`#FFFFFF at 60% over ${c}`, [c], 3],
+        [`felt-ink-soft at 60% over #000000 at 16% over ${c}`, [`#000000 at 16% over ${c}`], 3],
+      ]),
+      ["#FFB8AC", cloth, 3],
+      ["#FF9D8E", cloth, 3],
+      ["felt-deep", ["felt-ink"], 4.5],
+      ["signal", ["felt", "felt-hi", "felt-deep"], 3],
+      ["focus-felt", ["felt", "felt-hi", "felt-deep"], 3],
+      ["signal-on", ["felt-ink"], 3],
+      ["card-face", cloth, 3],
+      ["card-ink", ["signal"], 3],
+      ["felt-ink", ["card-back"], 3],
+      ["felt-ink-soft", ["card-back"], 3],
+      ["felt-ink-soft at 90% over card-back", ["card-back"], 3],
     ];
-
-    const actual = GATED_PAIRS.map(
-      (p) => [p.foreground, p.background, p.required] as [string, string, number],
-    );
-    const canon = (rows: [string, string, number][]) =>
-      rows.map((r) => r.join("|")).sort();
-
-    expect(actual.length).toBe(expected.length);
-    expect(canon(actual)).toEqual(canon(expected));
+    const want = expected.flatMap(([fg, bgs, min]) => bgs.map((bg) => `${fg} on ${bg} | ${min}`));
+    expect(GATED_PAIRS.map((p) => `${pairName(p)} | ${p.required}`).sort()).toEqual(want.sort());
   });
 
   it("fails a pair sitting between the non-text floor and the text threshold", () => {
     // #8A8A8A on #FFFFFF measures ~3.45:1 (verified independently) - short
     // of the 4.5:1 body-text requirement but above the 3:1 non-text floor.
-    // If ink/felt's `required` were ever weakened from 4.5 to 3, this ratio
+    // If ink/surface's `required` were ever weakened from 4.5 to 3, this ratio
     // would stop failing and this test would catch it.
     const p = pack();
     (p.modes as Record<string, Record<string, string>>).light.ink = "#8A8A8A";
-    (p.modes as Record<string, Record<string, string>>).light.felt = "#FFFFFF";
+    (p.modes as Record<string, Record<string, string>>).light.surface = "#FFFFFF";
     const built = ok(p);
-    const ratio = contrastRatio(
-      built.modes.light!.ink,
-      built.modes.light!.felt,
-    );
-    expect(ratio).toBeGreaterThan(3);
-    expect(ratio).toBeLessThan(4.5);
-
-    const failures = contrastFailures(built);
-    const inkOnFelt = failures.find(
-      (f) => f.foreground === "ink" && f.background === "felt",
-    );
-    expect(inkOnFelt).toBeDefined();
-    expect(inkOnFelt?.required).toBe(4.5);
+    const ink = contrastFailures(built).find((f) => pairName(f) === "ink on surface");
+    expect(ink?.ratio).toBeCloseTo(3.45, 2);
+    expect(ink?.required).toBe(4.5);
   });
 });
 
 it("rejects a stop color that clears the boundary floor but not small text contrast", () => {
   const candidate = structuredClone(beacon) as ThemePack;
   candidate.modes.light!.stop = "#777777";
-  expect(contrastFailures(candidate).some((failure) => failure.foreground === "stop" && failure.background === "felt-deep" && failure.required === 4.5)).toBe(true);
+  expect(contrastFailures(candidate).some((failure) => failure.foreground === "stop" && failure.background === "sunken" && failure.required === 4.5)).toBe(true);
 });
 
 describe("applying and removing a pack", () => {
   const root = document.documentElement;
-  beforeEach(() => root.removeAttribute("style"));
+  beforeEach(() => {
+    root.removeAttribute("style");
+    document.querySelector("style[data-theme-pack]")?.remove();
+  });
 
-  it("sets every token as a property, never as CSS text", () => {
+  it("writes every Tabletop token and every public color from the pack", () => {
     applyThemePack(ok(beacon), "light");
-    for (const t of THEME_TOKENS) {
-      expect(root.style.getPropertyValue(`--color-${t}`)).toMatch(/^#[0-9A-Fa-f]{6}$/);
-    }
+    for (const t of THEME_TOKENS) expect(tt(t)).toBe(beacon.modes.light[t]);
+    for (const [name, t] of Object.entries(PUBLIC_COLORS)) expect(pub(name)).toBe(beacon.modes.light[t]);
+    // Hand-checked: the page ground is the public `felt`, the main button its `accent`.
+    expect([pub("felt"), pub("accent"), pub("brass")]).toEqual(["#DDE3EC", "#000000", "#573900"]);
+  });
+
+  it("keeps the stylesheet's own text fixed, whatever the pack says", () => {
+    applyThemePack(ok(beacon), "light");
+    const styles = document.querySelectorAll("style[data-theme-pack]");
+    expect(styles).toHaveLength(1);
+    expect(styles[0].textContent).toBe(':root:root:root [data-world="tabletop"] {}');
   });
 
   it("returns to the built-in tokens with nothing left behind", () => {
     applyThemePack(ok(beacon), "light");
     applyThemePack(null, "light");
-    for (const t of THEME_TOKENS) {
-      expect(root.style.getPropertyValue(`--color-${t}`)).toBe("");
-    }
+    for (const t of THEME_TOKENS) expect(tt(t)).toBe("");
+    for (const name of Object.keys(PUBLIC_COLORS)) expect(pub(name)).toBe("");
+  });
+
+  it("adds nothing to the page when no pack was ever applied", () => {
+    applyThemePack(null, "light");
+    expect(document.querySelector("style[data-theme-pack]")).toBeNull();
   });
 
   it("falls back to the built-in palette for a mode the pack does not declare", () => {
-    const lightOnly = ok(pack({ modes: { light: (pack().modes as Record<string, unknown>).light } }));
+    const lightOnly = ok(pack());
     applyThemePack(lightOnly, "light");
+    expect(tt("ink")).toBe("#123456");
     applyThemePack(lightOnly, "dark");
-    expect(root.style.getPropertyValue("--color-ink")).toBe("");
+    expect(tt("ink")).toBe("");
+    expect(pub("ink")).toBe("");
+  });
+
+  it("applies nothing, and does not throw, when the browser gives the rule no stylesheet", () => {
+    // A proxy that tightens style-src blocks the rule; a throw here would blank the app on every load.
+    vi.spyOn(HTMLStyleElement.prototype, "sheet", "get").mockReturnValue(null);
+    onTestFinished(() => void vi.restoreAllMocks());
+    expect(() => applyThemePack(ok(beacon), "light")).not.toThrow();
+    for (const name of Object.keys(PUBLIC_COLORS)) expect(pub(name)).toBe("");
+    expect(() => applyThemePack(null, "light")).not.toThrow();
   });
 
   it("never leaves half a palette applied", () => {
     applyThemePack(ok(beacon), "dark");
     applyThemePack(ok(beacon), "light");
-    const light = ok(beacon).modes.light!;
-    for (const t of THEME_TOKENS) {
-      expect(root.style.getPropertyValue(`--color-${t}`)).toBe(light[t]);
-    }
+    for (const t of THEME_TOKENS) expect(tt(t)).toBe(beacon.modes.light[t]);
   });
 });
 
@@ -315,8 +332,14 @@ describe("installing and resetting", () => {
   });
 
   it("ignores a stored pack that no longer validates", () => {
-    localStorage.setItem("parley:theme-pack", JSON.stringify(pack({ manifest: 2 })));
+    localStorage.setItem("parley:theme-pack", JSON.stringify(pack({ manifest: 3 })));
     expect(installedThemePack()).toBeNull();
+  });
+
+  it("ignores a stored version 1 pack and removes it", () => {
+    localStorage.setItem("parley:theme-pack", JSON.stringify(pack({ manifest: 1 })));
+    expect(installedThemePack()).toBeNull();
+    expect(localStorage.getItem("parley:theme-pack")).toBeNull();
   });
 
   it("uninstalling clears both the store and the applied palette", () => {
@@ -324,7 +347,7 @@ describe("installing and resetting", () => {
     applyThemePack(installedThemePack(), "light");
     uninstallThemePack();
     expect(installedThemePack()).toBeNull();
-    expect(document.documentElement.style.getPropertyValue("--color-ink")).toBe("");
+    expect(tt("ink")).toBe("");
   });
 });
 
@@ -339,12 +362,12 @@ describe("useThemePack", () => {
   it("applies the installed pack and resets on uninstall", () => {
     const { result } = renderHook(() => useThemePack());
     act(() => result.current.install(ok(beacon)));
-    expect(document.documentElement.style.getPropertyValue("--color-ink")).toBe(
+    expect(tt("ink")).toBe(
       ok(beacon).modes.light!.ink,
     );
     expect(result.current.pack?.name).toBe(ok(beacon).name);
     act(() => result.current.uninstall());
-    expect(document.documentElement.style.getPropertyValue("--color-ink")).toBe("");
+    expect(tt("ink")).toBe("");
     expect(result.current.pack).toBeNull();
   });
 
@@ -353,7 +376,7 @@ describe("useThemePack", () => {
     renderHook(() => useThemePack());
     // The observer fires on a microtask, so the flush has to be awaited.
     await act(async () => document.documentElement.setAttribute("data-theme", "dark"));
-    expect(document.documentElement.style.getPropertyValue("--color-ink")).toBe(
+    expect(tt("ink")).toBe(
       ok(beacon).modes.dark!.ink,
     );
   });

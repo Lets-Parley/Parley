@@ -3,15 +3,17 @@ import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, ApiError, errorText, type OrgMembership, type OrgSpace, type OrgSpacePage } from "../lib/api";
-import { adminPath, catalogPath, orgPath, orgSpacesApi, spacePath } from "../lib/paths";
+import { adminPath, catalogPath, createSpacePath, orgPath, orgSpacesApi, spacePath } from "../lib/paths";
 import { AccountMenu } from "../components/AppShell";
 import { KIND_ICON } from "../lib/kindIcon";
 import { Avatar } from "../components/Avatar";
 import { progressText } from "../lib/derive";
 import { TtThemeToggle } from "../components/TtThemeToggle";
 import { NameGate, useMe } from "../components/NameGate";
+import { JoinCodeBox } from "../components/JoinCodeBox";
 import { buttonLead, buttonQuiet, inputClass } from "../components/Modal";
 import { OrgSwitcher } from "../components/OrgSwitcher";
+import { Logo } from "../components/Brand";
 import { TtIcon } from "../components/TtIcon";
 import { DeadEnd } from "../components/DeadEnd";
 import { isFullAccount } from "../lib/links";
@@ -27,8 +29,8 @@ import { isFullAccount } from "../lib/links";
  *
  * Each row is a link to the space rather than a join button. Being listed is
  * discovery, not entry: an open space admits an org member on arrival, and a
- * passcode-protected one puts them in front of its gate — both of which the
- * space page already knows how to do. The "Passcode" badge is the honest
+ * join-code one puts them in front of its gate — both of which the
+ * space page already knows how to do. The "Join code" badge is the honest
  * warning that the second is what will happen.
  *
  * It arrives a page at a time, and the rest is asked for by a button rather
@@ -128,7 +130,7 @@ export function OrgDirectory() {
     <div data-world="tabletop" data-home="">
       <nav aria-label="Main" data-rail="" data-home-rail="">
         <Link to="/" aria-label="Parley home" data-logo="">
-          <TtIcon name="mark" size={20} />
+          <Logo size={36} />
         </Link>
         <Link to={orgPath(org)} aria-current="page">
           <span data-ic="">
@@ -136,12 +138,14 @@ export function OrgDirectory() {
           </span>
           Spaces
         </Link>
-        <Link to={catalogPath}>
-          <span data-ic="">
-            <TtIcon name="catalog" />
-          </span>
-          Catalog
-        </Link>
+        {isAdmin && (
+          <Link to={catalogPath}>
+            <span data-ic="">
+              <TtIcon name="catalog" />
+            </span>
+            Catalog
+          </Link>
+        )}
         {isAdmin && (
           <Link to={adminPath(org)}>
             <span data-ic="">
@@ -153,7 +157,7 @@ export function OrgDirectory() {
       </nav>
       <header data-top="">
         <Link to="/" aria-label="Parley home" data-home-logo="">
-          <TtIcon name="mark" size={20} />
+          <Logo size={36} />
         </Link>
         <nav aria-label="Breadcrumb" data-crumbs="" className="flex min-w-0 items-center gap-1">
           {Array.isArray(orgs.data) && orgs.data.length > 0 ? (
@@ -180,7 +184,7 @@ export function OrgDirectory() {
           {/* The crumb shows the org; the heading still names it for a screen reader. */}
           <h1 aria-label={`Spaces in ${orgName}`}>Spaces</h1>
           {loaded.length > 0 && (
-            <Link to="/" className={buttonLead + " inline-flex items-center gap-1.5"}>
+            <Link to={createSpacePath(org)} className={buttonLead + " inline-flex items-center gap-1.5"}>
               <TtIcon name="plus" size={16} />
               Start a space
             </Link>
@@ -207,7 +211,7 @@ export function OrgDirectory() {
         {spaces.isError && !needsIdentity && (
           <p role="alert" data-home-error="" className="flex flex-wrap items-center gap-3">
             <span>{errorText(spaces.error)}</span>
-            <button type="button" className={buttonQuiet} onClick={() => spaces.refetch()}>
+            <button type="button" className={buttonQuiet} onClick={() => void spaces.refetch()}>
               Try again
             </button>
           </p>
@@ -228,17 +232,13 @@ export function OrgDirectory() {
               <div data-home-card="">
                 <h3>Start your own</h3>
                 <p data-home-quiet="">Name it, then share the invite link with your team.</p>
-                <Link to="/" className={buttonLead + " inline-flex items-center gap-1.5"}>
+                <Link to={createSpacePath(org)} className={buttonLead + " inline-flex items-center gap-1.5"}>
                   <TtIcon name="plus" size={16} />
                   Start a space
                 </Link>
               </div>
               <div data-home-card="">
-                <h3>Have a link?</h3>
-                <p data-home-quiet="">
-                  Nothing is listed here yet. If a teammate sent you a space link, open it and
-                  it brings you straight to their table.
-                </p>
+                <JoinCodeBox as="h3" bare />
               </div>
             </div>
           </section>
@@ -267,7 +267,7 @@ export function OrgDirectory() {
                 <>
                   <p data-home-lede="">
                     A space listed here is one the org can find. Finding it is not the same
-                    as getting in: a space with a passcode still asks for it, whoever you
+                    as getting in: a space with a join code still asks for it, whoever you
                     are.
                   </p>
                   {filterable && (
@@ -292,32 +292,35 @@ export function OrgDirectory() {
                   </div>
                 </>
               )}
-              {tab === "yours" && live.length > 0 && (
-                <>
-                  <h2 data-home-section="">Live now</h2>
-                  <ul aria-label="Live now" data-home-rows="">
-                    {live.map(({ s: room, sp }) => (
-                      <li key={room.id}>
-                        <LiveRow room={room} space={sp.name} />
-                      </li>
-                    ))}
-                  </ul>
-                  <h2 data-home-section="">Your spaces</h2>
-                </>
-              )}
-              {tab === "yours" && joined.length === 0 && (
-                <p data-home-quiet="">You have not joined a space in {orgName} yet. Browse finds one.</p>
-              )}
-
-              {shown.length > 0 && (
-                <ul aria-label={`Spaces in ${org}`} data-home-rows="">
-                  {shown.map((sp) => (
-                    <li key={sp.slug}>
-                      <SpaceRow org={org} sp={sp} inYours={tab === "yours"} />
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <div data-home-cols="">
+                {tab === "yours" && live.length > 0 && (
+                  <div data-home-col="">
+                    <h2 data-home-section="">Live now</h2>
+                    <ul aria-label="Live now" data-home-rows="">
+                      {live.map(({ s: room, sp }) => (
+                        <li key={room.id}>
+                          <LiveRow room={room} sp={sp} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div data-home-col="">
+                  {tab === "yours" && live.length > 0 && <h2 data-home-section="">Joined spaces</h2>}
+                  {tab === "yours" && joined.length === 0 && (
+                    <p data-home-quiet="">You have not joined a space in {orgName} yet. Browse finds one.</p>
+                  )}
+                  {shown.length > 0 && (
+                    <ul aria-label={`Spaces in ${org}`} data-home-rows="">
+                      {shown.map((sp) => (
+                        <li key={sp.slug}>
+                          <SpaceRow org={org} sp={sp} inYours={tab === "yours"} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
 
               {tab === "browse" && spaces.hasNextPage && (
                 <div className="flex flex-wrap items-center gap-3">
@@ -369,15 +372,16 @@ function tileFor(kind: string | undefined) {
 }
 
 /** One open room the caller can walk into. The whole row is the way in. */
-function LiveRow({ room, space }: { room: Room; space: string }) {
+function LiveRow({ room, sp }: { room: Room; sp: OrgSpace }) {
   const progress = progressText(room.progress);
+  const space = sp.name;
   return (
     <Link to={`/session/${room.id}`} data-home-row="" data-home-live="">
       <span className="sr-only">Join </span>
       <span aria-hidden data-home-tile={room.kind === "poker" ? "ink" : ""}>
         <TtIcon name={tileFor(room.kind)!} />
       </span>
-      <span className="min-w-0">
+      <span className="min-w-0" data-home-body="">
         <span data-home-live-title="">
           <span data-home-name="" title={room.title}>{room.title}</span>
           <span data-home-sub="" title={space}>{space}</span>
@@ -388,7 +392,7 @@ function LiveRow({ room, space }: { room: Room; space: string }) {
           {room.here > 0 && <span>· {room.here} here</span>}
         </span>
       </span>
-      <span aria-hidden data-home-join="" className="tt-btn tt-btn-signal">
+      <span aria-hidden data-home-join="" className="tt-btn tt-btn-quiet">
         Join
         <TtIcon name="arrow-r" size={16} />
       </span>
@@ -401,7 +405,7 @@ function SpaceRow({ org, sp, inYours }: { org: string; sp: OrgSpace; inYours: bo
   const kind = tileFor(sp.liveSessions?.[0]?.kind);
   const preview = sp.memberPreview ?? [];
   const more = (sp.memberCount ?? 0) - preview.length;
-  const now = sp.member ? spaceNow(sp) : sp.protected ? "Asks for the room code" : "Open to the org";
+  const now = sp.member ? spaceNow(sp) : sp.protected ? "Asks for the join code" : "Open to the org";
   return (
     <Link to={spacePath(org, sp.slug)} data-home-row="">
       <span aria-hidden data-home-tile={kind ? (sp.liveSessions![0].kind === "poker" ? "ink" : "") : sp.protected ? "locked" : ""}>
@@ -409,7 +413,7 @@ function SpaceRow({ org, sp, inYours }: { org: string; sp: OrgSpace; inYours: bo
       </span>
       {/* The name ellipsizes; the status under it wraps, so a long name
           never pushes the badges off a phone. */}
-      <span className="min-w-0">
+      <span className="min-w-0" data-home-body="">
         <span data-home-name="" title={sp.name}>{sp.name}</span>
         {(sp.member || sp.protected) && (
           <span data-home-status="">
@@ -419,7 +423,7 @@ function SpaceRow({ org, sp, inYours }: { org: string; sp: OrgSpace; inYours: bo
             {sp.protected && (
               <span data-home-badge="outline">
                 <TtIcon name="lock" size={16} />
-                Needs room code
+                Join code
               </span>
             )}
             {sp.memberCount !== undefined && (

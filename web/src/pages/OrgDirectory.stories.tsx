@@ -7,11 +7,11 @@ import { ToastProvider } from "../lib/ui";
 import type { OrgSpace } from "../lib/api";
 
 const people = [
-  { userId: "carrie", name: "Carrie Lane", avatarHue: 30, avatarIcon: "ada" },
-  { userId: "kyle", name: "Kyle Ford", avatarHue: 200, avatarIcon: "bo" },
-  { userId: "yolanda", name: "Yolanda Park", avatarHue: 120, avatarIcon: "kit" },
-  { userId: "derek", name: "Derek Hill", avatarHue: 280, avatarIcon: "otto" },
-  { userId: "meghan", name: "Meghan Cole", avatarHue: 340, avatarIcon: "mira" },
+  { userId: "carrie", name: "Carrie Lawson", avatarHue: 30, avatarIcon: "ada" },
+  { userId: "kyle", name: "Kyle Brennan", avatarHue: 200, avatarIcon: "bo" },
+  { userId: "yolanda", name: "Yolanda Pierce", avatarHue: 120, avatarIcon: "kit" },
+  { userId: "derek", name: "Derek Holt", avatarHue: 280, avatarIcon: "otto" },
+  { userId: "meghan", name: "Meghan Fischer", avatarHue: 340, avatarIcon: "mira" },
 ];
 const rows: OrgSpace[] = [
   {
@@ -39,7 +39,7 @@ const providers: Decorator = (Story, { globals, parameters }) => {
     { slug: "acme", name: "Acme", role: "admin" },
     { slug: "guild", name: "Platform Guild", role: "member" },
   ]);
-  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lane", avatarHue: 30 });
+  qc.setQueryData(["me"], { id: "carrie", name: "Carrie Lawson", avatarHue: 30 });
   qc.setQueryData(["auth-mode"], { mode: "open" });
   qc.setQueryData(["org-spaces", "acme"], { pageParams: [""], pages: [{ spaces: parameters.spaces ?? rows }] });
   return (
@@ -64,6 +64,10 @@ const meta = {
       options: {
         phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
         wide: { name: "Wide 1920", styles: { width: "1920px", height: "1080px" }, type: "desktop" },
+        w320: { name: "320", styles: { width: "320px", height: "900px" }, type: "mobile" },
+        w768: { name: "768", styles: { width: "768px", height: "1000px" }, type: "tablet" },
+        w1280: { name: "1280", styles: { width: "1280px", height: "1000px" }, type: "desktop" },
+        w1970: { name: "1970", styles: { width: "1970px", height: "1100px" }, type: "desktop" },
       },
     },
   },
@@ -71,24 +75,66 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
 export const Empty: Story = { parameters: { spaces: [] } };
-export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
-export const WideEmpty: Story = { ...Wide, parameters: { spaces: [] } };
+// One rendered piece edge on Home, Start a space, at every width (#1183).
+const oneEdge: Story["play"] = async ({ canvasElement }) => {
+  const c = within(canvasElement);
+  await c.findAllByText("Join");
+  const edged = [...canvasElement.querySelectorAll<HTMLElement>("button, a, .tt-btn")].filter((b) => / 0px 2px 0px 0px/.test(getComputedStyle(b).boxShadow));
+  await expect(edged.map((b) => b.textContent?.trim())).toEqual(["Start a space"]);
+  // A room card shows its own "N here", never the space's members as if seated.
+  await expect(canvasElement.querySelectorAll("[data-home-live] [data-avatar-disc]")).toHaveLength(0);
+};
+export const Default: Story = { play: oneEdge };
+// Live rooms take the same left-aligned card track as the spaces under them (#1183).
+export const Wide: Story = {
+  globals: { viewport: { value: "wide", isRotated: false } },
+  play: async (ctx) => {
+    await oneEdge(ctx);
+    const width = (sel: string) => ctx.canvasElement.querySelector<HTMLElement>(sel)!.getBoundingClientRect().width;
+    await expect(Math.round(width('[aria-label="Live now"] > li'))).toBe(Math.round(width('[aria-label^="Spaces in"] > li')));
+  },
+};
+export const WideEmpty: Story = { globals: Wide.globals, parameters: { spaces: [] } };
+/** The empty directory's chairs and heading sit inside the felt with padding, at every width and theme (#1358). */
+const feltHolds = (width: number, theme: "light" | "dark"): Story => ({
+  parameters: { spaces: [] },
+  globals: { theme, viewport: { value: `w${width}`, isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await expect(window.innerWidth).toBe(width);
+    const felt = (await within(canvasElement).findByRole("heading", { name: "No spaces yet" })).closest<HTMLElement>("[data-home-empty-felt]")!;
+    const box = felt.getBoundingClientRect();
+    for (const el of [felt.querySelector<HTMLElement>("[data-home-chairs]")!, felt.querySelector<HTMLElement>("h2")!]) {
+      const r = el.getBoundingClientRect();
+      await expect(r.height).toBeGreaterThan(0);
+      await expect(r.top - box.top).toBeGreaterThanOrEqual(8);
+      await expect(box.bottom - r.bottom).toBeGreaterThanOrEqual(8);
+      await expect(r.left).toBeGreaterThanOrEqual(box.left);
+      await expect(r.right).toBeLessThanOrEqual(box.right);
+    }
+  },
+});
+export const EmptyFelt320: Story = feltHolds(320, "light");
+export const EmptyFelt320Dark: Story = feltHolds(320, "dark");
+export const EmptyFelt768: Story = feltHolds(768, "light");
+export const EmptyFelt768Dark: Story = feltHolds(768, "dark");
+export const EmptyFelt1280: Story = feltHolds(1280, "light");
+export const EmptyFelt1280Dark: Story = feltHolds(1280, "dark");
+export const EmptyFelt1970: Story = feltHolds(1970, "light");
+export const EmptyFelt1970Dark: Story = feltHolds(1970, "dark");
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
 
-/** At 390 a long name clamps to two lines, the status wraps under it, and nothing scrolls sideways. */
+/** At 390 a long name wraps in full, the status wraps under it, and nothing scrolls sideways. */
 export const PhoneRowInteraction: Story = {
   ...Phone,
   play: async ({ canvasElement }) => {
     const row = within(canvasElement).getByRole("link", { name: /Quarterly/ });
     const name = row.querySelector<HTMLElement>("[data-home-name]")!;
     const status = row.querySelector<HTMLElement>("[data-home-status]")!;
-    const line = parseFloat(getComputedStyle(name).lineHeight);
-    // Two lines shown, and the rest cut.
-    await expect(Math.round(name.clientHeight / line)).toBe(2);
-    await expect(name.scrollHeight).toBeGreaterThan(name.clientHeight);
-    await expect(name.title).toBe(rows[1].name);
+    // The whole name shows: it wraps as far as it needs, inside the row (#1183).
+    await expect(name.scrollHeight).toBeLessThanOrEqual(name.clientHeight);
+    await expect(name.textContent).toBe(rows[1].name);
+    await expect(name.getBoundingClientRect().bottom).toBeLessThanOrEqual(row.getBoundingClientRect().bottom);
     // Below the name, its badges on two lines inside its own width.
     await expect(status.getBoundingClientRect().top).toBeGreaterThanOrEqual(name.getBoundingClientRect().bottom);
     const [joined, locked] = status.children;

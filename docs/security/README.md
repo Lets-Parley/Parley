@@ -15,6 +15,9 @@ the security and operations pages, backed by source and tests.
 
 ## Evidence register
 
+See the [open-source practices checklist](open-source-practices.md) for dated
+public evidence and the OpenSSF Best Practices application decision.
+
 [control-register.csv](control-register.csv) is the initial risk and control
 register. Owners are responsible roles awaiting a named assignee; they are not
 evidence that someone has accepted an exception. The initial source inventory
@@ -73,9 +76,9 @@ The authoritative gate remains `.github/workflows/ci.yml`.
 
 | Invariant | Minimum negative/failure coverage | Current references |
 | --- | --- | --- |
-| Tenant and object isolation | Substitute another org's slug/object/install through read, list, mutation, export, jobs, and storage | `internal/api/org_routes_test.go`, `internal/api/plugins_test.go`, `internal/plugin/host_test.go` |
-| Identity does not confer permission | Valid identity with wrong role/object; membership revoked; direct admin call; guest and embedded route allow-lists | `internal/api/link_routes_test.go`, `internal/api/embed_routes_test.go`, `internal/api/custody_test.go` |
-| Client-safe projections | Hidden votes/authorship and other rooms absent from HTTP, WebSocket, CSV, and plugin frames | `internal/api/export_test.go`, `internal/api/pluginpanels_test.go`, `web/src/lib/pluginBridge.test.ts` |
+| Tenant and object isolation | Substitute another org's slug/object/install through read, list, mutation, export, jobs, event deliveries, and storage | `internal/api/org_routes_test.go`, `internal/api/enroll_test.go`, `internal/api/org_invites_test.go`, `internal/api/plugins_test.go`, `internal/plugin/host_test.go`, `internal/plugin/plugin_test.go` |
+| Identity does not confer permission | Valid identity with wrong role/object; membership revoked; direct admin call; guest and embedded route allow-lists; an invite never re-admits a revoked member, a link guest or a weak code | `internal/api/link_routes_test.go`, `internal/api/embed_routes_test.go`, `internal/api/custody_test.go`, `internal/api/custody_actor_test.go`, `internal/api/plugin_actor_test.go`, `internal/api/enroll_test.go`, `internal/api/org_invites_test.go` |
+| Client-safe projections | Hidden votes/authorship and other rooms absent from HTTP, WebSocket, CSV, and plugin frames | `internal/api/export_test.go`, `internal/api/pluginpanels_test.go`, `internal/plugin/session_history_test.go`, `web/src/lib/pluginBridge.test.ts` |
 | Credentials and sessions remain scoped | Wrong issuer/audience, expired/revoked tokens, forged callback, cross-install/cross-space secret | `internal/auth/oidc_test.go`, `internal/api/auth_test.go`, `internal/plugin/secrets_test.go` |
 | Untrusted inputs cannot widen authority | Revoked grants stop at the next host call; widening upgrade waits for approval; imported text grants no permissions | `internal/plugin/host_test.go`, `internal/plugin/describe_test.go`, `scripts/guard-mutation.sh` |
 | Browser and outbound boundaries | Invalid Origin/CSRF; private or metadata address; DNS rebinding; every redirect; webhook credential forwarding | `internal/api/security_test.go`, `internal/plugin/fetch_test.go`, `internal/plugin/webhook_redirect_test.go` |

@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"io"
+	mrand "math/rand/v2"
 	"net/http"
 	"strings"
 	"time"
@@ -82,14 +83,17 @@ func passcodeMatches(want, got string) bool {
 	return subtle.ConstantTimeCompare([]byte(want), []byte(normalizePasscode(got))) == 1
 }
 
+// passcodeMismatch is the door's one answer to a wrong code.
+const passcodeMismatch = `{"error":"that join code doesn't match this space. join codes are 8 characters, or 6 characters for older ones — check for a typo, or ask whoever invited you.","code":"join_code_mismatch"}`
+
 func (a *app) checkSpacePasscode(w http.ResponseWriter, r *http.Request, sp store.Space, passcode string) bool {
-	key := clientKey(r) + "|" + sp.ID
+	key := throttleKey(r) + "|" + sp.ID
 	if !a.passcodeAttempts.take(r.Context(), key) {
-		http.Error(w, `{"error":"too many tries — wait a minute, then enter the room code again"}`, http.StatusTooManyRequests)
+		http.Error(w, `{"error":"too many tries — wait a minute, then enter the join code again"}`, http.StatusTooManyRequests)
 		return false
 	}
 	if !passcodeMatches(sp.Passcode, passcode) {
-		http.Error(w, `{"error":"that room code doesn't match this space. room codes are 8 characters, or 6 characters for older ones — check for a typo, or ask whoever invited you."}`, http.StatusForbidden)
+		http.Error(w, passcodeMismatch, http.StatusForbidden)
 		return false
 	}
 	a.passcodeAttempts.refund(r.Context(), key)
@@ -113,6 +117,9 @@ const (
 	lookupAttemptWindow = time.Hour
 	// attemptSweepAge is the longest window above.
 	attemptSweepAge = time.Hour
+	// attemptSweepOdds spreads the sweep's delete across charges instead of
+	// running it on every one.
+	attemptSweepOdds = 64
 )
 
 type attemptLimiter struct {
@@ -183,7 +190,7 @@ func (l *attemptLimiter) take(ctx context.Context, key string) bool {
 		return false
 	}
 
-	// Opportunistic sweep: without it the table keeps a row per address that
+	// Opportunistic sweep, on about one charge in attemptSweepOdds: without it the table keeps a row per address that
 	// ever knocked, including the addresses that never come back, so it has to
 	// stay unkeyed to be a garbage collector at all. That is only safe because
 	// the cutoff is server time: every replica computes the same one, and it
@@ -194,8 +201,15 @@ func (l *attemptLimiter) take(ctx context.Context, key string) bool {
 	// Every limiter shares the table, so the cutoff is the longest window any
 	// of them uses, not this one's: a door limiter's one-minute sweep would
 	// otherwise erase the join-code lookup's hourly count.
-	l.pool.Exec(ctx, "delete from passcode_attempts where window_start <= now() - make_interval(secs => $1)", attemptSweepAge.Seconds())
+	if mrand.IntN(attemptSweepOdds) == 0 {
+		l.sweep(ctx)
+	}
 	return true
+}
+
+// sweep deletes rows older than the longest window any limiter uses.
+func (l *attemptLimiter) sweep(ctx context.Context) {
+	l.pool.Exec(ctx, "delete from passcode_attempts where window_start <= now() - make_interval(secs => $1)", attemptSweepAge.Seconds())
 }
 
 // refund hands back the guess a correct code reserved, so a whole team can file

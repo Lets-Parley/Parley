@@ -5,26 +5,27 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  errorCode,
   errorText,
+  isLiveRoom,
   type Deck,
   type Person,
   type SessionSummary,
   type SpaceView,
 } from "../lib/api";
-import { useAuthMode, useMe, NameGate } from "../components/NameGate";
+import { useAuthMode, useMe, NameGate, FACE_NOT_SAVED } from "../components/NameGate";
 import { isFullAccount } from "../lib/links";
 import { openSessionLapsed } from "../lib/sessionMemory";
 import { AppShell, Logo } from "../components/AppShell";
 import { PluginChrome } from "../components/PluginChrome";
-import { KindChip } from "../components/KindChip";
+import { KindChip, KindImage } from "../components/KindChip";
 import { Avatar } from "../components/Avatar";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import { Kudos, type ThankRequest } from "../components/Kudos";
 import { StandupTrend } from "../components/StandupTrend";
 import { EmptyTable } from "../components/EmptyTable";
 import {
   Modal,
-  buttonDanger,
   buttonLead,
   buttonPrimary,
   buttonQuiet,
@@ -34,7 +35,7 @@ import {
 import { useCopy, useTheme, useToast } from "../lib/ui";
 import { decksApi, spaceApi, spacePath } from "../lib/paths";
 import { scrubSpaceAfterRemint } from "../lib/spaceCache";
-import { inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
+import { invitedRoom, inviteLink, parkInviteHandle, pendingInviteKey } from "../lib/invite";
 import {
   KINDS,
   defaultConfig,
@@ -47,9 +48,13 @@ import {
   type KindChoice,
 } from "../lib/kinds";
 import { DeadEnd } from "../components/DeadEnd";
+import { EnrollDeadEnd, EnrollOffer } from "../components/EnrollOffer";
+import { CodeInput, type CodeInputHandle } from "../components/CodeInput";
+import { joinRefusal } from "../lib/joinRefusal";
 import { ActionMenu, MenuDivider, menuItem } from "../components/ActionMenu";
 import { KIND_ICON } from "../lib/kindIcon";
 import { TtIcon } from "../components/TtIcon";
+import { ConfirmDialog, Impact } from "../components/ConfirmDialog";
 import { Pending } from "../components/Pending";
 
 /**
@@ -57,7 +62,8 @@ import { Pending } from "../components/Pending";
  * fragment, or a handle that waited out a sign-in round trip. Exactly one of
  * them is ever set, and the join door takes either.
  */
-type Invite = { passcode?: string; handle?: string };
+// typed: entered in the gate, not carried by a link, so a mismatch is a typo.
+type Invite = { passcode?: string; handle?: string; typed?: boolean };
 
 /**
  * The passcode an invite link carried, taken from the URL fragment.
@@ -171,17 +177,14 @@ function daysAgo(iso: string): number {
   return Math.max(0, Math.round((start(new Date()) - start(new Date(iso))) / 86_400_000));
 }
 
-// British English only for the serial comma: "Dana, Bojan and Jalynn", which
-// is how the page has always joined a list of names.
-const names = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
 
 /** The day a session was made: the time if that was today, the date otherwise. */
 function sessionDate(iso: string): string {
   const d = new Date(iso);
   if (daysAgo(iso) === 0) {
-    return `Today · ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+    return `Today · ${d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`;
   }
-  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
 
@@ -196,7 +199,7 @@ function whoIsIn(s: SessionSummary): string {
   if (named.length === 0) return "";
   const more = s.here - named.length;
   const all = more > 0 ? [...named, `${more} more`] : named;
-  return `${names.format(all)} ${all.length === 1 ? "is" : "are"} in`;
+  return `${listNames(all)} ${all.length === 1 ? "is" : "are"} in`;
 }
 
 export function SpacePage() {
@@ -206,6 +209,10 @@ export function SpacePage() {
   const authMode = useAuthMode();
   const say = useToast();
   const [needName, setNeedName] = useState(false);
+  // Each refusal, with the code it refused (none for a handle).
+  const [refusals, setRefusals] = useState<{ n: number; code?: string }>({ n: 0 });
+  // One join at a time: a full code typed while one is in flight sends nothing.
+  const joining = useRef(false);
   const [creating, setCreating] = useState(false);
   // The kind a first-run button asked for; the header button leaves it unset.
   const [startKind, setStartKind] = useState<string>();
@@ -223,13 +230,42 @@ export function SpacePage() {
   // it. Empty for a link pasted without one, which is the ordinary case.
   const [invited] = useState<Invite>(() => takeInviteCode(org, slug));
   /** The room whose manage dialog is open, if any. */
-  const [managing, setManaging] = useState<SessionSummary | null>(null);
+  const [managing, setManaging] = useState<{ room: SessionSummary } | null>(null);
+  // A dismissed editor can be reopened before its write settles.
+  const roomWrites = useRef(new Set<string>());
+  const [writingRooms, setWritingRooms] = useState<ReadonlySet<string>>(() => new Set());
+
+  function openRoomManager(room: SessionSummary) {
+    setManaging({ room });
+  }
+
+  function writeRoom(roomId: string, write: () => Promise<unknown>) {
+    if (roomWrites.current.has(roomId)) return;
+    roomWrites.current.add(roomId);
+    setWritingRooms(new Set(roomWrites.current));
+    return Promise.resolve().then(write).finally(() => {
+      roomWrites.current.delete(roomId);
+      setWritingRooms(new Set(roomWrites.current));
+    });
+  }
   // A Thank pressed on a sidebar row, handed to the kudos wall. A new object
   // per press, so thanking the same person twice opens the form twice.
   const [thank, setThank] = useState<ThankRequest | null>(null);
   // One attempt only. A refused passcode must land on the gate with the error
   // showing, not retry itself forever against a code that will never work.
   const [autoJoined, setAutoJoined] = useState(false);
+  // A signed-in person outside the org, holding an invite: asked before they
+  // are added to it, never enrolled on load. The org's name comes from the
+  // server's preview, which answers only once the invite checks out; the
+  // strings are the dead ends.
+  const [enrollOffer, setEnrollOffer] = useState<
+    { invite: Invite; orgName: string } | "refused" | "stale" | "expired" | null
+  >(null);
+  const [enrollError, setEnrollError] = useState("");
+  const [enrolling, setEnrolling] = useState(false);
+  const navigate = useNavigate();
+  // A room invite names its room; once in, that is where they land.
+  const room = invitedRoom(`?${params.toString()}`);
 
   const space = useQuery({
     queryKey: ["space", org, slug],
@@ -292,6 +328,9 @@ export function SpacePage() {
     if (!isMember) return;
     api("POST", `${spaceApi(org, slug)}/seen`).catch(() => {});
   }, [org, slug, isMember]);
+  useEffect(() => {
+    if (isMember && room) void navigate(`/session/${room}`, { replace: true });
+  }, [isMember, room, navigate]);
 
   // "/" jumps to search, the way it does on most list pages — but only when
   // the viewer is not already typing somewhere, and never out from under an
@@ -329,7 +368,9 @@ export function SpacePage() {
       // state above survives, so nothing is written anywhere and no handle is
       // minted. Only the provider gate leaves the page, and only that case
       // needs something that survives the trip.
-      if (authMode.data?.mode === "oidc") {
+      // An unread mode (its read failed) parks too: a spare handle expires in
+      // five minutes, a missed one strands the visitor with nothing to type.
+      if (authMode.data?.mode !== "open") {
         await parkInvite(org, slug, invite.passcode ?? "");
       }
       setNeedName(true);
@@ -341,29 +382,48 @@ export function SpacePage() {
   // An invite link seats you without a second step. It runs at most once — a
   // refused code leaves the gate up with the error on it rather than looping.
   useEffect(() => {
-    if ((!invited.passcode && !invited.handle) || autoJoined || isMember || me.isLoading) return;
+    // The sign-in mode decides what attemptJoin does with the invite (park a
+    // handle, offer enrollment), and the code is already out of the address
+    // bar: going before that answer loses the invite under a provider.
+    if ((!invited.passcode && !invited.handle) || autoJoined || isMember || me.isLoading || authMode.isLoading) return;
     setAutoJoined(true);
     // attemptJoin closes over this render's state; the guards above are what
     // keep it to a single run, not the dependency list.
     attemptJoin(invited);
-  }, [invited, autoJoined, isMember, me.isLoading]);
+  }, [invited, autoJoined, isMember, me.isLoading, authMode.isLoading]);
 
-  async function doJoin(invite: Invite = {}) {
+  async function doJoin(invite: Invite = {}, note?: string) {
+    if (joining.current) return;
+    joining.current = true;
     try {
       // A handle if one survived the round trip, the typed passcode otherwise.
       // Never both: the join door spends whichever it is handed.
       const credential = invite.handle ? { handle: invite.handle } : invite.passcode ? { passcode: invite.passcode } : {};
       await api("POST", `${spaceApi(org, slug)}/join`, credential);
       setError("");
+      setPending({});
       qc.invalidateQueries({ queryKey: ["space", org, slug] });
-      say("You're seated — pull up a chair");
+      say(note ?? "You're seated — pull up a chair");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not join.");
+      // Outside the org: the join door refuses before it looks at the code.
+      // Under a provider (or a mode that could not be read) an invite may add
+      // them, so check the invite and ask first; the server refuses the rest. A missing space is a different 404 and never offers anything.
+      if (errorCode(e) === "not_org_member" && authMode.data?.mode !== "open" && (invite.handle || invite.passcode)) {
+        setPending({});
+        void previewEnroll(invite);
+        return;
+      }
+      setError(joinRefusal(e, !!invite.handle));
+      // The Gate empties its cells and focuses the first, unless they already hold a newer code.
+      setRefusals((r) => ({ n: r.n + 1, code: invite.handle ? undefined : invite.passcode }));
+      setPending({});
+    } finally {
+      joining.current = false;
     }
   }
 
   if (space.isLoading) {
-    return <Pending>Finding the table…</Pending>;
+    return <Pending>Finding the space…</Pending>;
   }
   // Only the *first* read failing means there is no table. With a poll
   // running, a background refetch failure sets isError while the cached space
@@ -371,11 +431,71 @@ export function SpacePage() {
   // working page with an error on one flaky response.
   if (!space.data) {
     return (
-      <DeadEnd title="No table here, or it isn't open to you." why="Check the link with your team." />
+      <DeadEnd title="No space here, or it isn't open to you." why="Check the link with your team." />
     );
   }
 
   const sp = space.data;
+
+  // The dead end a refused invite lands on, by the server's code; anything
+  // else (a throttle, a session that cannot use invites) is only reported.
+  function enrollDeadEnd(e: unknown): "refused" | "stale" | "expired" | null {
+    const code = errorCode(e);
+    if (code === "enroll_refused") return "refused";
+    if (code === "join_code_mismatch") return "stale";
+    if (code === "invite_expired") return "expired";
+    return null;
+  }
+
+  async function previewEnroll(invite: Invite) {
+    const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
+    try {
+      const r = await api<{ org: { name: string } }>("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, preview: true });
+      setEnrollOffer({ invite, orgName: r.org.name });
+    } catch (e) {
+      const end = enrollDeadEnd(e);
+      if (end === "stale" && invite.typed) {
+        // A typo, not a changed code: back to the gate with the join refusal.
+        setError(joinRefusal(e, false));
+        setRefusals((r) => ({ n: r.n + 1, code: invite.passcode }));
+      } else if (end) setEnrollOffer(end);
+      else setError(errorText(e));
+    }
+  }
+
+  async function enroll(invite: Invite, orgName: string) {
+    if (enrolling) return;
+    setEnrolling(true);
+    try {
+      const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
+      await api("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, room: !!room });
+      setEnrollOffer(null);
+      void qc.invalidateQueries({ queryKey: ["space", org, slug] });
+      say(`You're in ${orgName}`);
+    } catch (e) {
+      const end = enrollDeadEnd(e);
+      if (end) setEnrollOffer(end);
+      else setEnrollError(errorText(e));
+    } finally {
+      setEnrolling(false);
+    }
+  }
+
+  if (typeof enrollOffer === "string") {
+    return <EnrollDeadEnd kind={enrollOffer} spaceName={sp.name} />;
+  }
+  if (enrollOffer && !isMember) {
+    const { invite: offer, orgName } = enrollOffer;
+    return (
+      <EnrollOffer
+        orgName={orgName}
+        spaceName={sp.name}
+        error={enrollError}
+        busy={enrolling}
+        onJoin={() => void enroll(offer, orgName)}
+      />
+    );
+  }
 
   // Members-only spaces don't leak their contents — the gate says so plainly
   // and points at the one way in.
@@ -389,16 +509,36 @@ export function SpacePage() {
           locked={sp.protected}
           authMode={authMode.data?.mode}
           error={error}
-          onJoin={(passcode) => attemptJoin(passcode ? { passcode } : {})}
+          onJoin={(passcode) => { void attemptJoin(passcode ? { passcode, typed: true } : {}); }}
+          refusals={refusals}
+          named={isFullAccount(me.data)}
+          // A code found on Home or carried by a link is held, never shown: after the
+          // name dialog is canceled, this is the way back in.
+          onResume={(pending.handle || pending.passcode) && !needName ? () => void attemptJoin(pending) : undefined}
         />
         {sessionLapsed ? (
           <NameGate beforePublish={() => scrubSpaceAfterRemint(qc, org, slug)} />
         ) : (
           needName && (
             <NameGate
-              onDone={() => {
+              because={`Pick a name to join ${sp.name}`}
+              opaque={false}
+              onCancel={() => {
                 setNeedName(false);
-                doJoin(pending);
+                // Back to where the visitor was, once: the resume button (which
+                // autofocuses), else the last cell they filled. Never after they
+                // have started typing in the cells.
+                requestAnimationFrame(() => {
+                  const at = document.activeElement;
+                  if (at?.closest("[data-code-cells], [data-gate-resume]")) return;
+                  const filled = document.querySelectorAll<HTMLElement>("[data-code-cells] input[data-filled]");
+                  (filled[filled.length - 1] ?? document.querySelector<HTMLElement>("[data-code-cells] input"))?.focus();
+                });
+              }}
+              onDone={(_me, faceSaved) => {
+                setNeedName(false);
+                // The seat toast would replace the face warning, so the warning rides on it.
+                doJoin(pending, faceSaved ? undefined : FACE_NOT_SAVED);
               }}
             />
           )
@@ -412,8 +552,8 @@ export function SpacePage() {
   const q = query.trim().toLowerCase();
   const open = all.filter((s) => !s.endedAt && (!q || s.title.toLowerCase().includes(q)));
   // Ended beats any count: a room that has ended is never live.
-  const live = open.filter((s) => s.here > 0);
-  const idle = open.filter((s) => s.here === 0);
+  const live = open.filter(isLiveRoom);
+  const idle = open.filter((s) => !isLiveRoom(s));
   const ended = all.filter((s) => s.endedAt);
   // What a new session may be: the server omits any kind retired in place.
   // An older server sends no list at all, and offers everything as before.
@@ -437,7 +577,7 @@ export function SpacePage() {
   return (
     <>
     <AppShell
-      // The one invite, in the header: the link with the room code built in.
+      // The one invite, in the header: the link with the join code built in.
       actions={
         <ActionMenu label="Invite" trigger={<><TtIcon name="link" /><span>Invite</span></>} triggerClassName={buttonQuiet + " inline-flex items-center gap-1.5"}>
           {() => <InviteStrip url={inviteURL ?? ""} passcode={sp.passcode ?? ""} onCopyInvite={() => void copyInvite()} copied={copiedInvite} />}
@@ -452,6 +592,7 @@ export function SpacePage() {
       // has is who the server says is sitting in a live session right now.
       presence={(sp.members ?? []).filter((m) => m.at).map((m) => m.userId)}
       sessions={all}
+      kindOptions={sp.kindOptions}
       canManage={canManage}
       navExtra={<PluginChrome slot="nav" orgSlug={org} />}
       onThank={(userId) => setThank({ userId })}
@@ -463,7 +604,7 @@ export function SpacePage() {
           sessions={ended}
           canStart={canStart}
           onRunAgain={runAgain}
-          onManage={canManage ? setManaging : undefined}
+          onManage={canManage ? openRoomManager : undefined}
         />
       ) : (
       <div data-space="">
@@ -487,7 +628,10 @@ export function SpacePage() {
             {offered.length > 0 && (
               <button
                 type="button"
-                className="tt-btn tt-btn-quiet"
+                // A populated space leads with New room, unless a room is live: then its Join leads (#1376).
+                // An empty space leads with its own start (#1183).
+                data-lead={(all.length > 0 && live.length === 0) || undefined}
+                className={all.length > 0 && live.length === 0 ? buttonLead : "tt-btn tt-btn-quiet"}
                 onClick={() => {
                   setStartKind(undefined);
                   setStartTitle(undefined);
@@ -502,21 +646,23 @@ export function SpacePage() {
 
           {all.length === 0 ? (
             <EmptyTable
-              heading="Nothing on the table yet"
-              body={`Share the invite, then start a round. Everyone in ${sp.name} can pull up a chair.`}
+              heading="No rooms yet"
+              body={`Share the link from Invite above, then start a room. Everyone in ${sp.name} can pull up a chair.`}
               actions={
                 <>
-                  <button type="button" className="tt-btn tt-btn-quiet" onClick={() => void copyInvite()}>
-                    {copiedInvite ? "Copied" : "Copy invite link"}
-                  </button>
                   {offered.some((k) => k.id === "poker") && (
                     <button type="button" className="tt-btn tt-btn-piece" onClick={() => { setStartKind("poker"); setStartTitle(undefined); setCreating(true); }}>
-                      Start a poker round
+                      Start a poker room
                     </button>
                   )}
                   {offered.some((k) => k.id === "standup") && (
                     <button type="button" className="tt-btn tt-btn-quiet" onClick={() => { setStartKind("standup"); setStartTitle(undefined); setCreating(true); }}>
                       Start a standup
+                    </button>
+                  )}
+                  {offered.some((k) => k.id === "core.retro") && (
+                    <button type="button" className="tt-btn tt-btn-quiet" onClick={() => { setStartKind("core.retro"); setStartTitle(undefined); setCreating(true); }}>
+                      Start a retrospective
                     </button>
                   )}
                 </>
@@ -529,13 +675,13 @@ export function SpacePage() {
                 <section aria-labelledby="live-now" data-space-section="">
                   <h2 id="live-now">Live now</h2>
                   <ul data-live-grid="">
-                    {live.map((s) => <LiveRoom key={s.id} s={s} members={sp.members ?? []} onManage={canManage ? setManaging : undefined} />)}
+                    {live.map((s, i) => <LiveRoom key={s.id} s={s} lead={i === 0} members={sp.members ?? []} onManage={canManage ? openRoomManager : undefined} />)}
                   </ul>
                 </section>
               )}
               {idle.length > 0 && (
                 <ul aria-label="Open rooms" data-idle-rows="">
-                  {idle.map((s) => <IdleRow key={s.id} s={s} onManage={canManage ? setManaging : undefined} />)}
+                  {idle.map((s) => <IdleRow key={s.id} s={s} onManage={canManage ? openRoomManager : undefined} />)}
                 </ul>
               )}
               {q && open.length === 0 && (
@@ -557,7 +703,7 @@ export function SpacePage() {
                     rows={ended.slice(0, LOGBOOK_ROWS)}
                     canStart={canStart}
                     onRunAgain={runAgain}
-                    onManage={canManage ? setManaging : undefined}
+                    onManage={canManage ? openRoomManager : undefined}
                     foot={
                       <Link to="?state=history" data-logbook-all="" className={TOUCH_HIT}>
                         <TtIcon name="clock" size={16} />
@@ -587,8 +733,10 @@ export function SpacePage() {
         <RoomManageModal
           org={org}
           slug={sp.slug}
-          room={managing}
-          onClose={() => setManaging(null)}
+          room={managing.room}
+          busy={writingRooms.has(managing.room.id)}
+          runWrite={(write) => writeRoom(managing.room.id, write)}
+          onClose={() => setManaging((current) => current === managing ? null : current)}
           onChanged={() => qc.invalidateQueries({ queryKey: ["space", org, slug] })}
           onError={say}
         />
@@ -630,14 +778,14 @@ function OpenRoomMenu({ s, onManage }: { s: SessionSummary; onManage?: (s: Sessi
 }
 
 function KindGlyph({ s }: { s: SessionSummary }) {
-  return <TtIcon name={KIND_ICON[s.kind] ?? "catalog"} />;
+  return <KindImage kind={s.kind}><TtIcon name={KIND_ICON[s.kind] ?? "catalog"} /></KindImage>;
 }
 
 /**
  * A live room: a felt card the whole of which is the link in, with what is
  * happening, who is there and a signal Join.
  */
-function LiveRoom({ s, members, onManage }: { s: SessionSummary; members: Person[]; onManage?: (s: SessionSummary) => void }) {
+function LiveRoom({ s, members, lead, onManage }: { s: SessionSummary; members: Person[]; lead: boolean; onManage?: (s: SessionSummary) => void }) {
   const progress = progressText(s.progress);
   const who = whoIsIn(s);
   const more = s.here - s.present.length;
@@ -660,7 +808,7 @@ function LiveRoom({ s, members, onManage }: { s: SessionSummary; members: Person
             {more > 0 && <span data-live-more="">{`+${more}`}</span>}
           </span>
           {who && <span className="sr-only">{who}</span>}
-          <span className="tt-btn tt-btn-signal" data-live-join="">
+          <span className={lead ? "tt-btn tt-btn-piece" : "tt-btn tt-btn-quiet"} data-live-join="" data-lead={lead || undefined}>
             Join
             <TtIcon name="arrow-r" size={16} />
           </span>
@@ -705,6 +853,7 @@ function Agreement({ text, part, of }: { text: string; part: number; of: number 
 /** What a room produced, as a big number and its unit. */
 function Outcome({ s }: { s: SessionSummary }) {
   const p = s.progress;
+  if (p?.kind === "core.retro") return <span>{progressText(p)}</span>;
   if (p?.kind === "poker" && p.total > 0)
     return <span><b data-outcome="">{p.total}</b> <span>{p.total === 1 ? "story" : "stories"}</span></span>;
   if (p?.kind === "standup" && p.answered > 0) return <span><b data-outcome="">{p.answered}</b> <span>spoke</span></span>;
@@ -716,10 +865,13 @@ function Details({ s }: { s: SessionSummary }) {
   return p?.kind === "poker" && p.total > 0 ? <Agreement text={progressText(p)} part={p.settled} of={p.total} /> : null;
 }
 
-/** Minutes a room ran, from its creation to its close. */
+/** How long a room ran, from its creation to its close: minutes, then hours, then days. */
 function ranFor(s: SessionSummary): string {
   const min = Math.max(1, Math.round((Date.parse(s.endedAt!) - Date.parse(s.createdAt)) / 60000));
-  return `${min} min`;
+  if (min < 60) return `${min} min`;
+  if (min < 180) return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
 
 /**
@@ -847,7 +999,7 @@ function History({
           <div role="group" aria-label="Kind" data-btn-group="">
             {[["", "All"] as [string, string], ...kinds].map(([id, label]) => (
               <button key={id} type="button" className="tt-btn" aria-pressed={kind === id} onClick={() => setKind(id)}>
-                {label}
+                <KindImage kind={id} size={16} />{label}
               </button>
             ))}
           </div>
@@ -882,6 +1034,9 @@ function Gate({
   authMode,
   error,
   onJoin,
+  onResume,
+  refusals,
+  named,
 }: {
   name: string;
   org: string;
@@ -890,21 +1045,37 @@ function Gate({
   authMode?: "open" | "oidc";
   error: string;
   onJoin: (passcode?: string) => void;
+  onResume?: () => void;
+  refusals: { n: number; code?: string };
+  named: boolean;
 }) {
-  const [code, setCode] = useState("");
   const joinErrorId = useId();
-  const codeFieldId = useId();
+  // Resume submits the held credential only while the cells still show it.
+  const [edited, setEdited] = useState(false);
+  // A refused code is cleared, so retyping cannot fire a join per keystroke.
+  const cells = useRef<CodeInputHandle>(null);
+  useEffect(() => {
+    if (!refusals.n) return;
+    // A late refusal for a code the visitor has already typed over keeps their typing.
+    const shown = cells.current?.value() ?? "";
+    if (!refusals.code || shown === refusals.code) cells.current?.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal, read at that moment
+  }, [refusals.n]);
+  const resumable = !!onResume;
+  useEffect(() => {
+    if (resumable) setEdited(false);
+  }, [resumable]);
 
   // A standalone page: no shell mounts the theme, so apply the saved one.
   useTheme();
 
   return (
-    <main data-world="tabletop" data-join className="flex min-h-dvh flex-col items-center justify-center gap-4 p-8">
+    <main data-world="tabletop" data-join className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4 sm:p-8">
       <div className="flex items-center gap-2 opacity-80">
         <Logo />
         <span className="font-display text-base font-bold">Parley</span>
       </div>
-      <div className="tt-card w-full max-w-[420px] px-10 py-9 text-center">
+      <div className="tt-card w-full max-w-[420px] px-5 py-9 text-center sm:px-10">
         <h1 className="font-display text-2xl font-bold tracking-tight">{name}</h1>
         <p className="tt-mono mt-2 inline-block max-w-full rounded-(--tt-r-control) bg-(--tt-sunken) px-2.5 py-1 text-(color:--tt-ink-soft) [overflow-wrap:anywhere]">
           {spacePath(org, slug)}
@@ -914,38 +1085,20 @@ function Gate({
         {locked ? (
           <>
             <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
-              Enter the room code from your teammate.
+              Enter the join code from your teammate.
               {authMode === "oidc"
                 ? " Your team account is required to join."
-                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
+                : authMode === "open" && !named ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <label htmlFor={codeFieldId} className={labelClass + " mb-1.5 text-left"}>
-              Room code
-            </label>
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (code.trim()) onJoin(code.trim());
-              }}
-            >
-              <input
-                id={codeFieldId}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Room code"
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? joinErrorId : undefined}
-                maxLength={12}
-                autoFocus
-                className={inputClass + " tt-mono flex-1 text-center tracking-(--tt-track-code) uppercase"}
-                style={error ? { borderColor: "var(--tt-stop)" } : undefined}
-              />
-              <button type="submit" disabled={!code.trim()} className={buttonLead + " shrink-0"}>
-                Join
+            {onResume && !edited && (
+              <button data-gate-resume="" data-lead="" autoFocus className="tt-btn tt-btn-signal touch-hit mt-4" onClick={onResume}>
+                Take a seat
               </button>
-            </form>
-            {error && <p id={joinErrorId} role="alert" className="tt-alert mt-2 text-left text-pretty">{error}</p>}
+            )}
+            <div className="mt-4 text-left" onInput={() => setEdited(true)} onPaste={() => setEdited(true)}>
+              {/* The same cells as the join-code box: auto-submit on the last one, legacy 6 on Enter or paste. */}
+              <CodeInput ref={cells} label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} errorKey={refusals.n} autoFocus={!onResume} />
+            </div>
           </>
         ) : (
           <>
@@ -953,9 +1106,9 @@ function Gate({
               This space is open — the link is the invite.
               {authMode === "oidc"
                 ? " Your team account is required to join."
-                : authMode === "open" ? " You'll pick a display name next — no account needed." : ""}
+                : authMode === "open" && !named ? " You'll pick a display name next — no account needed." : ""}
             </p>
-            <button className={buttonLead + " mt-5"} onClick={() => onJoin()}>
+            <button data-lead="" className="tt-btn tt-btn-signal touch-hit mt-5" onClick={() => onJoin()}>
               Take a seat
             </button>
             {error && <p id={joinErrorId} role="alert" className="tt-alert mt-3">{error}</p>}
@@ -974,7 +1127,7 @@ function Gate({
  * instead. An open space has no code to show, so the strip says so in the same
  * one line rather than rendering a bordered panel around the word "Open".
  */
-function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; passcode: string; onCopyInvite: () => void; copied: boolean }) {
+export function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; passcode: string; onCopyInvite: () => void; copied: boolean }) {
   const copyText = useCopy();
   const linkId = useId();
   const codeId = useId();
@@ -983,14 +1136,15 @@ function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; pas
     <div data-testid="invite-strip" data-invite="">
       <label htmlFor={linkId}>
         Invite link
-        <span>{passcode ? "The room code is built in; nothing to type." : "Open: anyone with the link can take a seat."}</span>
+        <span>{passcode ? "The join code is built in; nothing to type." : "Open: anyone with the link can take a seat."}</span>
       </label>
       <div data-invite-row="">
         <input id={linkId} readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
         <button
           type="button"
+          data-lead=""
           className="tt-btn tt-btn-piece"
-          title={passcode ? "Copies the link with the room code inside, so one click seats them" : "Copies the link to this space"}
+          title={passcode ? "Copies the link with the join code inside, so one click seats them" : "Copies the link to this space"}
           onClick={onCopyInvite}
         >
           {copied ? "Copied" : "Copy invite link"}
@@ -998,9 +1152,9 @@ function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; pas
       </div>
       {passcode && (
         <div data-invite-code="">
-          <span id={codeId}>Room code</span>
+          <span id={codeId}>Join code</span>
           {/* Never break the code itself — it is read out loud. */}
-          <button type="button" className="tt-btn tt-btn-quiet" aria-describedby={codeId} aria-label={`Copy room code ${passcode}`} onClick={() => void copyText(passcode, "Room code copied")}>
+          <button type="button" className="tt-btn tt-btn-quiet" aria-describedby={codeId} aria-label={`Copy join code ${passcode}`} onClick={() => void copyText(passcode, "Join code copied")}>
             {passcode}
           </button>
         </div>
@@ -1013,10 +1167,12 @@ function InviteStrip({ url, passcode, onCopyInvite, copied }: { url: string; pas
  * Renaming and deleting one room. Owners only — closing a room is the
  * facilitator's call because it ends a meeting, while deleting discards one.
  */
-function RoomManageModal({
+export function RoomManageModal({
   org,
   slug,
   room,
+  busy,
+  runWrite,
   onClose,
   onChanged,
   onError,
@@ -1024,49 +1180,56 @@ function RoomManageModal({
   org: string;
   slug: string;
   room: SessionSummary;
+  busy: boolean;
+  runWrite: (write: () => Promise<unknown>) => Promise<unknown> | undefined;
   onClose: () => void;
   onChanged: () => void;
   onError: (msg: string) => void;
 }) {
   const say = useToast();
   const [title, setTitle] = useState(room.title);
-  const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [renameError, setRenameError] = useState("");
   const titleFieldId = useId();
 
   const trimmed = title.trim();
 
-  async function rename(e: FormEvent) {
+  function rename(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    try {
-      await api("PATCH", `${spaceApi(org, slug)}/sessions/${room.id}`, { title: trimmed });
-      onChanged();
-      say("Session renamed");
-      onClose();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not rename this room.");
-      setBusy(false);
-    }
+    if (busy || !trimmed || trimmed === room.title) return;
+    setRenameError("");
+    runWrite(() => api("PATCH", `${spaceApi(org, slug)}/sessions/${room.id}`, { title: trimmed }))?.then(
+      () => {
+        onChanged();
+        say("Room renamed");
+        onClose();
+      },
+      (err: unknown) => {
+        const message = err instanceof Error ? err.message : "Could not rename this room.";
+        setRenameError(message);
+        onError(message);
+      },
+    );
   }
 
-  async function destroy() {
-    setBusy(true);
-    try {
-      await api("DELETE", `${spaceApi(org, slug)}/sessions/${room.id}`);
-      onChanged();
-      say(`${room.title} is gone`);
-      onClose();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not delete this room.");
-      setBusy(false);
-      setConfirming(false);
-    }
+  function destroy() {
+    if (busy) return;
+    runWrite(() => api("DELETE", `${spaceApi(org, slug)}/sessions/${room.id}`))?.then(
+      () => {
+        onChanged();
+        say(`${room.title} is gone`);
+        onClose();
+      },
+      (err: unknown) => {
+        onError(err instanceof Error ? err.message : "Could not delete this room.");
+        setConfirming(false);
+      },
+    );
   }
 
   return (
     <Modal title={`Rename or delete ${room.title}`} onClose={onClose} width="26rem">
-      <form onSubmit={rename} className="mt-2">
+      <form onSubmit={rename} aria-busy={busy} className="mt-2">
         <label htmlFor={titleFieldId} className={labelClass}>
           Room name
         </label>
@@ -1079,9 +1242,11 @@ function RoomManageModal({
           autoFocus
           data-autofocus
         />
+        {renameError && <p role="alert" className="mt-2 text-sm text-(color:--tt-stop)">{renameError}</p>}
         <div className="mt-3 flex justify-end">
           <button
             type="submit"
+            data-lead={!confirming || undefined}
             className={buttonPrimary}
             disabled={busy || !trimmed || trimmed === room.title}
           >
@@ -1092,29 +1257,19 @@ function RoomManageModal({
 
       <div className="my-4 h-px bg-(--tt-line)" />
 
-      {confirming ? (
-        <div>
-          <p className="text-[13px] text-(color:--tt-ink-soft) text-pretty">
-            This deletes {room.title} and everything estimated or said in it,
-            for everyone. It cannot be undone.
-          </p>
-          <div className="mt-3 flex justify-end gap-3">
-            <button className={buttonQuiet} disabled={busy} onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-            <button
-              className={buttonDanger + " disabled:opacity-50"}
-              disabled={busy}
-              onClick={() => void destroy()}
-            >
-              {busy ? "Deleting…" : "Delete for everyone"}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button className={buttonDanger} onClick={() => setConfirming(true)}>
-          Delete this room
-        </button>
+      <button className={buttonQuiet} disabled={busy} onClick={() => setConfirming(true)}>
+        Delete this room…
+      </button>
+      {confirming && (
+        <ConfirmDialog
+          title={`Delete ${room.title}?`}
+          action="Delete for everyone"
+          blocked={busy}
+          onConfirm={destroy}
+          onCancel={() => setConfirming(false)}
+        >
+          <Impact rows={[{ icon: "trash", tone: "warn", text: `This deletes ${room.title} and everything estimated or said in it, for everyone. It cannot be undone.` }]} />
+        </ConfirmDialog>
       )}
     </Modal>
   );
@@ -1132,7 +1287,7 @@ function localNowMinute(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function NewSessionModal({
+export function NewSessionModal({
   org,
   slug,
   kinds,
@@ -1271,7 +1426,7 @@ function NewSessionModal({
             in the tab order and its focus ring lands on the chip. */}
         {/* A legend's own top margin is not laid out inside its fieldset, so
             the fieldset carries the mt-4 the old "Kind" span had. */}
-        {/* Arriving from "Start a poker round", the kind is already the
+        {/* Arriving from "Start a poker room", the kind is already the
             answer; asking again is a click spent confirming it. */}
         {!isKindChosen && (
         <fieldset className="mt-4 min-w-0 border-0 p-0">
@@ -1357,11 +1512,11 @@ function NewSessionModal({
                       hold 8-character ordinals ("smallest", "largerly"), which
                       a fixed-width chip on a nowrap row ran together into an
                       unreadable smear at 375px. */
-                  <span className="mt-2 flex flex-wrap gap-1">
+                  <span className="mt-2 flex flex-wrap gap-0.5">
                     {d.sample.map((v) => (
                       <span
                         key={v}
-                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-1 font-mono text-[0.65rem]"
+                        className="flex h-7 min-w-5 items-center justify-center rounded-[4px] border border-(--tt-line) bg-(--tt-surface) px-[3px] font-mono text-xs"
                       >
                         {v}
                       </span>
@@ -1465,7 +1620,7 @@ function NewSessionModal({
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={buttonPrimary} disabled={busy}>
+          <button type="submit" data-lead="" className={buttonPrimary} disabled={busy}>
             {busy ? "Starting…" : "Start room"}
           </button>
         </div>

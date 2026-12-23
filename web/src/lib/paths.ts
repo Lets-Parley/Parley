@@ -33,6 +33,11 @@ export function orgPath(org: string): string {
   return `/o/${org}`;
 }
 
+/** The landing page with its create form open, aimed at one org. */
+export function createSpacePath(org: string): string {
+  return `/?create=${encodeURIComponent(org)}`;
+}
+
 /**
  * The API for the spaces in one org the caller may see.
  *
@@ -100,6 +105,15 @@ export function standupTrendApi(org: string, slug: string): string {
 export function awayApi(id = ""): string {
   return id ? `/api/me/away/${encodeURIComponent(id)}` : "/api/me/away";
 }
+
+/** POST creates an org (instance operator only); GET lists the caller's orgs. */
+export const orgsApi = "/api/orgs";
+
+/** Where an org's invite link opens. The token is in the fragment and names the org, so the path does not. */
+export const orgInvitePath = "/invite";
+
+/** Preview or accept an org invite; the token goes in the body. */
+export const orgInvitesApi = "/api/org-invites/redeem";
 
 /** The SPA route for the instance plugin catalog. It belongs to no org. */
 export const catalogPath = "/catalog";

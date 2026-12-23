@@ -31,6 +31,17 @@ const dialog = (org: string, installs: InstalledPlugin[] = []) => (
 const box = () => screen.getByRole("checkbox", { name: /I grant it/ }) as HTMLInputElement;
 
 describe("ConsentDialog", () => {
+  // A display name is the author's own text and is not unique; consent names the plugin id.
+  it("names the plugin by its id and version, whatever its kind is called", async () => {
+    preview = { ...preview, name: "retro", version: "1.2.0", kinds: [{ kind: "retro", display: "Planning poker", icon_png: "aWNvbg==" }] };
+    renderApp(dialog("acme"));
+    const d = await screen.findByRole("dialog", { name: "Install retro 1.2.0?" });
+    expect(within(d).getByRole("heading").textContent).toContain("retro 1.2.0");
+    expect(d.querySelector('img[src="data:image/png;base64,aWNvbg=="]')?.getAttribute("alt")).toBe("");
+    expect(within(d).getByText("Provides: Planning poker")).toBeTruthy();
+    expect(within(d).getByRole("button", { name: "Install retro 1.2.0" })).toBeTruthy();
+  });
+
   it("asks the org it was given, and asks again for another org", async () => {
     const { rerender } = renderApp(dialog("acme"));
     await screen.findByRole("dialog", { name: "Install retro 1.0.0?" });
@@ -91,11 +102,18 @@ describe("ConsentDialog", () => {
     focusManager.setFocused(undefined);
   });
 
-  it("offers only Close when the preview fails", async () => {
+  it("says why a failed preview failed and leads with Try again beside a quiet Close", async () => {
     fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ error: "that bundle is not in the catalog" }), { status: 404 })));
     renderApp(dialog("acme"));
-    expect((await screen.findByRole("alert")).textContent).toContain("that bundle is not in the catalog");
-    expect(screen.getAllByRole("button", { name: "Close" }).some((b) => b.textContent === "Close")).toBe(true);
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't check what this plugin may do. This bundle is no longer in the catalog. Nothing was installed.");
+    expect(screen.getByRole("button", { name: "Try again" }).hasAttribute("data-lead")).toBe(true);
+    const close = screen.getAllByRole("button", { name: "Close" }).find((b) => b.textContent === "Close")!;
+    expect(close.hasAttribute("data-lead")).toBe(false);
+    const first = screen.getByRole("alert");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(previewPosts()).toHaveLength(2));
+    // A second failure is a new alert, so a screen reader hears it again.
+    await waitFor(() => expect(screen.getByRole("alert") === first).toBe(false));
     expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });

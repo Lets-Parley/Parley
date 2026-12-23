@@ -1,7 +1,7 @@
 import type { Results } from "../lib/api";
 import { faceOf } from "./Table";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { flipEndsAt, motionReduced, resultStampsAt } from "../lib/motion";
+import { useEffect, useState } from "react";
+import { flipEndsAt, motionReduced } from "../lib/motion";
 import { VoteDistribution } from "./VoteDistribution";
 
 function round(n: number): string {
@@ -104,156 +104,34 @@ export function heroOf(
   };
 }
 
-/** Low and high cards of a split round and how many deck steps apart they sit. */
-export function spreadText(spread: { low: string; high: string; steps?: number }): string {
-  const steps = spread.steps ? ` (${spread.steps} ${spread.steps === 1 ? "step" : "steps"})` : "";
-  return `Spread ${faceOf(spread.low)} to ${faceOf(spread.high)}${steps}`;
-}
-
-export function spreadOf(results: Results, deck: string[]) {
-  if (results.consensus) return undefined;
-  const ranked = results.histogram
-    .map((r) => ({ face: r.value, n: cardNumeric(r.value) }))
-    .filter((r): r is { face: string; n: number } => r.n !== undefined);
-  if (ranked.length < 2) return undefined;
-  ranked.sort((a, b) => a.n - b.n);
-  const low = ranked[0].face;
-  const high = ranked[ranked.length - 1].face;
-  const steps = deck.indexOf(high) - deck.indexOf(low);
-  return { low, high, steps: steps > 0 ? steps : undefined };
-}
-
 /**
- * With `vote` (the room's own count) the result is the shared people strip on
- * the felt; without it, the older hero and stacks drawn from the server's
- * histogram.
+ * The result of a round: the shared people strip on the felt, drawn from the
+ * room's own count. It stays hidden, holding its space, until the last seat's
+ * face has landed.
  */
-export function ResultsPanel({ results, deck, still = false, vote, seats }: { results: Results; deck: string[]; still?: boolean; vote?: Omit<Parameters<typeof VoteDistribution>[0], "deck" | "still" | "delay">; /** Seats turning over, voters or not; defaults to the vote count. */ seats?: number }) {
-  const hero = heroOf(results, deck);
-  const spread = spreadOf(results, deck);
-  const max = Math.max(...results.histogram.map((r) => r.count), 1);
+export function ResultsPanel({ results, deck, still = false, vote, seats }: { results: Results; deck: string[]; still?: boolean; vote: Omit<Parameters<typeof VoteDistribution>[0], "deck" | "still" | "delay">; /** Seats turning over, voters or not; defaults to the vote count. */ seats?: number }) {
   // The closing beat of the reveal, not a fifth effect racing the other four:
-  // the number lands once every card is face-up. The cards that turn over are
+  // the strip lands once every card is face-up. The cards that turn over are
   // exactly the ones counted here, so the histogram total is the seat count
   // the beat sheet needs.
   const seatCount = seats ?? results.histogram.reduce((n, r) => n + r.count, 0);
-  const stampAt = resultStampsAt(seatCount);
   // The panel would spoil the reveal: it stays hidden (its space held, so
   // nothing shifts) until the last seat's face has landed, then rises in.
   const landAt = flipEndsAt(seatCount);
   // Under reduced motion the faces are up at once (Table swaps them in place),
-  // so the resting strip shows at once too, faded in (fadeRef).
+  // so the resting strip shows at once too, at full opacity.
   const [shown, setShown] = useState(() => still || motionReduced());
-  const fadeRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!still && motionReduced()) fadeRef.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
-  }, [still]);
   useEffect(() => {
     if (shown) return;
     const id = setTimeout(() => setShown(true), landAt);
     return () => clearTimeout(id);
   }, [shown, landAt]);
 
-  if (vote)
-    return (
-      // Its space is held from the reveal; nothing shows until the last face
-      // lands (the resting strip under reduced motion), then the pieces drop in.
-      <div ref={fadeRef} data-results-shown={shown || undefined} style={{ visibility: shown ? undefined : "hidden" }}>
-        <VoteDistribution {...vote} deck={deck} still={still} delay={still ? 0 : landAt} />
-      </div>
-    );
-
   return (
-    // The ground follows the field to DAY so a bright table is not immediately
-    // followed by a dark panel. A well is the page ground pressed inward and
-    // belongs to the hand tray alone; this panel arrives on top of the table,
-    // so it rests. The border does the edge work.
-    // The stacks keep --color-surface, a token independent of this ground:
-    // against DAY-white they would compute 1.08:1 and vanish. They are
-    // aria-hidden decoration — the value and count are in the label below —
-    // but decoration you cannot see is not decoration, it is a gap.
-    <section
-      className="flex flex-wrap items-center justify-center gap-8 rounded-(--tt-r-card) px-6 py-7 shadow-(--tt-edge-card) sm:gap-10 sm:px-8"
-      data-results-shown={shown || undefined}
-      style={{
-        background: "var(--cue-day)",
-        visibility: shown ? undefined : "hidden",
-        animation: shown && !still ? "speaker-in 320ms var(--ease-settle) both" : undefined,
-      }}
-    >
-      <div>
-        {hero.label && (
-          <div className="tt-sub">
-            {hero.label}
-          </div>
-        )}
-        <div
-          className="font-mono leading-none text-(color:--tt-ink)"
-          style={{
-            fontSize: "var(--text-num-result)",
-            animation: still ? undefined : `stamp-in 350ms var(--ease-settle) ${stampAt}ms both`,
-          }}
-        >
-          {hero.value}
-        </div>
-        {spread && (
-          <div className="mt-1 text-xl font-bold" style={{ color: "var(--color-brass)" }}>
-            {spreadText(spread)}
-          </div>
-        )}
-        <div className="mt-1 text-[13px] font-semibold text-(color:--tt-ink-soft)">{hero.sub}</div>
-        {results.consensus && (
-          <div className="tt-badge tt-badge-go mt-2.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-(--tt-go)" />
-            Consensus — nice.
-          </div>
-        )}
-      </div>
-
-      {/* One stack per distinct vote. Three roles and no more: agreement (go) on
-          consensus, tension (brass) on the two ends of a spread, neutral for the rest. */}
-      <div className="flex items-end gap-6 overflow-x-auto">
-        {results.histogram.map((row) => {
-          // "Most picked" only means something when one card beat the rest.
-          const isMode = results.histogram.length > 1 && max > 1 && row.count === max && results.histogram.filter((r) => r.count === max).length === 1;
-          const tone = results.consensus
-            ? "var(--color-go)"
-            : spread && (row.value === spread.low || row.value === spread.high)
-              ? "var(--color-brass)"
-              : null;
-          return (
-            <div key={row.value} className="flex shrink-0 flex-col items-center gap-2">
-              {/* The stack is the text label drawn as cards; one voice is enough. */}
-              <div className="flex flex-col-reverse" aria-hidden="true">
-                {Array.from({ length: row.count }, (_, j) => (
-                  <span
-                    key={j}
-                    className="flex h-[62px] w-[46px] items-center justify-center rounded-(--tt-r-control) border font-mono text-lg text-(color:--tt-ink) shadow-rest"
-                    style={{
-                      marginBottom: j ? -46 : 0,
-                      background: tone
-                        ? `color-mix(in oklab, ${tone} 14%, var(--color-surface))`
-                        : "var(--color-surface)",
-                      borderColor: tone ?? "var(--color-line)",
-                    }}
-                  >
-                    {faceOf(row.value)}
-                  </span>
-                ))}
-              </div>
-              <div
-                className="font-mono text-xs font-semibold"
-                style={{ color: tone ?? (isMode ? "var(--color-ink-soft)" : "var(--color-ink-faint)") }}
-              >
-                {faceOf(row.value)} ×{row.count}
-                {isMode && " · most picked"}
-                {spread && row.value === spread.low && " · low"}
-                {spread && row.value === spread.high && " · high"}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
+    // Its space is held from the reveal; nothing shows until the last face
+    // lands (the resting strip under reduced motion), then the pieces drop in.
+    <div data-results-shown={shown || undefined} style={{ visibility: shown ? undefined : "hidden" }}>
+      <VoteDistribution {...vote} deck={deck} still={still} delay={still ? 0 : landAt} />
+    </div>
   );
 }

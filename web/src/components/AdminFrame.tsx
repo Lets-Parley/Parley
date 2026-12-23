@@ -7,6 +7,7 @@ import { isFullAccount } from "../lib/links";
 import { AccountMenu } from "./AppShell";
 import { useMe } from "./NameGate";
 import { OrgSwitcher } from "./OrgSwitcher";
+import { Logo } from "./Brand";
 import { TtIcon } from "./TtIcon";
 import { TtThemeToggle } from "./TtThemeToggle";
 
@@ -45,6 +46,7 @@ export function AdminFrame({
   const list = Array.isArray(orgs.data) ? orgs.data : [];
   const railOrg = org ?? list[0]?.slug;
   const railAdmin = org ? true : list.some((o) => o.slug === railOrg && o.role === "admin");
+  const showCatalog = list.some((o) => (!org || o.slug === org) && o.role === "admin");
   const lead = !!org && list.length > 0;
   const last = crumbs.length - 1;
   let back = -1;
@@ -58,7 +60,7 @@ export function AdminFrame({
     <div data-world="tabletop" data-home="" data-admin="" data-page={current}>
       <nav aria-label="Main" data-rail="">
         <Link to="/" aria-label="Parley home" data-logo="">
-          <TtIcon name="mark" size={20} />
+          <Logo size={36} />
         </Link>
         {railOrg && (
           <Link to={orgPath(railOrg)}>
@@ -68,12 +70,14 @@ export function AdminFrame({
             Spaces
           </Link>
         )}
-        <Link to={catalogPath} aria-current={current === "catalog" ? "page" : undefined}>
-          <span data-ic="">
-            <TtIcon name="catalog" />
-          </span>
-          Catalog
-        </Link>
+        {showCatalog && (
+          <Link to={catalogPath} aria-current={current === "catalog" ? "page" : undefined}>
+            <span data-ic="">
+              <TtIcon name="catalog" />
+            </span>
+            Catalog
+          </Link>
+        )}
         {railOrg && railAdmin && (
           <Link to={adminPath(railOrg)} aria-current={current === "admin" ? "page" : undefined}>
             <span data-ic="">
@@ -85,7 +89,7 @@ export function AdminFrame({
       </nav>
       <header data-top="">
         <Link to="/" aria-label="Parley home" data-home-logo="">
-          <TtIcon name="mark" size={20} />
+          <Logo size={36} />
         </Link>
         <nav aria-label="Breadcrumb" data-crumbs="" className="flex min-w-0 items-center">
           <ol className="flex min-w-0 items-center gap-1">
@@ -126,6 +130,32 @@ export function AdminFrame({
       <main id="main" data-home-main="">
         {children}
       </main>
+      <nav aria-label="Main" data-tabbar="">
+        {railOrg && (
+          <Link to={orgPath(railOrg)}>
+            <TtIcon name="spaces" />
+            Spaces
+          </Link>
+        )}
+        {showCatalog && (
+          <Link to={catalogPath} aria-current={current === "catalog" ? "page" : undefined}>
+            <TtIcon name="catalog" />
+            Catalog
+          </Link>
+        )}
+        {railOrg && railAdmin && (
+          <Link to={adminPath(railOrg)} aria-current={current === "admin" ? "page" : undefined}>
+            <TtIcon name="admin" />
+            Admin
+          </Link>
+        )}
+        {me && full && (
+          <Link to="/profile" aria-current={current === "profile" ? "page" : undefined}>
+            <TtIcon name="user" />
+            You
+          </Link>
+        )}
+      </nav>
     </div>
   );
 }

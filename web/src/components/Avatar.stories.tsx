@@ -19,8 +19,8 @@ export const FacilitatorDark: Story = { ...Facilitator, globals: { theme: "dark"
 export const Portrait: Story = { args: { icon: "ada", size: "lg" }, decorators: [tabletop] };
 // Avataaars faces through the one face path, 96px down to 24px.
 const cast = [
-  ["Carrie Whitfield", "a-5410321"], ["Kyle Brennan", "a-1600040"], ["Yolanda Raman", "a-9060332"], ["Derek Okonjo", "a-2154070"],
-  ["Meghan Cole", "a-6230161"], ["Rafael Diaz", "a-4042000"], ["Levi Turner", "a-3710410"],
+  ["Carrie Lawson", "a-5410321"], ["Kyle Brennan", "a-1600040"], ["Yolanda Pierce", "a-9060332"], ["Derek Holt", "a-2154070"],
+  ["Meghan Fischer", "a-6230161"], ["Rafael Ortiz", "a-4042000"], ["Levi Hartmann", "a-3710410"],
 ] as const;
 export const Faces: Story = {
   decorators: [tabletop],
@@ -39,8 +39,6 @@ export const Faces: Story = {
 export const FacesDark: Story = { ...Faces, globals: { theme: "dark" } };
 // Out-of-range digits and unknown ids fall back to initials.
 export const FaceFallback: Story = { args: { icon: "a-d000000", size: "lg" }, decorators: [tabletop] };
-// Outside the scope the Maritime chip is unchanged.
-export const Maritime: Story = { args: { facilitator: true, size: "lg" } };
 
 // Offline in the Tabletop scope: a quiet disc, not opacity, so the initials
 // keep AA (the a11y check runs on this story in both themes).
@@ -53,3 +51,27 @@ export const Offline: Story = {
   },
 };
 export const OfflineDark: Story = { ...Offline, globals: { theme: "dark" } };
+
+/** Initials that grow when uppercased ("ßß" is "SSSS") still fit the smallest discs at the 12px floor. */
+export const ExpandingInitials: Story = {
+  decorators: [tabletop],
+  render: () => (
+    <div style={{ display: "flex", gap: 12 }}>
+      <Avatar name="ßß" size="xs" />
+      <Avatar name="ßß" size="sm" />
+      <Avatar name="ß ß" size="xs" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const discs = [...canvasElement.querySelectorAll<HTMLElement>("[data-avatar-disc]")];
+    await expect(discs).toHaveLength(3);
+    for (const disc of discs) {
+      const text = [...disc.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const [r, d] = [range.getBoundingClientRect(), disc.getBoundingClientRect()];
+      await expect(parseFloat(getComputedStyle(disc).fontSize)).toBeGreaterThanOrEqual(12);
+      await expect(r.left >= d.left && r.right <= d.right, `${text.textContent} [${r.width}] fits its ${d.width}px disc`).toBe(true);
+    }
+  },
+};

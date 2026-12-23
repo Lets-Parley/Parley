@@ -111,6 +111,24 @@ func TestMintSessionLinkRefusedOnAnEndedSession(t *testing.T) {
 	}
 }
 
+func TestEndedSessionLinksStayListedAndRevocable(t *testing.T) {
+	srv := testServer(t)
+	fac, _, id := setupSession(t, srv, "Link Ended List Space")
+
+	_, body := mintLink(t, srv, id, fac)
+	linkID := body["id"].(string)
+	if resp, _ := doJSON(t, srv, "DELETE", "/api/sessions/"+id, "", fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("close session: got %d", resp.StatusCode)
+	}
+	resp, list := doJSON(t, srv, "GET", "/api/sessions/"+id+"/links", "", fac)
+	if resp.StatusCode != http.StatusOK || len(list["links"].([]any)) != 1 {
+		t.Fatalf("list on ended session: got %d, %v", resp.StatusCode, list)
+	}
+	if resp, _ := doJSON(t, srv, "DELETE", "/api/sessions/"+id+"/links/"+linkID, "", fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("revoke on ended session: got %d, want 204", resp.StatusCode)
+	}
+}
+
 func TestMintSessionLinkHoldsThePerSessionCap(t *testing.T) {
 	srv, _ := quotaServer(t, Limits{LinksPerSession: 1})
 	fac, _, id := setupSession(t, srv, "Link Cap Space")

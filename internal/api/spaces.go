@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -13,7 +14,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/lets-parley/parley/internal/httprequest"
+	"github.com/lets-parley/parley/internal/plugin/bundle"
 	"github.com/lets-parley/parley/internal/store"
 )
 
@@ -100,11 +103,13 @@ type standupProgress struct {
 	Total    int    `json:"total"`
 }
 
-// progressOf is the kind-specific half of a session row. The two core kinds
+// progressOf is the kind-specific half of a session row. The core kinds
 // are named here because the counts come out of their own tables; any other
 // kind reports none rather than a zero that would read as "nothing done".
 func progressOf(s store.SessionSummary) any {
 	switch s.Kind {
+	case "core.retro":
+		return map[string]any{"kind": s.Kind, "notes": s.RetroNotes, "actions": s.RetroActions}
 	case "poker":
 		return pokerProgress{Kind: "poker", Settled: s.StoriesEstimated, Total: s.Stories}
 	case "standup":
@@ -181,7 +186,7 @@ func (a *app) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 		var err error
 		org, _, err = a.orgs.MembershipBySlug(r.Context(), body.Org, p.UserID)
 		if errors.Is(err, store.ErrNoOrg) || errors.Is(err, store.ErrNotOrgMember) {
-			http.Error(w, `{"error":"no such org"}`, http.StatusNotFound)
+			http.Error(w, `{"error":"no such org","code":"not_org_member"}`, http.StatusNotFound)
 			return
 		}
 		if err != nil {
@@ -206,7 +211,7 @@ func (a *app) handleCreateSpace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !member {
-			http.Error(w, `{"error":"no such org"}`, http.StatusNotFound)
+			http.Error(w, `{"error":"no such org","code":"not_org_member"}`, http.StatusNotFound)
 			return
 		}
 	}
@@ -323,7 +328,13 @@ func (a *app) handleGetSpace(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
 				return
 			}
-			kindOpts, err := a.sessions.OfferableKindOptions(r.Context(), org.ID)
+			var trusted []string
+			if a.bundles != nil {
+				for _, key := range a.bundles.Trusted {
+					trusted = append(trusted, bundle.KeyID(key))
+				}
+			}
+			kindOpts, err := a.sessions.OfferableKindOptions(r.Context(), org.ID, trusted...)
 			if err != nil {
 				http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
 				return
@@ -493,10 +504,12 @@ func (a *app) handleJoinSpace(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleSetPasscode rotates the passcode or opens the space. Any member can do
-// it: they can already read the current code and hand it to anyone.
+// handleSetPasscode rotates the passcode, opens the space, or protects an open
+// one. It runs behind requireSpaceOwner: members can still read and share the
+// code, but only an owner changes who can walk in (#1343). Each change writes
+// one org_audit_log row in the same transaction.
 func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
-	p, _ := PrincipalFrom(r.Context())
+	sp := spaceFrom(r.Context())
 
 	var body struct {
 		Open bool `json:"open"`
@@ -506,41 +519,54 @@ func (a *app) handleSetPasscode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sp, err := a.spaces.BySlug(r.Context(), orgFrom(r.Context()).ID, chi.URLParam(r, "slug"))
+	p, _ := PrincipalFrom(r.Context())
+	var action string
+	set := func(code string) error {
+		return a.spaces.SetPasscodeAsOwner(r.Context(), sp.ID, p.UserID, code, func(tx pgx.Tx, wasProtected bool) error {
+			switch {
+			case code == "":
+				action = "space.passcode.remove"
+			case wasProtected:
+				action = "space.passcode.rotate"
+			default:
+				action = "space.passcode.protect"
+			}
+			return a.auditSpaceTx(tx, r, sp, action)
+		})
+	}
+	next, err := "", error(nil)
+	if body.Open {
+		err = set("")
+	} else {
+		next, err = freshPasscode(set)
+	}
+	if errors.Is(err, store.ErrNotOwner) {
+		http.Error(w, `{"error":"only a space owner can do that"}`, http.StatusForbidden)
+		return
+	}
 	if errors.Is(err, store.ErrNoSpace) {
 		http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
 		return
 	}
 	if err != nil {
-		http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
-		return
-	}
-	member, err := a.spaces.IsMember(r.Context(), sp.ID, p.UserID)
-	if err != nil {
-		http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
-		return
-	}
-	if !member {
-		http.Error(w, `{"error":"no such space"}`, http.StatusNotFound)
-		return
-	}
-
-	next := ""
-	if body.Open {
-		err = a.spaces.SetPasscode(r.Context(), sp.ID, "")
-	} else {
-		next, err = freshPasscode(func(code string) error { return a.spaces.SetPasscode(r.Context(), sp.ID, code) })
-	}
-	if err != nil {
 		http.Error(w, `{"error":"could not update the room code"}`, http.StatusInternalServerError)
 		return
 	}
-	event, target := "space.passcode.rotate", "rotate"
-	if next == "" {
-		event, target = "space.passcode.remove", "remove"
-	}
-	logSecEvent(r, secEvent{Event: event, Target: target, Space: sp.Slug})
+	logSecEvent(r, secEvent{Event: action, Target: strings.TrimPrefix(action, "space.passcode."), Space: sp.Slug})
 	writeJSON(w, http.StatusOK, map[string]any{"passcode": next, "protected": next != ""})
+}
+
+// auditSpaceTx writes one org_audit_log row about a space inside the caller's
+// transaction, with the same columns custody writes: the slugs are kept as
+// text because both foreign keys are on delete set null.
+func (a *app) auditSpaceTx(tx pgx.Tx, r *http.Request, sp store.Space, action string) error {
+	org := orgFrom(r.Context())
+	p, _ := PrincipalFrom(r.Context())
+	_, err := tx.Exec(r.Context(), `
+		insert into org_audit_log (org_id, org_slug, space_id, space_slug, actor_id, action, detail)
+		values ($1, $2, $3, $4, $5, $6, '')`,
+		org.ID, org.Slug, sp.ID, sp.Slug, auditActor(p), action)
+	return err
 }
 
 // handleSetMemberRole promotes or demotes a member. It runs behind
@@ -709,12 +735,22 @@ func (a *app) handleDeleteRoom(w http.ResponseWriter, r *http.Request) {
 	sp := spaceFrom(r.Context())
 
 	id := chi.URLParam(r, "id")
-	if err := a.sessions.Delete(r.Context(), id, sp.ID); errors.Is(err, store.ErrNoSession) {
+	next, err := a.sessions.DeleteReturningSuccessor(r.Context(), id, sp.ID)
+	if errors.Is(err, store.ErrNoSession) {
 		http.Error(w, `{"error":"no such session"}`, http.StatusNotFound)
 		return
 	} else if err != nil {
 		http.Error(w, `{"error":"could not delete this room"}`, http.StatusInternalServerError)
 		return
+	}
+	if next != "" {
+		ctx, cancel := context.WithTimeout(a.deliveryCtx, roomDeliveryIOTimeout)
+		defer cancel()
+		if changed, err := a.sessions.BumpLiveVersion(ctx, next); err != nil {
+			slog.Error("refreshing retrospective", "error", err)
+		} else if changed {
+			a.broadcastState(ctx, next)
+		}
 	}
 	// Closes the sockets on every replica — see handleDeleteSpace.
 	a.broadcastState(r.Context(), id)
@@ -764,9 +800,19 @@ func (a *app) handleMintInviteHandle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only an eight-character code mints a handle that may enroll (#1395): a
+	// legacy six-character code and an open space still seat existing org
+	// members, and never add anyone to the org.
+	enrolls := len(sp.Passcode) == passcodeLength
 	plain, hash := store.NewToken()
-	if err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, hash, time.Now().Add(store.InviteHandleLifetime)); err != nil {
+	ok, err := a.spaces.CreateInviteHandle(r.Context(), sp.ID, sp.Passcode, hash, time.Now().Add(store.InviteHandleLifetime), enrolls)
+	if err != nil {
 		http.Error(w, `{"error":"could not prepare the invite"}`, http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		// The code changed after it was checked: the one presented is stale.
+		http.Error(w, passcodeMismatch, http.StatusForbidden)
 		return
 	}
 	// The only time the handle is ever readable: nothing stores it, and no

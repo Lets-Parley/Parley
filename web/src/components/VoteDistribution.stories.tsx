@@ -5,13 +5,13 @@ import { VoteDistribution, type VotePerson } from "./VoteDistribution";
 
 const DECK = ["0", "½", "1", "2", "3", "5", "8", "13", "20", "40", "100", "?", "coffee"];
 const PEOPLE: Record<string, VotePerson> = {
-  carrie: { name: "Carrie Vance", hue: 20, icon: "ada" },
-  kyle: { name: "Kyle Brandt", hue: 95 },
-  yolanda: { name: "Yolanda Okafor", hue: 160 },
-  derek: { name: "Derek Lindqvist", hue: 230 },
-  meghan: { name: "Meghan Salazar", hue: 290 },
-  rafael: { name: "Rafael Moreno", hue: 330 },
-  levi: { name: "Levi Hartwell", hue: 60 },
+  carrie: { name: "Carrie Lawson", hue: 20, icon: "ada" },
+  kyle: { name: "Kyle Brennan", hue: 95 },
+  yolanda: { name: "Yolanda Pierce", hue: 160 },
+  derek: { name: "Derek Holt", hue: 230 },
+  meghan: { name: "Meghan Fischer", hue: 290 },
+  rafael: { name: "Rafael Ortiz", hue: 330 },
+  levi: { name: "Levi Hartmann", hue: 60 },
 };
 const round = (votes: Record<string, string | null>) => ({ votes, voterIds: Object.keys(votes) });
 
@@ -68,14 +68,14 @@ export const Spread: Story = {
     const page = within(canvasElement);
     await expect(page.getByText("No repeats")).toBeVisible();
     await expect(page.getByText("Spread")).toBeVisible();
-    await expect(sr(canvasElement)).toBe("No repeats. Median 8, mean 12.43, min 1, max 40. 1: 1 vote, 2: 1 vote, 3: 1 vote, 8: 1 vote, 13: 1 vote, 20: 1 vote, 40: 1 vote.");
+    await expect(sr(canvasElement)).toBe("No repeats. Median 8, mean 12.4, min 1, max 40. 1: 1 vote, 2: 1 vote, 3: 1 vote, 8: 1 vote, 13: 1 vote, 20: 1 vote, 40: 1 vote.");
   },
 };
 
 export const EveryoneAgrees: Story = {
   args: round({ carrie: "5", kyle: "5", yolanda: "5", derek: "5", meghan: "5" }),
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByText("Everyone voted 5")).toBeVisible();
+    await expect(within(canvasElement).getByText("5 of 5")).toBeVisible();
     await expect(within(canvasElement).getByText("Consensus")).toBeVisible();
   },
 };
@@ -165,5 +165,41 @@ export const NoRuleAboveStacks: Story = {
     const axis = canvasElement.querySelector("[data-vd-axis]")!.getBoundingClientRect().top;
     for (const el of canvasElement.querySelectorAll("[data-vd-tick], [data-vd-dia]"))
       await expect(el.getBoundingClientRect().top).toBeGreaterThanOrEqual(axis);
+  },
+};
+
+/** 1 and 1.0 are two faces: No consensus and Most 2 of 3, never a unanimous line. */
+export const NumericAlias: Story = {
+  args: { ...round({ carrie: "1.0", kyle: "1", yolanda: "1" }), deck: ["1", "1.0", "2", "3", "?", "coffee"] },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText("No consensus")).toBeVisible();
+  },
+};
+
+/** A range ends on its faces, 0.124 and 0.125, and Median and Mean stay inside it. */
+export const RoundedRange: Story = {
+  args: { ...round({ carrie: "0.124", kyle: "0.125", yolanda: "0.125" }), deck: ["0.124", "0.125", "1", "?"] },
+  play: async ({ canvasElement }) => {
+    await expect(sr(canvasElement)).toBe("Most 0.125, 2 of 3 votes. Median 0.125, mean 0.125, min 0.124, max 0.125. 0.124: 1 vote, 0.125: 2 votes.");
+  },
+};
+
+/** 0 and ?: Most alone, the unsure card apart, no marker stacked on the 0. */
+export const ZeroAndUnsure: Story = {
+  args: round({ carrie: "0", kyle: "?" }),
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector("[data-vd-marks]")).toBeNull();
+  },
+};
+
+/** A link guest's roster has lost Derek, but his revealed 8 still counts: No consensus, as members see it. */
+export const BallotOffRoster: Story = {
+  args: {
+    votes: { carrie: "5", kyle: "5", derek: "8" },
+    voterIds: ["carrie", "kyle"],
+    person: (id: string) => (id === "derek" ? { name: "someone", hue: 0 } : PEOPLE[id]),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText("No consensus")).toBeVisible();
   },
 };

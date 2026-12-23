@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Person } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
 import { TtIcon } from "./TtIcon";
@@ -71,6 +72,7 @@ export function AsyncDigest({
   needsYou = [],
   away = [],
   expected,
+  children,
 }: {
   entries: StandupEntry[];
   participants: Person[];
@@ -81,6 +83,8 @@ export function AsyncDigest({
   away?: string[];
   /** Who the standup is waiting on. Absent for a link guest. */
   expected?: ExpectedPerson[];
+  /** The viewer's own answer form: below what is addressed to them, above the room's updates. */
+  children?: ReactNode;
 }) {
   const people = new Map<string, { name: string; guest?: boolean }>(participants.map((p) => [p.userId, p]));
   for (const p of expected ?? []) if (!people.has(p.userId)) people.set(p.userId, p);
@@ -140,6 +144,8 @@ export function AsyncDigest({
           </ul>
         </section>
       )}
+
+      {children}
 
       {/* Like the not-yet list, what a standup changed is shown only while it
           is open: an ended standup's record is its entries, so no per-person

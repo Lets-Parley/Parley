@@ -1,44 +1,68 @@
 ---
 title: Parley compared
-description: How self-hosted Parley compares with Thunderdome and Parabol for planning poker, standups and retrospectives, including where each is ahead.
+description: How self-hosted Parley compares with Thunderdome, Parabol, PlanITpoker, Pointing Poker and Geekbot, including where each is ahead.
+head:
+  - tag: title
+    content: "Parley vs Thunderdome, Parabol and other tools"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Parley vs Thunderdome, Parabol and other tools"
 ---
 
 Parley is a self-hosted planning poker and standup tool. If you are looking
-for a Thunderdome alternative, a Parabol alternative, or an open source
-retrospective tool, this page sets out what each one does, as honestly as we
-can, including where the others are ahead.
+for a Thunderdome alternative, a Parabol alternative, a PlanITpoker or Pointing
+Poker alternative, or a Geekbot alternative for standups, this page sets out
+what each one does, as honestly as we can, including where the others are
+ahead.
 
 The claims about other projects were checked against their own sites and
-repositories on **2026-09-27**, and each one links to its source. Projects
+repositories on **2026-12-14**, and each one links to its source. Projects
 move; if something here is out of date, open a pull request. Claims about
 Parley come from this documentation and the source; everything Parley does
-not do is in [Known limitations](/known-limitations/).
+not do is in [Known limitations](/known-limitations/). Geekbot is an async
+standup bot for Slack and Microsoft Teams, so it is compared on standups only.
 
 ## At a glance
 
-| | Parley | Thunderdome | Parabol |
-| --- | --- | --- | --- |
-| Planning poker | Built in | Built in | Built in ("Sprint Poker") |
-| Standups | Built in, live round-robin with timer | Async check-ins | Check-ins and async "Team Prompt" standups |
-| Retrospectives | Plugin, not preinstalled | Built in | Built in, with several templates |
-| Story mapping | No | Yes | No |
-| Hosted option | No | Yes, thunderdome.dev | Yes, parabol.co |
-| Sign-in | Open mode or OpenID Connect | Built-in accounts, LDAP, OIDC, or proxy header auth | Hosted accounts; Microsoft/Azure AD SSO |
-| Self-hosting | One Go binary plus Postgres | Docker, PostgreSQL | Node.js, PostgreSQL, Valkey |
-| License | MIT | Apache-2.0 | AGPL-3.0 (dual-licensed) |
+| | Parley | Thunderdome | Parabol | PlanITpoker | Pointing Poker | Geekbot |
+| --- | --- | --- | --- | --- | --- | --- |
+| Planning poker | Built in | Built in | Built in ("Sprint Poker") | Built in | Built in | No |
+| Standups | Built in, live round-robin or async | Async check-ins | Check-ins and async "Team Prompt" standups | Not stated | Not stated | Async standups in Slack and Teams |
+| Retrospectives | Built in | Built in | Built in, with several templates | Not stated | Built in | No |
+| Story mapping | No | Yes | No | Not stated | Not stated | No |
+| Hosted option | No | Yes, thunderdome.dev | Yes, parabol.co | Yes, planitpoker.com | Yes, pointingpoker.com | Yes, geekbot.com |
+| Self-hosting | One Go binary plus Postgres | Single Go binary plus PostgreSQL | Node.js, PostgreSQL, Valkey (commercial license for production) | Not stated | Not stated | Not stated |
+| License | MIT | Apache-2.0 | Business Source License 1.1 | Not stated | Not stated | Not stated |
+
+"Not stated" means the project's own pages do not say, not that it lacks the
+feature.
 
 ## Parley
 
 - **Built in:** [planning poker](/features/planning-poker/), a
-  [daily standup](/features/daily-standup/), and [kudos](/features/kudos/).
-- **Retrospective:** a [plugin](/features/retrospective/) running in a Wasm
-  sandbox. It is not preinstalled: an operator builds the bundle, places it in
-  `PLUGIN_DIR`, and enables it for an org.
+  [daily standup](/features/daily-standup/) that runs live (round-robin with a
+  per-person timer) or [async](/features/async-standup-guide/),
+  [retrospectives](/features/retrospective/) and [kudos](/features/kudos/).
+  All of them work in open mode and in every organization, with nothing to
+  install.
+- **Plugins:** optional signed `.parley` bundles can add other ceremonies.
+  The operator trusts the signer's public key in `PLUGIN_TRUSTED_KEYS`. On an
+  OIDC install, an admin of the default org uploads the bundle to the plugin
+  catalog and an org admin installs it for that org. Open mode has no org
+  admin, so catalog upload and install happen on an OIDC install. Unsigned
+  bundles are refused unless `PLUGIN_ALLOW_UNSIGNED=true`. See
+  [Plugins](/operations/plugins/) and
+  [Plugin bundle format](/reference/plugin-bundle/).
 - **No story mapping**, sprint board or other ceremonies today.
 - **Sign-in:** open mode (a display name only), or OpenID Connect. A
   facilitator can also mint a [guest link](/features/guest-links/) that admits
   whoever opens it to one room, up to 25 redemptions, for 24 hours, never as
   facilitator.
+- **Integrations:** a [Jira Cloud connection](/operations/jira/) (OIDC
+  mode only) lets facilitators import issues and separately authorize writing
+  saved estimates. Parley also supports a signed standup webhook per space
+  and CSV export of a session. See [Known limitations](/known-limitations/).
 - **Deployment:** one Go binary with the frontend embedded, plus Postgres. No
   hosted service.
 - **Google Meet:** an [add-on](/operations/google-meet/) the operator deploys
@@ -48,42 +72,111 @@ not do is in [Known limitations](/known-limitations/).
 ## Thunderdome
 
 [Thunderdome](https://thunderdome.dev/) is an Apache-2.0 project offering
-planning poker, sprint retrospectives, story mapping and "async team
-stand-ups (checkins)"
+planning poker, sprint retrospectives, story mapping and team check-ins,
+described as asynchronous stand-ups with kudos for teammates
 ([README](https://github.com/StevenWeathers/thunderdome-planning-poker)).
-It can be self-hosted with Docker and requires PostgreSQL
-([installation guide](https://github.com/StevenWeathers/thunderdome-planning-poker/blob/main/docs/INSTALLATION.md)),
-and it is also offered as a
-[hosted service](https://thunderdome.dev/subscriptions/pricing). It supports
-built-in accounts, LDAP, OIDC and proxy header sign-in
-([configuration](https://github.com/StevenWeathers/thunderdome-planning-poker/blob/main/docs/CONFIGURATION.md)). Its README
-states it is "intentionally built without any AI driven features".
+Its README describes it as "a single Go binary that needs only PostgreSQL"
+and points to an
+[installation guide](https://github.com/StevenWeathers/thunderdome-planning-poker/blob/main/docs/INSTALLATION.md).
+The same README offers a free try at thunderdome.dev and lists paid hosted
+plans for teams and organizations. Sign-in is one of built-in accounts, LDAP,
+OIDC or proxy header, chosen with `auth.method`
+([configuration](https://github.com/StevenWeathers/thunderdome-planning-poker/blob/main/docs/CONFIGURATION.md)).
+On the README's account, its poker rooms can import backlogs from Jira, GitHub,
+GitLab, Linear and Forgejo and write points back to Jira or Linear, and its
+retrospectives can be shared as PDF or Markdown. It states that "you won't find
+AI-driven features in the product".
 
-**Where Thunderdome is ahead:** story mapping, retrospectives without an extra
-install step, and a hosted option if you do not want to run anything.
+**Where Thunderdome is ahead:** story mapping, import from more trackers (GitHub, GitLab, Linear and Forgejo
+as well as Jira), writing points to Linear, more sign-in options than
+Parley, and a hosted option if you do not want to run anything.
 
 ## Parabol
 
-[Parabol](https://www.parabol.co/) is dual-licensed under the AGPL-3.0
-([repository](https://github.com/ParabolInc/parabol)). It covers
-retrospectives with formats such as Start/Stop/Continue, 4Ls and
-Mad/Sad/Glad plus custom templates; Sprint Poker with Fibonacci, T-shirt or
-custom scales; agenda-driven check-ins; async standups via "Team Prompt";
-team health surveys; and integrations including Jira, GitHub, GitLab, Linear,
-Azure DevOps, Slack and Mattermost (all per its
-[README](https://github.com/ParabolInc/parabol)). It is mainly used as a
-hosted service at parabol.co; a production self-host runs on Node.js with
-PostgreSQL and Valkey.
+[Parabol](https://www.parabol.co/) is licensed under the Business Source
+License 1.1 with no additional use grant, which its
+[license file](https://github.com/ParabolInc/parabol/blob/master/LICENSE) says
+is not an open source license: it permits non-production use, and the README
+says production use requires a
+[commercial license](https://github.com/ParabolInc/parabol#license). The
+license names the AGPL-3.0 as the change license that applies four years after
+a version is published. The
+[README](https://github.com/ParabolInc/parabol) lists retrospectives with
+templates such as Start/Stop/Continue and 4Ls; Sprint Poker with Fibonacci,
+T-shirt or custom scales, usable asynchronously; agenda-driven check-ins;
+async standups via "Team Prompt"; anonymous team health surveys; real-time
+collaborative pages; a shared task board; and integrations including Jira
+Cloud and Data Center, GitHub, GitLab, Linear, Azure DevOps, Slack, Mattermost
+and Google Calendar. It says Parabol can be self-hosted, including in
+air-gapped environments, on Node.js with PostgreSQL and Valkey. Its
+[pricing page](https://www.parabol.co/pricing/) lists a free Starter plan with
+limits, a paid Team plan and a custom Enterprise plan, with SAML SSO and
+on-prem hosting under Enterprise.
 
 **Where Parabol is ahead:** more retrospective templates, team health checks,
-issue-tracker and chat integrations, collaborative pages and a task board, and a
-hosted service.
+issue-tracker and chat integrations, collaborative pages and a task board, and
+a hosted service. **Where Parley differs:** Parley is MIT, so running it in
+production needs no commercial agreement.
+
+## PlanITpoker
+
+[PlanITpoker](https://planitpoker.com/) is a hosted planning poker service. Its
+home page says no signup is required to start a room and offers a free account
+to secure rooms. Its [pricing page](https://planitpoker.com/pricing) lists a
+free plan for 7 participants with unlimited rooms and stories, multiple decks
+and CSV/XML story import, and a paid plan with unlimited participants. Its
+[Jira integration](https://planitpoker.com/integrations/jira/) imports issues
+into a room once you connect your Jira account. We found no mention of
+self-hosting, SSO, retrospectives or standups on its pages.
+
+**Where PlanITpoker is ahead:** nothing to run, Jira import without OIDC
+sign-in, and nothing to set up to try it. **Where Parley differs:** Parley covers
+standups and keeps your data on your own server.
+
+## Pointing Poker
+
+[Pointing Poker](https://pointingpoker.com/) is a hosted service for planning
+poker and retrospective sessions that says it needs no download, signup or
+account, and is "completely free to use", supported by ads
+([home page](https://pointingpoker.com/)). Its
+[About page](https://www.pointingpoker.com/About) lists Fibonacci, modified
+Fibonacci, T-shirt and powers-of-2 scales, a retrospective tool, and says
+sessions are temporary and permanently deleted once everyone leaves. We found
+no mention of self-hosting, a source repository, standups or integrations.
+
+**Where Pointing Poker is ahead:** zero setup and no account for anyone, with
+retros alongside poker. **Where Parley differs:** Parley keeps session history,
+runs standups, and you host it yourself.
+
+## Geekbot (standups only)
+
+[Geekbot](https://geekbot.com/) runs standups, polls and surveys inside Slack
+and Microsoft Teams. Per its
+[standups page](https://geekbot.com/standups/), members set their own
+reporting times, the bot nudges people who have not answered, questions and
+frequency are customizable, answers are compiled into a report for the team
+(and can be broadcast to a channel), and past reports are kept. Its
+[pricing page](https://geekbot.com/pricing/) lists a free plan for teams of up
+to 10 users and paid plans, and lists Jira, Google Calendar and Asana
+integrations, shown under Enterprise.
+We found no mention of self-hosting.
+
+**Where Geekbot is ahead:** it lives in the chat tool your team already uses, so
+there is nothing new to open, and it reminds people to answer. **Where Parley
+differs:** Parley has its own web app, with a live round-robin mode as well as
+async, and is self-hosted; it does not run inside Slack or Teams, and its only
+outbound standup integration is one signed webhook per space.
 
 ## Choose…
 
-- **Parley** if you want to self-host planning poker and a live standup with
-  as little to run as possible, and keep everything inside your own network.
+- **Parley** if you want to self-host planning poker and a standup, live or
+  async, with as little to run as possible, and keep everything inside your own
+  network under the MIT license.
 - **Thunderdome** if you need story mapping, or want poker, retros and
-  check-ins in one self-hosted app without installing a plugin.
+  check-ins together with tracker write-back.
 - **Parabol** if retrospectives are the main event, you want a wide choice of
   templates and tracker integrations, or you would rather not host anything.
+- **PlanITpoker** or **Pointing Poker** if you only need quick, hosted poker
+  and have no wish to run or administer anything.
+- **Geekbot** if your team lives in Slack or Teams and you want standups
+  collected there.

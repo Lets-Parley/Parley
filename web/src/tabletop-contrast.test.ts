@@ -1,10 +1,11 @@
 // WCAG contrast for Tabletop token pairs, read from tabletop.css. axe checks
 // text it can see but has no non-text (1.4.11) rule and misses text over a
-// background-image (the felt), so the pairs the #1140 audit lists are pinned
-// here: 4.5:1 for text, 3:1 for boundaries, state rings and focus rings.
+// background-image (the felt), so the pairs in GATED_PAIRS (lib/theme.ts) are
+// measured here: 4.5:1 for text, 3:1 for boundaries, state rings and focus rings.
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { FIXED, GATED_PAIRS, pairName, pairRatio } from "./lib/theme";
 
 const css = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "tabletop.css"), "utf8");
 
@@ -69,60 +70,31 @@ it("reads the WCAG formula right", () => {
 
 const TEXT = 4.5;
 const UI = 3;
-const grounds = ["ground", "surface", "raised", "sunken"];
-// [foreground token, background token, minimum, where]
-const pairs: [string, string, number, string][] = [
-  ...grounds.flatMap((g): [string, string, number, string][] => [
-    ["ink", g, TEXT, "body text"],
-    ["ink-soft", g, TEXT, "secondary text"],
-    ["ink-mute", g, TEXT, "mute text, crumb separator"],
-    ["link", g, TEXT, "links"],
-    ["stop", g, TEXT, "danger text"],
-    ["signal-text", g, TEXT, "marigold as text"],
-    ["go", g, UI, "live dot, presence"],
-    ["line-strong", g, UI, "input border, switch off"],
-    ["focus", g, UI, "focus ring"],
-  ]),
-  ["dim-ink", "dim-bg", TEXT, "offline avatar initials"],
-  ["stop", "stop-wash", TEXT, "danger text on wash"],
-  ["signal-text", "signal-wash", TEXT, "marigold text on wash"],
-  ["ink", "signal-wash", TEXT, "text on signal wash"],
-  ["action-ink", "action", TEXT, ".tt-btn-piece"],
-  ["go-ink", "go", TEXT, ".tt-btn-go"],
-  ["stop-solid-ink", "stop-solid", TEXT, ".tt-btn-danger"],
-  ["signal-on", "signal", TEXT, "facilitator puck"],
-  ["felt-ink", "felt", TEXT, "seat names, plain button on felt"],
-  ["ink", "sunken", UI, "selected day fill vs unselected"],
-  ["felt-ink", "felt-hi", TEXT, "felt light pool"],
-  ["felt-ink-soft", "felt", TEXT, "seat state text"],
-  ["felt-ink-soft", "felt-hi", TEXT, "seat state on the pool"],
-  ["card-ink", "card-face", TEXT, "playing card value"],
-  ["ground", "ink", TEXT, "toast and tooltip"],
-  ["signal", "card-back", UI, "diamond mark, card back frame"],
-  ["signal", "felt", UI, "my seat ring"],
-  ["signal", "felt-deep", UI, "my seat ring on the rail"],
-  ["card-ink", "signal", UI, "pressed hand card edge vs marigold band"],
-  ["card-ink", "card-face", UI, "pressed hand card edge vs card face"],
-  ["focus-halo", "focus", UI, "focus ring halo"],
-  ["focus-halo", "action", UI, "focus ring halo on a piece button"],
-  ["focus-felt", "felt-deep", UI, "felt focus ring vs halo"],
-  ["focus-felt", "felt", UI, "felt focus ring"],
-  ["focus-felt", "felt-hi", UI, "felt focus ring on the pool"],
-  ["action", "ground", UI, "piece button edge"],
-  ["action", "surface", UI, "piece button edge"],
-  ["stop-solid", "surface", UI, "danger button edge"],
-  ["go", "surface", UI, "go button edge"],
-  ["ink-mute", "surface", UI, "away presence ring"],
-  ["card-face", "felt", UI, "card edge on felt"],
-  ["go", "surface", UI, "checked switch track"],
-  ["go", "raised", UI, "checked switch track"],
-  ["go-ink", "go", UI, "checked switch thumb"],
-];
+
+it("the artwork colors the pack gate measures against are the stylesheet's", () => {
+  for (const mode of ["light", "dark"] as const) expect(themes[mode]).toMatchObject(FIXED[mode]);
+});
 
 // The pair above only holds if the rule draws with those tokens.
 it("checked switch track is --tt-go", () => {
   expect(decl('[data-world="tabletop"] .tt-switch:checked', "background")).toBe("var(--tt-go)");
   expect(decl('[data-world="tabletop"] .tt-switch:checked::after', "background")).toBe("var(--tt-go-ink)");
+});
+
+// Menu rows are buttons, so their switch is the same .tt-switch read from
+// aria-checked. Felt on raised was 1.66:1 in dark; go on raised is pinned above.
+it("a menu row's switch is the same .tt-switch, go when on", () => {
+  expect(css).not.toMatch(/\[data-switch\]/);
+  expect(decl('[data-world="tabletop"] [aria-checked="true"] > .tt-switch', "background")).toBe("var(--tt-go)");
+  expect(decl('[data-world="tabletop"] [aria-checked="true"] > .tt-switch::after', "background")).toBe("var(--tt-go-ink)");
+});
+
+// "You" and "now" are different marks: the 7px dot is yours alone; the
+// speaker and your turn get the ring and the baton, never a dot.
+it("only your seat wears the marigold dot", () => {
+  expect(decl('[data-world="tabletop"] [data-seat-dot]', "background")).toBe("var(--tt-signal)");
+  for (const now of ['[data-st="speaking"] [data-seat-state]::before', ".tt-su-yours::before", '.tt-p-seat[data-now] [data-seat-state]::before'])
+    expect(css).not.toContain(now);
 });
 
 describe.each(Object.entries(themes))("%s theme", (_, t) => {
@@ -132,14 +104,34 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
     return rgb(v);
   };
 
-  it.each(pairs)("--tt-%s on --tt-%s >= %s (%s)", (fg, bg, min) => {
-    expect(ratio(hex(fg), hex(bg))).toBeGreaterThanOrEqual(min);
+  // The app's pairs live in lib/theme.ts, so a theme pack is held to the same list.
+  it.each(GATED_PAIRS.map((p) => [pairName(p), p.required, p.where, p] as const))("%s >= %s (%s)", (_name, min, _where, pair) => {
+    expect(pairRatio(pair, t)).toBeGreaterThanOrEqual(min);
   });
 
-  // The diamond is marigold at 0.9 opacity on the card back.
+  it("a card value holds 4.5 on its face", () => {
+    expect(ratio(hex("card-ink"), hex("card-face"))).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  // Marigold is me/now (#1135): a face-down card is anyone's, so its frame
+  // and diamond are neutral, the diamond at 0.9 opacity on the card back.
+  // Your seat's empty outline while your card is in the air sits on the felt.
+  it("throwing seat outline on the felt >= 3", () => {
+    const tok = tokenIn(decl('[data-world="tabletop"] [data-seat-slot][data-throwing]::before', "border"));
+    for (const ground of ["felt", "felt-hi"]) expect(ratio(hex(tok), hex(ground))).toBeGreaterThanOrEqual(UI);
+  });
+
   it("diamond mark on the card back >= 3", () => {
-    expect(css).toContain("background: var(--tt-signal); opacity: 0.9;");
-    expect(ratio(over(hex("signal"), 0.9, hex("card-back")), hex("card-back"))).toBeGreaterThanOrEqual(UI);
+    expect(css).toContain("background: var(--tt-felt-ink-soft); opacity: 0.9;");
+    expect(ratio(over(hex("felt-ink-soft"), 0.9, hex("card-back")), hex("card-back"))).toBeGreaterThanOrEqual(UI);
+  });
+
+  it("face-down cards, the D puck and the resting baton are not marigold", () => {
+    for (const sel of ['[data-world="tabletop"] [data-pcard]', '[data-world="tabletop"] .tt-seat-back,\n[data-world="tabletop"] [data-flyer="back"]'])
+      expect(decl(sel, "box-shadow")).toContain("inset 0 0 0 2px var(--tt-felt-ink-soft)");
+    expect(decl('[data-world="tabletop"] [data-facilitator-dot]', "background")).toBe("var(--tt-action)");
+    expect(decl('[data-world="tabletop"] [data-facilitator-dot]', "color")).toBe("var(--tt-action-ink)");
+    expect(decl('[data-world="tabletop"] .tt-su-baton-rest', "background")).toBe("var(--tt-felt-ink)");
   });
 
   // The rules the audit fixed, read from the stylesheet so a revert fails here.
@@ -177,7 +169,7 @@ it.each([
 
 // A restated focus ring keeps the control's state layer under it.
 it.each([
-  [":is([data-rail] [data-logo], [data-home-logo]):focus-visible", "inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring)"],
+  [":is([data-rail] [data-logo], [data-home-logo]):focus-visible", "inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent), var(--tt-focus-ring)"],
   ['.tt-su-q[aria-pressed="true"]:focus-visible', "inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring)"],
   ['[data-nav-row][aria-current="true"]:focus-visible', "inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring)"],
 ])("%s keeps its state layer", (sel, shadow) => {
@@ -195,10 +187,13 @@ it("pressed button-group segment keeps an ink edge, focused or not", () => {
   expect(decl('[data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible', "box-shadow")).toBe("inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring)");
 });
 
-// Selected days are a flat ink fill: no piece edge beside the Save primary.
-it("selected day toggle is flat", () => {
-  expect(decl('[data-days] button[aria-pressed="true"]', "background")).toBe("var(--tt-ink)");
-  expect(decl('[data-days] button[aria-pressed="true"]', "box-shadow")).toBe("none");
+// Selected days wear the pressed ring every pressed toggle wears, never an ink fill (A9, #1376).
+it("selected day toggle wears the pressed ring", () => {
+  expect(decl('[data-days] button[aria-pressed="true"]', "background")).toBe("var(--tt-surface)");
+  expect(decl('[data-days] button[aria-pressed="true"]', "box-shadow")).toBe("inset 0 0 0 2px var(--tt-ink)");
+  // Unpressed is an outline on no fill, so a sunken slab cannot read as "on" in dark.
+  expect(decl("[data-days] button", "background")).toBe("transparent");
+  expect(decl("[data-days] button", "box-shadow")).toBe("inset 0 0 0 1px var(--tt-line-strong)");
 });
 
 // A turn-bar button keeps focus while aria-disabled or held; the ring must win.
@@ -210,13 +205,60 @@ it("aria-disabled and pressed buttons keep the focus ring, after the rules that 
   expect(at).toBeGreaterThan(css.indexOf(".tt-btn[data-pressed] {"));
 });
 
-// The diamond mark is marigold, and every place the app draws it sits on the navy tile.
-it("diamond mark is marigold on the card-back tile", () => {
-  const icon = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "components/TtIcon.tsx"), "utf8");
-  expect(icon).toContain('const signal = { fill: "var(--tt-signal)", stroke: "none" };');
-  expect(icon).toMatch(/mark: <path [^>]*style=\{signal\}/);
-  expect(decl("[data-rail] [data-logo]", "background")).toBe("var(--tt-card-back)");
-  expect(decl('[data-world="tabletop"] [data-home-logo]', "background")).toBe("var(--tt-card-back)");
+// Marigold is me/now only. The logo, the kind icons, the Join pills, Claim, the
+// offline dot and the daybreak sun are none of those (#1156, #1183).
+const srcDir = path.dirname(new URL(import.meta.url).pathname);
+const srcFile = (f: string) => readFileSync(path.join(srcDir, f), "utf8");
+it("every copy of the logo is cream cards on the card-back navy", () => {
+  const repo = path.join(srcDir, "../..");
+  const marks = [
+    "web/src/assets/logo.svg", "web/public/favicon.svg", "web/public/favicon-16.svg",
+    "site/src/assets/logo.svg", "site/public/favicon.svg", "docs/logo.svg",
+    "deploy/google-meet/listing/card-banner.svg",
+  ].map((f) => readFileSync(path.join(repo, f), "utf8"));
+  marks.push(readFileSync(path.join(repo, "internal/api/embed.go"), "utf8").match(/<div class="logo">.*<\/div>/)![0]);
+  for (const svg of marks) {
+    expect(new Set(svg.match(/#[0-9A-F]{6}/gi))).toEqual(new Set(["#1B2440", "#FFFDF8"]));
+  }
+  for (const sel of ["[data-rail] [data-logo]", '[data-world="tabletop"] [data-home-logo]']) {
+    expect(decl(sel, "background")).toBe("var(--tt-card-back)");
+    expect(decl(sel, "box-shadow")).not.toContain("--tt-signal");
+  }
+});
+it("a card in flight wears the same diamond as the seat's face-down card", () => {
+  const diamond = /h-3 w-3 rotate-45 border-2 [^"]+/;
+  const flying = srcFile("lib/cardThrow.ts").match(diamond)?.[0];
+  expect(flying).toContain("--tt-felt-ink-soft");
+  expect(srcFile("components/Table.tsx").match(diamond)?.[0]).toBe(flying);
+});
+it("the page behind every root, and the browser chrome, is the Tabletop ground", () => {
+  const tokens = srcFile("tokens.css");
+  // The public twin of --tt-ground (tokens.test.ts), which a theme pack sets too.
+  expect(tokens).toMatch(/\nbody \{\s*background: var\(--color-felt\);/);
+  const html = srcFile("../index.html");
+  expect([...html.matchAll(/name="theme-color".*content="(#\w+)"/g)].map((m) => m[1])).toEqual(["#F3F4F6", "#101216"]);
+});
+it.each(["components/FacilitatorControls.tsx", "pages/OrgDirectory.tsx", "pages/SpacePage.tsx"])("%s draws no marigold", (f) => {
+  // The join gate's Take a seat is the one exception: the signal is for taking your seat.
+  expect(srcFile(f).replace(/\nfunction Gate\([\s\S]*?\n}\n/, "\n")).not.toMatch(/tt-signal|tt-btn-signal/);
+});
+it("the join gate's Take a seat is the signal, like every other door", () => {
+  expect(srcFile("pages/SpacePage.tsx")).toContain('className="tt-btn tt-btn-signal touch-hit mt-5"');
+});
+it("Landing's room Join is ink, not marigold: several can show at once", () => {
+  expect(srcFile("pages/Landing.tsx")).not.toContain('"text-(color:--tt-signal-text)"');
+});
+it("the daybreak sun is not marigold", () => {
+  const su = srcFile("pages/StandupRoom.tsx");
+  expect(su.slice(su.indexOf("function DaybreakArt"))).not.toContain("--tt-signal");
+});
+
+// The rail is sticky and one viewport tall, so the frame paints the rail's column
+// itself: a page taller than the viewport keeps the rail to the bottom (#1156).
+it("the home frame paints the rail column the full height of the page", () => {
+  expect(decl('[data-world="tabletop"][data-home]', "background")).toBe(
+    "linear-gradient(to right, var(--tt-surface) calc(var(--tt-rail-w) - 1px), var(--tt-line) 0 var(--tt-rail-w), var(--tt-ground) 0)",
+  );
 });
 
 // The seat avatar sits on the felt, so its focus ring is the felt ring.

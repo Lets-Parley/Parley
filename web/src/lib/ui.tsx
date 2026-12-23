@@ -35,8 +35,9 @@ function readTheme(): Theme {
 }
 
 // Three states, and the control cycles through all of them: a two-state toggle
-// made "system" a door you could only walk out of once.
-const NEXT: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
+// made "system" a door you could only walk out of once. Every switch cycles
+// system, then the theme the device is not on, then the one it is: the first
+// click from system always changes what you see.
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
@@ -76,7 +77,9 @@ export function useTheme() {
     setTheme(next);
     if (next !== theme) window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: next }));
   };
-  return { theme, isDark, cycle: () => set(NEXT[theme]), set };
+  const away: Theme = prefersDark ? "light" : "dark";
+  const next: Theme = theme === "system" ? away : theme === away ? (prefersDark ? "dark" : "light") : "system";
+  return { theme, isDark, next, cycle: () => set(next), set };
 }
 
 /* ----------------------------------------------------------------- media --- */
@@ -109,7 +112,7 @@ export function useMediaQuery(query: string): boolean {
 /** `fallback` is text the toast could not put on the clipboard: it is shown
  *  selectable and stays until dismissed or replaced. */
 const ToastCtx = createContext<(msg: string, fallback?: string) => void>(() => {});
-type Toast = { msg: string; fallback?: string; world?: string };
+type Toast = { msg: string; fallback?: string };
 
 export function useToast() {
   return useContext(ToastCtx);
@@ -121,14 +124,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const say = useCallback((msg: string, fallback?: string) => {
     clearTimeout(timer.current);
-    // The region lives above every page, so it takes the Tabletop look only
-    // while a migrated page is on screen.
-    const world = document.querySelector('[data-world="tabletop"]:not([data-toast])') ? "tabletop" : undefined;
     if (!msg && !fallback) {
       setToast(null);
       return;
     }
-    setToast({ msg, fallback, world });
+    setToast({ msg, fallback });
     if (!fallback) timer.current = window.setTimeout(() => setToast(null), 3400);
   }, []);
 
@@ -143,11 +143,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           screen readers never announce a region that appears together with
           its first message, because they only watch regions that already
           exist. Empty, it has no box and nothing to see. */}
-      <div role="status" aria-live="polite" data-toast="" data-world={toast?.world}>
+      <div role="status" aria-live="polite" data-toast="" data-world={toast ? "tabletop" : undefined}>
         {toast && (
           <div
             className={
-              "fixed left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] rounded-full border border-line bg-surface-hi px-6 py-3 text-sm font-bold shadow-lift" +
+              "fixed left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] rounded-full border border-(color:--tt-line) bg-(color:--tt-raised) px-6 py-3 text-sm font-bold shadow-lift" +
               (toast.fallback ? " flex items-center gap-2.5" : "")
             }
             style={{
@@ -164,7 +164,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={() => setToast(null)}
                   aria-label="Dismiss"
-                  className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-3 inline-flex items-center justify-center text-ink-faint hover:text-ink"
+                  className="tt-btn tt-btn-ghost tt-btn-icon touch-hit -my-3 inline-flex items-center justify-center text-(color:--tt-ink-mute) hover:text-(color:--tt-ink)"
                 >
                   <CloseIcon />
                 </button>

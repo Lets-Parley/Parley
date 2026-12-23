@@ -27,7 +27,9 @@ describe("KindChip", () => {
     // Dealt, not squared up.
     expect(classes(card)).toContain("-rotate-6");
     const pip = card!.firstElementChild;
-    expect(classes(pip)).toContain("border-pip");
+    // A kind icon is never marigold or brass: the frame of a face-down card.
+    expect(classes(pip)).toContain("border-(color:--tt-felt-ink-soft)");
+    expect(classes(pip)).not.toContain("pip");
     expect(classes(pip)).toContain("rotate-45");
     // Not a seat ring, and not the old line glyph.
     expect(el.querySelector('[data-token="round"]')).toBe(null);
@@ -96,7 +98,8 @@ describe("KindChip", () => {
     expect(el.querySelector("svg")).toBe(null);
     const cls = classes(el);
     expect(cls).toContain("border-(color:--tt-line)");
-    expect(cls).toContain("text-[11px]");
+    expect(cls).toContain("text-xs");
+    expect(cls).toContain("rounded-(--tt-r-badge)");
     expect(cls).not.toContain("font-mono");
     expect(cls).not.toContain("border-(color:--tt-line-strong)");
   });

@@ -1,14 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Envelope, Story } from "../lib/api";
-import { deckLabel } from "../lib/derive";
+import { deckLabel, isSettledStory, sessionTally } from "../lib/derive";
 import { safeDisplayName } from "../lib/displayName";
 import { spacePath } from "../lib/paths";
-import { cardNumber, resultStats, tally } from "../lib/tally";
+import { resultStats, tally } from "../lib/tally";
 import { Avatar } from "./Avatar";
 import { endedAtText } from "./EndedBanner";
 import { Felt } from "./Felt";
-import { buttonPrimary, buttonQuiet } from "./Modal";
+import { JiraWrite } from "./JiraWrite";
+import { buttonLead, buttonPrimary, buttonQuiet } from "./Modal";
 import { PlayingCard } from "./PlayingCard";
 import { TtIcon } from "./TtIcon";
 import { FRAME_MS, motionReduced, springSettle } from "../lib/motion";
@@ -17,12 +18,11 @@ import { FRAME_MS, motionReduced, springSettle } from "../lib/motion";
 const ENTER_SPRING = springSettle(260, 24);
 
 const nameOf = (s: Story) => s.title || s.ref || "ad hoc round";
-const estimated = (s: Story) => Boolean(s.estimate) && !s.estimateNeedsReview;
 type Fate = "estimated" | "review" | "skipped" | "never";
 /** From the story's own status, never by elimination. */
 const fateOf = (s: Story): Fate =>
-  estimated(s) ? "estimated" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skipped" : "never";
-const CAPTION: Record<Fate, string> = { estimated: "estimated", review: "needs review", skipped: "unestimated", never: "not dealt" };
+  isSettledStory(s) ? "estimated" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skipped" : "never";
+const CAPTION: Record<Fate, string> = { estimated: "estimated", review: "needs review", skipped: "not estimated", never: "to go" };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -34,24 +34,32 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 export function PokerSummary({
   env,
-  stories,
+  stories: allStories,
   guest,
   isFacilitator,
+  paused = false,
   announce = false,
   enter = false,
   ready = true,
+  lead = false,
+  tools,
   onReopen,
 }: {
+  /** The room toolbar (Present, options): it sits in the summary's header row, not above it. */
+  tools?: ReactNode;
   env: Envelope;
   stories: Story[];
   guest: boolean;
   isFacilitator: boolean;
+  paused?: boolean;
   /** From useJustEnded: this tab watched the room end. */
   announce?: boolean;
   /** The live table just left: rise into place on a spring (a short fade under reduced motion). */
   enter?: boolean;
   /** False while the live table is still leaving over it: focus waits for this. */
   ready?: boolean;
+  /** The facilitator's view: Download CSV is the room's one lead. */
+  lead?: boolean;
   onReopen: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -59,11 +67,10 @@ export function PokerSummary({
   useLayoutEffect(() => {
     const el = root.current;
     if (!enter || !el || typeof el.animate !== "function") return;
-    if (motionReduced()) {
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "linear" });
-      return;
-    }
-    el.animate(ENTER_SPRING.map((x, i) => ({ transform: `translateY(${(48 * x).toFixed(1)}px)`, opacity: Math.min(1, i / 12) })), {
+    // Reduced motion: an instant swap. Download CSV's edge is never faded in.
+    if (motionReduced()) return;
+    // No fade: Download CSV leads from the first frame, its edge at full strength (#1325).
+    el.animate(ENTER_SPRING.map((x) => ({ transform: `translateY(${(48 * x).toFixed(1)}px)` })), {
       duration: ENTER_SPRING.length * FRAME_MS, easing: "linear",
     });
     // Mount only: the entrance plays once.
@@ -76,18 +83,15 @@ export function PokerSummary({
   const person = (id: string) => env.participants.find((p) => p.userId === id);
   const personName = (id: string) => safeDisplayName(person(id)?.name ?? "someone");
   const deck = env.state.deck;
-  const done = stories.filter(estimated);
+  const { planning: stories, estimated: done, points } = sessionTally(allStories);
   const count = (f: Fate) => stories.filter((s) => fateOf(s) === f).length;
-  // A sum over T-shirt sizes or "?" would be a lie, so points only when every estimate is a number.
-  const nums = done.map((s) => cardNumber(s.estimate!));
-  const points = Math.round(nums.reduce((a, b) => a + b, 0) * 10) / 10;
   const headline = !done.length ? "Nothing was estimated"
-    : nums.every(Number.isFinite) ? `${plural(points, "point", "points")} across ${plural(done.length, "story", "stories")}`
+    : points !== null ? `${plural(points, "point", "points")} across ${plural(done.length, "story", "stories")}`
     : `${plural(done.length, "story", "stories")} estimated`;
   const parts = [
     count("review") && `${count("review")} ${count("review") === 1 ? "needs" : "need"} review`,
-    count("skipped") && `${count("skipped")} unestimated`,
-    count("never") && `${count("never")} never dealt`,
+    count("skipped") && `${count("skipped")} not estimated`,
+    count("never") && `${count("never")} to go`,
   ].filter(Boolean);
   const facilitator = person(env.facilitatorId);
   const voters = new Set(stories.flatMap((s) => (s.votes ?? []).map((v) => v.userId)));
@@ -100,7 +104,7 @@ export function PokerSummary({
   return (
     <section ref={root} data-summary data-enter={enter || undefined} aria-labelledby="poker-summary-title" className="flex flex-col gap-6 pb-8">
       <div className="flex flex-wrap items-end gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-1 basis-[280px] flex-col gap-1.5">
           <h1 id="poker-summary-title" ref={heading} tabIndex={-1} className="font-display text-[28px] leading-tight font-bold tracking-[-0.02em] wrap-anywhere">
             {env.title || "Planning poker"}
           </h1>
@@ -110,12 +114,13 @@ export function PokerSummary({
           </p>
         </div>
         {!guest && (
-          <a href={`/api/sessions/${env.id}/export.csv`} download className={buttonPrimary + " inline-flex items-center gap-1.5"}>
+          <a href={`/api/sessions/${env.id}/export.csv`} download data-lead={lead || undefined} className={(lead ? buttonLead : buttonPrimary) + " inline-flex items-center gap-1.5"}>
             <TtIcon name="download" size={16} />Download CSV
           </a>
         )}
+        {tools}
       </div>
-      {announce && <p role="status" className="sr-only">This session has ended.</p>}
+      {announce && <p role="status" className="sr-only">This room has ended.</p>}
 
       <Felt variant="slim" aria-label="What the room produced" role="region" data-played className="flex flex-col gap-5" style={{ padding: "24px clamp(16px, 4vw, 32px)", "--n": stories.length } as CSSProperties}>
         <div>
@@ -153,11 +158,11 @@ export function PokerSummary({
                 {stories.map((s) => {
                   const f = fateOf(s);
                   const votes = Object.fromEntries((s.votes ?? []).map((v) => [v.userId, v.value]));
-                  const r = s.votes?.length ? resultStats(tally(votes, Object.keys(votes), deck.values), personName) : null;
+                  const r = s.votes?.length ? resultStats(tally(votes, Object.keys(votes), deck.values), personName, deck.ordinal) : null;
                   return (
                     <tr key={s.id} className="border-t border-(color:--tt-line) align-top">
                       <td className="px-4 py-3">
-                        {s.ref && <span className="block font-mono text-[11px] text-(color:--tt-ink-mute)">{s.ref}</span>}
+                        {s.ref && <span className="block font-mono text-[12px] text-(color:--tt-ink-mute)">{s.ref}</span>}
                         <span className="block truncate font-semibold" title={nameOf(s)}>{nameOf(s)}</span>
                         {f !== "estimated" && (env.state.dependencies ?? []).filter((d) => d.dependentId === s.id && !d.retiredAt).map((d) => (
                           <span key={d.id} className="mt-1 block text-xs text-(color:--tt-ink-soft)">
@@ -168,8 +173,8 @@ export function PokerSummary({
                       <td className="py-3 pr-3 pl-2 sm:px-4">
                         {f === "estimated" ? <span className="font-display text-[22px] leading-none font-extrabold">{s.estimate}</span>
                           : f === "review" ? <span className="text-(color:--tt-ink-soft)">Needs review · previous {s.estimate}</span>
-                          : f === "skipped" ? <span className="tt-badge tt-badge-outline">Unestimated</span>
-                          : <span className="text-(color:--tt-ink-soft)">Not dealt</span>}
+                          : f === "skipped" ? <span className="tt-badge tt-badge-outline">Not estimated</span>
+                          : <span className="text-(color:--tt-ink-soft)">To go</span>}
                       </td>
                       {hasVotes && <td className="px-4 py-3">
                         {r && (
@@ -191,6 +196,8 @@ export function PokerSummary({
           </div>
         </div>
       )}
+
+      {isFacilitator && !guest && <JiraWrite paused={paused} sessionId={env.id} orgSlug={env.orgSlug} spaceSlug={env.spaceSlug} stories={stories} />}
 
       {(attendees.length > 0 || gone > 0) && (
         <div>

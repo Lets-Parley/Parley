@@ -24,11 +24,12 @@ function stubAuthMode(mode: "open" | "oidc") {
   );
 }
 
-function renderShell(over: Partial<Parameters<typeof AppShell>[0]> = {}) {
+function renderShell(over: Partial<Parameters<typeof AppShell>[0]> = {}, route?: string) {
   return renderApp(
     <AppShell orgSlug="acme" spaceSlug="platform-team" spaceName="Platform Team" me={me} {...over}>
       <p>table</p>
     </AppShell>,
+    { route },
   );
 }
 
@@ -296,18 +297,25 @@ describe("the chip you wear", () => {
 describe("the sidebar's Thank action", () => {
   const withGuest = [...roster, makePerson({ userId: "visitor", name: "Link Visitor", guest: true })];
 
-  it("offers Thank on everybody else's row, and hands over who", async () => {
+  it("keeps Thank off the people rows and offers it on a member's card, handing over who", async () => {
     stubAuthMode("open");
     const onThank = vi.fn();
     renderShell({ members: withGuest, onThank });
     const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    const thank = nav.getByRole("button", { name: "Thank Derek Okonjo" });
-    expect(thank.className).toContain(TOUCH_HIT);
+    expect(nav.queryByRole("button", { name: /^Thank / })).toBe(null);
     // Never yourself, never somebody seated by a link.
-    expect(nav.queryByRole("button", { name: "Thank Carrie Whitfield" })).toBe(null);
-    expect(nav.queryByRole("button", { name: /Thank Link Visitor/ })).toBe(null);
+    for (const row of [/^Carrie Whitfield/, /^Link Visitor/]) {
+      await userEvent.click(nav.getByRole("button", { name: row }));
+      const card = within(screen.getByRole("dialog"));
+      expect(card.queryByRole("button", { name: /^Thank / })).toBe(null);
+      await userEvent.click(card.getByRole("button", { name: "Close" }));
+    }
+    await userEvent.click(nav.getByRole("button", { name: /^Derek Okonjo/ }));
+    const thank = within(screen.getByRole("dialog")).getByRole("button", { name: "Thank Derek Okonjo" });
+    expect(thank.className).toContain(TOUCH_HIT);
     await userEvent.click(thank);
     expect(onThank).toHaveBeenCalledWith("derek");
+    expect(screen.queryByRole("dialog")).toBe(null);
   });
 
   it("offers nothing where no kudos wall is listening", () => {
@@ -377,10 +385,23 @@ describe("audit polish (#882)", () => {
     });
     const rows = document.querySelectorAll("[data-nav-person] [data-nav-row]");
     expect(rows[0].querySelector(".sr-only")?.textContent).toBe(", online");
-    expect(rows[1].querySelector(".sr-only")?.textContent).toBe(", offline");
+    expect(rows[1].querySelector(".sr-only")?.textContent).toBe(undefined);
+    expect(rows[1].textContent).not.toMatch(/away|offline/i);
     expect(rows[0].querySelector("[data-nav-name]")?.textContent).toBe("Kyle Bennett");
     expect(rows[0].querySelector("[data-nav-guest]")?.textContent).toBe("\u00b7 guest");
-    expect(rows[1].querySelector("[data-nav-where]")?.getAttribute("aria-hidden")).toBe("true");
+    expect(rows[1].querySelector("[data-nav-where]")).toBeNull();
+  });
+
+  it("lights someone in a room even when the presence feed does not name them", () => {
+    stubAuthMode("open");
+    renderShell({
+      members: [makePerson({ userId: "levi", name: "Levi Turner", at: { sessionId: "s2", title: "Retro" } })],
+      presence: [],
+    });
+    const row = document.querySelector("[data-nav-person] [data-nav-row]")!;
+    expect(row.querySelector("[data-presence]")?.getAttribute("data-presence")).toBe("on");
+    expect(row.querySelector(".sr-only")?.textContent).toBe(", online");
+    expect(row.querySelector("[data-nav-where]")?.textContent).toMatch(/^in /);
   });
 
   it("never puts a sign-out in the open-mode account menu", async () => {
@@ -496,6 +517,7 @@ describe("AppShell Tabletop frame, round 1", () => {
     );
     const rail = within(screen.getAllByRole("navigation", { name: "Main" })[0]);
     expect((await rail.findByRole("link", { name: "Admin" })).getAttribute("aria-current")).toBe("page");
+    expect(rail.getByRole("link", { name: "Catalog" })).toBeTruthy();
     expect(rail.getByRole("link", { name: "Spaces" }).getAttribute("aria-current")).toBeNull();
   });
 
@@ -507,6 +529,7 @@ describe("AppShell Tabletop frame, round 1", () => {
     renderShell();
     await screen.findByRole("button", { name: "Acme, switch organization" });
     expect(screen.queryAllByRole("link", { name: "Admin" })).toHaveLength(0);
+    expect(screen.queryAllByRole("link", { name: "Catalog" })).toHaveLength(0);
   });
 
   it("never asks a guest's browser for the org list", () => {
@@ -582,12 +605,12 @@ describe("AppShell Tabletop frame, round 1", () => {
 
   it("switches the theme and remembers the choice", async () => {
     stubAuthMode("open");
-    localStorage.setItem("parley:theme", "light");
+    localStorage.setItem("parley:theme", "dark");
     renderShell();
-    await userEvent.click(screen.getByRole("button", { name: "Theme: light. Switch to dark theme" }));
-    expect(localStorage.getItem("parley:theme")).toBe("dark");
-    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
-    expect(screen.getByRole("button", { name: "Theme: dark. Switch to system theme" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Theme: dark. Switch to light theme" }));
+    expect(localStorage.getItem("parley:theme")).toBe("light");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    expect(screen.getByRole("button", { name: "Theme: light. Switch to system theme" })).toBeTruthy();
     localStorage.removeItem("parley:theme");
     document.documentElement.removeAttribute("data-theme");
   });
@@ -611,14 +634,14 @@ describe("AppShell room frame, round 2", () => {
     stubAuthMode("open");
     const { container } = renderShell({ members: roster.slice(0, 3) });
     const dots = [...container.querySelectorAll("#space-nav [data-presence]")];
-    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["away", "away", "away"]);
+    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["unknown", "unknown", "unknown"]);
   });
 
   it("lights only the members the presence feed names", () => {
     stubAuthMode("open");
     const { container } = renderShell({ members: roster.slice(0, 3), presence: ["derek"] });
     const dots = [...container.querySelectorAll("#space-nav [data-presence]")];
-    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["away", "on", "away"]);
+    expect(dots.map((d) => d.getAttribute("data-presence"))).toEqual(["unknown", "on", "unknown"]);
   });
 
   it("keeps a room's nav behind its toggle below 1800px and opens it from there", () => {
@@ -669,13 +692,41 @@ describe("AppShell room frame, round 2", () => {
     const nav = within(container.querySelector("#space-nav") as HTMLElement);
     const current = nav.getByRole("link", { current: "page" });
     expect(current.getAttribute("href")).toBe(`/session/${nine[8].id}`);
-    expect(nav.getByRole("link", { name: "All 9 rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team");
+    expect(nav.getByRole("link", { name: "All 9 open rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team");
   });
 
-  it("says an ended room is ended, not only in a muted color", () => {
+  // Round 0 and 2 have ended, Round 1 has people in it, Round 3 is open and empty.
+  const mixed = manySessions(4).map((x, i) => ({ ...x, here: i === 1 ? 2 : 0, endedAt: i % 2 ? null : "2026-01-01" })) as SessionSummary[];
+
+  it("lists rooms with people in them under Live now, open ones under Rooms, and folds ended ones into History", () => {
     stubAuthMode("open");
-    const s = manySessions(1).map((x) => ({ ...x, endedAt: "2026-01-01" })) as SessionSummary[];
-    const { container } = renderShell({ sessions: s });
-    expect(container.querySelector("#space-nav [data-ended]")!.textContent).toContain(", ended");
+    const { container } = renderShell({ sessions: mixed });
+    const nav = within(container.querySelector("#space-nav") as HTMLElement);
+    expect([...container.querySelectorAll("#space-nav :is([data-nav-head], a[data-nav-row])")].map((el) => el.textContent)).toEqual([
+      "Live now", "Round 1, live", "Rooms", "Round 3", "History2",
+    ]);
+    // On the space page itself no row is where you are.
+    expect(nav.queryByRole("link", { current: "page" })).toBe(null);
+  });
+
+  it("marks History as the current row on the history view and in an ended room", () => {
+    stubAuthMode("open");
+    const history = renderShell({ sessions: mixed }, "/o/acme/s/platform-team?state=history");
+    expect(within(history.container.querySelector("#space-nav") as HTMLElement).getByRole("link", { current: "page" }).textContent).toBe("History2");
+    history.unmount();
+    const ended = renderShell({ room: true, sessions: mixed, activeSessionId: "s2" });
+    expect(within(ended.container.querySelector("#space-nav") as HTMLElement).getByRole("link", { current: "page" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
+    ended.unmount();
+    // The room says it ended before the list has heard: no live row for it, and History counts it.
+    const stale = renderShell({ room: true, ended: true, sessions: mixed, activeSessionId: "s1" });
+    expect([...stale.container.querySelectorAll("#space-nav a[data-nav-row]")].map((el) => `${el.textContent}${el.getAttribute("aria-current") ? " (current)" : ""}`)).toEqual([
+      "Round 3", "History3 (current)",
+    ]);
+  });
+
+  it("draws no Live now head over nothing, and no Rooms head when there is nothing under it", () => {
+    stubAuthMode("open");
+    const { container } = renderShell({ sessions: [mixed[1]] });
+    expect([...container.querySelectorAll("#space-nav [data-nav-head]")].map((el) => el.textContent)).toEqual(["Live now"]);
   });
 });

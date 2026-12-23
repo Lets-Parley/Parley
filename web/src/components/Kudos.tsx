@@ -21,6 +21,7 @@ import { safeDisplayName } from "../lib/displayName";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { useToast } from "../lib/ui";
 import { RailError, railHeading } from "./RailPanel";
+import { FRICTION_EASE, KUDOS_FRICTION, PUSH_EASE, motionReduced } from "../lib/motion";
 
 /** Who a Thank pressed outside the wall is for. */
 export type ThankRequest = { userId: string };
@@ -37,18 +38,13 @@ const MAX_RUNES = 280;
 
 /**
  * Paper slid across a desk: pushed from rest, then slowed by friction alone.
- * The push is a constant acceleration, so position runs on t² — EASE_IN, whose
+ * The push is a constant acceleration, so position runs on t² — PUSH_EASE, whose
  * opening slope is zero, so nothing leaves at full speed on its first frame.
  * Friction is a constant deceleration, position on 1 - (1 - t)², and that
- * parabola is exactly FRICTION — the same drag note-set-down's settle is built on.
+ * parabola is exactly FRICTION_EASE — the same drag note-set-down's settle is built on.
  */
-const EASE_IN = "cubic-bezier(0.333, 0, 0.667, 0.333)";
-const FRICTION = "cubic-bezier(0.333, 0.667, 0.667, 1)";
 /** How long the push lasts. */
 const PUSH_MS = 90;
-/** The desk's friction, in px/s². The glide after the push takes about
-    sqrt(2d/a), so a longer trip takes longer but not proportionally. */
-const DECEL = 2400;
 
 /**
  * A slide of `px`: PUSH_MS of push, then friction. Both phases share one peak
@@ -58,15 +54,15 @@ const DECEL = 2400;
  */
 function slide(px: number): { duration: number; at: number } {
   const push = PUSH_MS / 1000;
-  const glide = Math.min(0.61, Math.max(0.15, (-push + Math.sqrt(push * push + (8 * Math.abs(px)) / DECEL)) / 2));
+  const glide = Math.min(0.61, Math.max(0.15, (-push + Math.sqrt(push * push + (8 * Math.abs(px)) / KUDOS_FRICTION)) / 2));
   return { duration: Math.round((push + glide) * 1000), at: push / (push + glide) };
 }
 
 /** Keyframes for a move under slide(): `frame(f)` is the state f of the way there. */
 function slideFrames(at: number, frame: (f: number) => Keyframe): Keyframe[] {
   return [
-    { ...frame(0), offset: 0, easing: EASE_IN },
-    { ...frame(at), offset: at, easing: FRICTION },
+    { ...frame(0), offset: 0, easing: PUSH_EASE },
+    { ...frame(at), offset: at, easing: FRICTION_EASE },
     { ...frame(1), offset: 1 },
   ];
 }
@@ -74,10 +70,6 @@ function slideFrames(at: number, frame: (f: number) => Keyframe): Keyframe[] {
 /** The note touches down 37.9% into note-set-down's 790ms; the pill comes in then. */
 const PILL_AT = 300;
 const PILL_MS = 140;
-
-function reducedMotion(): boolean {
-  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 /**
  * How long ago, in the coarsest unit that still says something. A kudos wall is
@@ -316,8 +308,7 @@ export function Kudos({
   const folds = folded.size > 0;
   const who = (id: string, you: string) => (id === meId ? you : nameOf(id));
 
-  async function give(e: FormEvent) {
-    e.preventDefault();
+  async function give() {
     const t = text.trim();
     if (!to || !t || left < 0 || busy) return;
     setBusy(true);
@@ -381,7 +372,7 @@ export function Kudos({
       if (!at || at === document.body || root?.contains(at)) (row ?? headingRef.current)?.focus({ preventScroll: true });
       if (root) root.inert = true;
     }
-    if (!root || typeof root.animate !== "function" || reducedMotion()) {
+    if (!root || typeof root.animate !== "function" || motionReduced()) {
       settle();
       return;
     }
@@ -449,7 +440,7 @@ export function Kudos({
         // What the last letter leaves behind — its label, its wash, the
         // pressed button — goes quickly, before the gap has closed over it.
         for (const el of root.querySelectorAll<HTMLElement>("[data-letter-leaves]")) {
-          el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: PILL_MS, easing: FRICTION, fill: "forwards" });
+          el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: PILL_MS, easing: FRICTION_EASE, fill: "forwards" });
         }
       }
     } else if (last) {
@@ -569,8 +560,7 @@ export function Kudos({
         <span className="font-semibold text-[var(--tt-ink)]">{nameOf(k.fromUserId)}</span>{" "}
         <span className="whitespace-nowrap">thanked <span className="font-semibold text-[var(--tt-ink)]">you</span></span>
       </span>
-      {/* ink-soft, not ink-faint: on the raised note in the
-          dark theme ink-faint measures only 4.59:1. */}
+      {/* ink-soft on the sunken note: 6.72:1 light, 10.21:1 dark. */}
       <time dateTime={k.createdAt} className="shrink-0 text-[12px] text-[var(--tt-ink-soft)]">
         {ago(k.createdAt)}
       </time>
@@ -816,7 +806,10 @@ export function Kudos({
           id={formId}
           aria-label="Thank someone"
           className="mt-4 flex flex-col gap-3 border-t border-[var(--tt-line)] pt-4"
-          onSubmit={give}
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            void give();
+          }}
           onKeyDown={onFormKey}
         >
           {/* Real radios, one tab stop and arrow keys from the platform; the
@@ -984,7 +977,7 @@ function KudoLetter({
   onPut: () => void;
 }) {
   const moreId = useId();
-  const [still] = useState(reducedMotion);
+  const [still] = useState(motionReduced);
   // How long the landing waits for its room to open. Unknown (null) until the
   // room has been measured, and the letter is held invisible until then.
   const [delay, setDelay] = useState<number | null>(grow && !still ? null : 0);
@@ -1071,14 +1064,14 @@ function KudoLetter({
           data-letter-leaves
           inert={!ready || undefined}
           aria-disabled={pending || undefined}
-          aria-label={`Put it with the others, ${from}'s thank-you`}
+          aria-label={`Put away ${from}'s thank-you`}
           className={`${smallPill} -ml-2 mt-1 ${held ? "opacity-0" : ready ? "" : "animate-[letter-pill-in_140ms_ease-out_var(--pill-delay)_both]"}`}
           // A held key repeats long after the lock has lapsed; only the
           // first keydown of a press may put a letter away.
           onKeyDown={(e) => e.repeat && e.preventDefault()}
           onClick={onPut}
         >
-          <span className={smallPillFace}>Put it with the others</span>
+          <span className={smallPillFace}>Put away</span>
         </button>
       </div>
     </div>
@@ -1086,7 +1079,7 @@ function KudoLetter({
 }
 
 /**
- * A kudo addressed to the viewer, handed to them: the words on a raised note,
+ * A kudo addressed to the viewer, handed to them: the words on a sunken note,
  * signed by whoever sent it. The wall and the standup's closing list both draw
  * it, so a thank-you looks the same wherever it reaches you.
  *
@@ -1118,7 +1111,7 @@ export function KudoNote({
   return (
     <span
       data-testid="kudo-note"
-      className={`block min-w-0 flex-1 rounded-[var(--tt-r-control)] bg-[var(--tt-raised)] px-3 pt-2.5 pb-[9px] shadow-[var(--tt-edge-card)] ${className}`}
+      className={`block min-w-0 flex-1 rounded-[var(--tt-r-control)] bg-[var(--tt-sunken)] px-3 pt-2.5 pb-[9px] ${className}`}
     >
       <span className="flex items-center gap-2">{head}</span>
       <span data-testid="kudo-text" className={`mt-2 block break-words whitespace-pre-line leading-[1.45] text-[var(--tt-ink)] text-pretty ${words}`}>
@@ -1478,7 +1471,7 @@ export function KudoAnswer({
             <button
               ref={withdrawRef}
               type="button"
-              className={`${quietAction} -mb-2`}
+              className={`${smallPill} -mb-2 -ml-2`}
               aria-label={`Withdraw answer to ${thanker}: ${opening}`}
               onKeyDown={noRepeat}
               onClick={() => {
@@ -1486,7 +1479,7 @@ export function KudoAnswer({
                 setFocus("keep");
               }}
             >
-              Withdraw answer
+              <span className={smallPillFace}>Withdraw answer</span>
             </button>
           ))}
       </span>,

@@ -1,10 +1,14 @@
-/* Tabletop tokens — opt-in. See DESIGN.md "Adopting the Tabletop scope".
+/* Tabletop tokens. See DESIGN.md "Adopting the Tabletop scope".
 
    Every token is prefixed `--tt-` and declared only under
-   `[data-world="tabletop"]`, so an unmigrated page (no attribute) sees none of
-   them and keeps the Maritime tokens in tokens.css untouched. Light/dark follows
-   the same `<html data-theme>` switch as the rest of the app: pinned dark, or
-   the system asking for dark while light is not pinned. */
+   `[data-world="tabletop"]`, which every page root, the app shell, the admin
+   frame, the dead end, the name gate and the toast region carry. The
+   `--color-*` tokens in tokens.css repeat some of these values for plugin
+   frames; change both together (DESIGN.md, "Public color tokens"). A theme pack
+   overrides the solid colors from lib/theme.ts; the card colors are artwork and
+   stay. Light/dark follows the same `<html data-theme>` switch as the
+   rest of the app: pinned dark, or the system asking for dark while light is
+   not pinned. */
 
 [data-world="tabletop"] {
   /* Chrome: cool neutral */
@@ -60,8 +64,8 @@
   --tt-focus-ring-felt: 0 0 0 2px var(--tt-felt-deep), 0 0 0 4px var(--tt-focus-felt);
 
   /* Type */
-  --tt-font-display: "Geist Variable", "Instrument Sans", system-ui, sans-serif;
-  --tt-font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tt-font-display: "Geist Variable", system-ui, sans-serif;
+  --tt-font-sans: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --tt-font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --tt-t-display: 2.5rem/2.75rem;
   --tt-t-title: 1.625rem/1.875rem;
@@ -84,6 +88,7 @@
   --tt-r-round: 999px;
   --tt-r-menu-row: 7px;
   --tt-r-tooltip: 6px;
+  --tt-r-badge: 6px;
   --tt-r-toast: 10px;
 
   /* Elevation: hairline for cards, shadow for floating things, edge for pieces */
@@ -216,26 +221,29 @@
    fire. `html.reduce` is the hook's mirror of the same OS setting. */
 @media (prefers-reduced-motion: reduce) {
   [data-world="tabletop"], [data-world="tabletop"] *, [data-world="tabletop"] *::before, [data-world="tabletop"] *::after {
-    animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
+    animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important;
   }
 }
 html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html.reduce [data-world="tabletop"] *::before, html.reduce [data-world="tabletop"] *::after {
-  animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
+  animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important;
 }
 
-/* Components restyled in place (#1065). Each rule needs a Tabletop ancestor,
-   so an unmigrated page keeps its Maritime look. Unlayered, these win over
-   the Tailwind utilities on the same elements. */
+/* Components restyled in place (#1065). Each rule needs a Tabletop ancestor.
+   Unlayered, these win over the Tailwind utilities on the same elements. */
 
 /* Two-tone focus ring for the whole scope; the transparent outline keeps a
    ring in forced-colors mode. */
 [data-world="tabletop"] :focus-visible { outline: 2px solid transparent; box-shadow: var(--tt-focus-ring); }
 
 /* Dialogs. The side panel keeps its own edge and corners. */
+[data-world="tabletop"] ::selection { background: var(--tt-signal-wash); color: var(--tt-ink); }
 [data-world="tabletop"] dialog[data-modal] { background: var(--tt-raised); color: var(--tt-ink); font-family: var(--tt-font-sans); }
 [data-world="tabletop"] dialog[data-modal]:is([data-anchor="center"], [data-anchor="top"]) {
   border: 0; border-radius: var(--tt-r-dialog); box-shadow: var(--tt-shadow-float);
 }
+/* Side panels and bottom sheets keep their edge but take the dialog radius and float shadow. */
+[data-world="tabletop"] dialog[data-modal][data-anchor="side"] { border-radius: var(--tt-r-dialog); box-shadow: var(--tt-shadow-float); }
+@media (max-width: 767px) { [data-world="tabletop"] dialog[data-modal][data-anchor="side"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; } }
 [data-world="tabletop"] dialog[data-modal]::backdrop { background: rgb(10 12 16 / 0.45); backdrop-filter: none; }
 [data-world="tabletop"] dialog[data-modal="opaque"]::backdrop { background: var(--tt-ground, #F3F4F6); }
 /* The side panel's sticky header paints itself; match the panel. */
@@ -258,7 +266,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 36px; padding: 0 14px; border: 0; border-radius: var(--tt-r-control);
   font: 600 var(--tt-t-ui) var(--tt-font-sans); background: transparent; color: var(--tt-ink); box-shadow: none;
-  transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), background-color var(--tt-dur-quick);
+  /* Transform only: fill and text change in one step, so a lead handoff never passes through a low-contrast mix (#1325). */
+  transition: transform var(--tt-dur-quick) var(--tt-ease-out);
 }
 [data-world="tabletop"] .tt-btn-piece { background: var(--tt-action); color: var(--tt-action-ink); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] .tt-btn-piece:hover { background: color-mix(in oklab, var(--tt-action) 88%, var(--tt-ground)); }
@@ -266,24 +275,35 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn-quiet { background: var(--tt-sunken); }
 [data-world="tabletop"] .tt-btn-quiet:hover { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
 [data-world="tabletop"] .tt-btn-danger { background: var(--tt-stop-solid); color: var(--tt-stop-solid-ink); box-shadow: var(--tt-edge-piece); }
-[data-world="tabletop"] .tt-btn:active { transform: translateY(2px); box-shadow: 0 0 0 transparent; }
+[data-world="tabletop"] .tt-btn:active { transform: translateY(2px); }
+[data-world="tabletop"] .tt-btn:not([data-lead], :focus-visible):active { box-shadow: 0 0 0 transparent; }
 [data-world="tabletop"] .tt-btn:focus-visible { box-shadow: var(--tt-focus-ring); }
 /* A plain button on the felt takes the felt ink: --tt-ink on felt is 2.2:1. */
 [data-world="tabletop"] [data-felt] .tt-btn:not([class*="tt-btn-"], :disabled, [aria-disabled="true"]) { color: var(--tt-felt-ink); }
 /* These rules draw their own box-shadow, which outranks the shared
    :focus-visible ring, so the ring is restated after their state layer. */
-[data-world="tabletop"] [data-days] button[aria-pressed="true"]:focus-visible { box-shadow: var(--tt-focus-ring); }
+[data-world="tabletop"] [data-days] button:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
+[data-world="tabletop"] [data-days] button[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-btn-group] > .tt-btn[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
-[data-world="tabletop"] :is([data-rail] [data-logo], [data-home-logo]):focus-visible { box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-focus-ring); }
+[data-world="tabletop"] :is([data-rail] [data-logo], [data-home-logo]):focus-visible { box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent), var(--tt-focus-ring); }
 [data-world="tabletop"] .tt-su-q[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-nav-row][aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] .tt-btn:is(:disabled, [aria-disabled="true"]) {
   background: var(--tt-sunken); color: var(--tt-ink-mute); box-shadow: none; transform: none; opacity: 1; cursor: not-allowed;
 }
-/* Pressed and on its way: keeps its own fill, held in the press, through the exit. */
+/* The lead while its answer is pending (data-pending, never a disconnected one) keeps its fill and edge, as a pressed one does: the view keeps its one edge. */
+[data-world="tabletop"] .tt-btn-piece[data-lead][data-pending]:not(:disabled) { background: var(--tt-action); color: var(--tt-action-ink); box-shadow: var(--tt-edge-piece); cursor: progress; }
+[data-world="tabletop"] .tt-btn-go[data-lead][data-pending]:not(:disabled) { background: var(--tt-go); color: var(--tt-go-ink); box-shadow: var(--tt-edge-piece); cursor: progress; }
+[data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go)[data-lead][data-pending]:not(:disabled):focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring); }
+/* Pressed and on its way: keeps its own fill, held in the press, through the exit,
+   locked or not. */
+[data-world="tabletop"] .tt-btn-piece[data-pressed][aria-disabled="true"] { background: var(--tt-action); color: var(--tt-action-ink); }
+[data-world="tabletop"] .tt-btn-signal[data-pressed][aria-disabled="true"] { background: var(--tt-signal); color: var(--tt-signal-on); }
 [data-world="tabletop"] .tt-btn[data-pressed] { transform: translateY(2px); box-shadow: 0 0 0 transparent; cursor: progress; }
 /* A turn-bar button keeps focus while it is aria-disabled or held pressed; its ring stays. */
 [data-world="tabletop"] .tt-btn:is([aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-focus-ring); }
+/* A focused lead keeps its piece edge under the ring; every other control draws the ring alone. */
+[data-world="tabletop"] .tt-btn[data-lead]:not(:disabled, [aria-disabled="true"], [data-pressed]):focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring); }
 /* touch-hit's min-height would beat the 36px; phones keep the tap height. */
 @media (min-width: 761px) {
   [data-world="tabletop"] .tt-btn { min-height: 0; min-width: 0; }
@@ -304,7 +324,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   border-radius: var(--tt-r-menu-row); font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink);
 }
 [data-world="tabletop"] [data-menu] :is(a, button):is(:hover, :focus-visible) { background: var(--tt-sunken); }
-[data-world="tabletop"] [data-menu] :is(a, button).text-stop { color: var(--tt-stop); }
+/* A piece button inside a menu (Invite's copy) keeps its own ink and fill; the row rules above would paint it --tt-ink on --tt-action, 1:1. */
+[data-world="tabletop"] [data-menu] button.tt-btn-piece:not(:disabled, [aria-disabled="true"]) { color: var(--tt-action-ink); }
+[data-world="tabletop"] [data-menu] button.tt-btn-piece:focus-visible { background: var(--tt-action); }
+[data-world="tabletop"] [data-menu] button.tt-btn-piece:hover { background: color-mix(in oklab, var(--tt-action) 88%, var(--tt-ground)); }
 [data-world="tabletop"] [data-menu] hr { border-color: var(--tt-line); margin: 6px 4px; }
 
 /* Toast */
@@ -334,16 +357,17 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 
 /* Felt, cards, hand, seats and avatars (#1068). Avatar and Hand set some
-   values inline for the Maritime look, so the overrides here that must beat
-   an inline style carry !important; each stays inside the scope. */
+   values inline, so the overrides here that must beat an inline style carry
+   !important; each stays inside the scope. */
 
 /* Avatars: a pastel disc of the person's hue with ink initials in the
    display face; #14171F on hsl(h 52% 72%) clears 6:1 at every hue. */
 [data-world="tabletop"] [data-avatar-disc] { background: hsl(var(--h) 52% var(--l, 72%)) !important; color: #14171F !important; font-family: var(--tt-font-display); }
-/* The facilitator puck (prototype .puck): a marigold piece with an ink D. */
+/* The facilitator puck (prototype .puck): an ink piece with a D. Not
+   marigold, which is me/now only (#1135). */
 [data-world="tabletop"] [data-facilitator-dot] {
   width: 22px !important; height: 22px !important; right: -6px; top: -4px; bottom: auto; display: grid; place-items: center;
-  background: var(--tt-signal); color: #14171F; font: 800 12px var(--tt-font-display); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3) !important;
+  background: var(--tt-action); color: var(--tt-action-ink); font: 800 12px var(--tt-font-display); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3) !important;
 }
 [data-world="tabletop"] [data-facilitator-dot]::after { content: "D"; }
 
@@ -366,14 +390,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-felt="table"] { border-radius: 20px; box-shadow: var(--tt-felt-rail-slim); --tt-rail: 6px; }
 }
 
-/* Playing cards: back (marigold frame), face, empty slot. */
+/* Playing cards: back (neutral frame: a face-down card is anyone's, #1135), face, empty slot. */
 [data-world="tabletop"] [data-pcard] {
   width: var(--w); aspect-ratio: 46 / 64; border-radius: calc(var(--w) * 0.17); flex: none;
   display: inline-grid; place-items: center; position: relative;
-  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
+  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-felt-ink-soft), var(--tt-shadow-card-play);
 }
 [data-world="tabletop"] [data-pcard="back"]::after {
-  content: ""; width: 36%; aspect-ratio: 1; background: var(--tt-signal); opacity: 0.9;
+  content: ""; width: 36%; aspect-ratio: 1; background: var(--tt-felt-ink-soft); opacity: 0.9;
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 [data-world="tabletop"] [data-pcard="face"] {
@@ -388,8 +412,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring) !important; }
 [data-world="tabletop"] [data-seat][data-me] [data-seat-av] > span:first-child { box-shadow: var(--tt-seat-ring-me) !important; }
 [data-world="tabletop"] [data-seat-name] { font: 600 13px/16px var(--tt-font-sans); white-space: nowrap; }
-/* A falling disc passes behind the seats: the name keeps a felt backing so it stays readable over one. */
-[data-world="tabletop"] [data-felt] [data-seat-name] { background: var(--tt-felt); box-shadow: 0 0 4px 2px var(--tt-felt); border-radius: 4px; }
+/* A falling disc passes behind the seats: the name and the status line each keep a tight felt backing
+   so they stay readable over one. The edge is hard: a blurred one fades felt into a cream disc as a grey smudge. */
+[data-world="tabletop"] [data-felt] :is([data-seat-name], [data-seat-state]) { background: var(--tt-felt); box-shadow: 0 0 0 3px var(--tt-felt); border-radius: 4px; }
 [data-world="tabletop"] [data-seat-state] { font: 500 12px/14px var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 /* The reaction stage: fixed over the room, clipped to the felt by the stage
    itself. Discs carry the piece edge; the free-fall layer ends at the rail. */
@@ -416,7 +441,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   container: hand / inline-size; max-width: none; border-radius: 0; background: var(--tt-surface); box-shadow: inset 0 1px 0 var(--tt-line); color: var(--tt-ink);
 }
 [data-world="tabletop"] [data-hand-deck] { display: none; }
-[data-world="tabletop"] [data-hand] [data-maritime-only] { display: none; }
 [data-world="tabletop"] [data-hand] .tt-btn svg { display: inline-block; }
 [data-world="tabletop"] [data-hand] h2 { font: 600 var(--tt-t-ui) var(--tt-font-sans); letter-spacing: 0; text-transform: none; color: var(--tt-ink); }
 [data-world="tabletop"] [data-hand] :is([data-hand-status], p) { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft) !important; }
@@ -427,7 +451,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-hand-fan] {
   container-type: inline-size; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 0 8px;
 }
-[data-world="tabletop"] [data-hand] [data-hand-fan] .hand-card {
+[data-world="tabletop"] :is([data-hand], [data-override-deck]) [data-hand-fan] .hand-card {
   --w: clamp(40px, (100cqi - (var(--n) - 1) * 8px) / var(--n), 64px);
   width: var(--w); height: calc(var(--w) * 64 / 46); min-width: 0; flex: none;
   border: 0; border-radius: calc(var(--w) * 0.17); background: var(--tt-card-face); color: var(--tt-card-ink);
@@ -446,6 +470,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   --lift: -14px; box-shadow: inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink), var(--tt-shadow-card-play);
 }
 [data-world="tabletop"] [data-hand-fan] .hand-card:focus-visible { box-shadow: var(--tt-focus-ring); }
+/* The inline deck after a reveal stays quieter than the lead: the pick is an ink ring outside the card (it inverts with the theme), no lift; the consensus a dashed outline. */
+[data-world="tabletop"] [data-override-deck] [data-hand-fan] .hand-card { --lift: 0px !important; }
+[data-world="tabletop"] [data-override-deck] [data-hand-fan] .hand-card[aria-pressed="true"]:not(:focus-visible) { box-shadow: 0 0 0 2px var(--tt-surface), 0 0 0 4px var(--tt-ink); }
+[data-world="tabletop"] [data-override-deck] [data-hand-fan] .hand-card[data-consensus] { outline: 2px dashed var(--tt-line-strong); outline-offset: 2px; }
 [data-world="tabletop"] [data-hand-fan] .hand-card[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 3px var(--tt-signal), inset 0 0 0 5px var(--tt-card-ink), var(--tt-focus-ring); }
 /* The played card stays readable: an outline with its value, lowered 8px. */
 [data-world="tabletop"] [data-hand-fan] .hand-card[data-played] {
@@ -461,18 +489,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-btn-icon { width: 36px; padding: 0; }
 [data-world="tabletop"] [data-menu] :is(a, button) { min-height: 36px; }
 [data-world="tabletop"] [data-menu] [aria-disabled="true"] { color: var(--tt-ink-mute); opacity: 1; }
-[data-world="tabletop"] [data-switch] {
-  position: relative; flex: none; width: 36px; height: 22px; border-radius: 22px; background: var(--tt-line-strong);
-  box-shadow: inset 0 0 0 1px var(--tt-line-strong);
-  transition: background var(--tt-dur-quick);
-}
-[data-world="tabletop"] [data-switch]::after {
-  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform var(--tt-dur-move) var(--tt-ease-out);
-}
-[data-world="tabletop"] [aria-checked="true"] > [data-switch] { background: var(--tt-felt); }
-[data-world="tabletop"] [aria-checked="true"] > [data-switch]::after { transform: translateX(14px); }
-[data-world="tabletop"] [aria-disabled="true"] > [data-switch] { background: color-mix(in oklab, var(--tt-felt) 45%, var(--tt-raised)); }
 [data-world="tabletop"] [data-tip] { position: relative; }
 [data-world="tabletop"] [data-tip]:is(:hover, :focus-visible)::after {
   content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
@@ -492,24 +508,18 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-menu] :is(a, button) { min-height: var(--tt-tap); }
 }
 
-/* Poker room (PokerRoom.tsx): the existing table sits on the felt. Its
-   Maritime text and lines read in felt ink; its own field color gives way to
-   the felt; card faces keep card ink. Your thrown card is a fixed copy of the
-   hand card, and your seat's real card hides while one is in the air. */
+/* Poker room (PokerRoom.tsx): the table sits on the felt. Its text and lines
+   read in felt ink; card faces keep card ink. Your thrown card is a fixed copy
+   of the hand card, and your seat's real card hides while one is in the air. */
 /* The room's panels (story header, queue) draw on Tabletop's surface. */
 [data-world="tabletop"] [data-felt] {
-  --color-ink-soft: var(--tt-felt-ink);
-  --color-ink-faint: var(--tt-felt-ink-soft);
-  --color-line: rgb(255 255 255 / 0.6);
   padding: 8px 12px 16px;
 }
-[data-world="tabletop"] [data-felt] [data-testid="table-field"] { background: transparent !important; }
-[data-world="tabletop"] [data-seat-slot] .bg-surface { background: var(--tt-card-face); color: var(--tt-card-ink); }
-[data-world="tabletop"] [data-seat-slot] .shadow-rest { box-shadow: var(--tt-shadow-card-play); }
+[data-world="tabletop"] .tt-seat-face { background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: var(--tt-shadow-card-play); }
 [data-world="tabletop"] [data-seat-slot][data-throwing] > * { visibility: hidden; }
 /* Your seat's empty outline fades as your card leaves the hand, rather than vanishing. */
 [data-world="tabletop"] [data-seat-slot][data-throwing]::before {
-  content: ""; position: absolute; inset: 0 0 4px; border: 2px dashed var(--color-line); border-radius: var(--radius-chip);
+  content: ""; position: absolute; inset: 0 0 4px; border: 2px dashed var(--tt-felt-ink-soft); border-radius: var(--radius-chip);
   animation: fade-out 240ms ease-in both;
 }
 [data-world="tabletop"] [data-flyer=""] {
@@ -518,7 +528,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em;
 }
 [data-world="tabletop"] [data-flyer] svg { width: 56%; height: auto; }
-[data-world="tabletop"] [data-flyer] [data-maritime-only] { display: none; }
 [data-world="tabletop"] [data-result-line] { color: var(--tt-ink); font-family: var(--tt-font-sans); }
 /* Seats in the poker table fill their column; a long name ellipsizes on its
    own line (no ancestor of the emote clips). The waiting count takes the
@@ -527,11 +536,17 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-user] > [data-seat] { width: 100%; }
 [data-world="tabletop"] [data-seat-user] [data-seat-name] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 [data-world="tabletop"] [data-seat-user] [data-seat-state] { min-height: 14px; }
+/* Focus scrolls a seat's control clear of the docked hand (PokerRoom measures it into --hand-reserve). */
+[data-world="tabletop"] [data-seat-user] :is(button, [tabindex]) { scroll-margin-bottom: calc(var(--hand-reserve, 0px) + 8px); }
 [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font: 700 34px/1 var(--tt-font-display); letter-spacing: -0.03em; color: var(--tt-felt-ink); }
 /* Phones (prototype poker.html, narrow stage): three seats a row, each a
    full column, so whole names fit and wrap rather than ellipsize. */
 @media (max-width: 760px) {
-  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; }
+  /* The tally stays pinned at the top of the page's scrollport while the felt is in view,
+     so a member holding the docked hand still sees how many have voted. */
+  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { font-size: 28px; position: sticky; top: 0; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 8px var(--tt-felt); border-radius: 4px; }
+  /* Who the round waits on wraps to two lines rather than cutting a name. */
+  [data-world="tabletop"] [data-felt] [data-waiting-line] { position: sticky; top: 36px; z-index: 2; background: var(--tt-felt); box-shadow: 0 0 0 6px var(--tt-felt);; white-space: normal; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; }
   /* Headroom over the first row for a column of two discs (40 + 22px) and the rail. */
   [data-world="tabletop"] [data-felt]:has([data-testid="seat-ranks"]) { --tt-throw-cap: 2; padding-top: 72px; }
@@ -549,14 +564,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"][data-shell][data-nav="closed"] { grid-template-columns: var(--tt-rail-w) 0 minmax(0, 1fr); }
 [data-world="tabletop"][data-shell][data-nav="closed"] > [data-space-nav] { display: none; }
 [data-world="tabletop"][data-shell][data-guest] { grid-template-columns: 0 0 minmax(0, 1fr); }
-[data-world="tabletop"][data-shell] > [data-skip]:focus { position: fixed; left: 12px; top: 12px; z-index: 50; padding: 8px 14px; border-radius: var(--tt-r-control); background: var(--tt-action); color: var(--tt-action-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
+[data-world="tabletop"][data-shell] > [data-skip]:focus { position: fixed; left: 12px; top: 12px; z-index: 50; padding: 8px 14px; border-radius: var(--tt-r-control); background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
 /* Rail */
 [data-world="tabletop"] [data-rail] {
   grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 0;
   background: var(--tt-surface); box-shadow: inset -1px 0 0 var(--tt-line);
 }
-[data-world="tabletop"] [data-rail] [data-logo] { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 12px; border-radius: 10px; background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal); }
-[data-world="tabletop"] [data-rail] [data-logo] svg { width: 26px; height: 26px; }
+[data-world="tabletop"] [data-rail] [data-logo] { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 12px; border-radius: 10px; background: var(--tt-card-back); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent); }
 [data-world="tabletop"] [data-rail] > a:not([data-logo]) {
   width: 56px; padding: 6px 0 5px; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; text-decoration: none;
   font: 600 12px/14px var(--tt-font-sans); color: var(--tt-ink-soft);
@@ -594,8 +608,8 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"][data-shell] > [data-banner] { grid-area: banner; }
 /* Breadcrumb */
 [data-world="tabletop"] [data-crumbs] { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-crumbs] a, [data-world="tabletop"] [data-crumbs] [data-crumb-text] { padding: 4px 6px; border-radius: 6px; white-space: nowrap; color: inherit; text-decoration: none; }
-[data-world="tabletop"] [data-crumbs] a:hover { background: var(--tt-sunken); color: var(--tt-ink); }
+[data-world="tabletop"] [data-crumbs] a:not(.tt-menu-item), [data-world="tabletop"] [data-crumbs] [data-crumb-text] { padding: 4px 6px; border-radius: 6px; white-space: nowrap; color: inherit; text-decoration: none; }
+[data-world="tabletop"] [data-crumbs] a:not(.tt-menu-item):hover { background: var(--tt-sunken); color: var(--tt-ink); }
 [data-world="tabletop"] [data-crumbs] [data-crumb-sep] { color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-crumbs] [data-back-icon] { display: none; }
 [data-world="tabletop"] [data-crumbs] :is(h1, [data-crumb-page]) { padding: 4px 6px; color: var(--tt-ink); font: 700 15px/20px var(--tt-font-display); letter-spacing: var(--tt-track-heading); }
@@ -617,16 +631,17 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-nav-row]:hover { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-nav-row][aria-current="page"] { background: var(--tt-sunken); font-weight: 700; }
-[data-world="tabletop"] [data-nav-row][data-ended] { color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-nav-row] > span:not([data-end]):not([data-live-dot]):not([data-presence]):not(.sr-only) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-world="tabletop"] [data-nav-row] [data-end] { margin-left: auto; flex: none; white-space: nowrap; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-nav-row] [data-live-dot] { margin-left: auto; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tt-go); }
 [data-world="tabletop"] [data-presence] { position: relative; display: inline-flex; flex: none; }
 [data-world="tabletop"] [data-presence]::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
 [data-world="tabletop"] [data-presence="on"]::after { background: var(--tt-go); box-shadow: 0 0 0 2px var(--tt-surface); }
-[data-world="tabletop"] [data-presence="away"]::after { width: 10px; height: 10px; right: -2px; bottom: -2px; background: var(--tt-surface); border: 2px solid var(--tt-ink-mute); box-shadow: 0 0 0 2px var(--tt-surface); }
+[data-world="tabletop"] [data-presence="unknown"]::after { content: none; }
 [data-world="tabletop"] [data-nav-foot] { margin-top: auto; padding-top: var(--tt-s3); }
 [data-world="tabletop"] [data-main] { grid-area: main; overflow-y: auto; min-width: 0; position: relative; }
+[data-world="tabletop"] [data-main]:has(> [data-plugin-slot="room"]) { display: flex; flex-direction: column; }
+[data-world="tabletop"] [data-main] > [data-plugin-slot="room"] { display: flex; flex-direction: column; flex: 1 0 10rem; min-height: 0; }
 [data-world="tabletop"] [data-guest-banner] {
   display: flex; gap: 10px; align-items: center; margin: var(--tt-s4) var(--tt-s6) 0; padding: 10px 14px; border-radius: var(--tt-r-control);
   background: var(--tt-sunken); color: var(--tt-ink-soft); font: 500 var(--tt-t-small) var(--tt-font-sans);
@@ -667,18 +682,24 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   /* ...and above the tab bar on a phone, which is 60px plus the safe area. */
   [data-world="tabletop"][data-shell]:not([data-guest]) [data-poker-hand] { bottom: calc(60px + env(safe-area-inset-bottom)); padding-bottom: 0; }
   [data-world="tabletop"][data-shell], [data-world="tabletop"][data-shell][data-nav], [data-world="tabletop"][data-shell][data-guest] {
-    grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(52px, auto) auto minmax(0, 1fr) auto;
     grid-template-areas: "top" "banner" "main" "tabbar";
   }
   [data-world="tabletop"] [data-rail] { display: none; }
-  [data-world="tabletop"] [data-top] { padding: 0 var(--tt-s2) 0 var(--tt-s3); }
+  /* The header grows with a wrapped page title rather than clipping it (#1183). */
+  [data-world="tabletop"] [data-top] { min-height: 52px; padding: var(--tt-s1) var(--tt-s2) var(--tt-s1) var(--tt-s3); }
   [data-world="tabletop"] [data-top] > [data-nav-toggle] { display: grid; }
   [data-world="tabletop"] [data-top] > :is([data-nav-toggle], [data-theme-toggle]) { width: var(--tt-tap); height: var(--tt-tap); }
   [data-world="tabletop"][data-shell] > [data-space-nav], [data-world="tabletop"][data-shell][data-nav="closed"] > [data-space-nav] {
-    display: flex; position: fixed; inset: 52px 0 calc(60px + env(safe-area-inset-bottom)) 0; z-index: 30; transform: translateX(-100%); visibility: hidden;
+    display: flex; position: fixed; inset: var(--tt-drawer-top, 52px) 0 calc(60px + env(safe-area-inset-bottom)) 0; z-index: 30; transform: translateX(-100%); visibility: hidden;
     transition: transform var(--tt-dur-move) var(--tt-ease-out), visibility 0s linear var(--tt-dur-move);
   }
   [data-world="tabletop"][data-shell][data-nav="open"] > [data-space-nav] { transform: none; visibility: visible; transition-delay: 0s; }
+  [data-world="tabletop"] [data-top]:has([data-plugin-slot="toolbar"]) { gap: 0; padding-inline: var(--tt-s1); }
+  [data-world="tabletop"] [data-room-actions]:has([data-plugin-slot="toolbar"]) { gap: var(--tt-s1); }
+  [data-world="tabletop"] [data-top]:has([data-plugin-slot="toolbar"]) [data-crumbs] h1 { display: block; white-space: nowrap; }
+  [data-world="tabletop"] [data-room-actions]:has([data-plugin-slot="toolbar"]) .tt-room-invite { width: var(--tt-tap); padding: 0; }
+  [data-world="tabletop"] [data-room-actions]:has([data-plugin-slot="toolbar"]) .tt-room-invite span { display: none; }
   [data-world="tabletop"] [data-crumbs] { flex: 1 1 auto; min-width: 0; }
   [data-world="tabletop"] [data-crumbs] li:not([data-back]):not(:last-child), [data-world="tabletop"] [data-crumbs] [data-crumb-sep] { display: none; }
   [data-world="tabletop"] [data-crumbs] [data-back] { flex: none; }
@@ -707,15 +728,10 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { opacity: 1; }
 }
 [data-world="tabletop"] [data-seat-remove]:focus-visible { opacity: 1; pointer-events: auto; }
-[data-world="tabletop"] [data-seat-remove] > span { opacity: 1; border: 0; background: var(--tt-card-face); color: var(--tt-card-ink); }
-[data-world="tabletop"] [data-seat-remove]:hover > span { color: var(--tt-stop); }
-[data-world="tabletop"] [data-seat-remove]:focus-visible { outline: 0; box-shadow: none; }
-[data-world="tabletop"] [data-seat-remove]:focus-visible > span { box-shadow: var(--tt-focus-ring-felt); }
-[data-world="tabletop"] [data-seat-slot] .bg-card-back,
+[data-world="tabletop"] .tt-seat-back,
 [data-world="tabletop"] [data-flyer="back"] {
-  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play);
+  background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-felt-ink-soft), var(--tt-shadow-card-play);
 }
-[data-world="tabletop"] [data-poker-results] { --color-brass: var(--tt-ink); }
 [data-world="tabletop"] [data-poker-results] .overflow-x-auto { flex-wrap: wrap; justify-content: center; row-gap: 16px; overflow: visible; }
 /* Review round 2: on a phone the room tools hold the header's top-right
    corner, so they never wrap onto a row of their own when the round's actions
@@ -724,13 +740,17 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    flat chip with a hairline. */
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-fan-strip] { position: relative; padding-right: 128px; }
-  [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: 12px; right: 12px; }
+  /* On a one-line strip (40px) the 44px tools center on it, so the ⋯ is not cut at the card's foot (#1370). */
+  [data-world="tabletop"] [data-fan-strip] [data-room-tools] { position: absolute; top: min(12px, calc(50% - 22px)); right: 12px; }
   /* The split's actions take the full width under its name instead of the column beside the room tools. */
   /* The room tools live in the shell header now, so a split strip needs no corner for them:
      a lone "Show the split" sits beside the name, more actions wrap under it. */
   [data-world="tabletop"] [data-fan-strip="slim"] { flex-direction: row; flex-wrap: wrap; align-items: center; padding-right: 20px; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-split-id] { flex: 1 1 140px; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] { flex: 0 1 auto; }
+  /* A strip with actions of its own keeps the room tools on their row, at its end, instead of floating above it. */
+  [data-world="tabletop"] [data-fan-strip="ticket"]:has([data-strip-acts] > button) { padding-right: 20px; }
+  [data-world="tabletop"] [data-fan-strip="ticket"] [data-strip-acts]:has(> button) > [data-room-tools] { position: static; margin-left: auto; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-strip-acts] :is(button, a) { padding-inline: 12px; }
   [data-world="tabletop"] [data-fan-strip] [data-split-id] { flex-basis: auto; }
   /* A phone round keeps the felt in the first screen: the rail shows names and standings only. */
@@ -739,7 +759,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-split-rail] [data-rail-item] h3 { -webkit-line-clamp: 1; max-height: 20px; }
   [data-world="tabletop"] [data-split-rail] [data-rail-item] { min-height: 0; padding-block: 6px; }
   [data-world="tabletop"] [data-split-rail] [data-rail-foot] { min-height: 32px; }
-  [data-world="tabletop"] [data-split-rail] [data-stand-txt] > [aria-hidden="true"] { display: none; }
+  [data-world="tabletop"] [data-split-rail] [data-stand-txt] [data-was] { display: none; }
   [data-world="tabletop"] [data-fan-strip="slim"] [data-split-id] h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) { gap: 12px; }
 }
@@ -748,7 +768,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 @media (hover: hover) and (pointer: fine) {
   [data-world="tabletop"] [data-seat-user]:hover [data-seat-remove] { pointer-events: auto; }
 }
-[data-world="tabletop"] [data-seat-remove]:not(:focus-visible) > span { box-shadow: 0 0 0 1px rgb(20 23 31 / 0.18); }
 [data-world="tabletop"] [data-seat-user]:focus { outline: 0; box-shadow: none; }
 /* Presence at lg (prototype poker.html .table): the felt fills the space
    above the hand dock, the seats sit on an ellipse with you at the bottom
@@ -759,33 +778,43 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
    cramped for six seats, so shorter screens and anything below lg keep
    the wrapped ranks. */
 @media (min-width: 1024px) and (min-height: 880px) {
-  [data-world="tabletop"] [data-felt] { padding: 0; }
-  [data-world="tabletop"] [data-felt] [data-testid="table-field"] { height: clamp(360px, calc(100vh - 525px), 640px); padding: 0; }
-  [data-world="tabletop"] [data-felt] [data-testid="waiting-count"] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; white-space: nowrap; }
-  [data-world="tabletop"] [data-felt] [data-testid="seat-ranks"] { position: absolute; inset: 0; display: block; }
-  [data-world="tabletop"] [data-felt] [data-seat-user] {
+  /* Table reads this to know the ring applies here; it sets data-ring="compact"
+     when the seats need more height than the room has above the hand, and the
+     wrapped ranks below take over. */
+  [data-world="tabletop"] [data-felt] [data-testid="table-field"] { --ring-on: 1; }
+  [data-world="tabletop"] [data-felt]:has([data-testid="table-field"]):not(:has([data-ring="compact"])) { padding: 0; }
+  /* The Landing demo sizes its seats in container units, so it keeps the edge-to-edge box it had here. */
+  [data-world="tabletop"] [data-demo] { padding: 0; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="table-field"] { height: max(clamp(360px, calc(100vh - 525px), 640px), var(--ring-h, 0px)); padding: 0; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="waiting-count"] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; white-space: nowrap; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-waiting-line] { position: absolute; left: 50%; top: calc(50% + 24px); translate: -50% 0; margin: 0; max-width: 40%; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="seat-ranks"] { position: absolute; inset: 0; display: block; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat-user] {
     position: absolute; translate: -50% -50%;
     left: calc(50% + cos(var(--seat-a)) * (50% - var(--ring-ix, 72px)));
     top: calc(50% + sin(var(--seat-a)) * (50% - var(--ring-iy, 66px)));
   }
-  [data-world="tabletop"] [data-felt] [data-seat-user] { width: max-content; }
-  [data-world="tabletop"] [data-felt] [data-seat-user] > [data-seat] { display: grid; grid-template-columns: auto auto; column-gap: 12px; row-gap: 4px; align-items: center; justify-items: center; width: auto; }
-  [data-world="tabletop"] [data-felt] [data-seat] > :not([data-seat-slot]) { grid-column: 1; }
-  [data-world="tabletop"] [data-felt] [data-seat] > [data-seat-slot] { grid-column: 2; grid-row: 1 / span 3; }
-  [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > :not([data-seat-slot]) { grid-column: 2; }
-  [data-world="tabletop"] [data-felt] [data-seat-side="left"] [data-seat] > [data-seat-slot] { grid-column: 1; }
-  [data-world="tabletop"] [data-felt] [data-testid="spectator-rail"] { position: absolute; left: 0; right: 0; bottom: 10px; margin: 0; border: 0; padding: 0; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat-user] { width: max-content; }
+  /* A long name truncates (full name in its title and the avatar's label); Table pulls the ellipse in by the widest seat. */
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat-user] [data-seat-name] { max-width: clamp(132px, 12vw, 220px); }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat-user] [data-seat-name-text] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; text-wrap: balance; text-align: center; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat-user] > [data-seat] { display: grid; grid-template-columns: auto auto; column-gap: 12px; row-gap: 4px; align-items: center; justify-items: center; width: auto; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat] > :not([data-seat-slot]) { grid-column: 1; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat] > [data-seat-slot] { grid-column: 2; grid-row: 1 / span 3; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat-side="left"] [data-seat] > :not([data-seat-slot]) { grid-column: 2; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-seat-side="left"] [data-seat] > [data-seat-slot] { grid-column: 1; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="spectator-rail"] { position: absolute; left: 0; right: 0; bottom: 10px; margin: 0; border: 0; padding: 0; }
   /* The revealed result in the middle of the ring (prototype .center .result-row).
      Table measures the seats and the result and sets --ring-h: the height at
      which the centered result clears every seat on the ellipse (lib/ring.ts). */
-  [data-world="tabletop"] [data-felt] [data-testid="table-field"]:has([data-table-center]) { height: var(--ring-h, auto); min-height: clamp(360px, calc(100vh - 525px), 640px); }
-  [data-world="tabletop"] [data-felt] [data-table-center] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 3; width: min(54%, calc(100% - 480px), 1100px, var(--ring-cw, 1100px)); margin: 0; padding: 0; }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-testid="table-field"]:has([data-table-center]) { height: var(--ring-h, auto); min-height: clamp(360px, calc(100vh - 525px), 640px); }
+  [data-world="tabletop"] [data-felt]:not(:has([data-ring="compact"])) [data-table-center] { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 3; width: min(54%, calc(100% - 480px), 1100px, var(--ring-cw, 1100px)); margin: 0; padding: 0; }
   /* A split round spends about 200px on its strip and rail, and a lost facilitator 80px on the claim:
      the ring takes what is left above the hand, so every seat clears the dock. */
-  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-felt] [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 560px), 640px); height: var(--field-h); min-height: var(--field-h); }
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-felt]:not(:has([data-ring="compact"])) [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 560px), 640px); height: max(var(--field-h), var(--ring-h, 0px)); min-height: var(--field-h); }
   /* With the claim strip up, the rail gives back its second lines so the ring keeps its height. */
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) { gap: 12px; }
-  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) [data-felt] [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 580px), 640px); }
+  [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]):has([data-claim]) [data-felt]:not(:has([data-ring="compact"])) [data-testid="table-field"]:not(:has([data-table-center])) { --field-h: clamp(250px, calc(100vh - 580px), 640px); }
   [data-world="tabletop"] [data-fan-scope]:has([data-claim]) [data-split-rail] [data-rail-item] h3 { -webkit-line-clamp: 1; max-height: 20px; }
   [data-world="tabletop"] [data-fan-scope]:has([data-claim]) [data-split-rail] [data-rail-sub] { display: none; }
   /* Beside a split the lost-facilitator notice is one 44px strip: who, and the claim. */
@@ -794,14 +823,45 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-fan-scope] [data-split-rail]:has(> :nth-child(5)) { grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); grid-template-columns: none; overflow-x: auto; overscroll-behavior-x: contain; }
   [data-world="tabletop"] [data-fan-scope]:has([data-split-rail]) [data-claim] p:not(:first-of-type) { display: none; }
 }
+/* Dense ranks (Table sets data-density when the wrapped ranks measure taller
+   than the room above the hand): a 32px avatar over an 84px name over a phone-size
+   card, one column a seat as on a phone, so each card sits under its own seat and
+   reads as nobody else's. The full name stays in the name's title and the avatar's
+   label; the avatar keeps a 44px hit area. */
+[data-world="tabletop"] [data-density="dense"] [data-testid="seat-ranks"] { gap: 20px 8px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-user] { width: max-content; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-user] > [data-seat] { gap: 2px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-slot] { height: 70px; margin-top: 4px; }
+/* An empty state takes no room in a dense seat: its card sits 6px under its name, well inside the 20px between ranks. */
+[data-world="tabletop"] [data-density="dense"] [data-seat-state]:empty { display: none; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-slot] [role="img"] { width: 50px; height: 70px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-av] > span:first-child { width: 32px !important; height: 32px !important; font-size: 12px !important; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-av] { position: relative; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-av]::after { content: ""; position: absolute; inset: -6px; }
+[data-world="tabletop"] [data-density="dense"] [data-seat-name] { width: 84px; max-width: 84px; overflow: hidden; justify-content: center; }
+/* Broken between words, so the first name shows whole; a single word wider than the seat
+   (a name can be one 64-character word) breaks inside itself. Never clamped, so no part of
+   a name is hidden (#1266). */
+[data-world="tabletop"] [data-density="dense"] [data-seat-name-text] { display: block; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+/* A word longer than the column (Seat marks it data-long-word) widens its seat's column to
+   164px at the 12px floor, the avatar and card centered over it, so even a 64-character first
+   name shows whole in three lines. */
+[data-world="tabletop"] [data-density="dense"] [data-seat] > [data-seat-name][data-long-word] { width: 164px; max-width: 164px; font-size: 12px; line-height: 16px; }
+/* The D puck sits off the 32px disc's corner, clear of the initials. */
+[data-world="tabletop"] [data-density="dense"] [data-facilitator-dot] { width: 18px !important; height: 18px !important; right: -14px; top: -8px; }
 /* Below the ring layout the result sits on the same felt, under the seats. */
 [data-world="tabletop"] [data-table-center] { margin: 28px auto 4px; max-width: 1100px; padding: 0 clamp(4px, 2vw, 24px); }
 /* A face on the felt reads like the card that landed there: the same face as the thrown copy. */
-[data-world="tabletop"] [data-seat-slot] .bg-surface { border: 0; font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em; }
+[data-world="tabletop"] .tt-seat-face { font: 800 1.6rem/1 var(--tt-font-display); letter-spacing: -0.03em; }
+/* An 8-character custom face fits its 50px card (63px at lg) whole, on two lines if it must. */
+[data-world="tabletop"] .tt-seat-face.tt-face-long { font-size: 12px; line-height: 1.05; letter-spacing: 0; text-align: center; }
+@media (min-width: 1024px) { [data-world="tabletop"] .tt-seat-face.tt-face-long { font-size: 12px; } }
 
 /* Home (OrgDirectory.tsx) and the profile dialog (#1074). The home page has
    no space, so it carries its own top bar instead of the AppShell frame. */
-[data-world="tabletop"][data-home] { min-height: 100dvh; background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans); }
+/* The rail is sticky and one viewport tall; the frame paints its column so a
+   page taller than the viewport keeps the rail to the bottom (#1156). */
+[data-world="tabletop"][data-home] { min-height: 100dvh; background: linear-gradient(to right, var(--tt-surface) calc(var(--tt-rail-w) - 1px), var(--tt-line) 0 var(--tt-rail-w), var(--tt-ground) 0); color: var(--tt-ink); font-family: var(--tt-font-sans); }
 [data-world="tabletop"][data-home] > [data-top] { height: var(--tt-top-h); position: sticky; top: 0; z-index: 20; }
 [data-world="tabletop"][data-home] {
   display: grid; grid-template-columns: var(--tt-rail-w) minmax(0, 1fr); grid-template-rows: auto 1fr;
@@ -813,6 +873,31 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-home-head] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s3); }
 [data-world="tabletop"] [data-home-head] h1 { margin-right: auto; }
 [data-world="tabletop"] [data-home-panel] { display: flex; flex-direction: column; gap: var(--tt-s4); }
+[data-world="tabletop"] :is([data-home-cols], [data-home-col]) { display: flex; flex-direction: column; gap: var(--tt-s4); min-width: 0; }
+/* Wide screens: the page grows with the window and every row becomes a card
+   in a grid: its action stays beside its name, its people along its foot (#1183). */
+@media (min-width: 1600px) {
+  [data-world="tabletop"]:not([data-admin]) [data-home-main] { max-width: 2400px; }
+  [data-world="tabletop"] [data-home-cols] [data-home-rows] {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: var(--tt-s4);
+    overflow: visible; border-radius: 0; background: transparent; box-shadow: none;
+  }
+  [data-world="tabletop"] [data-home-cols] [data-home-rows] > li { display: flex; }
+  [data-world="tabletop"] [data-home-cols] [data-home-rows] > li + li { border-top: 0; }
+  [data-world="tabletop"] [data-home-cols] [data-home-row] {
+    flex: 1; min-height: 176px; grid-template-columns: 52px minmax(0, 1fr) auto; grid-template-rows: auto 1fr auto;
+    align-items: start; gap: var(--tt-s3) var(--tt-s4); padding: var(--tt-s5);
+    border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card);
+  }
+  [data-world="tabletop"] [data-home-cols] [data-home-row] > [data-home-tile] { grid-area: 1 / 1; width: 52px; height: 52px; }
+  [data-world="tabletop"] [data-home-cols] [data-home-row] > [data-home-body] { grid-area: 1 / 2 / 3 / 3; }
+  [data-world="tabletop"] [data-home-cols] [data-home-row] > :is([data-home-open], [data-home-join]) { grid-area: 1 / 3; }
+  [data-world="tabletop"] [data-home-cols] [data-home-row] > [data-home-now] { grid-area: 3 / 1 / 4 / 3; align-self: end; }
+  [data-world="tabletop"] [data-home-cols] [data-home-row] > [data-home-stack] { grid-area: 3 / 2 / 4 / 4; justify-self: end; align-self: end; }
+  [data-world="tabletop"] [data-home-cols] [data-home-name] { font-size: 19px; line-height: 24px; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  [data-world="tabletop"] [data-home-cols] [data-home-live-title] { flex-direction: column; align-items: stretch; gap: 2px; }
+  [data-world="tabletop"] [data-home-cols] [data-home-live-title] [data-home-name] { max-width: 100%; }
+}
 [data-world="tabletop"] [data-home-now] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-home-tile][data-home-tile="locked"] { background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-line-strong); }
 /* Empty: the table with nobody at it, then two ways forward. */
@@ -828,7 +913,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-home-row][data-home-live] { grid-template-columns: 44px minmax(0, 1fr) auto; min-height: 76px; }
 [data-world="tabletop"] [data-home-live-title] { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 [data-world="tabletop"] [data-home-live-title] [data-home-name] { flex: none; max-width: 70%; font-size: 17px; line-height: 22px; }
-[data-world="tabletop"] [data-home-sub] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
+[data-world="tabletop"] [data-home-sub] { min-width: 0; overflow-wrap: anywhere; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] [data-home-meta] { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-home-dot] { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tt-go); }
 [data-world="tabletop"] [data-home-now="live"] { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--tt-ink-soft); }
@@ -839,9 +924,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-home-more] { margin-left: 6px; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-btn-signal { background: var(--tt-signal); color: var(--tt-signal-on); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] [data-home-join] { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; pointer-events: none; }
-[data-world="tabletop"] [data-home-row]:hover [data-home-join] { background: var(--tt-signal-hi); }
+[data-world="tabletop"] [data-home-row]:hover [data-home-join] { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
 [data-world="tabletop"] [data-home-tile][data-home-tile="ink"] { background: var(--tt-card-back); color: var(--tt-felt-ink); box-shadow: inset 0 0 0 2px var(--tt-line-strong); }
-[data-world="tabletop"] [data-home-logo] { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin-right: var(--tt-s2); border-radius: 10px; background: var(--tt-card-back); box-shadow: inset 0 0 0 2px var(--tt-signal); }
+[data-world="tabletop"] [data-home-logo] { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin-right: var(--tt-s2); border-radius: 10px; background: var(--tt-card-back); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tt-card-face) 28%, transparent); }
 [data-world="tabletop"] [data-home-me] > span > button { border: 0; background: transparent; color: var(--tt-ink); }
 [data-world="tabletop"] [data-home-me] > span > button:hover { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-home-me] [role="region"] {
@@ -865,14 +950,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   display: grid; grid-template-columns: 44px minmax(0, 1.4fr) minmax(0, 1fr) auto auto; align-items: center; gap: var(--tt-s4);
   min-height: 68px; padding: var(--tt-s3) var(--tt-s4); color: inherit; text-decoration: none;
 }
-[data-world="tabletop"] [data-home-logo] svg { width: 26px; height: 26px; }
 [data-world="tabletop"] [data-home-row]:hover { background: color-mix(in oklab, var(--tt-sunken) 50%, transparent); }
 [data-world="tabletop"] [data-home-row]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-focus); }
 [data-world="tabletop"] [data-home-tile] { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--tt-felt); color: var(--tt-felt-ink); box-shadow: inset 0 0 0 3px var(--tt-felt-deep); }
 [data-world="tabletop"] [data-home-name] { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 16px/20px var(--tt-font-display); letter-spacing: var(--tt-track-heading); }
 [data-world="tabletop"] [data-home-status] { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 [data-world="tabletop"] [data-home-badge] {
-  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--tt-r-round);
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--tt-r-badge);
   background: var(--tt-sunken); color: var(--tt-ink); font: 600 var(--tt-t-micro) var(--tt-font-sans); white-space: nowrap;
 }
 [data-world="tabletop"] [data-home-badge="outline"] { background: transparent; color: var(--tt-ink-soft); box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
@@ -880,9 +964,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-home-open] { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; pointer-events: none; }
 [data-world="tabletop"] [data-home-row]:hover [data-home-open] { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
 @media (max-width: 760px) {
-  [data-world="tabletop"][data-home] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
-  [data-world="tabletop"][data-home] > [data-top] { height: var(--tt-top-h-phone); }
+  [data-world="tabletop"][data-home] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; background: var(--tt-ground); }
+  [data-world="tabletop"][data-home] > [data-top] { height: auto; min-height: var(--tt-top-h-phone); }
   [data-world="tabletop"][data-home] > [data-top] > [data-home-logo] { display: grid; }
+  /* The admin frame keeps the phone tab bar the space shell has, pinned under the page. */
+  [data-world="tabletop"][data-home][data-admin] { grid-template-rows: auto 1fr auto; grid-template-areas: "top" "main" "tabbar"; }
+  [data-world="tabletop"][data-home] > [data-tabbar] { position: sticky; bottom: 0; z-index: 20; align-self: end; }
+  [data-world="tabletop"][data-admin] [data-savebar] { bottom: calc(60px + env(safe-area-inset-bottom)); }
   [data-world="tabletop"] :is([data-home-now], [data-home-stack]) { display: none; }
   [data-world="tabletop"] [data-home-row][data-home-live] { grid-template-columns: 40px minmax(0, 1fr) auto; }
   [data-world="tabletop"] [data-home-live-title] { flex-direction: column; align-items: stretch; gap: 0; }
@@ -892,7 +980,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"] [data-home-main] { padding: var(--tt-s4) var(--tt-s4) var(--tt-s12); }
   [data-world="tabletop"] [data-home-row] { grid-template-columns: 40px minmax(0, 1fr) auto; gap: var(--tt-s3); padding: var(--tt-s3); }
   [data-world="tabletop"] [data-home-tile] { width: 40px; height: 40px; }
-  [data-world="tabletop"] [data-home-name] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  [data-world="tabletop"] [data-home-name] { white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* /profile: "You" and "Preferences", hairline cards. */
@@ -931,7 +1019,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-slab="row"] { background: var(--tt-surface); box-shadow: var(--tt-edge-card); }
 [data-world="tabletop"] [data-slab="row"] [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-surface), 0 0 0 4px var(--tt-signal) !important; }
 [data-world="tabletop"] [data-slab="row"] [data-nm] { font: 600 var(--tt-t-ui) var(--tt-font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 200px; }
-[data-world="tabletop"] [data-you-tag] { font: 600 12px/16px var(--tt-font-sans); color: #14171F; background: var(--tt-signal); padding: 1px 7px; border-radius: 6px; flex: none; }
+[data-world="tabletop"] [data-you-tag] { font: 600 12px/16px var(--tt-font-sans); color: var(--tt-signal-on); background: var(--tt-signal); padding: 1px 7px; border-radius: 6px; flex: none; }
 [data-world="tabletop"] [data-pickcol] { padding: var(--tt-s6); display: flex; flex-direction: column; gap: var(--tt-s5); min-width: 0; }
 [data-world="tabletop"] [data-panel] { display: flex; flex-direction: column; gap: var(--tt-s4); }
 [data-world="tabletop"] :is([data-face-grid], [data-opts], [data-strip]) [role]:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 2px; }
@@ -944,6 +1032,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-pip] { position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--tt-ink); color: var(--tt-surface); display: none; place-items: center; }
 [data-world="tabletop"] [aria-checked="true"] > [data-pip] { display: grid; }
 [data-world="tabletop"] [data-pip] svg { width: 12px; height: 12px; }
+[data-world="tabletop"] [data-cust-head] { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--tt-s3); margin-bottom: var(--tt-s4); padding-block: var(--tt-s2); background: var(--tt-surface); }
 [data-world="tabletop"] [data-cust] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tt-s5) var(--tt-s6); }
 [data-world="tabletop"] [data-cust] fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 [data-world="tabletop"] [data-cust] legend { padding: 0; margin-bottom: 6px; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink); }
@@ -962,9 +1051,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-th] [data-sw] { width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
 /* The save bar: sticky, one primary. */
 [data-world="tabletop"] [data-savebar] { display: flex; align-items: center; justify-content: flex-end; gap: var(--tt-s3); flex-wrap: wrap; padding: var(--tt-s3) var(--tt-s4); background: var(--tt-raised); border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card), var(--tt-shadow-float); position: sticky; bottom: 16px; z-index: 10; }
-[data-world="tabletop"] :is([data-savebar], [data-profile-prefs]) [data-line] { box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
-[data-world="tabletop"] :is([data-savebar], [data-profile-prefs]) [data-line]:disabled { box-shadow: none; }
-[data-world="tabletop"] :is([data-savebar], [data-profile-prefs]) [data-line]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
+[data-world="tabletop"] :is([data-savebar], [data-profile-prefs], [data-jira-write]) [data-line] { box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
+[data-world="tabletop"] :is([data-savebar], [data-profile-prefs], [data-jira-write]) [data-line]:disabled { box-shadow: none; }
+[data-world="tabletop"] :is([data-savebar], [data-profile-prefs], [data-jira-write]) [data-line]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-msg] { margin-right: auto; display: flex; align-items: center; gap: 8px; min-width: 0; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-msg="ok"] { color: var(--tt-go); }
 [data-world="tabletop"] [data-msg="bad"] { color: var(--tt-stop); }
@@ -1002,11 +1091,6 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-lp-top] { background: var(--tt-surface); border: 0; box-shadow: inset 0 -1px 0 var(--tt-line); }
 [data-world="tabletop"] [data-brand] { color: var(--tt-ink); font-family: var(--tt-font-display); text-decoration: none; }
 [data-world="tabletop"][data-landing] h1 { font-family: var(--tt-font-display); letter-spacing: -0.035em; }
-/* The landing's panels draw on Tabletop's surface and hairline, both themes. */
-[data-world="tabletop"][data-landing] {
-  --color-surface: var(--tt-surface); --color-surface-hi: var(--tt-surface);
-  --color-line: var(--tt-line); --color-line-strong: var(--tt-line-strong);
-}
 
 /* The demo: a small felt, five seats, the result in the middle. Sized as a
    container so the deal can start from Carrie's end at any width. */
@@ -1060,6 +1144,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 
 /* Join code box. */
 [data-world="tabletop"] [data-join-code-box] { background: var(--tt-surface); border: 0; border-radius: var(--tt-r-card); box-shadow: var(--tt-edge-card); }
+[data-world="tabletop"] [data-join-code-box][data-bare] { background: none; border-radius: 0; box-shadow: none; }
 [data-world="tabletop"] [data-join-code-box] h2 { font: 600 17px/22px var(--tt-font-sans); color: var(--tt-ink); }
 
 /* Join card: felt header, the picker riding up over its edge. */
@@ -1085,7 +1170,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] [data-seat-btn][aria-disabled="true"] { background: var(--tt-signal); color: var(--tt-signal-on); box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"] [data-face-strip] { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s3); }
 [data-world="tabletop"] [data-pk] { display: flex; align-items: center; gap: var(--tt-s3); justify-content: center; }
-[data-world="tabletop"] [data-arrow] { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--tt-surface); box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink); display: grid; place-items: center; }
+[data-world="tabletop"] [data-arrow] { width: 44px; height: 44px; border-radius: var(--tt-r-control); border: 0; background: var(--tt-surface); box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink); display: grid; place-items: center; }
 [data-world="tabletop"] [data-arrow]:hover { background: var(--tt-sunken); }
 [data-world="tabletop"] [data-arrow]:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 2px; }
 [data-world="tabletop"] [data-strip-row] { display: flex; align-items: center; justify-content: center; gap: var(--tt-s2); flex-wrap: wrap; max-width: 100%; }
@@ -1188,12 +1273,14 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 /* A button that changes tone in a shown bar (a facilitator's Next becoming
    their own Done) is a new node: it fades in rather than popping. No fill
    tween: the label's color snaps, so a tweening fill would pass under it. */
-[data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: transform var(--tt-dur-quick) var(--tt-ease-out), box-shadow var(--tt-dur-quick) var(--tt-ease-out), opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+[data-world="tabletop"] .tt-su-acts[data-turn-bar] > * { transition: transform var(--tt-dur-quick) var(--tt-ease-out), opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { opacity: 0; } }
 [data-world="tabletop"] .tt-su-alert { font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-stop); }
 
 /* The circle: seats on the side arcs of an ellipse, the piece, the middle. */
-[data-world="tabletop"] .tt-su-circle { position: relative; flex: 1; min-height: clamp(540px, 62vh, 880px); display: grid; place-items: center; padding: var(--tt-s6); overflow: clip; color: var(--tt-felt-ink); }
+/* The floor is the round's own height (828px with a speaker and a card), so the felt does not grow when the round starts,
+   capped by the screen under the room's header (7.5rem) so a short laptop never scrolls to see the gathering. */
+[data-world="tabletop"] .tt-su-circle { position: relative; flex: 1; min-height: min(clamp(828px, 62vh, 880px), max(540px, calc(100dvh - 7.5rem))); display: grid; place-items: center; padding: var(--tt-s6); overflow: clip; color: var(--tt-felt-ink); }
 [data-world="tabletop"] .tt-su-ring { position: absolute; inset: 0; }
 [data-world="tabletop"] .tt-su-orbit { position: absolute; inset: 10% 8%; border-radius: 50%; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.13); pointer-events: none; }
 [data-world="tabletop"] .tt-su-spot { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; width: 152px; display: flex; justify-content: center; }
@@ -1202,15 +1289,13 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-spot [data-seat-state] { min-height: 14px; text-align: center; }
 [data-world="tabletop"] .tt-su-spot[data-st="speaking"] [data-seat-av] > span:first-child { box-shadow: 0 0 0 3px var(--tt-signal), 0 4px 0 rgb(0 0 0 / 0.22) !important; }
 [data-world="tabletop"] .tt-su-spot[data-st="speaking"] [data-seat-state] { color: var(--tt-felt-ink); font-weight: 600; }
-[data-world="tabletop"] .tt-su-spot[data-st="speaking"] [data-seat-state]::before,
-[data-world="tabletop"] .tt-su-yours::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--tt-signal); }
 [data-world="tabletop"] .tt-su-mark { position: absolute; left: calc(50% + 5px); top: 25px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--tt-felt-ink); color: var(--tt-felt-deep); box-shadow: 0 2px 0 rgb(0 0 0 / 0.3); }
 [data-world="tabletop"] .tt-su-mark svg { width: 16px; height: 16px; }
 [data-world="tabletop"] .tt-su-anchor { position: absolute; left: calc(50% + 1px); top: -12px; width: 36px; height: 36px; pointer-events: none; }
 [data-world="tabletop"] .tt-su-baton { position: absolute; z-index: 5; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--tt-signal); box-shadow: 0 3px 0 #9A6F00, 0 7px 12px rgb(0 0 0 / 0.3); pointer-events: none; }
 [data-world="tabletop"] .tt-su-baton[hidden] { display: none; }
 [data-world="tabletop"] .tt-su-baton svg { width: 26px; height: 26px; }
-[data-world="tabletop"] .tt-su-baton-rest { position: static; flex: none; }
+[data-world="tabletop"] .tt-su-baton-rest { position: static; flex: none; background: var(--tt-felt-ink); box-shadow: 0 3px 0 rgb(0 0 0 / 0.3); }
 [data-world="tabletop"] .tt-su-center { position: relative; z-index: 1; width: min(600px, 54%); display: flex; flex-direction: column; align-items: center; gap: var(--tt-s3); text-align: center; }
 
 /* Gathering */
@@ -1255,7 +1340,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-none { font-weight: 400; color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-su-skipped { margin-bottom: var(--tt-s3); padding: 6px 10px; border-radius: var(--tt-r-control); background: var(--tt-sunken); font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] .tt-su-say-foot { min-height: 42px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2); font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
-[data-world="tabletop"] .tt-su-upnext { position: absolute; left: 50%; bottom: calc(10% - 20px); translate: -50% 0; z-index: 1; height: 40px; display: flex; align-items: center; padding: 0 14px 0 6px; border-radius: 20px; background: var(--tt-felt-deep); font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink); white-space: nowrap; }
+[data-world="tabletop"] .tt-su-upnext { position: absolute; left: 50%; bottom: calc(10% - 20px); translate: -50% 0; z-index: 1; height: 40px; display: flex; align-items: center; padding: 0 14px 0 6px; border-radius: var(--tt-r-control); background: var(--tt-felt-deep); font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-felt-ink); white-space: nowrap; }
 [data-world="tabletop"] .tt-su-next-stack { display: grid; }
 [data-world="tabletop"] .tt-su-next-stack > span { grid-area: 1 / 1; display: flex; align-items: center; gap: 8px; visibility: hidden; }
 [data-world="tabletop"] .tt-su-next-stack > span[data-on] { visibility: visible; }
@@ -1269,7 +1354,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-aside-sec { display: flex; flex-direction: column; gap: var(--tt-s2); }
 [data-world="tabletop"] .tt-su-aside > * + * { padding-top: var(--tt-s4); border-top: 1px solid var(--tt-line); }
 [data-world="tabletop"] .tt-su-aside-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--tt-s2); }
-[data-world="tabletop"] .tt-su-aside-head h3, [data-world="tabletop"] .tt-trend h2 { font: 700 1rem/1.5rem var(--tt-font-display); }
+[data-world="tabletop"] .tt-su-aside-head h3, [data-world="tabletop"] .tt-trend h3 { font: 700 1rem/1.5rem var(--tt-font-display); }
 [data-world="tabletop"] .tt-su-mute { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-su-queue { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 [data-world="tabletop"] .tt-su-q { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 8px; border: 0; border-radius: var(--tt-r-control); background: none; color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); text-align: left; cursor: pointer; }
@@ -1278,7 +1363,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 [data-world="tabletop"] .tt-su-q[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--tt-ink); }
 [data-world="tabletop"] .tt-su-q-end { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: 600 12px var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-su-q-end [data-testid="seat-done"] { display: inline-flex; align-items: center; gap: 4px; color: var(--tt-go); }
-[data-world="tabletop"] .tt-su-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--tt-sunken); box-shadow: inset 0 0 0 1px var(--tt-line); font: 600 12px var(--tt-font-sans); color: var(--tt-ink-soft); white-space: nowrap; }
+[data-world="tabletop"] .tt-su-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--tt-r-badge); background: var(--tt-sunken); box-shadow: inset 0 0 0 1px var(--tt-line); font: 600 12px var(--tt-font-sans); color: var(--tt-ink-soft); white-space: nowrap; }
 [data-world="tabletop"] .tt-su-badge[data-tone="stop"] { background: var(--tt-stop-wash); box-shadow: none; color: var(--tt-stop); }
 [data-world="tabletop"] .tt-su-badge[data-tone="go"] { background: var(--tt-go); box-shadow: none; color: var(--tt-go-ink); }
 [data-world="tabletop"] .tt-su-badge[data-tone="me"] { background: var(--tt-signal); box-shadow: none; color: var(--tt-signal-on); }
@@ -1399,8 +1484,9 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   @starting-style { [data-world="tabletop"] .tt-su-acts[data-turn-bar="shown"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); } }
   [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] { visibility: hidden; background-color: transparent; box-shadow: none; transition: background-color 220ms ease-in, box-shadow 220ms ease-in, visibility 0s 220ms; }
   [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { translate: 0 calc(100% + var(--tt-s2) + env(safe-area-inset-bottom)); transition: translate 220ms cubic-bezier(0.55, 0, 1, 0.45); }
-  /* Headroom over the first row for a column of two discs (40 + 22px) and the rail; three would cost a third of the screen. */
-  [data-world="tabletop"] .tt-su-circle { --tt-throw-cap: 2; min-height: 0; display: flex; flex-direction: column; gap: var(--tt-s5); padding: 72px var(--tt-s3) var(--tt-s4); }
+  /* Headroom over the first row for a column of two discs (40 + 22px), the rail, and the arc
+     that lands on it: a disc meeting the one below rides up to 12px over its slot. Three would cost a third of the screen. */
+  [data-world="tabletop"] .tt-su-circle { --tt-throw-cap: 2; min-height: 0; display: flex; flex-direction: column; gap: var(--tt-s5); padding: 84px var(--tt-s3) var(--tt-s4); }
   [data-world="tabletop"] .tt-su-ring { position: relative; inset: auto; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); row-gap: var(--tt-s3); column-gap: var(--tt-s2); }
   [data-world="tabletop"] .tt-su-orbit { display: none; }
   [data-world="tabletop"] .tt-su-spot { position: relative; left: auto; top: auto; translate: none; width: auto; }
@@ -1472,8 +1558,9 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 @media (min-width: 1440px) {
   [data-world="tabletop"] .tt-su-sum-col:has(+ .tt-su-sum-col:empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
-/* Async: a readable form, not a full-bleed one, with room between its sections. */
-[data-world="tabletop"] .tt-su-async { display: flex; flex-direction: column; gap: var(--tt-s5); width: 100%; max-width: 720px; padding: var(--tt-s5); }
+/* Async: the card lines up with the digest cards; what is read and typed inside keeps a readable measure. */
+[data-world="tabletop"] .tt-su-async { display: flex; flex-direction: column; gap: var(--tt-s5); width: 100%; padding: var(--tt-s5); }
+[data-world="tabletop"] .tt-su-async > * { max-width: 680px; }
 [data-world="tabletop"].tt-su[data-standup="async"] .tt-su-main > :not(.sr-only) { width: 100%; max-width: 960px; }
 /* Space page (SpacePage.tsx, #1075), built from space.html: a fluid rooms
    column (head, Live now, idle rows, Logbook) beside the team aside (Standup
@@ -1515,7 +1602,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-live-stack] > [data-avatar-disc] { box-shadow: 0 0 0 2px var(--tt-felt) !important; }
 [data-world="tabletop"] [data-live-more] { margin-left: 6px; font: 600 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-felt-ink); }
 [data-world="tabletop"] [data-live-join] { pointer-events: none; }
-[data-world="tabletop"] [data-live-room]:hover [data-live-join] { background: var(--tt-signal-hi); }
+[data-world="tabletop"] [data-live-room]:hover [data-live-join]:not([data-lead]) { background: color-mix(in oklab, var(--tt-sunken) 92%, var(--tt-line-strong)); }
 /* Idle rooms: one hairline card of rows. */
 [data-world="tabletop"] [data-idle-rows], [data-world="tabletop"] [data-logbook] {
   margin: 0; padding: 0; list-style: none; overflow: hidden; border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card);
@@ -1537,7 +1624,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-logbook-room] { color: var(--tt-ink); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 [data-world="tabletop"] [data-logbook-room]:hover { text-decoration: underline; }
 [data-world="tabletop"] [data-logbook-sub] { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
-[data-world="tabletop"] [data-logbook] td:nth-child(3) { white-space: nowrap; color: var(--tt-ink-mute); font-size: var(--tt-t-small); }
+[data-world="tabletop"] [data-logbook] td:nth-child(3) { white-space: nowrap; color: var(--tt-ink-mute); font-size: 0.8125rem; }
 [data-world="tabletop"] [data-outcome] { font: 800 20px/1 var(--tt-font-display); letter-spacing: -0.02em; color: var(--tt-ink); }
 [data-world="tabletop"] [data-logbook-act] { width: 48px; }
 [data-world="tabletop"] [data-show-sm] { display: none; }
@@ -1626,19 +1713,12 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"] [data-ratio] { width: 110px; }
   [data-world="tabletop"] [data-logbook] td { padding: var(--tt-s3) var(--tt-s2); }
 }
-/* Space nav people rows carry a Thank beside the person (#1075). */
 [data-world="tabletop"] [data-nav-person] { display: flex; flex-shrink: 0; align-items: center; gap: 4px; min-height: 48px; }
 [data-world="tabletop"] [data-nav-person] > [data-nav-row] { flex: 1; min-width: 0; }
-[data-world="tabletop"] [data-nav-thank] {
-  flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: var(--tt-r-round); background: transparent; cursor: pointer;
-  box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink-soft); font: 600 var(--tt-t-micro) var(--tt-font-sans);
-}
-[data-world="tabletop"] [data-nav-thank]:hover { background: var(--tt-sunken); color: var(--tt-ink); }
-[data-world="tabletop"] [data-nav-thank]:focus-visible { box-shadow: inset 0 0 0 1px var(--tt-line-strong), var(--tt-focus-ring); }
 [data-world="tabletop"] [data-history-back] { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; margin-bottom: calc(var(--tt-s4) * -1); color: var(--tt-ink-soft); font: 600 var(--tt-t-small) var(--tt-font-sans); text-decoration: none; }
 [data-world="tabletop"] [data-history-back]:hover { color: var(--tt-ink); text-decoration: underline; }
 /* Kudos sits in the team aside as a section, not a second panel. */
-[data-world="tabletop"] [data-space-aside] [data-kudos] { padding: 0; border: 0; border-radius: 0; background: none; }
+[data-world="tabletop"] [data-space-aside] .tt-card[data-kudos] { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 [data-world="tabletop"] [data-space-aside] [data-kudos] > h2 { font: 700 var(--tt-t-heading) var(--tt-font-display); letter-spacing: var(--tt-track-heading); color: var(--tt-ink); }
 /* The name keeps the whole row; where they are and Owner sit on their own line. */
 [data-world="tabletop"] [data-nav-who] { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
@@ -1662,7 +1742,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-aside-sec] [data-aside-details] + [data-aside-away] { margin-top: calc(var(--tt-s3) * -1); }
 /* touch-hit is 44px everywhere; on a desk these stay their drawn size. */
 @media (min-width: 761px) {
-  [data-world="tabletop"] :is([data-nav-thank], [data-logbook-all], [data-history-back], [data-logbook-room], [data-aside-details] summary).touch-hit { min-height: 0; min-width: 0; }
+  [data-world="tabletop"] :is([data-logbook-all], [data-history-back], [data-logbook-room], [data-aside-details] summary).touch-hit { min-height: 0; min-width: 0; }
 }
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-logbook-room], [data-world="tabletop"] [data-history-back] { display: inline-flex; align-items: center; }
@@ -1681,7 +1761,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 /* ======================================================================
    Catalog and org admin (#1081): admin-*.html and catalog.html.
    Markup is built for Tabletop (tt-* classes); nothing here remaps the
-   Maritime tokens. AdminFrame reuses the home frame.
+   `--color-*` tokens. AdminFrame reuses the home frame.
    ====================================================================== */
 [data-world="tabletop"][data-admin] [data-home-main] { max-width: calc(1160px + 2 * var(--tt-s8)); gap: var(--tt-s5); }
 [data-world="tabletop"][data-admin][data-page="admin"] [data-home-main] { max-width: calc(1600px + 2 * var(--tt-s8)); }
@@ -1696,7 +1776,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] .tt-toolbar { display: flex; flex-wrap: wrap; gap: var(--tt-s3); align-items: flex-end; }
 [data-world="tabletop"] .tt-toolbar .tt-sp { flex: 1; }
 [data-world="tabletop"] .tt-field { display: flex; flex-direction: column; gap: 4px; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink); }
-[data-world="tabletop"] .tt-toolbar .tt-field { font-size: var(--tt-t-micro); color: var(--tt-ink-mute); }
+[data-world="tabletop"] .tt-toolbar .tt-field { color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-field .tt-hint { font-weight: 400; color: var(--tt-ink-soft); }
 [data-world="tabletop"] :is(.tt-input, .tt-select) {
   box-sizing: border-box; height: 36px; min-width: 150px; padding: 0 12px; border: 1px solid var(--tt-line-strong); border-radius: var(--tt-r-control);
@@ -1721,6 +1801,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] .tt-table tbody tr:hover { background: color-mix(in oklab, var(--tt-sunken) 50%, transparent); }
 [data-world="tabletop"] .tt-table tr[data-dim] td { color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-table tr[aria-current="true"] td { background: var(--tt-sunken); }
+[data-world="tabletop"] .tt-table tr[aria-current="true"] .tt-badge:not(.tt-badge-go, .tt-badge-stop, .tt-badge-outline) { background: var(--tt-surface); }
 [data-world="tabletop"] .tt-table :is(th, td).tt-num { text-align: right; font-variant-numeric: tabular-nums; }
 [data-world="tabletop"] .tt-table :is(th, td).tt-act { width: 56px; text-align: right; }
 [data-world="tabletop"] .tt-table th.tt-fix { width: 150px; }
@@ -1734,7 +1815,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] .tt-sub { font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-mute); }
 [data-world="tabletop"] .tt-mono { font-family: var(--tt-font-mono); font-size: 12px; }
 [data-world="tabletop"] .tt-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-[data-world="tabletop"] .tt-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; font: 600 var(--tt-t-micro) var(--tt-font-sans); background: var(--tt-sunken); color: var(--tt-ink-soft); white-space: nowrap; }
+[data-world="tabletop"] .tt-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--tt-r-badge); font: 600 var(--tt-t-micro) var(--tt-font-sans); background: var(--tt-sunken); color: var(--tt-ink-soft); white-space: nowrap; }
 [data-world="tabletop"] .tt-badge-go { background: color-mix(in oklab, var(--tt-go) 16%, transparent); color: var(--tt-go); }
 [data-world="tabletop"] .tt-badge-outline { background: transparent; box-shadow: inset 0 0 0 1px var(--tt-line); }
 [data-world="tabletop"] .tt-badge-stop { background: var(--tt-stop-wash); color: var(--tt-stop); }
@@ -1748,6 +1829,13 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] .tt-switch:checked { background: var(--tt-go); }
 [data-world="tabletop"] .tt-switch:checked::after { background: var(--tt-go-ink); }
 [data-world="tabletop"] .tt-switch:checked::after { transform: translateX(14px); }
+/* A menu row is a button, so its .tt-switch reads the row's aria-checked. */
+[data-world="tabletop"] [aria-checked="true"] > .tt-switch { background: var(--tt-go); }
+[data-world="tabletop"] [aria-checked="true"] > .tt-switch::after { background: var(--tt-go-ink); }
+[data-world="tabletop"] [aria-checked="true"] > .tt-switch::after { transform: translateX(14px); }
+[data-world="tabletop"] .tt-menu-item > .tt-switch { margin-left: auto; }
+[data-world="tabletop"] [aria-disabled="true"] > .tt-switch { background: color-mix(in oklab, var(--tt-line-strong) 45%, var(--tt-raised)); }
+[data-world="tabletop"] [aria-disabled="true"][aria-checked="true"] > .tt-switch { background: color-mix(in oklab, var(--tt-go) 45%, var(--tt-raised)); }
 /* Catalog grid: fills any width, so 2560 carries more cards, not gutters. */
 [data-world="tabletop"] .tt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--tt-s4); }
 [data-world="tabletop"] .tt-plug { display: flex; flex-direction: column; gap: var(--tt-s2); padding: var(--tt-s4) var(--tt-s5) var(--tt-s5); }
@@ -1758,8 +1846,10 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] .tt-sel-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--tt-s3); }
 [data-world="tabletop"] .tt-drop { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); padding: var(--tt-s6) var(--tt-s4); border-radius: var(--tt-r-card); background: var(--tt-sunken); box-shadow: inset 0 0 0 1.5px var(--tt-line-strong); text-align: center; }
 [data-world="tabletop"] .tt-drop[data-drag="over"], [data-world="tabletop"] .tt-drop[data-drag="many"] { box-shadow: inset 0 0 0 2px var(--tt-ink); }
-[data-world="tabletop"] .tt-drop input[type="file"] { max-width: 100%; color: var(--tt-ink-soft); font: 500 var(--tt-t-ui) var(--tt-font-sans); }
-[data-world="tabletop"] .tt-drop input[type="file"]::file-selector-button { margin-right: 10px; border: 0; border-radius: var(--tt-r-control); padding: 6px 12px; background: var(--tt-surface); color: var(--tt-ink); box-shadow: var(--tt-edge-card); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
+[data-world="tabletop"] input[type="file"] { max-width: 100%; color: var(--tt-ink-soft); font: 500 var(--tt-t-ui) var(--tt-font-sans); }
+[data-world="tabletop"] input[type="file"]::file-selector-button { margin-right: 10px; min-height: var(--tt-tap); border: 1px solid var(--tt-line-strong); border-radius: var(--tt-r-control); padding: 6px 12px; background: var(--tt-surface); color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
+/* The theme reset's ring, in literal colors like the reset itself: a pack sets every focus token. */
+[data-world="tabletop"] [data-theme-reset] button:focus-visible { outline: 3px solid #111111; outline-offset: 2px; box-shadow: none; }
 /* Consent: two labeled lists, nothing in the error color. */
 [data-world="tabletop"] .tt-grants { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; }
 [data-world="tabletop"] .tt-grants li { padding: 8px 10px; border-radius: var(--tt-r-control); }
@@ -1800,9 +1890,8 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-pg] { display: flex; flex-direction: column; max-width: 1240px; margin-inline: auto; padding: var(--tt-s6) var(--tt-s8) 96px; box-sizing: border-box; }
 [data-world="tabletop"] [data-settings] :is(h1, h2, h3, p) { margin: 0; }
 [data-world="tabletop"] [data-settings] .tt-btn { gap: 6px; white-space: nowrap; }
-[data-world="tabletop"] [data-nav-row][data-bad] { color: var(--tt-stop); }
+[data-world="tabletop"] [data-nav-row][data-bad] svg { color: var(--tt-stop); }
 [data-world="tabletop"] [data-nav-row][aria-current="true"] { background: var(--tt-sunken); color: var(--tt-ink); font-weight: 700; box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
-[data-world="tabletop"] [data-nav-row][data-bad][aria-current="true"] { color: var(--tt-stop); }
 [data-world="tabletop"] [data-nav-rule] { height: 1px; margin: var(--tt-s3) var(--tt-s2); background: var(--tt-line); }
 [data-world="tabletop"] [data-settings] .tt-hint { margin: 0; font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-settings] .tt-alert { display: flex; align-items: flex-start; gap: 8px; font: 600 var(--tt-t-small) var(--tt-font-sans); }
@@ -1832,7 +1921,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-band][data-danger] h2 svg { color: var(--tt-stop); }
 [data-world="tabletop"] [data-band][data-danger] .tt-card { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tt-stop) 55%, var(--tt-line)); }
 /* The edge is for the confirm dialog's action, not this button. */
-[data-world="tabletop"] [data-band][data-danger] .tt-btn-danger:not(:focus-visible) { box-shadow: none; }
+[data-world="tabletop"] [data-band][data-danger] .tt-btn-danger:not(:focus-visible, [data-lead]) { box-shadow: none; }
 @container settings (min-width: 900px) {
   [data-world="tabletop"] [data-band] { grid-template-columns: 240px minmax(0, 1fr); gap: var(--tt-s10); }
   [data-world="tabletop"] [data-band-h] { position: sticky; top: var(--tt-s6); align-self: start; }
@@ -1875,14 +1964,26 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"] [data-door-ic] { width: 56px; height: 56px; }
 }
 /* One piece edge per view. A minted guest link, a dirty schedule or an open
-   dialog outranks Copy invite link; the outranked action goes quiet. */
+   dialog outranks Copy invite link, and a shown-once webhook secret outranks
+   a minted guest link; the outranked action goes quiet. */
 [data-world="tabletop"] [data-settings]:has([data-link-new]) [data-primary="invite"],
 [data-world="tabletop"] [data-settings]:has([data-sched-form][data-dirty]) [data-primary="invite"],
 [data-world="tabletop"] [data-settings]:has(dialog[open]) [data-primary="invite"],
 [data-world="tabletop"] [data-settings]:has([data-link-new]) [data-sched-form] [type="submit"]:enabled,
 [data-world="tabletop"] [data-settings]:has(dialog[open]) [data-sched-form] [type="submit"]:enabled,
-[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece {
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece,
+[data-world="tabletop"] [data-settings]:has([data-secret-new]) [data-link-new]:not([data-secret-new]) .tt-btn-piece {
   background: var(--tt-sunken); color: var(--tt-ink); box-shadow: none;
+}
+/* Quieted, it still draws the focus ring. */
+[data-world="tabletop"] [data-settings]:has([data-link-new]) [data-primary="invite"]:focus-visible,
+[data-world="tabletop"] [data-settings]:has([data-sched-form][data-dirty]) [data-primary="invite"]:focus-visible,
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-primary="invite"]:focus-visible,
+[data-world="tabletop"] [data-settings]:has([data-link-new]) [data-sched-form] [type="submit"]:enabled:focus-visible,
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-sched-form] [type="submit"]:enabled:focus-visible,
+[data-world="tabletop"] [data-settings]:has(dialog[open]) [data-link-new] .tt-btn-piece:focus-visible,
+[data-world="tabletop"] [data-settings]:has([data-secret-new]) [data-link-new]:not([data-secret-new]) .tt-btn-piece:focus-visible {
+  box-shadow: var(--tt-focus-ring);
 }
 [data-world="tabletop"] [data-link-new] { display: flex; flex-direction: column; gap: var(--tt-s2); padding: var(--tt-s3); border-radius: var(--tt-r-control); background: var(--tt-sunken); }
 [data-world="tabletop"] [data-empty-line] { display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); margin: 0; padding: var(--tt-s6) var(--tt-s5); text-align: center; color: var(--tt-ink-soft); font: 400 var(--tt-t-ui) var(--tt-font-sans); }
@@ -1910,15 +2011,18 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"] [data-check] input { margin-top: 3px; }
 [data-world="tabletop"] [data-check] b { display: block; color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
 [data-world="tabletop"] [data-dialog-foot] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--tt-s2); }
+/* One footer: a right-aligned row on wide, stacked with the action on top on phone. */
+@media (max-width: 760px) { [data-world="tabletop"] [data-dialog-foot] { flex-direction: column-reverse; } }
 /* Standup schedule. */
 [data-world="tabletop"] [data-sched-form] { display: flex; flex-direction: column; gap: var(--tt-s4); }
 [data-world="tabletop"] [data-switch-row] { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 [data-world="tabletop"] [data-switch-row] label { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
 [data-world="tabletop"] [data-days] { display: flex; flex-wrap: wrap; gap: 6px; }
-[data-world="tabletop"] [data-days] button { min-width: 48px; height: 40px; border: 0; border-radius: var(--tt-r-control); background: var(--tt-sunken); color: var(--tt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
-[data-world="tabletop"] [data-days] button[aria-pressed="true"] { background: var(--tt-ink); color: var(--tt-ground); box-shadow: none; }
+[data-world="tabletop"] [data-days] button { min-width: 48px; height: 40px; border: 0; border-radius: var(--tt-r-control); background: transparent; box-shadow: inset 0 0 0 1px var(--tt-line-strong); color: var(--tt-ink-soft); font: 600 var(--tt-t-ui) var(--tt-font-sans); cursor: pointer; }
+/* Pressed takes the ring every pressed toggle wears ([data-btn-group]), never an ink fill (#1376). */
+[data-world="tabletop"] [data-days] button[aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink); }
 /* Schedule off: the chosen days stay readable but stop looking pressed. */
-[data-world="tabletop"] [data-days][data-off] button { background: transparent; color: var(--tt-ink-mute); cursor: not-allowed; }
+[data-world="tabletop"] [data-days][data-off] button { background: transparent; box-shadow: none; color: var(--tt-ink-mute); cursor: not-allowed; }
 [data-world="tabletop"] [data-days][data-off] button[aria-pressed="true"] { background: var(--tt-surface); color: var(--tt-ink-soft); box-shadow: inset 0 0 0 1px var(--tt-line-strong); }
 [data-world="tabletop"] [data-sched] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tt-s3); }
 [data-world="tabletop"] [data-sched] .tt-input { height: 40px; width: 100%; min-width: 0; }
@@ -1953,7 +2057,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"] [data-sched] > label:nth-of-type(2) { grid-column: 1 / -1; order: 1; }
   [data-world="tabletop"] [data-sched] > [data-closes] { order: 2; }
   [data-world="tabletop"] [data-deck] { align-items: flex-start; }
-  [data-world="tabletop"] [data-built] summary, [data-world="tabletop"] [data-deck-label] { padding-inline: var(--tt-s4); }
+  [data-world="tabletop"] [data-built] summary, [data-world="tabletop"] [data-deck-label], [data-world="tabletop"] li[data-deck] { padding-inline: var(--tt-s4); }
 }
 @media (prefers-reduced-motion: no-preference) { [data-world="tabletop"]:has([data-settings]) { scroll-behavior: smooth; } }
 
@@ -1978,7 +2082,8 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"][data-present] .tt-p-guest { font-weight: 500; color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"][data-present] .tt-p-sub { font: 500 1.625em/1.3 var(--tt-font-sans); color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"][data-present] :is(.tt-p-sub, .tt-p-csub) b { color: var(--tt-felt-ink); font-weight: 600; }
-[data-world="tabletop"][data-present] .tt-p-exit { flex: none; height: 2.75em; padding: 0 1em; font-size: max(15px, 0.94em); background: rgb(255 255 255 / 0.1); color: var(--tt-felt-ink); text-decoration: none; }
+/* Exit is the shared screen's one control, so it is the lead: it wears the view's one edge (#1307). */
+[data-world="tabletop"][data-present] .tt-p-exit { flex: none; height: 2.75em; padding: 0 1em; font-size: max(15px, 0.94em); background: rgb(255 255 255 / 0.1); color: var(--tt-felt-ink); text-decoration: none; box-shadow: var(--tt-edge-piece); }
 [data-world="tabletop"][data-present] .tt-p-exit svg { width: 1.1em; height: 1.1em; }
 [data-world="tabletop"][data-present] .tt-p-logo img { width: 1.375em; height: 1.375em; }
 [data-world="tabletop"][data-present] .tt-p-txt { position: relative; }
@@ -1993,13 +2098,14 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"][data-present] .tt-p-leaving { position: absolute; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) { [data-world="tabletop"][data-present] .tt-p-turns i { transition: background-color 180ms ease-out, box-shadow 180ms ease-out; } }
 [data-world="tabletop"][data-present] .tt-p-exit:hover { background: rgb(255 255 255 / 0.18); }
-[data-world="tabletop"][data-present] .tt-p-exit:focus-visible { box-shadow: var(--tt-focus-ring-felt); outline: none; }
+[data-world="tabletop"][data-present] .tt-btn.tt-p-exit:focus-visible { box-shadow: var(--tt-edge-piece), var(--tt-focus-ring-felt); outline: none; }
 
 [data-world="tabletop"][data-present] .tt-p-table { position: relative; display: flex; flex-direction: column; justify-content: safe center; gap: 0.75em; min-height: 0; }
 [data-world="tabletop"][data-present] .tt-p-fan { color: var(--tt-ink); }
 /* Faces in an arc: the middle of the table sits farther away, so the middle seats rise. */
-[data-world="tabletop"][data-present] .tt-p-arc { position: relative; height: 18em; flex: none; margin: 0; padding: 0; list-style: none; }
-[data-world="tabletop"][data-present] .tt-p-seat { position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 0.0625em); translate: -50% 0; width: min(9.4em, calc(82% / max(var(--n, 2) - 1, 1))); }
+/* Every seat shares one grid cell, so the arc is as tall as its tallest seat and a wrapped name pushes the hero down instead of overlapping it. */
+[data-world="tabletop"][data-present] .tt-p-arc { position: relative; display: grid; align-items: start; justify-items: start; min-height: 18em; flex: none; margin: 0; padding: 0; list-style: none; }
+[data-world="tabletop"][data-present] .tt-p-seat { position: relative; grid-area: 1 / 1; left: calc(var(--x) * 1%); margin-top: calc(var(--y) * 0.0625em); translate: -50% 0; width: min(9.4em, calc(82% / max(var(--n, 2) - 1, 1))); }
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat] { width: 100%; gap: 0.5em; }
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { transform-origin: 50% 85%; }
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { display: block; width: min(6em, 86%); aspect-ratio: 1; position: relative; }
@@ -2019,7 +2125,6 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat-name-text] { overflow: hidden; text-overflow: ellipsis; }
 [data-world="tabletop"][data-present] .tt-p-seat [data-seat-state] { font: 500 1em/1.25 var(--tt-font-sans); min-height: 1.25em; color: var(--tt-felt-ink-soft); }
 [data-world="tabletop"][data-present] .tt-p-seat[data-now] [data-seat-state] { color: var(--tt-felt-ink); font-weight: 600; }
-[data-world="tabletop"][data-present] .tt-p-seat[data-now] [data-seat-state]::before { content: ""; display: inline-block; width: 0.56em; height: 0.56em; margin-right: 0.4em; border-radius: 50%; background: var(--tt-signal); }
 [data-world="tabletop"][data-present] .tt-p-card-at { rotate: var(--tilt); transform-origin: 50% 100%; aspect-ratio: 46 / 64; margin-top: 0.25em; display: grid; place-items: center; font: 800 1.5em/1 var(--tt-font-display); width: 2.33em; }
 [data-world="tabletop"][data-present] .tt-p-card-at[data-waiting] { border-radius: 0.56em; border: 2.5px dashed rgb(255 255 255 / 0.3); }
 [data-world="tabletop"][data-present] .tt-p-card-at [data-pcard] { --w: 100% !important; color: var(--tt-card-ink); font-size: 1em !important; }
@@ -2055,7 +2160,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 [data-world="tabletop"][data-present] .tt-p-n { font: 700 1.1em/1.1 var(--tt-font-display); height: 1.1em; }
 [data-world="tabletop"][data-present] .tt-p-faces { display: flex; flex-direction: column-reverse; align-items: center; gap: 0.2em; }
 [data-world="tabletop"][data-present] .tt-p-faces [data-pface] { display: block; width: 1.45em; height: 1.45em; }
-[data-world="tabletop"][data-present] .tt-p-faces [data-more] { display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / 0.28); box-shadow: 0 0 0 0.19em var(--tt-felt-deep); color: var(--tt-felt-ink); font: 700 0.6em/1 var(--tt-font-display); width: 2.42em; height: 2.42em; }
+[data-world="tabletop"][data-present] .tt-p-faces [data-more] { display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / 0.28); box-shadow: 0 0 0 0.152em var(--tt-felt-deep); color: var(--tt-felt-ink); font: 700 0.75em/1 var(--tt-font-display); width: 1.933em; height: 1.933em; }
 [data-world="tabletop"][data-present] .tt-p-faces [data-pface] > span { width: 100% !important; height: 100% !important; box-shadow: 0 0 0 0.19em var(--tt-felt-deep); }
 [data-world="tabletop"][data-present] .tt-p-faces img { width: 100%; height: 100%; }
 [data-world="tabletop"][data-present] .tt-p-col [data-pcard] { --w: 100% !important; margin-top: 0.125em; color: var(--tt-card-ink); font-size: 1em !important; }
@@ -2085,7 +2190,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
 @media (max-width: 1100px) {
   [data-world="tabletop"][data-present] { height: auto; min-height: 100dvh; }
   [data-world="tabletop"][data-present] .tt-p-join { flex: initial; }
-  [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: anywhere; }
+  [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: break-word; }
   [data-world="tabletop"][data-present] .tt-p-hist { max-width: 100%; gap: 0.4em; padding-inline: 0.75em; }
   [data-world="tabletop"][data-present] .tt-p-center, [data-world="tabletop"][data-present] .tt-p-result-wrap { flex-direction: column; gap: 1.5em; }
   [data-world="tabletop"][data-present] .tt-p-head h1 { font-size: 2.75em; }
@@ -2096,8 +2201,8 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"][data-present] .tt-p-head { gap: 0.75em; }
   [data-world="tabletop"][data-present] .tt-p-head h1 { font-size: 1.75em; }
   [data-world="tabletop"][data-present] .tt-p-sub { font-size: 1em; }
-  [data-world="tabletop"][data-present] .tt-p-arc { height: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0.875em; }
-  [data-world="tabletop"][data-present] .tt-p-seat { position: static; translate: none; width: auto; }
+  [data-world="tabletop"][data-present] .tt-p-arc { height: auto; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0.875em; }
+  [data-world="tabletop"][data-present] .tt-p-seat { position: static; grid-area: auto; margin-top: 0; translate: none; width: auto; }
   /* On the phone grid the marker sits over its seat: its row, and the middle of its column of three. */
   [data-world="tabletop"][data-present] .tt-p-marker { grid-row: var(--row); left: calc((var(--col) - 0.5) * 100% / 3); top: -0.5em; }
   [data-world="tabletop"][data-present] .tt-p-seat [data-seat-av] { width: 3.25em; height: 3.25em; }
@@ -2115,7 +2220,7 @@ html.reduce [data-world="tabletop"] .tt-su-acts[data-turn-bar="hidden"] > * { op
   [data-world="tabletop"][data-present] .tt-p-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 0.25em 1em; }
   [data-world="tabletop"][data-present] .tt-p-stats > div:first-child { grid-column: 1 / -1; }
   [data-world="tabletop"][data-present] .tt-p-join { flex: initial; }
-  [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: anywhere; }
+  [data-world="tabletop"][data-present] .tt-p-url { white-space: normal; overflow-wrap: break-word; }
   [data-world="tabletop"][data-present] .tt-p-room { white-space: normal; overflow-wrap: anywhere; }
   [data-world="tabletop"][data-present] .tt-p-result { gap: 1em; }
   [data-world="tabletop"][data-present] .tt-p-stats dd { font-size: 1.25em; }
@@ -2146,7 +2251,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-vd-hero-lab] { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; font: 600 14px/18px var(--tt-font-sans); }
 [data-world="tabletop"] [data-vd-hero-lab] b { font: 700 15px/18px var(--tt-font-display); }
 [data-world="tabletop"] [data-vd-hero-lab] b[data-vd-none] { display: block; font-size: 26px; line-height: 30px; letter-spacing: -0.02em; }
-[data-world="tabletop"] [data-vd-badge] { height: 26px; padding: 0 10px; display: inline-flex; align-items: center; font: 600 13px/1 var(--tt-font-sans); border-radius: 8px; background: rgb(0 0 0 / 0.2); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35); }
+[data-world="tabletop"] [data-vd-badge] { height: 26px; padding: 0 10px; display: inline-flex; align-items: center; font: 600 13px/1 var(--tt-font-sans); border-radius: var(--tt-r-badge); background: rgb(0 0 0 / 0.2); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35); }
 [data-world="tabletop"] [data-vd-badge][data-consensus] { background: var(--tt-felt-ink); color: var(--tt-felt-deep); box-shadow: none; }
 [data-world="tabletop"] [data-vd-strip] { width: 100%; min-width: 0; }
 [data-world="tabletop"] [data-vd-slots] { --vd-row: 41px; display: grid; align-items: end; position: relative; padding-top: 8px; min-height: calc(var(--rows) * var(--vd-row) + 12px); }
@@ -2195,7 +2300,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   [data-world="tabletop"] [data-vd-dot] { zoom: 0.72; }
   [data-world="tabletop"] [data-vd-slots] { --vd-row: 30px; }
   [data-world="tabletop"] [data-vd-axis] > div { font-size: 12px; }
-  [data-world="tabletop"] [data-vd-axis] small { font-size: 11px; }
+  [data-world="tabletop"] [data-vd-axis] small { font-size: 12px; }
 }
 
 /* Queue progress (prototype .segbar): one segment per story, in order. */
@@ -2242,7 +2347,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-seat-menu-row] { display: flex; gap: 2px; }
 /* The hairline is a border, so the item keeps its focus ring (a box-shadow). */
 [data-world="tabletop"] [data-seat-menu-row] { padding-bottom: 2px; border-bottom: 1px solid var(--tt-line); }
-[data-world="tabletop"] svg[data-icon="heart"] path { fill: var(--tt-stop-solid); stroke: var(--tt-stop-solid); }
+[data-world="tabletop"] svg[data-icon="heart"] path { fill: currentColor; }
 [data-world="tabletop"] svg[data-icon="party"] path:first-child { fill: var(--tt-felt); }
 [data-world="tabletop"] [data-seat-menu] button { border: 0; border-radius: 7px; background: none; color: var(--tt-ink); font: 500 var(--tt-t-small) var(--tt-font-display); }
 [data-world="tabletop"] [data-seat-menu] button:is(:hover, :focus-visible) { background: var(--tt-sunken); }
@@ -2275,12 +2380,13 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 @media (max-width: 760px) {
   [data-world="tabletop"] [data-played-row] { gap: 3px; }
   [data-world="tabletop"] [data-pl] { width: 58px; }
-  [data-world="tabletop"] [data-pl] > span { font-size: 10px; line-height: 13px; white-space: normal; overflow-wrap: normal; }
+  /* Five 58px columns fit 390 in one row; a caption longer than its column ("unestimated") breaks inside it. */
+  [data-world="tabletop"] [data-pl] > span { font-size: 12px; line-height: 15px; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
   [data-world="tabletop"] [data-pl] [data-pcard] { --w: 40px !important; }
 }
 @media (min-width: 1440px) {
-  [data-world="tabletop"] [data-played] { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; align-items: center; column-gap: var(--tt-s8, 32px); }
-  [data-world="tabletop"] [data-played-row] { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: var(--tt-s3); justify-items: center; }
+  [data-world="tabletop"] [data-felt][data-played] { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; align-items: center; column-gap: var(--tt-s8, 32px); }
+  [data-world="tabletop"] [data-played-row] { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--tt-s3); justify-items: center; }
   [data-world="tabletop"] [data-pl] { width: 104px; }
   [data-world="tabletop"] [data-pl] [data-pcard] { --w: 72px !important; }
 }
@@ -2343,17 +2449,6 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-stand] { display: flex; align-items: center; gap: var(--tt-s3); min-height: 52px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-stand-txt] { display: grid; gap: 1px; min-width: 0; }
 [data-world="tabletop"] [data-stand-txt] b { font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink); }
-/* The whole row is the estimate button; the card and words sit above it and let presses through. */
-[data-world="tabletop"] [data-stand][data-can-set] { position: relative; isolation: isolate; }
-[data-world="tabletop"] [data-stand][data-can-set] > :not([data-stand-set]) { position: relative; z-index: 1; pointer-events: none; }
-[data-world="tabletop"] [data-stand-set] {
-  position: absolute; inset: -4px -6px; display: flex; align-items: center; justify-content: flex-end; padding: 4px 6px;
-  border: 0; border-radius: var(--tt-r-control); background: transparent; color: inherit; font: inherit; cursor: pointer;
-}
-[data-world="tabletop"] [data-stand-set]:hover { background: var(--tt-sunken); }
-[data-world="tabletop"] [data-on-table] [data-stand-set]:hover { background: var(--tt-surface); }
-[data-world="tabletop"] [data-stand-set]:focus-visible { outline: 2px solid var(--tt-focus); outline-offset: 0; }
-[data-world="tabletop"] [data-stand-cue] { margin-left: auto; flex: none; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 [data-world="tabletop"] [data-est][data-pcard] { --w: 34px; }
 [data-world="tabletop"] [data-est]:is([data-stale], [data-vacant]) { background: transparent; box-shadow: none; border: 1.5px dashed var(--tt-line-strong); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-est][data-long] { font-size: 14px; }
@@ -2389,7 +2484,7 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-m-choice] input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--tt-ink); flex: none; }
 [data-world="tabletop"] [data-m-choice] small { display: block; font: 400 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-m-choice][data-refused] { color: var(--tt-ink-mute); cursor: not-allowed; }
-[data-world="tabletop"] [data-deck] { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 8px 8px; }
+[data-world="tabletop"] [data-slip-menu] [data-deck] { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 8px 8px; }
 [data-world="tabletop"] [data-deck] [data-pcard] { --w: 40px; border: 0; padding: 0; cursor: pointer; transition: transform var(--tt-dur-quick) var(--tt-ease-out); }
 [data-world="tabletop"] [data-deck] [data-pcard]:hover { transform: translateY(-3px); }
 [data-world="tabletop"] [data-deck] [data-pcard][aria-pressed="true"] { outline: 2px solid var(--tt-ink); outline-offset: 2px; }
@@ -2407,21 +2502,29 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-rail-foot] { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--tt-s2); min-height: 36px; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-rail-foot] .tt-btn { margin-left: auto; }
 /* Story details opens over the felt, anchored under the slip on the table, so nothing below it moves. */
-[data-world="tabletop"] [data-rail-item][data-on-table] { anchor-name: --tt-slip; }
-[data-world="tabletop"] [data-story-details] { position-anchor: --tt-slip; top: anchor(bottom); left: anchor(left); width: max(anchor-size(width), 280px); margin: 6px 0 0; max-height: 50vh; overflow: auto; padding: var(--tt-s3); border: 0; border-radius: var(--tt-r-card); background: var(--tt-surface); color: var(--tt-ink-soft); box-shadow: var(--tt-edge-card); font: 500 var(--tt-t-small) var(--tt-font-sans); }
+[data-world="tabletop"] [data-story-details] { max-height: 50vh; overflow: auto; padding: var(--tt-s3); border: 0; border-radius: var(--tt-r-card); background: var(--tt-surface); color: var(--tt-ink-soft); box-shadow: var(--tt-edge-card); font: 500 var(--tt-t-small) var(--tt-font-sans); }
+/* Without anchor positioning the UA's centered popover applies; these rules would pin it to the viewport's corner. */
+@supports (top: anchor(bottom)) {
+  [data-world="tabletop"] [data-rail-item][data-on-table] { anchor-name: --tt-slip; }
+  [data-world="tabletop"] [data-story-details] { position-anchor: --tt-slip; top: anchor(bottom); left: anchor(left); width: max(anchor-size(width), 280px); margin: 6px 0 0; }
+}
 [data-world="tabletop"] [data-story-details] > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-world="tabletop"] [data-story-details] > p + p { margin-top: 4px; }
 [data-world="tabletop"] [data-story-details] > [data-detail-title] { font-weight: 700; color: var(--tt-ink); }
 [data-world="tabletop"] [data-rail-foot] [data-details-trigger] { min-height: 24px; white-space: nowrap; }
-/* Undo split stays red but flat beside Reveal; its confirmation carries the edge. */
-[data-world="tabletop"] [data-undo-trigger].tt-btn-danger:not(:focus-visible) { box-shadow: none; }
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard] { --w: 26px; }
 [data-world="tabletop"] [data-rail-item] [data-est][data-pcard="face"] { font-size: 13px; }
 [data-world="tabletop"] [data-rail-item] [data-stand-txt] b { font-size: 13px; white-space: nowrap; }
 @media (max-width: 760px) {
-  [data-world="tabletop"] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: 208px; grid-template-columns: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 4px 4px 6px; margin: -4px -4px 0; }
+  [data-world="tabletop"] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: max-content; grid-template-columns: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 4px 4px 6px; margin: -4px -4px 0; }
   [data-world="tabletop"] [data-rail-item] [data-stand-txt] b { white-space: normal; }
   [data-world="tabletop"] [data-rail-item] { scroll-snap-align: start; }
+  /* The story on the table reads in full: a wider card, its title up to three lines (all of it in Story details); the footer may wrap. */
+  [data-world="tabletop"] [data-split-rail] > [data-rail-item] { width: 208px; }
+  [data-world="tabletop"] [data-split-rail] > [data-rail-item][data-on-table] { width: 264px; }
+  [data-world="tabletop"] [data-split-rail] [data-rail-item][data-on-table] h3 { -webkit-line-clamp: 3; max-height: none; overflow-wrap: anywhere; }
+  [data-world="tabletop"] [data-rail-item][data-on-table] [data-rail-foot] { flex-wrap: wrap; }
+  [data-world="tabletop"] [data-rail-item][data-on-table] [data-stand-txt] b { white-space: nowrap; }
 }
 
 /* Composer, notes, removed stories, rest and undo panels. */
@@ -2430,8 +2533,9 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] [data-c-row] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2); }
 [data-world="tabletop"] [data-c-row] > .tt-input { flex: 1 1 200px; min-width: 0; height: 48px; font-size: 1.0625rem; border-width: 2px; }
 [data-world="tabletop"] [data-c-foot] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tt-s2) var(--tt-s3); }
-[data-world="tabletop"] [data-c-foot] [data-reason] { margin-left: auto; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-world="tabletop"] [data-c-foot] .tt-btn-piece { margin-left: auto; }
+/* Cancel sits beside Split, at the right, with the reason ahead of them both (#1370). */
+[data-world="tabletop"] [data-c-foot] [data-reason] { order: -1; margin-right: auto; font: 500 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-world="tabletop"] [data-c-foot] > button:first-of-type { margin-left: auto; }
 [data-world="tabletop"] [data-split] .tt-btn-piece { height: 36px; }
 [data-world="tabletop"] [data-split-removed] summary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 8px 6px; border-radius: 6px; cursor: pointer; font: 600 var(--tt-t-small) var(--tt-font-sans); color: var(--tt-ink-soft); }
 [data-world="tabletop"] [data-split-removed] ul { list-style: none; margin: 0; padding: 0 6px; display: grid; gap: 2px; }
@@ -2478,29 +2582,30 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"][data-present] .tt-p-table:has(.tt-p-fan) .tt-p-csub { font-size: 1.0625em; line-height: 1.4; }
 @media (max-width: 760px) {
   [data-world="tabletop"][data-present] [data-split-rail] { grid-auto-flow: column; grid-auto-columns: 13.75em; grid-template-columns: none; overflow-x: auto; }
+  /* The wider on-table card is the room's; Present cards fill their 13.75em tracks. */
+  [data-world="tabletop"][data-present] [data-split-rail] > [data-rail-item],
+  [data-world="tabletop"][data-present] [data-split-rail] > [data-rail-item][data-on-table] { width: auto; }
 }
 
 /* Old-palette panels (the queue, the round rows) read as Tabletop surfaces beside the split. */
-[data-world="tabletop"]:has(> [data-fan-scope]) { --color-surface: var(--tt-surface); --color-surface-hi: var(--tt-surface); }
 /* The table area tucks away while drafting, and the hand rises in and drops out. */
 [data-world="tabletop"] [data-tuck] { transition: opacity 180ms var(--tt-ease-out); }
 [data-world="tabletop"] [data-tuck][data-tucked] { height: 0; overflow: hidden; visibility: hidden; opacity: 0; }
 [data-world="tabletop"] [data-poker-hand] {
-  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 260ms cubic-bezier(0.16, 1, 0.3, 1), display 260ms allow-discrete;
+  transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1), display 260ms allow-discrete;
 }
-[data-world="tabletop"] [data-poker-hand][data-tucked] { display: none; opacity: 0; transform: translateY(28px); }
+/* No opacity ramp: the hand carries the lead (Reveal), so it slides in at full strength. */
+[data-world="tabletop"] [data-poker-hand][data-tucked] { display: none; transform: translateY(28px); }
 @starting-style {
-  [data-world="tabletop"] [data-poker-hand]:not([data-tucked]) { opacity: 0; transform: translateY(28px); }
+  [data-world="tabletop"] [data-poker-hand]:not([data-tucked]) { transform: translateY(28px); }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-world="tabletop"] :is([data-poker-hand], [data-tuck]) { transition: none; }
 }
 /* The phone's Table | Queue switch: the shown pane reads as pressed. */
-[data-world="tabletop"] [data-pane-seg] button[aria-pressed="true"] { background: var(--tt-ink); color: var(--tt-surface); }
-@media (max-width: 760px) {
-  /* A phone room gives the header to its name: the nav toggle and tab bar are the way out. */
-  [data-world="tabletop"][data-shell][data-room] [data-crumbs] [data-back] { display: none; }
-}
+/* The selected segment is marked by the ring, never the lead's ink fill (#1376). */
+[data-world="tabletop"] [data-pane-seg] button[aria-pressed="true"] { background: var(--tt-sunken); color: var(--tt-ink); box-shadow: inset 0 0 0 2px var(--tt-ink); }
+[data-world="tabletop"] [data-pane-seg] button[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--tt-ink), var(--tt-focus-ring); }
 
 /* ======================================================================
    Library variants (#1143). One class for each control the views used to
@@ -2539,9 +2644,25 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
 [data-world="tabletop"] .tt-link:hover { text-decoration-color: currentColor; }
 /* A 24px hit area (WCAG 2.5.8) that takes no room, so a link in running text keeps the line. */
 [data-world="tabletop"] .tt-link::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 24px); transform: translateY(-50%); }
-/* The piece edge is for the one primary of a view (buttonLead); every other
-   filled button is flat. The focus ring still draws. */
-[data-world="tabletop"] .tt-btn.tt-btn-flat:not(:focus-visible) { box-shadow: none; }
+/* The piece edge is for the one primary of a view (buttonLead, or any filled
+   button marked data-lead, as a dialog's primary is); every other filled
+   button is flat. The focus ring still draws. */
+[data-world="tabletop"] .tt-btn.tt-btn-flat:not([data-lead], :focus-visible) { box-shadow: none; }
+/* A lead that cannot act yet (a blocked confirm, an empty form) wears no edge (#1376); a dashed outline tells it
+   from an enabled quiet button such as Cancel, in dark too, where the sunken fills meet. */
+[data-world="tabletop"] .tt-btn[data-lead]:disabled, [data-world="tabletop"] .tt-btn[data-lead][aria-disabled="true"]:not([data-pending]):not([data-pressed]) { outline: 1px dashed var(--tt-line-strong); outline-offset: -1px; }
+/* A modal dialog is the document's one lead while it is open: nothing outside it keeps an edge
+   (a sibling tree such as the name gate included). Edges snap, so it drops at once. */
+[data-world="tabletop"] .tt-btn:is(.tt-btn-piece, .tt-btn-go, .tt-btn-danger, .tt-btn-signal, [data-lead]):not(dialog[data-modal] *):is(:root:has(dialog[data-modal][open]) *) { box-shadow: none; }
+/* An open popover with a lead (Invite) covers the page's lead on a phone, so it takes the edge while open. */
+[data-world="tabletop"] .tt-btn[data-lead]:not([data-menu] *, :focus-visible):is(:root:has([data-menu] [data-lead]) *) { box-shadow: none; }
+/* A fan piece carrying the lead rides above its neighbors as they move, so nothing passes over its edge (#1325). */
+[data-world="tabletop"] [data-fan-item]:has([data-lead]) { position: relative; z-index: 1; }
+/* The queue's crossfade ghost is a copy on its way out: it paints no edge (#1315). */
+[data-world="tabletop"] [data-queue-ghost] .tt-btn { box-shadow: none !important; }
+/* One lead on the profile: pending changes (Save) outrank Reconnect or Connect Jira, which goes quiet. */
+[data-world="tabletop"] [data-profile-page]:has([data-savebar] [data-lead]) .tt-btn-go[data-jira-primary] { background: var(--tt-sunken); color: var(--tt-ink); box-shadow: none; }
+[data-world="tabletop"] [data-profile-page]:has([data-savebar] [data-lead]) .tt-btn-go[data-jira-primary]:focus-visible { box-shadow: var(--tt-focus-ring); }
 /* A compact button for dense rows; phones keep the tap height. */
 [data-world="tabletop"] .tt-btn.tt-btn-sm { height: 32px; padding: 0 10px; gap: 4px; font: 600 var(--tt-t-small) var(--tt-font-sans); }
 /* A full-width, left-aligned row: an avatar and a name, a queue entry. */
@@ -2587,3 +2708,16 @@ html.reduce [data-world="tabletop"][data-present], html.reduce [data-world="tabl
   [data-world="tabletop"] .tt-btn.tt-btn-sm { height: auto; min-height: var(--tt-tap); }
   [data-world="tabletop"] .tt-menu-item { min-height: var(--tt-tap); }
 }
+
+/* A dismiss control on a felt piece (a seat's remove): a 20px card-face disc
+   inside the 44px hit the caller gives it (touch-hit); stop on hover, the felt
+   ring on focus. */
+[data-world="tabletop"] .tt-dismiss { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; cursor: pointer; }
+[data-world="tabletop"] .tt-dismiss > span {
+  display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px;
+  background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: 0 0 0 1px rgb(20 23 31 / 0.18);
+}
+[data-world="tabletop"] .tt-dismiss > span > svg { width: 10px; height: 10px; }
+[data-world="tabletop"] .tt-dismiss:hover > span { color: var(--tt-stop); }
+[data-world="tabletop"] .tt-dismiss:focus-visible { outline: 0; box-shadow: none; }
+[data-world="tabletop"] .tt-dismiss:focus-visible > span { box-shadow: var(--tt-focus-ring-felt); }

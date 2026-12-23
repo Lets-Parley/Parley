@@ -66,7 +66,7 @@ func (s *BundleStore) Pinned(ctx context.Context, ref BundleRef) (*bundle.Bundle
 		return nil, fmt.Errorf("%s: %w", ref, ErrNoBundle)
 	}
 	var name, version string
-	err := s.Pool.QueryRow(ctx, `select name, version from plugin_bundles where digest = $1 and key_id = $2`,
+	err := s.Pool.QueryRow(ctx, `select name, version from plugin_bundles where digest = $1 and key_id = $2 and removed_at is null`,
 		ref.Digest, ref.KeyID).Scan(&name, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("%s: %w", ref, ErrBundleUntrusted)
@@ -168,7 +168,7 @@ func (s *Store) PinInstalls(ctx context.Context, trusted []string, log *slog.Log
 				select distinct on (i.id) i.id, b.digest, b.key_id
 				from plugin_installs i
 				join plugin_bundles b on b.name = i.name and b.version = i.version
-				where b.key_id = any($1) and (i.bundle_digest is null or not exists (
+				where b.removed_at is null and b.key_id = any($1) and (i.bundle_digest is null or not exists (
 					select 1 from plugin_bundles p where p.digest = i.bundle_digest
 					and p.key_id = i.bundle_key_id and p.version = i.version))
 				order by i.id, b.key_id = ''
@@ -219,11 +219,11 @@ func (a *Admin) History(ctx context.Context, installID string) ([]PinnedVersion,
 }
 
 // UpgradeTo moves one of this org's installs to a version and pin.
-func (a *Admin) UpgradeTo(ctx context.Context, installID, version string, want []Grant, kinds []KindDef, pin *BundleRef) error {
-	if err := a.own(ctx, installID); err != nil {
+func (a *Admin) UpgradeTo(ctx context.Context, current State, version string, want []Grant, kinds []KindDef, pin *BundleRef) error {
+	if err := a.own(ctx, current.Install.ID); err != nil {
 		return err
 	}
-	return a.s.UpgradeTo(ctx, installID, version, want, kinds, pin)
+	return a.s.upgradeTo(ctx, a.actor, current, version, want, kinds, pin)
 }
 
 // LoadedBundles is the identity of every module resident on this pod, for

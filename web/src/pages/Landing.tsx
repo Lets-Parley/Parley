@@ -10,11 +10,14 @@ import {
   type CSSProperties,
   type FormEvent,
 } from "react";
-import { Link, matchPath, useNavigate } from "react-router-dom";
+import { Link, matchPath, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  ApiError,
+  ApiProtocolError,
   errorText,
+  NetworkError,
   type Membership,
   type OrgMembership,
   type Person,
@@ -25,6 +28,7 @@ import { catalogPath, orgPath, pluginsPath, spaceApi, spacePath } from "../lib/p
 import { kindLabel } from "../lib/kinds";
 import { useMe, useAuthMode, NameGate, clearSessionMemory } from "../components/NameGate";
 import { isFullAccount } from "../lib/links";
+import { CreateOrgDialog } from "../components/CreateOrgDialog";
 import { Logo } from "../components/Brand";
 import { TtThemeToggle } from "../components/TtThemeToggle";
 // Only an org with plugins renders anything here; keep it off the entry chunk.
@@ -38,7 +42,7 @@ import { JoinCodeBox } from "../components/JoinCodeBox";
 import { TtIcon } from "../components/TtIcon";
 import { KindChip } from "../components/KindChip";
 import { buttonLead, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import {
   CARD_DEAL_MS,
   CARD_HOP_MS,
@@ -91,11 +95,11 @@ function takePending(): string | null {
  */
 const DEMO_DECK = ["1", "2", "3", "5", "8", "13"];
 const DEMO_SEATS = [
-  { id: "kyle", name: "Kyle", last: "Brooks", icon: "bo", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
-  { id: "yolanda", name: "Yolanda", last: "Ortiz", icon: "kit", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
-  { id: "derek", name: "Derek", last: "Hansen", icon: "otto", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
-  { id: "meghan", name: "Meghan", last: "Price", icon: "mira", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
-  { id: "carrie", name: "Carrie", last: "Lawson", icon: "ada", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
+  { id: "kyle", name: "Kyle", last: "Brennan", icon: "a-4113030", hue: 200, x: 20, y: 22, yp: 19, side: "r", vote: "5", tilt: -4 },
+  { id: "yolanda", name: "Yolanda", last: "Pierce", icon: "a-7060352", hue: 120, x: 80, y: 22, yp: 19, side: "l", vote: "8", tilt: 3 },
+  { id: "derek", name: "Derek", last: "Holt", icon: "a-4053021", hue: 280, x: 84, y: 64, yp: 70, side: "l", vote: "5", tilt: -2 },
+  { id: "meghan", name: "Meghan", last: "Fischer", icon: "a-8200342", hue: 340, x: 16, y: 64, yp: 70, side: "r", vote: "3", tilt: 5 },
+  { id: "carrie", name: "Carrie", last: "Lawson", icon: "a-5220052", hue: 30, x: 50, y: 80, yp: 86, side: "r", vote: "5", tilt: -3 },
 ] as const;
 const DEMO_VOTES = Object.fromEntries(DEMO_SEATS.map((s) => [s.id, s.vote]));
 /** The honest result of that hand, in the room's own words. */
@@ -297,7 +301,7 @@ function LinkToSeat() {
         {arrow}
         <li data-step>
           <span className="flex items-center gap-2.5">
-            <Avatar name="Levi" hue={170} icon="wren" size="lg" decorative />
+            <Avatar name="Levi" hue={170} icon="a-2601050" size="lg" decorative />
             <span data-mini-name>Levi</span>
           </span>
           <p>You pick a face and type a name.</p>
@@ -306,10 +310,10 @@ function LinkToSeat() {
         <li data-step>
           <Felt variant="flat" className="flex items-center gap-2.5 px-3 py-2">
             <span className="flex">
-              <Avatar name="Yolanda" hue={120} icon="kit" size="sm" decorative />
-              <Avatar name="Kyle" hue={200} icon="bo" size="sm" decorative />
+              <Avatar name="Yolanda" hue={120} icon="a-7060352" size="sm" decorative />
+              <Avatar name="Kyle" hue={200} icon="a-4113030" size="sm" decorative />
               <span data-you-ring>
-                <Avatar name="Levi" hue={170} icon="wren" size="sm" decorative />
+                <Avatar name="Levi" hue={170} icon="a-2601050" size="sm" decorative />
               </span>
             </span>
             <span data-mini-in>You’re in</span>
@@ -363,7 +367,7 @@ function whoIsHere(session: SessionSummary, members: Person[], meId?: string): s
     if (shown.length === 1) return shown[0] === "You" ? "You are at the table" : `${shown[0]} at the table`;
     return `${shown[0]} and ${shown[1]} at the table`;
   }
-  return `${shown.join(", ")} and ${rest} other${rest === 1 ? "" : "s"} at the table`;
+  return `${listNames([...shown, `${rest} other${rest === 1 ? "" : "s"}`])} at the table`;
 }
 
 /**
@@ -400,7 +404,7 @@ function SeatedCards({ here }: { here: number }) {
         </span>
       ))}
       {here > handCap && (
-        <span className="ml-1.5 font-mono text-[11px] tabular-nums text-(color:--tt-ink-mute)">+{here - handCap}</span>
+        <span className="ml-1.5 font-mono text-xs tabular-nums text-(color:--tt-ink-mute)">+{here - handCap}</span>
       )}
     </span>
   );
@@ -469,13 +473,13 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
         {space.name}
       </h1>
       <p className="mt-1.5 text-sm text-(color:--tt-ink-soft)">
-        The table you sat at last{orgName ? `, in ${orgName}` : ""}.
+        The space you were in last{orgName ? `, in ${orgName}` : ""}.
       </p>
       {space.kudoWaiting && <KudoWaitingCue className="mt-3" lead={false} />}
 
       {open.length > 0 && (
-        <ul aria-label="Rounds open now" className="mt-5 flex flex-col gap-2">
-          {open.map((s) => (
+        <ul aria-label="Rooms open now" className="mt-5 flex flex-col gap-2">
+          {open.map((s, i) => (
             <li key={s.id}>
               <Link
                 to={`/session/${s.id}`}
@@ -497,8 +501,9 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
                 </span>
                 {/* An empty round is a door, not an invitation: nobody is
                     waiting on you, so it does not get the accent's weight. */}
-                <span className={"shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-signal-text)" : "text-(color:--tt-ink-soft)")}>
-                  {s.here > 0 ? "Join" : "Open"}
+                {/* The first open round is the view's one edged lead (#1183). */}
+                <span className={i === 0 ? "tt-btn tt-btn-piece shrink-0 pointer-events-none" : "shrink-0 text-sm font-bold " + (s.here > 0 ? "text-(color:--tt-ink)" : "text-(color:--tt-ink-soft)")}>
+                  Join
                 </span>
               </Link>
             </li>
@@ -508,12 +513,12 @@ function ReturnTable({ space, orgName, meId }: { space: Membership; orgName: str
       {detail.isSuccess && open.length === 0 && (
         <p className="mt-5 flex items-center gap-3 text-sm text-(color:--tt-ink-soft)">
           <SeatedCards here={0} />
-          No round open. The table is quiet until someone deals.
+          No room open right now.
         </p>
       )}
 
       <Link to={spacePath(space.orgSlug, space.slug)} className={(open.length > 0 ? buttonQuiet : buttonLead) + " mt-6 inline-flex items-center justify-center max-w-full [overflow-wrap:anywhere]"}>
-        Go to {space.name}
+        Open {space.name}
       </Link>
     </section>
   );
@@ -534,6 +539,8 @@ function sameOriginPath(raw: string): string | null {
   }
 }
 
+type PendingCreate = { name: string; org?: string; accountId?: string; conflict?: boolean };
+
 export function Landing() {
   const navigate = useNavigate();
   const me = useMe();
@@ -549,7 +556,21 @@ export function Landing() {
   const fullAccount = isFullAccount(me.data);
   const mine = useQuery({
     queryKey: ["my-spaces"],
-    queryFn: () => api<Membership[]>("GET", "/api/spaces"),
+    queryFn: async ({ signal }) => {
+      // The oldest supported browsers cannot combine signals with AbortSignal.any.
+      const controller = new AbortController();
+      const cancelRead = () => controller.abort(signal.reason);
+      if (signal.aborted) cancelRead();
+      else signal.addEventListener("abort", cancelRead, { once: true });
+
+      const deadline = setTimeout(() => controller.abort(), 10_000);
+      try {
+        return await api<Membership[]>("GET", "/api/spaces", undefined, undefined, controller.signal);
+      } finally {
+        clearTimeout(deadline);
+        signal.removeEventListener("abort", cancelRead);
+      }
+    },
     enabled: fullAccount,
     retry: false,
   });
@@ -566,12 +587,17 @@ export function Landing() {
   });
   const orgs = myOrgs.data ?? [];
   const noOrg = fullAccount && myOrgs.isSuccess && orgs.length === 0;
+  const [creatingOrg, setCreatingOrg] = useState(false);
   // Which org the list is showing. Null is "all of them", which is what a
   // single-org instance always shows — there is nothing to switch between.
   const [orgFilter, setOrgFilter] = useState<string | null>(null);
   // Where a new space goes, when somebody picked. Left unpicked, it follows
   // the switcher — a create should land in the org on screen — and the picker
   // shows that, so a filter never silently retargets a create.
+  // "Start a space" from an org's directory arrives as ?create=<org>: the form
+  // is the point of the visit, aimed at the org the person came from.
+  // Derived from the URL each render, and only honored for an org the person
+  // belongs to: anything else is the ordinary page.
   const [createOrg, setCreateOrg] = useState("");
   const [find, setFind] = useState("");
   const qc = useQueryClient();
@@ -580,12 +606,19 @@ export function Landing() {
   // Raspberry Pi. A control that stays live and silent through it reads as
   // broken even though the latch below makes a second press harmless.
   const [busy, setBusy] = useState(false);
-  // A stranger's create is a quiet second path behind "Start a space".
-  const [createOpen, setCreateOpen] = useState(false);
-  // Only a create that never reached the server is worth pressing again. When
-  // navigate fails after a successful create, the latch stays shut and a retry
-  // button would be inert next to an error — the list link is the way on.
   const [canRetry, setCanRetry] = useState(false);
+  const [createUncertain, setCreateUncertain] = useState<PendingCreate | null>(null);
+  const [checkedSpaces, setCheckedSpaces] = useState(false);
+  const pendingCreate = useRef<PendingCreate | null>(null);
+  const refreshSpaces = mine.refetch;
+  const checkCreatedSpace = useCallback(async (attempt: PendingCreate) => {
+    setCheckedSpaces(false);
+    // A resumed create may finish while the initial list is still loading.
+    await qc.cancelQueries({ queryKey: ["my-spaces"], exact: true });
+    if (pendingCreate.current !== attempt) return;
+    const result = await refreshSpaces();
+    if (pendingCreate.current === attempt) setCheckedSpaces(result.isSuccess);
+  }, [qc, refreshSpaces]);
   const fieldId = useId();
   const inviteHelpId = useId();
   const orgFieldId = useId();
@@ -595,8 +628,11 @@ export function Landing() {
 
   // The org a create is sent to. Omitted when the page cannot say — the
   // server then uses the instance's default org, which is what it always did.
+  const [searchParams] = useSearchParams();
+  const createParam = searchParams.get("create");
+  const arrivedFrom = orgs.find((o) => !!createParam && o.slug === createParam) ?? null;
   const soleOrg = orgs.length === 1 ? orgs[0].slug : undefined;
-  const targetOrg = createOrg || orgFilter || orgs[0]?.slug;
+  const targetOrg = createOrg || arrivedFrom?.slug || orgFilter || orgs[0]?.slug;
 
   // Both the resume effect and the gate can finish the same pending name, and
   // either can win the race. One shared latch makes the loser a no-op while a
@@ -609,27 +645,45 @@ export function Landing() {
   // it (and busy), which is the ordinary in-flight-guard behavior.
   const creating = useRef(false);
   const doCreate = useCallback(
-    async (spaceName: string, org?: string) => {
-      if (creating.current) return;
+    async (spaceName: string, org?: string, retry?: PendingCreate) => {
+      if (creating.current || (pendingCreate.current && pendingCreate.current !== retry)) return;
       creating.current = true;
       setBusy(true);
       setError("");
       setCanRetry(false);
-      let sp: SpaceView;
+      let address: string;
       try {
-        sp = await api<SpaceView>("POST", "/api/spaces", org ? { name: spaceName, org } : { name: spaceName });
+        const sp = await api<SpaceView>("POST", "/api/spaces", org ? { name: spaceName, org } : { name: spaceName });
+        const slug = /^[a-z0-9-]+$/;
+        if (typeof sp?.slug !== "string" || !slug.test(sp.slug) ||
+            typeof sp.orgSlug !== "string" || !slug.test(sp.orgSlug)) {
+          throw new ApiProtocolError();
+        }
+        address = spacePath(sp.orgSlug, sp.slug);
       } catch (e) {
-        creating.current = false;
         setBusy(false);
+        if (retry || e instanceof ApiProtocolError || e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
+          const conflict = e instanceof ApiError && e.status === 409 && e.message === "that space name is taken — pick another";
+          const attempt = { name: spaceName, org, accountId: me.data?.id, conflict };
+          pendingCreate.current = attempt;
+          setCreateUncertain(attempt);
+          setFind("");
+          setOrgFilter("");
+          if (retry && e instanceof ApiError && e.status < 500 && !conflict) setError(errorText(e));
+          void checkCreatedSpace(attempt);
+          creating.current = false;
+          return;
+        }
+        creating.current = false;
         setCanRetry(true);
         setError(errorText(e));
         return;
       }
-      // Past this line the space exists on the server. Anything that goes
-      // wrong from here is a problem with showing it, not with making it, so
-      // the latch stays shut: a second press must never buy a second space.
+      // A valid create receipt settles the attempt even if navigation fails.
+      pendingCreate.current = null;
+      setCreateUncertain(null);
       try {
-        navigate(spacePath(sp.orgSlug ?? "", sp.slug));
+        navigate(address);
       } catch (e) {
         // The space is real but we could not go there. Refresh the list so it
         // shows up as a link rather than leaving the visitor on a dead page
@@ -641,16 +695,24 @@ export function Landing() {
         // sentence that is true for them; the stack goes to the console for
         // whoever runs the server.
         console.error(e);
-        qc.invalidateQueries({ queryKey: ["my-spaces"] });
-        setBusy(false);
-        setError("The space was created, but we couldn't open it. It's in your list below.");
-        return;
+        void qc.invalidateQueries({ queryKey: ["my-spaces"] });
+        setName("");
+        setError("The space was created, but we couldn't open it. Check your spaces for it.");
       }
       creating.current = false;
       setBusy(false);
     },
-    [navigate, qc],
+    [checkCreatedSpace, me.data?.id, navigate, qc],
   );
+
+  function finishChecking(attempt: PendingCreate) {
+    if (creating.current || !checkedSpaces || pendingCreate.current !== attempt) return;
+    pendingCreate.current = null;
+    setCreateUncertain(null);
+    setCheckedSpaces(false);
+    setError("");
+    setName("");
+  }
 
   // Signing in is a full page navigation, so the submit that triggered it never
   // ran. Coming back with a name still pending finishes that create instead of
@@ -762,7 +824,7 @@ export function Landing() {
           account's page is a list to act on, so it is top-aligned: a centered
           column re-centered itself on every filter click. */}
       <main
-        data-hero={!settling && stranger && !guestRoomId ? "" : undefined}
+        data-hero={!settling && stranger && !guestRoomId && !arrivedFrom ? "" : undefined}
         className={
           "mx-auto flex w-full flex-1 flex-col items-center gap-7 px-4 py-6 sm:px-6 " +
           (wide ? "max-w-6xl justify-start pt-16 sm:pt-20" : "max-w-2xl justify-center")
@@ -771,9 +833,19 @@ export function Landing() {
 
         {/* The wordmark lives in the header row; this is the pitch. */}
         <div className={"flex flex-col gap-3 " + (wide ? "items-start self-stretch" : "items-center")}>
-          {!settling && stranger && !guestRoomId && (
+          {!settling && arrivedFrom && !guestRoomId && (
+            <>
+              <Link to={orgPath(arrivedFrom.slug)} className="tt-link self-center text-sm">
+                Back to {arrivedFrom.name} spaces
+              </Link>
+              <h1 className="text-balance font-display text-[clamp(1.75rem,5vw,2.5rem)] font-bold leading-[1.1] tracking-[-0.02em]">
+                Start a space in {arrivedFrom.name}
+              </h1>
+            </>
+          )}
+          {!settling && stranger && !guestRoomId && !arrivedFrom && (
             <h1 className="max-w-[18ch] text-balance text-center font-display text-[clamp(2rem,6vw,3.25rem)] font-bold leading-[1.05] tracking-[-0.02em]">
-              Name a table. Share the link. Start the round.
+              Name a space. Share the link. Start the round.
             </h1>
           )}
         </div>
@@ -784,7 +856,7 @@ export function Landing() {
         {guestRoomId && (
           <p className="max-w-md text-(color:--tt-ink-soft) text-pretty">
             You're here as a guest, from a link — this page is for accounts, not
-            your table.{" "}
+            your room.{" "}
             <Link to={`/session/${guestRoomId}`} className="tt-link">
               Back to your room
             </Link>
@@ -793,13 +865,13 @@ export function Landing() {
 
         {/* The pitch is for someone deciding. Someone with spaces already decided,
             and their list should not sit below an advertisement for it. */}
-        {!settling && stranger && !guestRoomId && (
+        {!settling && stranger && !guestRoomId && !arrivedFrom && (
           <p className="max-w-[68ch] text-pretty text-center text-(color:--tt-ink-soft)">
             Planning poker, daily standups and kudos for your team, at your table.
           </p>
         )}
 
-        {!settling && stranger && !guestRoomId && <JoinCodeBox />}
+        {!settling && stranger && !guestRoomId && !arrivedFrom && <JoinCodeBox />}
 
         {/* Who the server thinks you are, and the way out. Without it a shared
             machine, or a second account, has no door on this page — the space
@@ -852,11 +924,24 @@ export function Landing() {
             className="tt-card w-full max-w-md px-5 py-4"
           >
             <h2 className="font-display text-xl">You're signed in, but not in an org yet</h2>
-            <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
-              Spaces live inside an org, and your account isn't in one. Ask an
-              administrator to add you — they map your identity provider's groups
-              onto the orgs on this instance.
-            </p>
+            {mode.data?.mode === "oidc" ? (
+              <>
+                <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
+                  Spaces live inside an org, and your account isn't in one. Create
+                  your own to start on your own, or wait for someone to add you.
+                </p>
+                <button type="button" className={buttonPrimary + " mt-3"} onClick={() => setCreatingOrg(true)}>
+                  Create an org
+                </button>
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-(color:--tt-ink-soft) text-pretty">
+                Spaces live inside an org, and your account isn't in one. Ask an
+                administrator to add you — they map your identity provider's groups
+                onto the orgs on this server.
+              </p>
+            )}
+            {creatingOrg && <CreateOrgDialog onClose={() => setCreatingOrg(false)} />}
             <p className="mt-3 text-sm text-(color:--tt-ink-soft) text-pretty">
               Signed in as <span className="font-bold">{me.data?.name}</span>.
             </p>
@@ -917,33 +1002,19 @@ export function Landing() {
                 {/* Worth saying until the list says it for them: once someone has
                     a few tables they know how they got there. Above the form,
                     because a joiner reads down to the first field and stops. */}
-                {!settling && spaces.length <= 1 && (
+                {!settling && !arrivedFrom && spaces.length <= 1 && (
                   <p className={"text-pretty text-sm text-(color:--tt-ink-soft) " + (wide ? "self-stretch px-1" : "max-w-md self-center text-center")}>
                     Joining a teammate? Open the link they sent you.
                   </p>
                 )}
 
-                {!settling && stranger && !createOpen && !name && !error && (
-                  <p data-second className="flex flex-wrap items-center gap-3">
-                    <span className="text-sm font-semibold text-(color:--tt-ink-soft)">Setting one up?</span>
-                    <button
-                      type="button"
-                      aria-expanded={false}
-                      onClick={() => setCreateOpen(true)}
-                      className={buttonQuiet + " inline-flex items-center gap-2"}
-                    >
-                      <TtIcon name="plus" size={16} />
-                      Start a space
-                    </button>
-                  </p>
-                )}
-                {!settling && (!stranger || createOpen || !!name || !!error) && (
+                {!settling && (
                   <form
                     onSubmit={submit}
-                    data-create={stranger ? "inline" : "panel"}
+                    data-create={stranger && !arrivedFrom ? "inline" : "panel"}
                     className={
                       "flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end " +
-                      (stranger ? "max-w-[440px]" : "tt-card self-center p-5")
+                      (stranger && !arrivedFrom ? "max-w-[440px]" : "tt-card self-center p-5")
                     }
                   >
                     <div className="min-w-0 flex-1 sm:min-w-48">
@@ -952,7 +1023,7 @@ export function Landing() {
                       </label>
                       <input
                         id={fieldId}
-                        autoFocus={createOpen}
+                        autoFocus={!!arrivedFrom}
                         name="space-name"
                         autoComplete="off"
                         className={inputClass}
@@ -991,19 +1062,44 @@ export function Landing() {
                     )}
                     <button
                       type="submit"
+                      // The stranger page's one lead, once a name makes it pressable; the join box auto-submits and has no button.
+                      data-lead={stranger && !arrivedFrom && name.trim() && !busy ? "" : undefined}
                       className={buttonPrimary + " shrink-0"}
-                      disabled={!name.trim() || busy}
+                      disabled={!name.trim() || busy || (createUncertain !== null && !ownPath)}
                     >
                       {busy ? "Creating…" : ownPath ? "Open that space" : "Create a space"}
                     </button>
                     {stranger && !ownPath && (
                       <p id={inviteHelpId} className="text-sm text-(color:--tt-ink-soft) sm:basis-full">
-                        You’ll get a link and a passcode to share.
+                        You’ll get a link and a join code to share.
                       </p>
                     )}
                   </form>
                 )}
 
+                {createUncertain && (
+                  <div className="tt-alert flex flex-wrap items-center gap-3">
+                    <p role="alert">
+                      {createUncertain.conflict
+                        ? "That name is already in use in the same org. Check your spaces for it."
+                        : "Your space may have been created. Check your spaces for it."}
+                    </p>
+                    <button type="button" className={buttonQuiet + " font-bold"} onClick={() => void checkCreatedSpace(createUncertain)} disabled={mine.isFetching || busy}>
+                      Refresh your spaces
+                    </button>
+                    {checkedSpaces && createUncertain.org && createUncertain.accountId && createUncertain.accountId === me.data?.id && !createUncertain.conflict && (
+                      <button type="button" className={buttonQuiet + " font-bold"} disabled={busy || mine.isFetching}
+                        onClick={() => void doCreate(createUncertain.name, createUncertain.org, createUncertain)}>
+                        Retry the same create
+                      </button>
+                    )}
+                    {checkedSpaces && (
+                      <button type="button" className={buttonQuiet} onClick={() => finishChecking(createUncertain)} disabled={busy || mine.isFetching}>
+                        Done checking
+                      </button>
+                    )}
+                  </div>
+                )}
                 {error && (
                   <p id={errorId} role="alert" className="tt-alert flex items-center gap-3">
                     <span>{error}</span>
@@ -1020,10 +1116,16 @@ export function Landing() {
                   </p>
                 )}
 
+                {/* A code from a teammate works for someone with spaces too. */}
+                {!settling && wide && !arrivedFrom && (
+                  <div className="tt-card w-full p-5">
+                    <JoinCodeBox bare />
+                  </div>
+                )}
               </div>
 
               <div className={wide ? "lg:col-start-2 lg:row-span-2 lg:row-start-1" : "contents"}>
-                {!settling && (known || orgs.length > 0) && (
+                {!settling && !arrivedFrom && (known || orgs.length > 0) && (
                   <div className="flex w-full flex-col gap-4">
                     {(multiOrg || findable) && (
                       <div className="flex flex-wrap items-center gap-3">
@@ -1186,7 +1288,7 @@ export function Landing() {
                                       <span className="ml-auto flex h-6 shrink-0 items-center self-start">
                                         <SeatedCards here={(sp.here ?? 0) > 0 ? 1 : 0} />
                                         <span className="sr-only">
-                                          , round open
+                                          , room open
                                           {(sp.here ?? 0) > 0 ? `, ${sp.here} at the table` : ""}
                                         </span>
                                       </span>
@@ -1194,7 +1296,7 @@ export function Landing() {
                                     {sp.protected && mixedLocks && (
                                       <span className="flex h-6 shrink-0 items-center gap-1.5 self-start text-(color:--tt-ink-mute)">
                                         <LockGlyph />
-                                        <span className="font-display text-[11px] font-normal">
+                                        <span className="font-display text-xs font-normal">
                                           <span className="sr-only">, </span>join code
                                         </span>
                                       </span>
@@ -1208,7 +1310,7 @@ export function Landing() {
                             // repeating "none here" in every panel would claim
                             // an answer the page never got.
                             !mine.isError && <p className="px-5 py-4 text-sm text-(color:--tt-ink-soft)">
-                              No tables of yours here yet.{" "}
+                              No spaces of yours here yet.{" "}
                               {org && !header ? (
                                 <Link
                                   to={orgPath(slug)}
@@ -1264,10 +1366,10 @@ export function Landing() {
         )}
         {/* After the pitch and the join code in reading order; at width the
             grid lifts it into the right-hand column. */}
-        {!settling && stranger && <FeltDemo />}
+        {!settling && stranger && !arrivedFrom && <FeltDemo />}
       </main>
 
-      {!settling && stranger && !guestRoomId && <LinkToSeat />}
+      {!settling && stranger && !guestRoomId && !arrivedFrom && <LinkToSeat />}
 
       {/* A stranger had no way to learn more and no exit. These are the things
           that exist and are checkable — docs, source, license, releases.

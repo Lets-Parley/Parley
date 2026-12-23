@@ -2,7 +2,9 @@ package plugin
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -64,7 +66,7 @@ func TestAnUnenforceableEntrySaysSo(t *testing.T) {
 func TestEveryCapabilityIsDescribedByConsequence(t *testing.T) {
 	for _, capability := range []string{
 		CapabilityKV, CapabilityFetch, CapabilityLog, CapabilitySessionRead,
-		CapabilitySessionPatch, CapabilitySessionAct, CapabilityJobs, CapabilityEmit,
+		CapabilitySessionPatch, CapabilitySessionAct, CapabilitySessionHistory, CapabilityJobs, CapabilityEmit,
 		CapabilityEvents, CapabilitySecrets,
 	} {
 		d := Describe(Grant{Capability: capability, Scope: "example.com"})
@@ -154,22 +156,28 @@ func TestAnUnscopedGrantSaysSoAndAScopedOneNamesIt(t *testing.T) {
 // A shipped plugin whose manifest asks for something the consent screen cannot
 // explain would tell every operator installing it "Do not grant it".
 func TestShippedPluginCapabilitiesAreAllRecognized(t *testing.T) {
-	raw, err := os.ReadFile("../../plugins/retrospective/manifest.json")
-	if err != nil {
-		t.Fatal(err)
+	paths, err := filepath.Glob("../../plugins/*/manifest.json")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("discovering shipped plugin manifests: %v", err)
 	}
-	var m struct {
-		Capabilities []Grant `json:"capabilities"`
-	}
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatal(err)
-	}
-	if len(m.Capabilities) == 0 {
-		t.Fatal("the retrospective manifest declares no capabilities; the test is reading the wrong thing")
-	}
-	for _, g := range m.Capabilities {
-		if d := Describe(g); strings.Contains(d.Permits, "does not recognize") {
-			t.Errorf("the retrospective asks for %q and the consent screen cannot explain it", g.Capability)
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m struct {
+			Capabilities []Grant `json:"capabilities"`
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		if m.Capabilities == nil {
+			t.Fatalf("%s missing capabilities", path)
+		}
+		for _, g := range m.Capabilities {
+			if d := Describe(g); strings.Contains(d.Permits, "does not recognize") {
+				t.Errorf("%s asks for unknown capability %q", path, g.Capability)
+			}
 		}
 	}
 }
@@ -181,6 +189,48 @@ func TestASessionReadGrantSaysThePanelLearnsWhoIsLooking(t *testing.T) {
 		permits := Describe(Grant{Capability: CapabilitySessionRead, Scope: scope}).Permits
 		if !strings.Contains(permits, "who is seated, which of them is looking at its panel, and whatever that ceremony records") {
 			t.Errorf("scope %q: the consent copy does not say the panel learns who its viewer is: %q", scope, permits)
+		}
+	}
+}
+
+// The bus delivers only to a grant whose scope equals the topic, so an
+// unscoped events grant receives nothing. It is refused at install, and the
+// copy for one already stored must not promise every event.
+func TestAnUnscopedEventsGrantIsRefused(t *testing.T) {
+	err := checkGrants(nil, "p", []Grant{{Capability: CapabilityEvents}})
+	if !errors.Is(err, ErrEventsScope) {
+		t.Fatalf("checkGrants = %v, want ErrEventsScope", err)
+	}
+	if err := checkGrants(nil, "p", []Grant{{Capability: CapabilityEvents, Scope: "session.revealed"}}); err != nil {
+		t.Fatalf("a scoped events grant was refused: %v", err)
+	}
+}
+
+func TestEventsCopy(t *testing.T) {
+	if got, want := Describe(Grant{Capability: CapabilityEvents}).Permits,
+		"Receives no events. An events grant must name the event it subscribes to, and this one names none."; got != want {
+		t.Errorf("unscoped: %q, want %q", got, want)
+	}
+	if got, want := Describe(Grant{Capability: CapabilityEvents, Scope: "session.revealed"}).Permits,
+		`Is sent a copy of every "session.revealed" event, payload included.`; got != want {
+		t.Errorf("scoped: %q, want %q", got, want)
+	}
+}
+
+// The consent screen is app copy, and the app's words are "room" and "this
+// server". "Session" and "instance" are the API's and the operator docs' words
+// and stay out of the sentences an admin reads.
+func TestConsentCopySaysRoomNotSession(t *testing.T) {
+	for _, g := range []Grant{
+		{Capability: CapabilityFetch, Scope: "api.example.com"},
+		{Capability: CapabilitySessionRead, Scope: "room-42"},
+		{Capability: CapabilitySessionPatch, Scope: "room-42"},
+		{Capability: CapabilitySecrets},
+		{Capability: CapabilityFetch, Scope: "not a host"},
+	} {
+		permits := Describe(g).Permits
+		if strings.Contains(permits, "session") || strings.Contains(permits, "instance") {
+			t.Errorf("%s %q: the consent copy says \"session\" or \"instance\": %q", g.Capability, g.Scope, permits)
 		}
 	}
 }

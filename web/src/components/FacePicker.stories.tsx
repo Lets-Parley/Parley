@@ -15,7 +15,7 @@ function Grid({ start = "a-3310111", stored = "a-3310111" }: { start?: string; s
   return (
     <>
       <h3 id="faces">Choose a face</h3>
-      <FaceGrid name="Carrie Whitfield" value={value} stored={stored} onChange={setValue} labelledBy="faces" />
+      <FaceGrid name="Carrie Lawson" value={value} stored={stored} onChange={setValue} labelledBy="faces" />
     </>
   );
 }
@@ -25,7 +25,7 @@ function Builder() {
 }
 function Strip() {
   const [value, setValue] = useState("a-7220542");
-  return <FaceStrip name="Levi Turner" value={value} onChange={setValue} random={() => 0} />;
+  return <FaceStrip name="Levi Hartmann" value={value} onChange={setValue} random={() => 0} />;
 }
 
 const meta = { component: Grid, decorators: [tabletop] } satisfies Meta<typeof Grid>;

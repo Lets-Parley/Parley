@@ -9,7 +9,7 @@ import type { Deck, Kudo, Me, SpaceView } from "../lib/api";
 import { expectNoViolations } from "../test/axe";
 import { SpacePage } from "./SpacePage";
 import { rememberOpenSession } from "../lib/sessionMemory";
-import { inviteLink } from "../lib/invite";
+import { inviteLink, parkInviteHandle } from "../lib/invite";
 
 const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
 
@@ -137,6 +137,12 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+/** The default mock, but with nobody signed in. */
+function strangerish(original: typeof api): typeof api {
+  return (async (method: string, path: string, body?: unknown) =>
+    path === "/api/me" && method === "GET" ? Promise.reject(new ApiError(401, "unauthorized")) : original(method, path, body)) as typeof api;
+}
+
 // The api mock is module-scoped, so its call log outlives a test. Tests that
 // count calls need the log to be about their own render and nothing else.
 beforeEach(() => {
@@ -157,7 +163,7 @@ describe("SpacePage join guidance", () => {
     let resolveAuth!: (mode: { mode: "open" }) => void;
     const pending = new Promise<{ mode: "open" }>((resolve) => { resolveAuth = resolve; });
     vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
-      path === "/api/auth" ? pending : original(method, path, body)) as typeof api);
+      path === "/api/auth" ? pending : path === "/api/me" ? Promise.reject(new ApiError(401, "unauthorized")) : original(method, path, body)) as typeof api);
     try {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       await screen.findByRole("heading", { name: "Platform Team" });
@@ -195,6 +201,246 @@ describe("SpacePage join guidance", () => {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       expect(await screen.findByText(/Your team account is required to join/)).toBeTruthy();
       expect(screen.queryByText(/no account needed/i)).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+});
+
+describe("SpacePage invites that enroll", () => {
+  const ROOM = "0b6f2a5e-8c1d-4e7a-9f3b-2d4c6e8a0b1c";
+  const stranger = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+  const refusal = (status: number, code: string, message = "refused") =>
+    new ApiError(status, message, undefined, undefined, { error: message, code });
+  // Signed in under a provider, outside the org: join answers not_org_member.
+  // The preview names the org; the real enroll answers whatever the case needs.
+  function outsider(enrollAnswer: () => unknown, preview: () => unknown = () => ({ org: { name: "Acme Corp" } })) {
+    const original = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") return { mode: "oidc" };
+      if (path.endsWith("/join")) throw refusal(404, "not_org_member", "no such org");
+      if (path.endsWith("/enroll")) return (body as { preview?: boolean }).preview ? preview() : enrollAnswer();
+      return original(method, path, body);
+    }) as typeof api);
+    return original;
+  }
+  const enrollCalls = () => vi.mocked(api).mock.calls.filter(([, p]) => String(p).endsWith("/enroll"));
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("asks before adding them to the org, by its name, and joins only on the button", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      view = space;
+      return undefined;
+    });
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      const join = await screen.findByRole("button", { name: "Join Acme Corp" });
+      expect(screen.getByRole("heading", { name: "Join Acme Corp?" })).toBeTruthy();
+      expect(screen.getByText(/makes you a member of Acme Corp\. You'll see its spaces listed for members, can enter any that has no join code, and can create spaces there/)).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Not now" }).getAttribute("href")).toBe("/");
+      expect(enrollCalls()).toEqual([["POST", "/api/orgs/acme/spaces/platform-team/enroll", { passcode: "K7M2QXPA", preview: true }]]);
+      await userEvent.click(join);
+      await waitFor(() =>
+        expect(vi.mocked(api)).toHaveBeenCalledWith("POST", "/api/orgs/acme/spaces/platform-team/enroll", { passcode: "K7M2QXPA", room: false }),
+      );
+      expect(await findSessionsHeading()).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("still offers the org when the sign-in mode cannot be read", async () => {
+    view = stranger;
+    const original = outsider(() => undefined);
+    const withMode = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") throw new Error("auth read failed");
+      return withMode(method, path, body);
+    }) as typeof api);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      expect(await screen.findByRole("button", { name: "Join Acme Corp" })).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  // Same race as the signed-out one below: a join refused before the sign-in
+  // mode is known cannot tell that an invite may enroll them.
+  it("still offers the org when the sign-in mode answers after the session read", async () => {
+    view = stranger;
+    const original = outsider(() => undefined);
+    const withMode = vi.mocked(api).getMockImplementation()!;
+    let answerMode!: () => void;
+    const late = new Promise<void>((resolve) => (answerMode = resolve));
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") await late;
+      return withMode(method, path, body);
+    }) as typeof api);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await screen.findByText("Platform Team");
+      await waitFor(() => expect(window.location.hash).toBe(""));
+      answerMode();
+      expect(await screen.findByRole("button", { name: "Join Acme Corp" })).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("lands a room invite on the room once they are in", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      view = space;
+      return undefined;
+    });
+    window.history.replaceState(null, "", `/o/acme/s/platform-team?room=${ROOM}#c=K7M2QXPA`);
+    try {
+      renderApp(
+        <Routes>
+          <Route path="/o/:org/s/:slug" element={<SpacePage />} />
+          <Route path="/session/:id" element={<p>room page</p>} />
+        </Routes>,
+        { route: `/o/acme/s/platform-team?room=${ROOM}` },
+      );
+      await userEvent.click(await screen.findByRole("button", { name: "Join Acme Corp" }));
+      await waitFor(() =>
+        expect(vi.mocked(api)).toHaveBeenCalledWith("POST", "/api/orgs/acme/spaces/platform-team/enroll", { passcode: "K7M2QXPA", room: true }),
+      );
+      expect(await screen.findByText("room page")).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("sends an existing member of a room link straight to the room", async () => {
+    renderApp(
+      <Routes>
+        <Route path="/o/:org/s/:slug" element={<SpacePage />} />
+        <Route path="/session/:id" element={<p>room page</p>} />
+      </Routes>,
+      { route: `/o/acme/s/platform-team?room=${ROOM}` },
+    );
+    expect(await screen.findByText("room page")).toBeTruthy();
+  });
+
+  it("offers nothing when join says the space is missing", async () => {
+    view = stranger;
+    const original = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") return { mode: "oidc" };
+      if (path.endsWith("/join")) throw new ApiError(404, "no such space");
+      return original(method, path, body);
+    }) as typeof api);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await waitFor(() => expect(vi.mocked(api).mock.calls.some(([, p]) => String(p).endsWith("/join"))).toBe(true));
+      await act(async () => {});
+      expect(enrollCalls()).toEqual([]);
+      expect(screen.queryByRole("button", { name: /^Join / })).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("says a link with a changed join code is out of date, not to ask an admin", async () => {
+    view = stranger;
+    const original = outsider(
+      () => undefined,
+      () => {
+        throw refusal(403, "join_code_mismatch");
+      },
+    );
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      expect(await screen.findByRole("heading", { name: "This invite link is out of date" })).toBeTruthy();
+      expect(screen.getByText(/Ask whoever invited you for a new link/)).toBeTruthy();
+      expect(screen.queryByText(/admin/)).toBeNull();
+      expect(screen.queryByText(/Acme Corp/)).toBeNull();
+      expect(document.querySelector("[data-code-cells]")).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("keeps the gate for a mistyped code, says so, and takes the corrected one", async () => {
+    view = stranger;
+    const original = outsider(
+      () => undefined,
+      () => {
+        throw refusal(403, "join_code_mismatch", "that join code doesn't match this space");
+      },
+    );
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "WRNGCDEF");
+      await waitFor(() => expect(enrollCalls().length).toBe(1));
+      expect(await screen.findByText(/doesn.t match this space/)).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "This invite link is out of date" })).toBeNull();
+      outsider(() => undefined);
+      await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+      expect(await screen.findByRole("heading", { name: "Join Acme Corp?" })).toBeTruthy();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("dead-ends a refused enrollment without a join code prompt or the org's name", async () => {
+    view = stranger;
+    const original = outsider(
+      () => undefined,
+      () => {
+        throw refusal(404, "enroll_refused", "no such org");
+      },
+    );
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      expect(await screen.findByRole("heading", { name: "This invite can't make you a member" })).toBeTruthy();
+      expect(screen.getByText(/Ask one of that org's admins to add you/)).toBeTruthy();
+      expect(document.querySelector("[data-code-cells]")).toBeNull();
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("asks them to open the link again when the handle expired over sign-in", async () => {
+    view = stranger;
+    const original = outsider(
+      () => undefined,
+      () => {
+        throw refusal(403, "invite_expired");
+      },
+    );
+    parkInviteHandle("acme", "platform-team", "h-expired");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      expect(await screen.findByRole("heading", { name: "This invite timed out" })).toBeTruthy();
+      expect(screen.getByText(/Open the invite link again/)).toBeTruthy();
+      expect(enrollCalls()).toEqual([["POST", "/api/orgs/acme/spaces/platform-team/enroll", { handle: "h-expired", preview: true }]]);
+    } finally {
+      vi.mocked(api).mockImplementation(original);
+    }
+  });
+
+  it("reports a session that cannot use invites without calling the code changed", async () => {
+    view = stranger;
+    const original = outsider(() => {
+      throw refusal(403, "link_guest", "a guest joining by link cannot do that");
+    });
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await userEvent.click(await screen.findByRole("button", { name: "Join Acme Corp" }));
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      expect(screen.getByText("a guest joining by link cannot do that")).toBeTruthy();
+      expect(screen.queryByText(/out of date|has changed/)).toBeNull();
     } finally {
       vi.mocked(api).mockImplementation(original);
     }
@@ -289,7 +535,7 @@ describe("SpacePage live, open and logbook groups", () => {
     await screen.findAllByText("Refinement");
 
     const live = card("Refinement");
-    expect(within(live).getByText("Dana, Bojan and Jalynn are in")).toBeTruthy();
+    expect(within(live).getByText("Dana, Bojan, and Jalynn are in")).toBeTruthy();
     const faces = live.querySelector("[data-live-stack]")!;
     expect(faces).toBeTruthy();
     const discs = Array.from(faces.querySelectorAll("[data-avatar-disc]"));
@@ -316,7 +562,7 @@ describe("SpacePage live, open and logbook groups", () => {
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await screen.findAllByText("Crowded");
 
-    expect(within(card("Crowded")).getByText("Dana, Bojan and 3 more are in")).toBeTruthy();
+    expect(within(card("Crowded")).getByText("Dana, Bojan, and 3 more are in")).toBeTruthy();
     expect(within(card("Crowded")).queryAllByText(/Jalynn/)).toEqual([]);
     expect(within(card("Alone")).getByText("Jalynn is in")).toBeTruthy();
     const guests = card("Guests only");
@@ -358,6 +604,27 @@ describe("SpacePage live, open and logbook groups", () => {
     // Once inside a field, / is just a character.
     await userEvent.keyboard("a/b");
     expect(field.value).toBe("a/b");
+  });
+
+  // The lead follows the view (#1376): a live room's Join, else New room.
+  const leads = () => {
+    // A piece-edged control that is not the marked lead is a second edge: none may exist.
+    const unmarked = [...document.querySelectorAll(":is(.tt-btn-piece, .tt-btn-signal, .tt-btn-go):not(.tt-btn-flat, :disabled, [data-lead])")];
+    expect(unmarked.map((e) => e.textContent?.trim())).toEqual([]);
+    return [...document.querySelectorAll("[data-lead]")].map((e) => [e.textContent?.trim(), e.className]);
+  };
+  it("leads with the first live room's Join while a room is live, New room quiet", async () => {
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    expect((await screen.findByRole("button", { name: "New room" })).className).toBe("tt-btn tt-btn-quiet");
+    expect(leads()).toEqual([["Join", "tt-btn tt-btn-piece"]]);
+    expect(within(document.querySelector<HTMLElement>("[data-lead]")!.closest("a")!).getByText("Sprint 12 grooming")).toBeTruthy();
+  });
+
+  it("leads a populated space with no live room with New room", async () => {
+    view = { ...space, sessions: space.sessions!.map((s) => ({ ...s, here: 0 })) } as unknown as SpaceView;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await screen.findByRole("button", { name: "New room" });
+    expect(leads()).toEqual([["New room", "tt-btn tt-btn-piece touch-hit"]]);
   });
 
   it("does not steal / from a field in an open dialog", async () => {
@@ -592,7 +859,7 @@ describe("SpacePage create dialog", () => {
   it("offers a server-offered plugin kind by its display name and creates it with an empty config", async () => {
     space.kinds = ["acme.retro", "poker", "standup"];
     space.kindOptions = [
-      { kind: "acme.retro", display: "Retrospective", plugin: true },
+      { kind: "acme.retro", display: "Retrospective", plugin: true, icon_png: "aWNvbg==" },
       { kind: "poker", display: "Planning Poker", plugin: false },
       { kind: "standup", display: "Standup", plugin: false },
     ];
@@ -606,10 +873,14 @@ describe("SpacePage create dialog", () => {
       renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
       // The room names the plugin kind by its display name, not its id.
       const card = (await screen.findByText("Retro of record", { selector: "[data-live-title]" })).closest("li")!;
-      expect(within(card).getAllByText(/^Retrospective ·/)).not.toHaveLength(0);
+      const icon = 'img[src="data:image/png;base64,aWNvbg=="]';
+      expect(card.querySelector(icon)?.getAttribute("alt")).toBe("");
+      expect(document.querySelector("[data-nav-row] " + icon)).toBeTruthy();
+      expect(within(card).getAllByText(/^Retrospective \(plugin\) ·/)).not.toHaveLength(0);
       await userEvent.click(await screen.findByRole("button", { name: "New room" }));
       const dialog = within(screen.getByRole("dialog"));
-      await userEvent.click(dialog.getByRole("radio", { name: "Retrospective" }));
+      expect(dialog.getByRole("radio", { name: "Retrospective (plugin)" }).closest("label")?.querySelector(icon)).toBeTruthy();
+      await userEvent.click(dialog.getByRole("radio", { name: "Retrospective (plugin)" }));
       await userEvent.type(dialog.getByLabelText("Title"), "Sprint 12 retro");
       await userEvent.click(dialog.getByRole("button", { name: "Start room" }));
       await waitFor(() => {
@@ -767,6 +1038,19 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     expect(screen.getByRole("link", { name: "All 6 ended rooms" }).getAttribute("href")).toBe("/o/acme/s/platform-team?state=history");
   });
 
+  it("says how long a room ran in minutes, then hours, then days", async () => {
+    const ran = (id: string, endedAt: string) => ({ id, kind: "poker", title: id, createdAt: "2026-03-01T09:00:00Z", endedAt, here: 0, present: [] });
+    // Hand-computed from 09:00 on March 1: 59 min, 90 min, 24 h, 48 h (2 d).
+    view = { ...space, sessions: [ran("short", "2026-03-01T09:59:00Z"), ran("long", "2026-03-01T10:30:00Z"), ran("day", "2026-03-02T09:00:00Z"), ran("days", "2026-03-03T09:00:00Z")] } as unknown as SpaceView;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team?state=history", path: "/o/:org/s/:slug" });
+    const table = await screen.findByRole("table", { name: "Ended rooms" });
+    const ranFor = (t: string) => within(table).getByRole("link", { name: t }).closest("tr")!.textContent;
+    expect(ranFor("short")).toContain("· 59 min");
+    expect(ranFor("long")).toContain("· 1 h 30 min");
+    expect(ranFor("day")).toContain("· 24 h");
+    expect(ranFor("days")).toContain("· 2 d");
+  });
+
   it("states each outcome with its unit and draws agreement as a labeled, clamped bar", async () => {
     view = withRooms();
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
@@ -839,7 +1123,7 @@ describe("SpacePage rooms, logbook and History (space.html)", () => {
     expect(await within(await screen.findByRole("main")).findByRole("heading", { level: 1, name: "Platform Team" })).toBeTruthy();
   });
 
-  it("shows the one invite link, room code built in, in the header popover", async () => {
+  it("shows the one invite link, join code built in, in the header popover", async () => {
     view = { ...withRooms(), protected: true, passcode: "TEAM49" } as SpaceView;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     expect(screen.queryByTestId("invite-strip")).toBeNull();
@@ -918,8 +1202,8 @@ describe("SpacePage invite strip", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     const strip = within(await screen.findByTestId("invite-strip"));
-    expect(strip.getByRole("button", { name: "Copy invite link" }).getAttribute("title")).toMatch(/room code/i);
-    await userEvent.click(strip.getByRole("button", { name: /^Copy room code/ }));
+    expect(strip.getByRole("button", { name: "Copy invite link" }).getAttribute("title")).toMatch(/join code/i);
+    await userEvent.click(strip.getByRole("button", { name: /^Copy join code/ }));
     expect(writeText).toHaveBeenCalledWith("TEAM49");
   });
 
@@ -930,7 +1214,7 @@ describe("SpacePage invite strip", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     const strip = within(await screen.findByTestId("invite-strip"));
     expect(strip.queryByText(/Send the link/)).toBe(null);
-    expect(strip.queryByRole("button", { name: "Copy room code" })).toBe(null);
+    expect(strip.queryByRole("button", { name: /^Copy join code/ })).toBe(null);
   });
 });
 
@@ -1047,7 +1331,7 @@ describe("SpacePage session badge", () => {
     failSpace = true;
     await vi.advanceTimersByTimeAsync(30_000);
 
-    expect(screen.queryByText("No table here, or it isn't open to you.")).toBe(null);
+    expect(screen.queryByText("No space here, or it isn't open to you.")).toBe(null);
     expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toBeTruthy();
     expect(row("Sprint 12 grooming").getByText(/· 3 here$/)).toBeTruthy();
   });
@@ -1055,7 +1339,7 @@ describe("SpacePage session badge", () => {
   it("still shows the dead end when the very first read fails", async () => {
     failSpace = true;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    expect(await screen.findByText("No table here, or it isn't open to you.")).toBeTruthy();
+    expect(await screen.findByText("No space here, or it isn't open to you.")).toBeTruthy();
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
   });
@@ -1181,19 +1465,131 @@ describe("SpacePage room admin", () => {
     ]);
   });
 
+  it("sends one rename while pending and allows retry after a refusal", async () => {
+    view = owned;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
+
+    const dialog = screen.getByRole("dialog");
+    const field = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Room name" });
+    const rename = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Rename" });
+    const form = rename.form;
+    if (!form) throw new Error("Rename button must submit a form");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Sprint 13 grooming");
+
+    let refuseRename!: (reason: Error) => void;
+    const pending = new Promise<never>((_, reject) => { refuseRename = reject; });
+    vi.mocked(api).mockImplementationOnce(() => pending);
+    const writes = () => calls().filter(([method, path]) =>
+      method === "PATCH" && path === "/api/orgs/acme/spaces/platform-team/sessions/s4",
+    );
+
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(writes()).toHaveLength(1);
+    expect(rename.disabled).toBe(true);
+
+    await act(async () => {
+      refuseRename(new ApiError(409, "That title was refused"));
+    });
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("That title was refused");
+    expect(field.value).toBe("Sprint 13 grooming");
+    expect(rename.disabled).toBe(false);
+    await userEvent.click(rename);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes()).toHaveLength(2);
+  });
+
+  it("holds a pending rename across reopening and keeps a newer room dialog open", async () => {
+    view = owned;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+
+    async function openRoom(name: RegExp) {
+      await userEvent.click(await screen.findByRole("button", { name }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
+      return screen.getByRole("dialog");
+    }
+
+    const first = await openRoom(/^Actions for Pokerful planning/);
+    const firstTitle = within(first).getByRole("textbox", { name: "Room name" });
+    await userEvent.clear(firstTitle);
+    await userEvent.type(firstTitle, "New planning title");
+    let confirmRename!: () => void;
+    const pending = new Promise<void>((resolve) => { confirmRename = resolve; });
+    vi.mocked(api).mockImplementationOnce(() => pending);
+    const writes = () => calls().filter(([method, path]) =>
+      method === "PATCH" && path === "/api/orgs/acme/spaces/platform-team/sessions/s4",
+    );
+    await userEvent.click(within(first).getByRole("button", { name: "Rename" }));
+    expect(writes()).toHaveLength(1);
+    await userEvent.click(within(first).getByRole("button", { name: "Close" }));
+
+    const reopened = await openRoom(/^Actions for Pokerful planning/);
+    const reopenedTitle = within(reopened).getByRole("textbox", { name: "Room name" });
+    await userEvent.clear(reopenedTitle);
+    await userEvent.type(reopenedTitle, "Another planning title");
+    const rename = within(reopened).getByRole<HTMLButtonElement>("button", { name: "Rename" });
+    const form = rename.form;
+    if (!form) throw new Error("Rename button must submit a form");
+    fireEvent.submit(form);
+    expect(writes()).toHaveLength(1);
+    expect(rename.disabled).toBe(true);
+    expect(within(reopened).getByRole<HTMLButtonElement>("button", { name: "Delete this room…" }).disabled).toBe(true);
+    await userEvent.click(within(reopened).getByRole("button", { name: "Close" }));
+
+    const newer = await openRoom(/^Actions for Sprint 12 grooming/);
+    await act(async () => { confirmRename(); });
+    expect(await screen.findByText("Room renamed")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Rename or delete Sprint 12 grooming" })).toBe(newer);
+  });
+
   it("deletes one room behind a second click, and says who it affects", async () => {
     view = owned;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
 
-    // Destructive from the first click: the shared danger variant, not a quiet button.
-    expect(screen.getByRole("button", { name: "Delete this room" }).classList.contains("tt-btn-danger")).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Delete this room" }));
-    expect(screen.getByText(/for everyone. It cannot be undone/)).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Delete for everyone" }));
+    // The entry point is quiet; red waits for the confirming step.
+    const entry = screen.getByRole("button", { name: "Delete this room…" });
+    expect(entry.classList.contains("tt-btn-danger")).toBe(false);
+    await userEvent.click(entry);
+    const confirm = screen.getByRole("dialog", { name: "Delete Pokerful planning?" });
+    expect(confirm.textContent).toMatch(/for everyone\. It cannot be undone/);
+    const go = within(confirm).getByRole("button", { name: "Delete for everyone" });
+    expect(go.classList.contains("tt-btn-danger")).toBe(true);
+    expect(calls()).not.toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team/sessions/s4"]);
+    await userEvent.click(go);
 
     expect(calls()).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team/sessions/s4"]);
+  });
+
+  it("hands focus back to Delete this room… when the confirm is canceled", async () => {
+    view = owned;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
+    const entry = screen.getByRole("button", { name: "Delete this room…" });
+    await userEvent.click(entry);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Delete Pokerful planning?" })).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(entry));
+  });
+
+  it("Escape on the delete confirm closes only the confirm", async () => {
+    view = owned;
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Actions for Pokerful planning/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename or delete…" }));
+    const entry = screen.getByRole("button", { name: "Delete this room…" });
+    await userEvent.click(entry);
+    const confirm = screen.getByRole("dialog", { name: "Delete Pokerful planning?" });
+    confirm.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete Pokerful planning?" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Rename or delete Pokerful planning" })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(entry));
   });
 });
 
@@ -1279,9 +1675,9 @@ describe("SpacePage invite links", () => {
     view = locked;
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
-    const input = (await screen.findByLabelText("Room code")) as HTMLInputElement;
-    expect(input.hasAttribute("aria-label")).toBe(false);
-    expect(input.labels?.[0]?.textContent).toBe("Room code");
+    const group = await screen.findByRole("group", { name: "Join code" });
+    expect(group.hasAttribute("aria-label")).toBe(false);
+    expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toBe("Join code");
   });
 
   // tabletop.css only styles inside the scope; outside it the gate drew bare.
@@ -1289,12 +1685,13 @@ describe("SpacePage invite links", () => {
     view = locked;
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
-    const input = await screen.findByLabelText("Room code");
+    const input = await screen.findByRole("textbox", { name: "Character 1 of 8" });
     expect(input.closest('[data-world="tabletop"]')).not.toBeNull();
-    expect(input.classList.contains("tt-input")).toBe(true);
   });
 
   it("tells a visitor to an open space that the name comes next", async () => {
+    // A visitor with no name yet: only they are told a name comes next.
+    vi.mocked(api).mockImplementation(strangerish(vi.mocked(api).getMockImplementation()! as typeof api));
     view = { slug: "platform-team", name: "Platform Team", protected: false } as SpaceView;
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
@@ -1303,6 +1700,8 @@ describe("SpacePage invite links", () => {
   });
 
   it("leaves the gate up, and joins nothing, for a link with no code", async () => {
+    // A visitor with no name yet: only they are told a name comes next.
+    vi.mocked(api).mockImplementation(strangerish(vi.mocked(api).getMockImplementation()! as typeof api));
     view = locked;
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     // The mock accumulates across this file, so only the calls this render
@@ -1310,9 +1709,9 @@ describe("SpacePage invite links", () => {
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     // Passcode first, name second: the gate must not ask for a name up front.
-    expect(screen.getByText(/Enter the room code from your teammate\./)).toBeTruthy();
+    expect(screen.getByText(/Enter the join code from your teammate\./)).toBeTruthy();
     expect(await screen.findByText(/You'll pick a display name next/)).toBeTruthy();
     const joins = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
       .slice(before)
@@ -1387,6 +1786,64 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     expect(parked.code).toBeUndefined();
     // And it is out of the address bar already — the whole point of the wipe.
     expect(window.location.hash).toBe("");
+  });
+
+  // The two reads race on a real network. When "nobody is signed in" lands
+  // before "this server uses a provider", the invite must wait for the second
+  // answer: deciding early skips the mint, and the code is already wiped.
+  it("parks the handle when the sign-in mode answers after the session read", async () => {
+    view = locked;
+    let answerMode!: (v: { mode: "oidc" }) => void;
+    const mode = new Promise<{ mode: "oidc" }>((resolve) => (answerMode = resolve));
+    const seen: unknown[][] = [];
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      seen.push([method, path, body]);
+      if (path === "/api/me") return null;
+      if (path === "/api/auth") return mode;
+      if (path === "/api/orgs/acme/spaces/platform-team/invite") return { handle: "HANDLE-1" };
+      if (path.endsWith("/decks")) return decks;
+      if (/\/kudos(\?waiting=1)?$/.test(path)) return [];
+      if (path.startsWith("/api/orgs/acme/spaces/")) return view;
+      if (path.includes("/plugins/panels")) return [];
+      throw new Error(`unexpected api call: ${path}`);
+    }) as typeof defaultApi);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=TEAM49");
+    renderApp(routed, { route: "/o/acme/s/platform-team" });
+
+    await screen.findByText("Platform Team");
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    answerMode({ mode: "oidc" });
+
+    expect(await screen.findByText("Sign in to take a seat")).toBeTruthy();
+    await waitFor(() =>
+      expect(JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}").handle).toBe("HANDLE-1"),
+    );
+    expect(seen).toContainEqual(["POST", "/api/orgs/acme/spaces/platform-team/invite", { passcode: "TEAM49" }]);
+    expect(sessionStorage.getItem("parley:pending-invite")).not.toContain("TEAM49");
+  });
+
+  // A failed mode read is not "no provider": the code is already out of the
+  // address bar, so parking a handle is the only way it survives.
+  it("parks the handle when the sign-in mode cannot be read", async () => {
+    view = locked;
+    vi.mocked(api).mockImplementation((async (_method: string, path: string) => {
+      if (path === "/api/me") return null;
+      if (path === "/api/auth") throw new Error("auth read failed");
+      if (path === "/api/orgs/acme/spaces/platform-team/invite") return { handle: "HANDLE-1" };
+      if (path.endsWith("/decks")) return decks;
+      if (/\/kudos(\?waiting=1)?$/.test(path)) return [];
+      if (path.startsWith("/api/orgs/acme/spaces/")) return view;
+      if (path.includes("/plugins/panels")) return [];
+      throw new Error(`unexpected api call: ${path}`);
+    }) as typeof defaultApi);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=TEAM49");
+    renderApp(routed, { route: "/o/acme/s/platform-team" });
+
+    await screen.findByText("Platform Team");
+    await waitFor(() =>
+      expect(JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}").handle).toBe("HANDLE-1"),
+    );
+    expect(sessionStorage.getItem("parley:pending-invite")).not.toContain("TEAM49");
   });
 
   // A wrong code mints nothing, so there is nothing to park: the mint door
@@ -1469,7 +1926,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(
       (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
         .slice(before)
@@ -1487,7 +1944,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(
       (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
         .slice(before)
@@ -1509,7 +1966,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(
       (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
         .slice(before)
@@ -1530,7 +1987,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
   });
 });
 
@@ -1873,7 +2330,7 @@ describe("SpacePage deck chooser", () => {
       // The word still gets a gutter, and a one-character sample still holds
       // the 20px floor the shipped decks are drawn at. Two-character samples
       // (16, XS, XL) clear the floor at ~22.5px.
-      expect(classes).toContain("px-1");
+      expect(classes).toContain("px-[3px]");
       expect(classes).toContain("min-w-5");
       // And the row wraps forwards rather than overflowing the option.
       expect([...chip.parentElement!.classList]).toContain("flex-wrap");
@@ -2468,6 +2925,13 @@ describe("SpacePage kudos rail", () => {
     return within(await screen.findByTestId("kudos"));
   }
 
+  /** Thank lives on the member card, one press past the person's row. */
+  async function thankFromCard() {
+    const nav = within(screen.getByRole("navigation", { name: "Space" }));
+    await userEvent.click(await nav.findByRole("button", { name: /^Dana Whitfield/ }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Thank Dana Whitfield" }));
+  }
+
   function precedes(a: Node, b: Node) {
     return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   }
@@ -2476,7 +2940,6 @@ describe("SpacePage kudos rail", () => {
     await open();
     const rhythm = await screen.findByRole("region", { name: "Standup rhythm" });
     const hits = [
-      document.querySelector("[data-nav-thank]"),
       document.querySelector("[data-logbook-all]"),
       document.querySelector("[data-logbook-room]"),
       await within(rhythm).findByText("How it is counted", { selector: "summary" }),
@@ -2545,8 +3008,7 @@ describe("SpacePage kudos rail", () => {
 
   it("thanks a member from the sidebar: the form opens with them chosen and For what focused", async () => {
     const wall = await open();
-    const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    await userEvent.click(await nav.findByRole("button", { name: "Thank Dana Whitfield" }));
+    await thankFromCard();
     const to = wall.getByRole("group", { name: "To" });
     expect(to.querySelector<HTMLInputElement>("input:checked")?.value).toBe("dana");
     await waitFor(() => expect(document.activeElement).toBe(wall.getByLabelText("For what")));
@@ -2554,20 +3016,18 @@ describe("SpacePage kudos rail", () => {
 
   it("hands focus back to For what on a second Thank, with the form already open", async () => {
     const wall = await open();
-    const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    const thank = await nav.findByRole("button", { name: "Thank Dana Whitfield" });
-    await userEvent.click(thank);
+    await thankFromCard();
     await waitFor(() => expect(document.activeElement).toBe(wall.getByLabelText("For what")));
-    await userEvent.click(thank);
+    await thankFromCard();
     await waitFor(() => expect(document.activeElement).toBe(wall.getByLabelText("For what")));
   });
 
-  it("offers no Thank on your own row or on a link guest's", async () => {
+  it("offers no Thank on the people rows, nor on your own card", async () => {
     await open();
     const nav = within(screen.getByRole("navigation", { name: "Space" }));
-    expect(await nav.findByRole("button", { name: "Thank Dana Whitfield" })).toBeTruthy();
-    expect(nav.queryByRole("button", { name: "Thank Marcus Okonjo" })).toBe(null);
-    expect(nav.queryByRole("button", { name: /Thank Link Visitor/ })).toBe(null);
+    await userEvent.click(await nav.findByRole("button", { name: /^Marcus Okonjo/ }));
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /^Thank / })).toBe(null);
+    expect(nav.queryByRole("button", { name: /^Thank / })).toBe(null);
   });
 
   it("says the wall could not be read, with a Retry, rather than claiming it is empty", async () => {
@@ -2661,29 +3121,17 @@ describe("SpacePage first run", () => {
     view = emptySpace;
     renderApp(<SpacePage />, route);
 
-    await screen.findByText("Nothing on the table yet");
-    expect(screen.getByText(/Share the invite, then start a round/)).toBeTruthy();
-    const heading = screen.getByText("Nothing on the table yet");
+    await screen.findByText("No rooms yet");
+    expect(screen.getByText(/Share the link from Invite above, then start a room/)).toBeTruthy();
+    const heading = screen.getByText("No rooms yet");
     const empty = within(heading.parentElement!);
     const names = empty.getAllByRole("button").map((b) => b.textContent);
-    expect(names).toEqual(["Copy invite link", "Start a poker round", "Start a standup"]);
-    expect(empty.getByRole("button", { name: "Start a poker round" }).className).toContain("tt-btn-piece");
+    expect(names).toEqual(["Start a poker room", "Start a standup", "Start a retrospective"]);
+    expect(empty.getByRole("button", { name: "Start a poker room" }).className).toContain("tt-btn-piece");
     expect(empty.getByRole("button", { name: "Start a standup" }).className).not.toContain("tt-btn-piece");
   });
 
-  it("copies the invite from the empty state", async () => {
-    view = emptySpace;
-    const writeText = vi.fn(async () => {});
-    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
-    renderApp(<SpacePage />, route);
-
-    const heading = await screen.findByText("Nothing on the table yet");
-    await userEvent.click(within(heading.parentElement!).getByRole("button", { name: "Copy invite link" }));
-
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=TEAM49`);
-  });
-
-  it("shares invite copy feedback and ignores a completion from before passcode rotation", async () => {
+  it("ignores a copy completion from before passcode rotation", async () => {
     view = emptySpace;
     let finish!: () => void;
     const writeText = vi.fn()
@@ -2691,30 +3139,23 @@ describe("SpacePage first run", () => {
       .mockResolvedValue(undefined);
     Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
     const { queryClient } = renderApp(<SpacePage />, route);
-    await screen.findByText("Nothing on the table yet");
+    await screen.findByText("No rooms yet");
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
-    const [strip, empty] = screen.getAllByRole("button", { name: "Copy invite link" });
-    fireEvent.click(strip);
-    fireEvent.click(empty);
+    fireEvent.click(screen.getByRole("button", { name: "Copy invite link" }));
     expect(writeText).toHaveBeenCalledTimes(1);
     queryClient.setQueryData(["space", "acme", "platform-team"], { ...emptySpace, passcode: "NEW123" });
     await screen.findByText("NEW123");
     await act(async () => finish());
     expect(screen.queryByText("Invite link copied — it seats them in one click")).toBeNull();
-    await userEvent.click(empty);
+    await userEvent.click(screen.getByRole("button", { name: "Copy invite link" }));
     expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=NEW123`);
-    // Focus left the popover for the empty state's button, so it closed;
-    // reopened, it shares the feedback.
-    expect(screen.queryByTestId("invite-strip")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
-    expect(screen.getAllByRole("button", { name: "Copied" })).toHaveLength(2);
   });
 
   it("opens the create dialog already on the kind the button names", async () => {
     view = emptySpace;
     renderApp(<SpacePage />, route);
 
-    const heading = await screen.findByText("Nothing on the table yet");
+    const heading = await screen.findByText("No rooms yet");
     await userEvent.click(within(heading.parentElement!).getByRole("button", { name: "Start a standup" }));
 
     const dialog = within(screen.getByRole("dialog", { name: "New standup room" }));
@@ -2776,5 +3217,269 @@ describe("SpacePage first run", () => {
     await userEvent.click(dialog.getByRole("radio", { name: "Standup" }));
     expect(title.placeholder).toBe("Daily sync");
     expect(dialog.getByText(/Left blank, it's called/)).toBeTruthy();
+  });
+});
+
+describe("SpacePage, a stranger joining in open mode", () => {
+  const strangerApi = (calls: unknown[][]) => (async (method: string, path: string, body?: unknown) => {
+    if (path === "/api/auth") return { mode: "open" };
+    if (path === "/api/me" && method === "GET") throw new ApiError(401, "unauthorized");
+    if (path === "/api/me" && method === "POST") {
+      calls.push([method, path, body]);
+      return { id: "u-new", name: "Ada", avatarHue: 40 };
+    }
+    if (path === "/api/me/avatar") {
+      calls.push([method, path, body]);
+      return { id: "u-new", name: "Ada", avatarHue: 40, avatarIcon: (body as { icon: string }).icon };
+    }
+    if (path.endsWith("/join")) {
+      calls.push([method, path, body]);
+      return undefined;
+    }
+    if (path.startsWith("/api/orgs/acme/spaces/")) return view;
+    if (path.includes("/plugins/panels")) return [];
+    if (/\/kudos(\?waiting=1)?$/.test(path)) return [];
+    throw new Error(`unexpected api call: ${method} ${path}`);
+  }) as typeof api;
+
+  beforeEach(() => localStorage.clear());
+
+  it("offers the face strip, names the space, can be canceled, and saves the face after the seat", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: false } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(strangerApi(calls));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Take a seat" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Pick a name to join Platform Team")).toBeTruthy();
+    expect(dialog.getByRole("radiogroup", { name: "Choose your face" })).toBeTruthy();
+    expect(dialog.getByRole("radio", { checked: true }).getAttribute("aria-label")).toBe("Face 10 of 30: curls, wayfarers");
+
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
+    const again = within(await screen.findByRole("dialog"));
+    await userEvent.type(again.getByLabelText("Your name"), "Ada");
+    await userEvent.click(again.getByRole("button", { name: "Take a seat" }));
+
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls).toEqual([
+      ["POST", "/api/me", { name: "Ada" }],
+      ["PATCH", "/api/me/avatar", { icon: "a-7220542" }],
+      ["POST", "/api/orgs/acme/spaces/platform-team/join", {}],
+    ]);
+  });
+
+  it("takes the join code in the same eight cells as the join-code box, and joins on the last one", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(strangerApi(calls));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
+    expect(screen.queryByText(/room code/i)).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Your name"), "Ada");
+    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    await waitFor(() => expect(calls.map((c) => c[1])).toContain("/api/orgs/acme/spaces/platform-team/join"));
+    expect(calls.find((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join")).toEqual([
+      "POST",
+      "/api/orgs/acme/spaces/platform-team/join",
+      { passcode: "ACDEFGHJ" },
+    ]);
+  });
+
+  it("still seats the joiner when the face fails to save, and says so", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: false } as SpaceView;
+    const calls: unknown[][] = [];
+    const ok = strangerApi(calls);
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me/avatar") throw new ApiError(500, "boom");
+      return ok(method, path, body);
+    }) as typeof api);
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.click(await screen.findByRole("button", { name: "Take a seat" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Your name"), "Ada");
+    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    await waitFor(() => expect(calls.map((c) => c[1])).toEqual(["/api/me", "/api/orgs/acme/spaces/platform-team/join"]));
+    expect(await screen.findByText("Your face did not save. You are seated with your initials.")).toBeTruthy();
+  });
+
+  it("says a wrong join code in its own words, and keeps the code and focus after Cancel", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    const ok = strangerApi(calls);
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path.endsWith("/join")) throw new ApiError(403, "that room code doesn't match this space. room codes are 8 characters");
+      return ok(method, path, body);
+    }) as typeof api);
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    const first = await screen.findByRole("textbox", { name: "Character 1 of 8" });
+    expect(document.activeElement).toBe(first);
+    await userEvent.type(first, "ACDEFGHJ");
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    const resume = await screen.findByRole("button", { name: "Take a seat" });
+    await waitFor(() => expect(document.activeElement).toBe(resume));
+    expect((screen.getByRole("textbox", { name: "Character 8 of 8" }) as HTMLInputElement).value).toBe("J");
+    await userEvent.click(resume);
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Your name"), "Ada");
+    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    expect(await screen.findByText("That join code doesn’t match this space. Check for a typo, or ask whoever invited you.")).toBeTruthy();
+    expect(screen.queryByText(/room code/i)).toBeNull();
+  });
+
+  const failingJoin = (calls: unknown[][], status: number, text: string) => {
+    const ok = strangerApi(calls);
+    return (async (method: string, path: string, body?: unknown) => {
+      if (path.endsWith("/join")) {
+        calls.push([method, path, body]);
+        throw new ApiError(status, text);
+      }
+      return ok(method, path, body);
+    }) as typeof api;
+  };
+  const seatAs = async (name: string) => {
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Your name"), name);
+    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+  };
+
+  it("says a throttled join in its own words and puts focus back on the cells", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    vi.mocked(api).mockImplementation(failingJoin([], 429, "too many tries — wait a minute, then enter the room code again"));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await seatAs("Ada");
+    expect(await screen.findByText("Too many tries. Wait a minute, then enter the join code again.")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Character 1 of 8"));
+    expect(screen.queryByText(/room code/i)).toBeNull();
+  });
+
+  it("asks for the code again when a parked handle has run out, never the server's words", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    sessionStorage.setItem("parley:pending-invite", JSON.stringify({ handle: "HANDLE-OLD", org: "acme", slug: "platform-team", at: Date.now() }));
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(failingJoin(calls, 403, "that room code doesn't match this space. room codes are 8 characters"));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await seatAs("Ada");
+    expect(await screen.findByText("That join code needs entering again. Type it in the boxes.")).toBeTruthy();
+    expect(calls.find((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join")?.[2]).toEqual({ handle: "HANDLE-OLD" });
+    expect(screen.queryByText(/room code/i)).toBeNull();
+  });
+
+  it("drops the held code once the cells change, and joins with what they show", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(strangerApi(calls));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    await screen.findByRole("button", { name: "Take a seat" });
+    const last = screen.getByRole("textbox", { name: "Character 8 of 8" });
+    await userEvent.clear(last);
+    expect(screen.queryByRole("button", { name: "Take a seat" })).toBeNull();
+    await userEvent.type(last, "K");
+    await seatAs("Ada");
+    await waitFor(() =>
+      expect(calls.find((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join")?.[2]).toEqual({ passcode: "ACDEFGHK" }),
+    );
+  });
+
+  it("sends one join for a new code typed after a refusal, not one per keystroke", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(failingJoin(calls, 403, "no"));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await seatAs("Ada");
+    await screen.findByText("That join code doesn’t match this space. Check for a typo, or ask whoever invited you.");
+    const joins = () => calls.filter((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join");
+    expect(joins()).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Character 1 of 8"));
+    await userEvent.keyboard("MNPQRTUV");
+    await waitFor(() => expect(joins()).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(joins().map((c) => c[2])).toEqual([{ passcode: "ACDEFGHJ" }, { passcode: "MNPQRTUV" }]);
+  });
+
+  it("never moves focus off the cell being edited when the cancel's frame lands late", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    vi.mocked(api).mockImplementation(strangerApi([]));
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    try {
+      renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+      await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+      const last = screen.getByRole("textbox", { name: "Character 8 of 8" });
+      await userEvent.clear(last);
+      act(() => frames.splice(0).forEach((cb) => cb(0)));
+      expect(document.activeElement).toBe(last);
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
+  it("sends no second join while one is in flight, and a late refusal keeps the new code", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    const ok = strangerApi(calls);
+    let refuse!: () => void;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path.endsWith("/join")) {
+        calls.push([method, path, body]);
+        await new Promise<void>((resolve) => { refuse = resolve; });
+        throw new ApiError(403, "no");
+      }
+      return ok(method, path, body);
+    }) as typeof api);
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await seatAs("Ada");
+    const joins = () => calls.filter((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join");
+    await waitFor(() => expect(joins()).toHaveLength(1));
+    await userEvent.click(screen.getByRole("textbox", { name: "Character 1 of 8" }));
+    await userEvent.keyboard("MNPQRT");
+    expect(joins()).toHaveLength(1);
+    await act(async () => refuse());
+    expect(await screen.findByText("That join code doesn’t match this space. Check for a typo, or ask whoever invited you.")).toBeTruthy();
+    const shown = screen.getAllByRole("textbox", { name: /^Character \d of 8$/ }).map((c) => (c as HTMLInputElement).value).join("");
+    expect(shown).toBe("MNPQRTHJ");
+    expect(joins()).toHaveLength(1);
+  });
+
+  it("announces a repeated refusal again, in a fresh alert", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(failingJoin(calls, 403, "no"));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    const copy = "That join code doesn’t match this space. Check for a typo, or ask whoever invited you.";
+    await userEvent.type(await screen.findByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
+    await seatAs("Ada");
+    const first = await screen.findByText(copy);
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Character 1 of 8"));
+    await userEvent.keyboard("MNPQRTUV");
+    await waitFor(() => expect(calls.filter((c) => String(c[1]).endsWith("/join"))).toHaveLength(2));
+    await waitFor(() => expect(screen.getByText(copy)).not.toBe(first));
+    expect(screen.getByText(copy).closest("[role=alert]")).not.toBeNull();
+  });
+
+  it("does not promise a name step to a visitor who already has one", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
+    const ok = strangerApi([]);
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
+      path === "/api/me" && method === "GET" ? me : ok(method, path, body)) as typeof api);
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    expect(await screen.findByText(/Enter the join code from your teammate\./)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Enter the join code from your teammate\./).textContent).toBe("Enter the join code from your teammate."));
+    expect(screen.queryByText(/pick a display name next/)).toBeNull();
   });
 });

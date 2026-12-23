@@ -72,6 +72,7 @@ type Kind struct {
 // the grants the browser redacts against. The host still re-checks every
 // grant at the effect.
 type PluginUI struct {
+	Bundle  string   `json:"bundle,omitempty"`
 	Name    string   `json:"name"`
 	Version string   `json:"version"`
 	Grants  []string `json:"grants"`
@@ -340,10 +341,12 @@ type Envelope struct {
 	// OrgSlug is the org segment of the space's URL. The session page builds
 	// a space API URL out of both halves, so a missing one breaks its lookup
 	// rather than merely a label.
-	OrgSlug      string    `json:"orgSlug"`
-	Participants []Person  `json:"participants"`
-	ServerTime   time.Time `json:"serverTime"`
-	State        any       `json:"state"`
+	OrgSlug string `json:"orgSlug"`
+	// ThrowsEnabled is the facilitator's room switch for throws.
+	ThrowsEnabled bool      `json:"throwsEnabled"`
+	Participants  []Person  `json:"participants"`
+	ServerTime    time.Time `json:"serverTime"`
+	State         any       `json:"state"`
 	// KindUnavailable says the room's ceremony is not currently registered —
 	// its plugin is disabled, or the process has not offered it yet. State is
 	// then null, because the only code that can build it is not running.
@@ -426,21 +429,25 @@ func roster(ctx context.Context, pool *pgxpool.Pool, spaceID, sessionID string, 
 	).Scan(&slug, &orgSlug); err != nil {
 		return "", "", nil, err
 	}
+	// accepts_throws is joined on the outside so the opt-out costs no second
+	// query; a person with no participant row accepts throws.
 	rows, err := pool.Query(ctx, `
-		select m.user_id::text, u.name, m.spectator, false, u.avatar_icon
+		select r.id::text, r.name, r.spectator, r.guest, r.avatar_icon, coalesce(sp.accepts_throws, true)
+		from (
+		select m.user_id as id, u.name, m.spectator, false as guest, u.avatar_icon
 		from members m
 		join users u on u.id = m.user_id
 		join session_participants sp
 		  on sp.user_id = m.user_id and sp.session_id = $2
 		where m.space_id = $1
 		union
-		select u.id::text, u.name, coalesce(m.spectator, false), false, u.avatar_icon
+		select u.id, u.name, coalesce(m.spectator, false), false, u.avatar_icon
 		from sessions s
 		join users u on u.id = s.facilitator_id
 		left join members m on m.user_id = u.id and m.space_id = $1
 		where s.id = $2
 		union
-		select u.id::text, u.name, coalesce(m.spectator, false), false, u.avatar_icon
+		select u.id, u.name, coalesce(m.spectator, false), false, u.avatar_icon
 		from users u
 		left join members m on m.user_id = u.id and m.space_id = $1
 		where u.link_id is null
@@ -449,11 +456,13 @@ func roster(ctx context.Context, pool *pgxpool.Pool, spaceID, sessionID string, 
 		               union
 		               select se.user_id from standup_entries se where se.session_id = $2)
 		union
-		select u.id::text, u.name, false, true, u.avatar_icon
+		select u.id, u.name, false, true, u.avatar_icon
 		from users u join session_links l on l.id = u.link_id
 		where l.session_id = $2
 		  and ($3 or (l.revoked_at is null and l.expires_at > now()))
-		order by 2`, spaceID, sessionID, pastGuests)
+		) r
+		left join session_participants sp on sp.session_id = $2 and sp.user_id = r.id
+		order by r.name`, spaceID, sessionID, pastGuests)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -461,34 +470,13 @@ func roster(ctx context.Context, pool *pgxpool.Pool, spaceID, sessionID string, 
 	people := []Person{}
 	for rows.Next() {
 		var p Person
-		if err := rows.Scan(&p.UserID, &p.Name, &p.Spectator, &p.Guest, &p.AvatarIcon); err != nil {
+		if err := rows.Scan(&p.UserID, &p.Name, &p.Spectator, &p.Guest, &p.AvatarIcon, &p.AcceptsThrows); err != nil {
 			return "", "", nil, err
 		}
 		p.AvatarHue = store.AvatarHue(p.UserID)
-		p.AcceptsThrows = true
 		people = append(people, p)
 	}
-	if err := rows.Err(); err != nil {
-		return "", "", nil, err
-	}
-	rows.Close()
-	optedOut := map[string]bool{}
-	out, err := pool.Query(ctx, "select user_id::text from session_participants where session_id = $1 and not accepts_throws", sessionID)
-	if err != nil {
-		return "", "", nil, err
-	}
-	defer out.Close()
-	for out.Next() {
-		var id string
-		if err := out.Scan(&id); err != nil {
-			return "", "", nil, err
-		}
-		optedOut[id] = true
-	}
-	for i := range people {
-		people[i].AcceptsThrows = !optedOut[people[i].UserID]
-	}
-	return slug, orgSlug, people, out.Err()
+	return slug, orgSlug, people, rows.Err()
 }
 
 // RedactForGuest strips space-level data from an envelope bound for a link
@@ -524,11 +512,19 @@ func (e Envelope) RedactForGuest(selfID string) Envelope {
 		}
 	}
 	e.Participants = people
-	// A kind whose state holds space-level data strips it here too.
-	if g, ok := e.State.(interface{ ForGuest() any }); ok {
-		e.State = g.ForGuest()
+	// A kind whose state holds space-level data strips it here too, given who
+	// the guest's roster shows.
+	if g, ok := e.State.(GuestRedactor); ok {
+		e.State = g.ForGuest(func(id string) bool { _, ok := here[id]; return ok })
 	}
 	return e
+}
+
+// GuestRedactor is a session state holding space-level data that a link guest
+// must not see. ForGuest returns the projection for a guest, given who the
+// guest's roster shows.
+type GuestRedactor interface {
+	ForGuest(seen func(userID string) bool) any
 }
 
 // BuildEnvelope assembles the wire state for a session.
@@ -617,16 +613,19 @@ func (r *Registry) buildEnvelope(ctx context.Context, pool *pgxpool.Pool, presen
 		Presence:             connected,
 		SpaceSlug:            slug,
 		OrgSlug:              orgSlug,
+		ThrowsEnabled:        sess.ThrowsEnabled,
 		Participants:         people,
 		ServerTime:           time.Now().UTC(),
 		State:                state,
 		KindUnavailable:      !known,
 	}
 	if known {
-		env.Plugin = k.Plugin
-		if k.LivePlugin != nil {
-			if p, err := k.LivePlugin(ctx, sess.ID); err == nil {
-				env.Plugin = p
+		if k.LivePlugin == nil {
+			env.Plugin = k.Plugin
+		} else {
+			env.Plugin, err = k.LivePlugin(ctx, sess.ID)
+			if err != nil {
+				return Envelope{}, fmt.Errorf("reading live plugin grants: %w", err)
 			}
 		}
 	}

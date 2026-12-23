@@ -156,6 +156,7 @@ export type StoryTreeProps = {
   onRetryRefresh?: () => void;
   onReflow?: () => void;
   onDeal?: (story: Story) => void;
+  showDetails?: boolean;
   estimateCards?: string[];
   onSetEstimate?: (story: Story, estimate: string) => Promise<string> | void;
   onComposerClose?: () => void;
@@ -166,10 +167,14 @@ export type StoryTreeProps = {
   isCollapsed?: boolean;
   onUndoStart?: () => void;
   onUndone?: (draftCount: number) => void;
+  /** Whether an open split panel holds the room's one lead; PokerRoom's pokerLead ranks it first. */
+  onLeadChange?: (leads: boolean) => void;
+  /** False once the room hands its one lead elsewhere (the summary, as it ends): the tree then leads nothing. */
+  mayLead?: boolean;
 };
 
-const RAIL_ITEM_GAP_PX = 6;
 const ROW_CAPACITY = 4;
+/** Loose paper: each slip rests at a slight static angle. Squaring never turns it: nothing pushes it round. */
 const DRAFT_TILTS = [-1.2, 0.8, -0.6, 1.1, -0.9];
 
 export function StoryTree(props: StoryTreeProps) {
@@ -191,6 +196,7 @@ function SplitFanStage({
   onRetryRefresh,
   onReflow,
   onDeal,
+  showDetails,
   estimateCards,
   onSetEstimate,
   onComposerClose,
@@ -201,6 +207,8 @@ function SplitFanStage({
   isCollapsed = false,
   onUndoStart,
   onUndone,
+  onLeadChange,
+  mayLead = true,
 }: StoryTreeProps & { fan: SplitFan }) {
   const parent = fan.parent;
   const sessionId = env.id;
@@ -260,18 +268,13 @@ function SplitFanStage({
     sendingTitle !== null ||
     Boolean(leftoverTitle?.trim());
   const hasRetainedDraft = hasUnsentText || editingIds.length > 0;
-  const isComposerWanted = isComposerRequested || !fan.isAdopted || fan.drafted.length > 0;
-  const isComposerShown = canWrite ? isComposerWanted : hasRetainedDraft && (title.length > 0 || operation !== null);
+  // Typed text or a title on its way keeps the composer, even if another tab just emptied the drafts.
+  const isComposerWanted = isComposerRequested || !fan.isAdopted || fan.drafted.length > 0 || hasUnsentText;
+  // Folded to the rail (never with unsent text), the composer waits behind the toggle with its drafts.
+  const isComposerShown = !isCollapsed && (canWrite ? isComposerWanted : hasRetainedDraft && (title.length > 0 || operation !== null || sendingTitle !== null));
   const isGhostCardShown = canWrite && isComposerShown;
   const ghostTitle = sendingTitle ?? title;
   const storyOnTable = fan.children.find((story) => story.id === round.currentStoryId);
-  const tabledStoryId = storyOnTable?.id ?? null;
-  useEffect(() => {
-    const rail = isCollapsed ? row.current : null;
-    const currentItem = rail?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (!rail || !currentItem || rail.scrollWidth <= rail.clientWidth) return;
-    rail.scrollLeft = Math.max(0, currentItem.offsetLeft - RAIL_ITEM_GAP_PX);
-  }, [isCollapsed, tabledStoryId]);
   const isResting = fan.isAdopted && !storyOnTable;
   const isRefusedByTracker = trackerRefusedAt === undoStateKey(fan);
   const canOfferUndo = canWrite && fan.isAdopted && !mayExistInTracker(receipts) && !isRefusedByTracker;
@@ -280,7 +283,30 @@ function SplitFanStage({
     trackerRefusalText(undoRefusal) || undoRefusal.charAt(0).toUpperCase() + undoRefusal.slice(1).replace(/\.$/, "") + ".";
   const isUndoPanelShown = isUndoOpen && fan.isAdopted && canWrite;
   const storyCount = fan.children.length;
+  const [removalAskId, setRemovalAskId] = useState<string | null>(null);
+  const askRemoval = useCallback((id: string, asking: boolean) => setRemovalAskId((was) => (asking ? id : was === id ? null : was)), []);
   const hasEnoughStories = storyCount >= 2;
+  // The open panel's one decision leads: the undo confirmation, else the composer's question or its Split, else (splitting the ticket on the table) its Add.
+  const treeLead = !mayLead
+    ? null
+    : isUndoPanelShown
+    ? "undo"
+    : removalAskId
+      ? "remove"
+    : canWrite && isComposerShown && (isRoundEndOpen || isCancelOpen || hasEnoughStories)
+      ? "composer"
+      : canWrite && isComposerShown && round.currentStoryId === fan.parent.id
+        ? "add"
+        : null;
+  // Before paint, so a handoff never shows two edges or none for a frame.
+  useLayoutEffect(() => {
+    onLeadChange?.(treeLead !== null);
+    return () => onLeadChange?.(false);
+  }, [treeLead, onLeadChange]);
+  const leadIf = (on: boolean, fill: "piece" | "danger") => ({
+    "data-lead": on || undefined,
+    className: `tt-btn tt-btn-${fill}` + (on ? "" : " tt-btn-flat"),
+  });
   const hasUnsentTitle = title.trim().length > 0;
   const commitReason = sendingTitle !== null
     ? "Adding your stories"
@@ -752,7 +778,7 @@ function SplitFanStage({
       announce(now.isAdopted ? `Split into ${fan.planning.length} stories.` : undoneSentence(parent, storyCount));
       if (!isHeld) {
         const cards = fan.children.flatMap((story) => cardElements.current.get(story.id) ?? []);
-        playSquaring(cards, cards.map((_, index) => DRAFT_TILTS[index % DRAFT_TILTS.length]), now.isAdopted);
+        playSquaring(cards, now.isAdopted);
       }
     }
     for (const [edgeId, sentence] of now.links) {
@@ -812,6 +838,7 @@ function SplitFanStage({
           currentStoryId={round.currentStoryId}
           canEdit={canWrite}
           onDeal={onDeal}
+          showDetails={showDetails}
           cardRef={(storyId, element) => {
             if (element) slotElements.current.set(storyId, element);
             else slotElements.current.delete(storyId);
@@ -834,11 +861,12 @@ function SplitFanStage({
               key={story.id}
               fan={fan}
               story={story}
+              onRemovalAsk={askRemoval}
               heirOf={`ghost:${storyIndex}`}
               phase={phase}
               ordinal={fan.isAdopted && ordinal >= 0 ? ordinal + 1 : null}
               count={fan.planning.length}
-              tilt={fan.isAdopted ? 0 : DRAFT_TILTS[storyIndex % DRAFT_TILTS.length]}
+              tilt={DRAFT_TILTS[storyIndex % DRAFT_TILTS.length]}
               isOnTable={story.id === round.currentStoryId}
               isRoundHidden={!env.revealed}
               canWrite={canWrite}
@@ -951,7 +979,11 @@ function SplitFanStage({
               }}
             />
             {canWrite && (
-              <button type="submit" className="tt-btn tt-btn-quiet" aria-label={`Add story to ${storyName(parent)}`}>
+              <button
+                type="submit"
+                data-lead={treeLead === "add" || undefined}
+                className={`tt-btn ${treeLead === "add" ? "tt-btn-piece" : "tt-btn-quiet"}`}
+                aria-label={`Add story to ${storyName(parent)}`}>
                 <TtIcon name="plus" size={16} />
                 Add
               </button>
@@ -1061,7 +1093,7 @@ function SplitFanStage({
               </p>
               <p>The round that is on the table for it ends. Its votes are kept.</p>
               <div data-btns="">
-                <button type="button" className="tt-btn tt-btn-danger" disabled={isPending} onClick={() => void commit(true)}>
+                <button type="button" {...leadIf(treeLead === "composer", "danger")} disabled={isPending} onClick={() => void commit(true)}>
                   Split and end the round
                 </button>
                 <button type="button" className="tt-btn tt-btn-quiet" autoFocus onClick={keepRound}>
@@ -1089,7 +1121,7 @@ function SplitFanStage({
                   : `${parent.ref || briefNameOf(storyName(parent))} stays one story. Removed drafts can be brought back from this view.`}
               </p>
               <div data-btns="">
-                <button type="button" className="tt-btn tt-btn-danger" disabled={isPending} onClick={() => void cancelDraft()}>
+                <button type="button" {...leadIf(treeLead === "composer", "danger")} disabled={isPending} onClick={() => void cancelDraft()}>
                   Discard drafts
                 </button>
                 <button type="button" className="tt-btn tt-btn-quiet" autoFocus onClick={keepDrafting}>
@@ -1105,7 +1137,7 @@ function SplitFanStage({
               {commitReason && <span data-reason="">{commitReason}</span>}
               <button
                 type="button"
-                className="tt-btn tt-btn-piece"
+                {...leadIf(treeLead === "composer", "piece")}
                 aria-keyshortcuts="Control+Enter Meta+Enter"
                 title="Ctrl+Enter"
                 disabled={!hasEnoughStories || isPending}
@@ -1184,7 +1216,7 @@ function SplitFanStage({
             ref={undoTrigger}
             type="button"
             data-undo-trigger=""
-            className="tt-btn tt-btn-danger"
+            className="tt-btn tt-btn-ghost"
             aria-expanded={isUndoOpen}
             onClick={() => (isUndoOpen ? closeUndo() : openUndo())}
           >
@@ -1214,7 +1246,7 @@ function SplitFanStage({
               <p role="alert" data-split-alert="">
                 {undoRefusalText}
               </p>
-              <button key="close" ref={undoClose} type="button" className="tt-btn tt-btn-quiet" onClick={closeUndo}>
+              <button key="close" ref={undoClose} type="button" {...leadIf(mayLead, "piece")} onClick={closeUndo}>
                 Close
               </button>
             </>
@@ -1223,7 +1255,7 @@ function SplitFanStage({
               <p>{undoSplitSentence(fan)}</p>
               {storyOnTable && <p>The round on {briefNameOf(storyName(storyOnTable))} ends. Its votes are kept.</p>}
               <div data-btns="">
-                <button type="button" className="tt-btn tt-btn-danger" disabled={isPending} onClick={() => void undoSplit()}>
+                <button type="button" {...leadIf(mayLead, "danger")} disabled={isPending} onClick={() => void undoSplit()}>
                   <TtIcon name="replay" size={16} />
                   Undo split
                 </button>

@@ -80,10 +80,20 @@ not require unrelated edits to existing cleanup.
 
 ## HTTP
 
-Success responses use the package-local `writeJSON`. Errors use a literal JSON
-body, for example
-``http.Error(w, `{"error":"session not found"}`, http.StatusNotFound)``.
-The message is lowercase and explains the problem to a person.
+Success responses use the package-local `writeJSON`. New JSON API handlers in
+`internal/api` use `writeError(w, status, message)` for an error with one message.
+Use `writeJSON` with the existing response shape for structured errors that
+carry fields. Set `Retry-After` and other response headers before writing the
+status. Error messages are lowercase and explain the problem to a person.
+
+Migrate existing handlers a route family at a time. The first family is the
+identity handlers for `/api/me`, `/api/me/avatar`, and `/api/me/settings`.
+Other handlers and middleware may still send JSON error bodies through
+`http.Error` with a `text/plain` media type. Search for JSON literals in
+`http.Error` calls and uses of `httprequest.WriteDecodeError` to enumerate that
+migration. Browser navigations under `/auth/`, WebSocket upgrade failures,
+calendar feeds under `/ics/`, and the API's unmatched-route response may
+intentionally use non-JSON responses.
 
 Kind configs decode with `DisallowUnknownFields`. A `StateFunc` returns only
 redacted, client-safe data, because that result is broadcast to every
@@ -157,11 +167,16 @@ image build (TS6053).
 
 ### Tabletop tokens
 
-The Tabletop redesign is opt-in per page: put `data-world="tabletop"` on the
+Every page draws from the Tabletop tokens: put `data-world="tabletop"` on the
 page root and use the `--tt-*` tokens from `web/src/tabletop.css`. Do not add
-`--tt-*` declarations outside that scope or change Maritime `--color-*` values
-for a Tabletop need; `tokens.test.ts` enforces both and gates every Tabletop
-text pair at AA. The phone breakpoint is a literal `max-width: 760px`, since
+`--tt-*` declarations outside that scope. The sixteen `--color-*` tokens are the
+public contract for plugin frames: each repeats the value of one `--tt-*` token,
+so change both together. `tokens.test.ts` enforces both rules. The mapping is in
+DESIGN.md, "Public color tokens". A theme pack may set every solid color token,
+so draw with a token rather than a literal, and add a new color pairing to
+`GATED_PAIRS` in `web/src/lib/theme.ts`. `tabletop-contrast.test.ts` holds the
+built-in palette to that list at AA, and the pack gate holds a pack to it.
+The phone breakpoint is a literal `max-width: 760px`, since
 a custom property cannot sit in a media query. See DESIGN.md, "Adopting the
 Tabletop scope".
 
@@ -297,6 +312,11 @@ A change that adds warnings fixes them instead of raising the ceiling. The
 ceiling counts the warnings the current configuration already reports; it
 does not turn any rule into an error, and it is not the adoption of a new
 analyzer.
+
+Web CI also checks each diagnostic's primary span against added or edited
+lines and the retained lines next to a pure deletion. It reads source
+positions from the candidate commit and requires a clean web checkout. The
+warning ceiling still applies to the entire lint run.
 
 The repository has no golangci-lint config. Adding one is a new tool, so it
 needs the issue and the measurements above. Folding a new linter into an

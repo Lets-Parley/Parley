@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -345,5 +346,61 @@ func TestGuestSocketSeesItselfInItsFirstFrame(t *testing.T) {
 	if got := participantNames(t, env); !slices.Contains(got, "Gus") {
 		t.Fatalf("guest's first frame participants = %v, want it to contain the guest itself; "+
 			"the websocket call site is redacting with the wrong identity", got)
+	}
+}
+
+// currentBallots returns the revealed votes and results of the story on the table.
+func currentBallots(t *testing.T, env map[string]any) (votes, results any) {
+	t.Helper()
+	state := env["state"].(map[string]any)
+	for _, s := range state["stories"].([]any) {
+		st := s.(map[string]any)
+		if st["id"] == state["currentStoryId"] {
+			return st["votes"], st["results"]
+		}
+	}
+	t.Fatal("no current story")
+	return nil, nil
+}
+
+// TestGuestAndMemberSeeTheSameRevealedBallots: a member who voted and is not
+// present drops off a guest's redacted roster, but the guest's copy carries
+// the same revealed ballots and results as a member's, so both tally one
+// round: "No consensus" over 5, 5, 8, never a guest-only "Consensus" (#1127).
+func TestGuestAndMemberSeeTheSameRevealedBallots(t *testing.T) {
+	srv := testServerWith(t, testPool(t), Options{AllowedOrigin: testOrigin})
+	fac, mel, id := setupSession(t, srv, "Guest Ballots Space")
+	_, minted := mintLink(t, srv, id, fac)
+	gus := redeemAs(t, srv, minted["token"].(string), "Gus")
+	story := addStory(t, srv, id, "Ballots", fac)
+	selectStory(t, srv, id, story, fac)
+	for _, v := range []struct {
+		who   *http.Cookie
+		value string
+	}{{fac, "5"}, {gus, "5"}, {mel, "8"}} {
+		if resp, body := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/vote",
+			`{"storyId":"`+story+`","value":"`+v.value+`"}`, v.who); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("vote %s: got %d (%v)", v.value, resp.StatusCode, body)
+		}
+	}
+	if resp, body := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/reveal", "", fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("reveal: got %d (%v)", resp.StatusCode, body)
+	}
+
+	_, memberEnv := doJSON(t, srv, "GET", "/api/sessions/"+id, "", fac)
+	_, guestEnv := doJSON(t, srv, "GET", "/api/sessions/"+id, "", gus)
+	if got := participantNames(t, guestEnv); slices.Contains(got, "Mel") {
+		t.Fatalf("guest participants = %v, want Mel redacted: she is not present", got)
+	}
+	memberVotes, memberResults := currentBallots(t, memberEnv)
+	guestVotes, guestResults := currentBallots(t, guestEnv)
+	if n := len(guestVotes.([]any)); n != 3 {
+		t.Fatalf("guest sees %d revealed ballots, want all 3", n)
+	}
+	if !reflect.DeepEqual(guestVotes, memberVotes) || !reflect.DeepEqual(guestResults, memberResults) {
+		t.Fatalf("guest ballots %v / %v differ from member ballots %v / %v", guestVotes, guestResults, memberVotes, memberResults)
+	}
+	if consensus := guestResults.(map[string]any)["consensus"]; consensus != false {
+		t.Fatalf("results consensus = %v, want false over 5, 5, 8", consensus)
 	}
 }

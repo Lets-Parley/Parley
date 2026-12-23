@@ -2,10 +2,12 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { MenuSwitch, RoomToolbar } from "./RoomToolbar";
 import { menuItem } from "./ActionMenu";
+import { useState, type ComponentProps } from "react";
+import { RoomHeaderContext } from "../lib/roomHeader";
 
-const tabletop: Decorator = (Story) => (
+const tabletop: Decorator = (Story, { globals, args }) => (
   <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)" }}>
-    <Story />
+    <Story args={{ ...args, isDark: globals.theme === "dark" }} />
   </div>
 );
 
@@ -37,8 +39,8 @@ export const Poker: Story = {
     await expect(Math.abs(label.top + label.height / 2 - (pill.top + pill.height / 2))).toBeLessThanOrEqual(1);
   },
 };
-export const PokerDark: Story = { globals: { theme: "dark" }, args: { isDark: true } };
-/** The Full celebrations switch is drawn from aria-checked: felt when on, grey once calm. */
+export const PokerDark: Story = { globals: { theme: "dark" } };
+/** The Celebration animations switch is drawn from aria-checked: go when on, grey once calm. */
 export const CalmSwitchInteraction: Story = {
   globals: { theme: "light" },
   play: async ({ canvasElement }) => {
@@ -46,8 +48,8 @@ export const CalmSwitchInteraction: Story = {
     const body = canvasElement.ownerDocument.body;
     const page = within(body);
     await userEvent.click(page.getByRole("button", { name: "Room options" }));
-    const calm = page.getByRole("menuitemcheckbox", { name: "Full celebrations" });
-    const track = () => getComputedStyle(calm.querySelector("[data-switch]")!).backgroundColor;
+    const calm = page.getByRole("menuitemcheckbox", { name: "Celebration animations" });
+    const track = () => getComputedStyle(calm.querySelector(".tt-switch")!).backgroundColor;
     await expect(calm).toHaveAttribute("aria-checked", "true");
     const on = track();
     await userEvent.click(calm);
@@ -67,7 +69,7 @@ export const PokerInteraction: Story = {
     await userEvent.click(trigger);
     await expect(page.getByRole("menuitem", { name: "Export CSV" })).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
-    await expect(page.getByRole("menuitemcheckbox", { name: "Full celebrations" })).toHaveFocus();
+    await expect(page.getByRole("menuitemcheckbox", { name: "Celebration animations" })).toHaveFocus();
     await userEvent.keyboard("{End}");
     await expect(page.getByRole("menuitem", { name: "End room" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
@@ -85,7 +87,10 @@ export const Standup: Story = {
 /** Retro has no shared-screen view, so no Present. */
 export const Retro: Story = {
   args: { kind: "retro" },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, globals }) => {
+    const dark = globals.theme === "dark";
+    await expect(getComputedStyle(canvasElement.firstElementChild!).backgroundColor).toBe(dark ? "rgb(16, 18, 22)" : "rgb(243, 244, 246)");
+    await expect(within(canvasElement).getByRole("button", { name: dark ? "Switch to light theme" : "Switch to dark theme" })).toBeVisible();
     await expect(within(canvasElement).queryByRole("link", { name: /Present/ })).toBeNull();
   },
 };
@@ -163,7 +168,7 @@ export const PhoneInteraction: Story = {
   },
 };
 
-/** Beside another menu: a visible label, a room setting listed with Full celebrations, no Sounds (the shell owns them), no export for a guest. */
+/** Beside another menu: a visible label, a room setting listed with Celebration animations, no Sounds (the shell owns them), no export for a guest. */
 export const LabeledWithSettingInteraction: Story = {
   args: {
     soundOn: undefined,
@@ -171,7 +176,7 @@ export const LabeledWithSettingInteraction: Story = {
     menuLabel: "Room",
     settings: (
       <button type="button" role="menuitemcheckbox" aria-checked={false} className={menuItem}>
-        Table antics
+        Table effects
         <MenuSwitch />
       </button>
     ),
@@ -181,7 +186,33 @@ export const LabeledWithSettingInteraction: Story = {
     await expect(canvas.queryByRole("button", { name: "Sounds" })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Room options" }));
     const page = within(canvasElement.ownerDocument.body);
-    await expect(page.getByRole("menuitemcheckbox", { name: "Table antics" })).toBeVisible();
+    await expect(page.getByRole("menuitemcheckbox", { name: "Table effects" })).toBeVisible();
     await expect(page.queryByRole("menuitem", { name: "Export CSV" })).toBeNull();
   },
 };
+
+
+/** In the shell's header, as a room shows it: the theme switch shows the theme in use, like the top bar's. */
+function InHeaderToolbar(props: ComponentProps<typeof RoomToolbar>) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <header data-top="" ref={setSlot} style={{ justifyContent: "flex-end" }} />
+      {slot && (
+        <RoomHeaderContext.Provider value={{ slot }}>
+          <RoomToolbar {...props} />
+        </RoomHeaderContext.Provider>
+      )}
+    </>
+  );
+}
+export const InHeader: Story = {
+  render: (args) => <InHeaderToolbar {...args} />,
+  play: async ({ canvasElement }) => {
+    const theme = await within(canvasElement).findByRole("button", { name: /^Theme: (system|light|dark)\. Switch to (system|light|dark) theme$/ });
+    const before = theme.getAttribute("aria-label");
+    await userEvent.click(theme);
+    await expect(theme.getAttribute("aria-label")).not.toBe(before);
+  },
+};
+export const InHeaderDark: Story = { ...InHeader, globals: { theme: "dark" } };

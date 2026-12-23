@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { safeDisplayName } from "../lib/displayName";
 import type { Envelope } from "../lib/api";
 import {
   CrashBreaker,
@@ -15,7 +16,9 @@ export type PluginSlot = "panel" | "room" | "toolbar" | "nav" | "export-menu";
 
 export type PluginPanelProps = {
   name: string;
+  display?: string;
   version: string;
+  bundle?: string;
   /** What this install was granted. The bridge redacts against it. */
   grants: readonly string[];
   env?: Envelope;
@@ -47,7 +50,9 @@ function breakerFor(name: string): CrashBreaker {
 
 export function PluginPanel({
   name,
+  display,
   version,
+  bundle,
   grants,
   env,
   selfId,
@@ -62,7 +67,9 @@ export function PluginPanel({
   const [attempt, setAttempt] = useState(0);
   const trip = breaker ?? breakerFor(name);
   const tripped = trip.open();
+  const label = safeDisplayName(display ?? "").trim() || name;
   const room = slot === "room";
+  const frameKey = JSON.stringify([name, version, bundle, grants, attempt]);
 
   useEffect(() => {
     if (tripped) return;
@@ -87,14 +94,14 @@ export function PluginPanel({
     };
     // A remount is exactly what a retry is, so `attempt` belongs here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, version, attempt, tripped]);
+  }, [frameKey, tripped]);
 
   // State is pushed from the react-query cache the room already keeps. There
   // is no second websocket, and nothing crosses that redactSession did not
   // build. Chrome with no session (org nav) has nothing to push.
   useEffect(() => {
     if (env) bridge.current?.sendState(env, selfId);
-  }, [env, selfId]);
+  }, [env, selfId, frameKey]);
 
   // The host theme can change under a live frame: a pinned theme writes
   // `data-theme`, a theme pack writes the root's inline style, and an unpinned
@@ -112,24 +119,27 @@ export function PluginPanel({
     };
   }, []);
 
-  useEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    // `inert` is a platform attribute: the browser takes the subtree out of
-    // the focus order and out of the accessibility tree, which a JS focus trap
-    // in the parent document could not do to a cross-origin frame at all.
-    el.toggleAttribute("inert", modalOpen);
-  }, [modalOpen]);
-
   function retry() {
     trip.reset();
     setFailure(null);
     setAttempt((n) => n + 1);
   }
 
+  if (slot === "toolbar" && (tripped || failure === "handshake-timeout")) {
+    const reason = tripped ? "paused after repeated failures" : "did not start";
+    return (
+      <section aria-label={ariaLabel(name, slot)} data-plugin-slot={slot} className={chromeClass(slot)}>
+        <button type="button" className={frameClass(slot)} aria-label={`Retry ${label}, ${reason}`}
+          title={`${label} ${reason}. Try again`} onClick={retry}>
+          ↻
+        </button>
+      </section>
+    );
+  }
+
   if (tripped) {
     return (
-      <Card title={`${name} is paused after repeated failures`}>
+      <Card title={`${label} is paused after repeated failures`}>
         <p>
           It stopped responding several times in a row, so the panel is not loading it again. Nothing else in
           this room is affected.
@@ -142,20 +152,22 @@ export function PluginPanel({
   return (
     <section
       aria-label={ariaLabel(name, slot)}
-      className={room ? "flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col" : chromeClass(slot)}
+      data-plugin-slot={slot}
+      className={room ? undefined : chromeClass(slot)}
     >
       {slot === "panel" && <h2 className="text-sm font-semibold text-(color:--tt-ink-soft)">{name}</h2>}
       {failure === "handshake-timeout" && (
-        <Card title={`${name} did not start`}>
+        <Card title={`${label} did not start`}>
           <p>The panel loaded but the plugin never answered. It has not been given any data.</p>
           <RetryButton onClick={retry} />
         </Card>
       )}
       <iframe
-        key={attempt}
+        key={frameKey}
+        inert={modalOpen}
         ref={frame}
         title={frameTitle(name, slot)}
-        src={pluginFramePath(name, version)}
+        src={pluginFramePath(name, version, room, bundle)}
         sandbox={PLUGIN_SANDBOX}
         // referrerPolicy keeps the room URL out of a frame that has no
         // business knowing which room it is in beyond what the bridge tells it.
@@ -183,22 +195,23 @@ function frameTitle(name: string, slot: PluginSlot): string {
 }
 
 function chromeClass(slot: PluginSlot): string {
-  if (slot === "panel") return "mt-6";
+  if (slot === "panel") return "mt-6 w-full";
   if (slot === "nav") return "mt-3";
   return "shrink-0";
 }
 
+/** box-content keeps the border outside, so a 36px button (44px on touch) fits whole. */
 function frameClass(slot: PluginSlot): string {
   if (slot === "room") return "min-h-0 h-full w-full";
-  if (slot === "toolbar") return "h-9 w-9 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
-  if (slot === "nav") return "h-24 w-full rounded-lg border border-(color:--tt-line) bg-(--tt-surface)";
-  if (slot === "export-menu") return "h-9 w-28 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
-  return "h-64 w-full rounded-lg border border-(color:--tt-line) bg-(--tt-surface)";
+  if (slot === "toolbar") return "box-content h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
+  if (slot === "nav") return "h-24 w-full rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface)";
+  if (slot === "export-menu") return "box-content h-9 w-28 pointer-coarse:h-11 rounded-(--tt-r-control) border border-(color:--tt-line) bg-(--tt-surface)";
+  return "h-64 w-full rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface)";
 }
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div role="status" className="mt-2 rounded-lg border border-(color:--tt-line) bg-(--tt-surface) p-4 text-sm text-(color:--tt-ink-soft)">
+    <div role="status" className="mt-2 rounded-(--tt-r-card) border border-(color:--tt-line) bg-(--tt-surface) p-4 text-sm text-(color:--tt-ink-soft)">
       <p className="font-medium text-(color:--tt-ink)">{title}</p>
       {children}
     </div>
@@ -207,7 +220,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 
 function RetryButton({ onClick }: { onClick: () => void }) {
   return (
-    <button className="tt-link touch-hit mt-3" onClick={onClick}>
+    <button type="button" className="tt-btn tt-btn-quiet touch-hit mt-3" onClick={onClick}>
       Try again
     </button>
   );

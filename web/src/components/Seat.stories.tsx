@@ -16,7 +16,7 @@ const meta = {
   parameters: { focusCheck: "no-controls" },
   component: Seat,
   decorators: [onFelt],
-  args: { name: "Yolanda Raman", hue: 200, state: "Voted", children: <PlayingCard state="back" /> },
+  args: { name: "Yolanda Pierce", hue: 200, state: "Voted", children: <PlayingCard state="back" /> },
 } satisfies Meta<typeof Seat>;
 export default meta;
 type Story = StoryObj<typeof meta>;

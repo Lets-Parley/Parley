@@ -21,10 +21,10 @@ function Card({ cardRef, face = false }: { cardRef?: Ref<HTMLDivElement>; face?:
     <div ref={cardRef} role="img" aria-label={face ? "Card showing 5" : "Face-down card"} style={{
       width: 46, aspectRatio: "46 / 64", flex: "none", borderRadius: 46 * 0.17, display: "grid", placeItems: "center",
       background: face ? "var(--tt-card-face)" : "var(--tt-card-back)", color: "var(--tt-card-ink)",
-      boxShadow: face ? "var(--tt-shadow-card-play)" : "inset 0 0 0 2px var(--tt-signal), var(--tt-shadow-card-play)",
+      boxShadow: face ? "var(--tt-shadow-card-play)" : "inset 0 0 0 2px var(--tt-felt-ink-soft), var(--tt-shadow-card-play)",
       font: "700 var(--tt-t-heading) var(--tt-font-display)",
     }}>
-      {face ? "5" : <span style={{ width: "36%", aspectRatio: "1", background: "var(--tt-signal)", clipPath: "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)" }} />}
+      {face ? "5" : <span style={{ width: "36%", aspectRatio: "1", background: "var(--tt-felt-ink-soft)", clipPath: "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)" }} />}
     </div>
   );
 }

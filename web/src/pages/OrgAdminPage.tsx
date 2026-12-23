@@ -1,18 +1,19 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorText } from "../lib/api";
 import { adminApi, adminPath, orgPath } from "../lib/paths";
-import { useDocumentTitle, useToast } from "../lib/ui";
+import { orgInviteLink } from "../lib/invite";
+import { useCopy, useDocumentTitle, useToast } from "../lib/ui";
 import { dayWhen, seenWhen } from "../lib/seenWhen";
 import { actionText, familyOf, type Family } from "../lib/auditActions";
 import { AdminFrame } from "../components/AdminFrame";
 import { TtIcon } from "../components/TtIcon";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { AdminTabs } from "../components/AdminTabs";
-import { buttonDanger, buttonQuiet, inputClass, Modal } from "../components/Modal";
+import { buttonPrimary, buttonQuiet, inputClass, labelClass, Modal } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { useMe } from "../components/NameGate";
+import { useAuthMode, useMe } from "../components/NameGate";
 import { NotFoundPage } from "./NotFoundPage";
 
 // Exactly the CustodySpace and member fields the custody API answers with.
@@ -53,7 +54,6 @@ const auditPage = 50;
 
 const quiet = `${TOUCH_HIT} ${buttonQuiet}`;
 const field44 = `${TOUCH_HIT} ${inputClass}`;
-const danger = `${TOUCH_HIT} ${buttonDanger}`;
 /* Panel field labels: plain sans, as in the prototype, never mono capitals. */
 const fieldLabel = "mb-2 mt-4 block text-[13px] font-semibold";
 /** A table's sideways-scroll box, reachable by keyboard and named by its caption. */
@@ -194,7 +194,7 @@ function AccessBadges({ s }: { s: CustodySpace }) {
       {s.protected && (
         <span className="tt-badge tt-badge-outline">
           <TtIcon name="lock" size={16} />
-          Protected
+          Join code
         </span>
       )}
     </>
@@ -442,7 +442,13 @@ function RetentionSetting({ org }: { org: string }) {
     else save.mutate(days);
   };
   return (
-    <>
+    <section aria-labelledby="retention" className="tt-card tt-pad mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0 max-w-prose">
+        <h2 id="retention" className="tt-h2">Retention</h2>
+        <p className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
+          How long this log keeps its records. Shortening it deletes every older record, and asks first.
+        </p>
+      </div>
       <Pick
         label="Keep records for"
         value={current === null ? "forever" : String(current)}
@@ -464,7 +470,203 @@ function RetentionSetting({ org }: { org: string }) {
       {(saved.error || save.error) && (
         <p role="alert" className="tt-alert w-full">{errorText(saved.error ?? save.error)}</p>
       )}
-    </>
+    </section>
+  );
+}
+
+type InviteLink = { createdAt: string; createdBy: string | null };
+
+/** The org's saved invite link: that there is one, and since when. Never the link. */
+function useInviteLink(org: string) {
+  return useQuery({
+    queryKey: ["admin", org, "invites", "link"],
+    queryFn: () => api<{ link: InviteLink | null }>("GET", `${adminApi(org)}/invites/link`),
+  });
+}
+
+/**
+ * The org's one invite link. The server keeps only a hash, so the link itself
+ * is readable once, here, right after it is made: it lives in this component's
+ * state and never in the query cache.
+ */
+function OrgInviteLink({ org, enrolls }: { org: string; enrolls: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const copy = useCopy();
+  const me = useMe().data;
+  const open = useAuthMode().data?.mode === "open";
+  const url = `${adminApi(org)}/invites/link`;
+  const key = ["admin", org, "invites", "link"];
+  const saved = useInviteLink(org);
+  const [minted, setMinted] = useState<{ token: string; createdAt: string } | null>(null);
+  const [confirm, setConfirm] = useState<"" | "replace" | "revoke">("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const fieldId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const makeButton = useRef<HTMLButtonElement>(null);
+  const revoked = useRef(false);
+  const link = saved.data?.link;
+  // Another admin may have replaced the link since; then this one is dead.
+  const fresh = minted && link?.createdAt === minted.createdAt ? orgInviteLink(minted.token) : "";
+  const works = enrolls && !open;
+  const paused = !!link && !works;
+
+  // The button that revoked the link goes with it, so focus moves on.
+  useEffect(() => {
+    if (link || !revoked.current) return;
+    revoked.current = false;
+    (makeButton.current ?? heading.current)?.focus();
+  }, [link]);
+
+  // The buttons stay focusable while a write runs, so a failed one leaves
+  // focus on the button that asked for it.
+  async function act(write: () => Promise<void>) {
+    setConfirm("");
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await write();
+      void qc.invalidateQueries({ queryKey: ["admin", org, "audit"] });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const make = () =>
+    act(async () => {
+      const made = await api<{ token: string; createdAt: string }>("POST", url);
+      setMinted(made);
+      qc.setQueryData(key, { link: { createdAt: made.createdAt, createdBy: me?.name ?? null } });
+      if (link) toast("Org invite link replaced. Copy the new one.");
+    });
+  const revoke = () =>
+    act(async () => {
+      await api("DELETE", url);
+      setMinted(null);
+      revoked.current = true;
+      qc.setQueryData(key, { link: null });
+      toast("Org invite link revoked");
+    });
+
+  const made = link && `Made ${seenWhen(link.createdAt).replace(/^[TY]/, (c) => c.toLowerCase())}${link.createdBy ? ` by ${link.createdBy}` : ""}.`;
+  const about = "One link that adds people to this org without putting them in a space.";
+  const turnOn = "set “Invite links add people to” to “Their space and this org”";
+  let text = "";
+  if (open) text = "This server has no sign-in, so nobody can join an org by link.";
+  else if (saved.isPending) text = "Checking for a link…";
+  else if (paused) text = `This link is paused and adds nobody. To turn it back on, ${turnOn}. Revoke it to end it for good. ${made}`;
+  else if (link) text = `${made} Anyone signed in who opens it can join this org as a member. It has no expiry: it works until you replace or revoke it.${fresh ? "" : " It was shown once, when it was made. To share it again, replace it."}`;
+  else if (saved.data) text = works ? `${about} Anyone signed in who opens it can join as a member, until you replace or revoke it. You see the link once, when you make it.` : `${about} To make one, first ${turnOn}.`;
+  return (
+    <div data-org-invite="" className="mt-2 w-full border-t border-(--tt-line) pt-3">
+      <div className="flex items-center gap-2">
+        <h3 ref={heading} tabIndex={-1} className="focus-target text-sm font-semibold outline-none">Org invite link</h3>
+        {paused && <span className="tt-badge">Paused</span>}
+      </div>
+      {text && <p role={saved.isPending ? "status" : undefined} className="mt-1 max-w-prose text-[13px] text-(color:--tt-ink-soft) text-pretty">{text}</p>}
+      {fresh && works && (
+        <div className="mt-3">
+          <label htmlFor={fieldId} className={labelClass + " mt-0"}>New org invite link</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input key={fresh} id={fieldId} className={`${field44} min-w-0 flex-1`} readOnly value={fresh} onFocus={(e) => e.currentTarget.select()} autoFocus aria-describedby={`${fieldId}-hint`} />
+            <button type="button" data-lead="" className={`${TOUCH_HIT} ${buttonPrimary}`} onClick={() => void copy(fresh, "Org invite link copied", setError).then((ok) => ok && setError(""))}>
+              Copy link
+            </button>
+          </div>
+          <p id={`${fieldId}-hint`} className="mt-1 text-[13px] text-(color:--tt-ink-soft)">Copy it now. You won't see it again after you leave this page or switch Admin tabs.</p>
+        </div>
+      )}
+      {saved.data && !open && (link || works) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {works && !link && (
+            <button ref={makeButton} type="button" className={`${TOUCH_HIT} ${buttonPrimary}`} aria-disabled={busy} onClick={() => void make()}>Make an org invite link</button>
+          )}
+          {works && link && (
+            <button type="button" className={quiet} aria-disabled={busy} onClick={() => !busy && setConfirm("replace")}>Replace link…</button>
+          )}
+          {link && (
+            <button type="button" className={quiet} aria-disabled={busy} onClick={() => !busy && setConfirm("revoke")}>Revoke link…</button>
+          )}
+        </div>
+      )}
+      {(saved.error || error) && (
+        <p role="alert" className="tt-alert mt-3">{error || errorText(saved.error)}</p>
+      )}
+      {saved.error && (
+        <button type="button" className={`${quiet} mt-3`} aria-disabled={saved.isFetching} onClick={() => {
+          // This button goes as soon as the new load starts, so focus moves first.
+          heading.current?.focus();
+          void saved.refetch();
+        }}>Try again</button>
+      )}
+      {confirm && (
+        <ConfirmDialog
+          title={confirm === "replace" ? "Replace the org invite link?" : "Revoke the org invite link?"}
+          action={confirm === "replace" ? "Replace link" : "Revoke link"}
+          onConfirm={() => void (confirm === "replace" ? make() : revoke())}
+          onCancel={() => setConfirm("")}
+        >
+          {paused
+            ? "Once revoked, this link can't be turned back on."
+            : confirm === "replace"
+              ? "Every copy already sent stops working right away. You get a new link to send instead."
+              : "Every copy already sent stops working right away. Nobody can join this org by its link until you make a new one."}{" "}
+          People who already joined stay.
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Whether a space or room invite also adds its holder to this org. A
+ * self-service org always does (it has no sign-in group to join by), so the
+ * control shows that and stays put; a claimed org or the default org starts
+ * off and an admin turns it on here. The org's own link depends on the same
+ * switch, so it sits under it.
+ */
+function InviteSetting({ org }: { org: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const url = `${adminApi(org)}/invites/settings`;
+  const key = ["admin", org, "invites", "settings"];
+  const saved = useQuery({ queryKey: key, queryFn: () => api<{ invitesEnroll: boolean; selfService: boolean }>("GET", url) });
+  const save = useMutation({
+    mutationFn: (on: boolean) => api("PATCH", url, { invitesEnroll: on }),
+    onSuccess: (_, on) => {
+      toast(on ? "Invites now add people to this org" : "Invites now add people to their space only");
+      void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+  const selfService = !!saved.data?.selfService;
+  // Org policy, not a filter: a card of its own, shaped like Retention.
+  return (
+    <section aria-labelledby="invites" data-invite-row className="tt-card tt-pad mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0 max-w-prose">
+        <h2 id="invites" className="tt-h2">Invites</h2>
+        <p data-invite-setting className="mt-1 text-[13px] text-(color:--tt-ink-soft) text-pretty">
+          {selfService
+            ? "Invite links always add people to this org. This can't be changed: nobody's sign-in puts them here, so an invite is how people join."
+            : "With “Their space and this org”, anyone signed in who has a space's join code or invite link becomes a member of this org. The org invite link needs this too."}
+        </p>
+      </div>
+      {!selfService && (
+        <Pick
+          label="Invite links add people to"
+          value={saved.data?.invitesEnroll ? "org" : "space"}
+          disabled={!saved.data || save.isPending}
+          onChange={(v) => save.mutate(v === "org")}
+          options={[["space", "Their space only"], ["org", "Their space and this org"]]}
+        />
+      )}
+      {(saved.error || save.error) && (
+        <p role="alert" className="tt-alert w-full">{errorText(saved.error ?? save.error)}</p>
+      )}
+      {saved.data && <OrgInviteLink key={org} org={org} enrolls={selfService || saved.data.invitesEnroll} />}
+    </section>
   );
 }
 
@@ -498,6 +700,7 @@ function AuditTable({
   });
   return (
     <>
+      <RetentionSetting org={org} />
       <Toolbar>
         <Pick
           label="Show"
@@ -510,8 +713,6 @@ function AuditTable({
             ["plugins", "Plugins"],
           ]}
         />
-        <span className="tt-sp" />
-        <RetentionSetting org={org} />
       </Toolbar>
       {rows.length === 0 ? (
         <EmptyCard
@@ -552,7 +753,7 @@ function AuditTable({
                     </td>
                     <td data-label="Space" className="tt-hide-sm tt-mono">{e.spaceSlug}</td>
                     <td data-label="Detail" className="tt-hide-sm">
-                      {familyOf(e.action) === "members" ? memberDetail(e.detail, names) : e.detail}
+                      {familyOf(e.action) === "members" && e.action !== "member.enroll" ? memberDetail(e.detail, names) : e.detail}
                     </td>
                   </tr>
                 ))}
@@ -611,6 +812,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
   const seenText = (m: OrgMember) => (m.lastSeenAt ? seenWhen(m.lastSeenAt) : "Never");
   return (
     <>
+      <InviteSetting org={org} />
       <Toolbar>
         <Search label="Find a member" value={query} onChange={setQuery} />
         <Pick label="Role" value={role} onChange={setRole} options={[["", "Everyone"], ["admin", "Admins"], ["member", "Members"]]} />
@@ -645,7 +847,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
               </thead>
               <tbody>
                 {rows.map((m) => (
-                  <tr key={m.userId} data-dim={m.revokedAt ? "" : undefined} aria-current={m.userId === openId || undefined}>
+                  <tr key={m.userId} aria-current={m.userId === openId || undefined}>
                     <td>
                       <div className="tt-who">
                         <div>
@@ -666,7 +868,7 @@ function MembersTable({ org, members }: { org: string; members: OrgMember[] }) {
                     <td data-label="Role" className="tt-hide-sm">{roleText(m)}</td>
                     <td data-label="Spaces" className="tt-num tt-hide-sm">{m.spaceCount}</td>
                     <td data-label="Last seen" className="tt-hide-sm">{seenText(m)}</td>
-                    <td data-label="Status" className="tt-hide-sm">{statusText(m)}</td>
+                    <td data-label="Status" className="tt-hide-sm">{m.revokedAt ? <span className="tt-badge tt-badge-stop">{statusText(m)}</span> : statusText(m)}</td>
                     <td className="tt-act">
                       {/* Opens the same panel as the name: no action here that the panel lacks. */}
                       <button
@@ -697,21 +899,25 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
   const qc = useQueryClient();
   const navigate = useNavigate();
   const me = useMe().data;
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<"" | "admin" | "revoke">("");
   // In the panel, not the page toast: a modal dialog makes the page behind it inert.
   const [said, setSaid] = useState("");
+  // Null once it is known there is no link; undefined while it is not known.
+  const inviteLink = useInviteLink(org).data?.link;
   const url = `${adminApi(org)}/members/${encodeURIComponent(member.userId)}`;
   const act = useMutation({
     mutationFn: ({ method, path = "", body }: { method: string; path?: string; body?: unknown; done: string }) =>
       api(method, url + path, body),
     // The confirm closes either way: a refusal reads in the panel behind it.
-    onSettled: () => setConfirm(false),
+    onSettled: () => setConfirm(""),
     onSuccess: (_, v) => {
       setSaid(v.done);
       void qc.invalidateQueries({ queryKey: ["admin", org, "members"] });
       // A revoke can promote a replacement owner in any space it touched.
       void qc.invalidateQueries({ queryKey: ["admin", org, "spaces"] });
       void qc.invalidateQueries({ queryKey: ["admin", org, "audit"] });
+      // Nor does the org invite link survive a revoke.
+      void qc.invalidateQueries({ queryKey: ["admin", org, "invites"] });
     },
   });
   const busy = act.isPending;
@@ -762,7 +968,7 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
               <p className="mt-2 font-normal">
                 Admins cannot add people to a space, and a new owner can only be promoted from its existing members.
                 Archiving does not help. Either delete {stranded.length === 1 ? "it" : "each one"} on the Spaces
-                tab, which destroys its sessions and history for good, or wait until somebody joins, then try again.
+                tab, which destroys its rooms and history for good, or wait until somebody joins, then try again.
               </p>
             </>
           ) : act.error instanceof ApiError && act.error.status === 404 ? (
@@ -794,18 +1000,34 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
             type="button"
             className={`${quiet} mt-4`}
             disabled={busy}
-            onClick={() => {
-              const next = member.role === "admin" ? "member" : "admin";
-              act.mutate({ method: "POST", path: "/role", body: { role: next }, done: `${member.name} is now ${role(next)}` });
-            }}
+            onClick={() =>
+              member.role === "admin"
+                ? act.mutate({ method: "POST", path: "/role", body: { role: "member" }, done: `${member.name} is now a member` })
+                : setConfirm("admin")
+            }
           >
-            {member.role === "admin" ? "Make member" : "Make admin"}
+            {member.role === "admin" ? "Make member" : "Make admin…"}
           </button>
           <section aria-labelledby="member-danger" className="tt-danger-zone">
             <h3 id="member-danger">Danger zone</h3>
-            <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm(true)}>Revoke…</button>
+            <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm("revoke")}>Revoke…</button>
           </section>
-          {confirm && (
+          {confirm === "admin" && (
+            <ConfirmDialog
+              title={`Make ${member.name} an admin?`}
+              action="Make admin"
+              danger={false}
+              blocked={busy}
+              onConfirm={() => {
+                setConfirm("");
+                act.mutate({ method: "POST", path: "/role", body: { role: "admin" }, done: `${member.name} is now an admin` });
+              }}
+              onCancel={() => setConfirm("")}
+            >
+              Admins manage every space, member and plugin in this org, including other admins.
+            </ConfirmDialog>
+          )}
+          {confirm === "revoke" && (
             <ConfirmDialog
               title={`Revoke ${member.name}?`}
               action="Revoke"
@@ -813,11 +1035,14 @@ function MemberPanel({ org, member, onClose }: { org: string; member: OrgMember;
               describedBy={stranded?.length ? "revoke-stranded" : undefined}
               onConfirm={() => act.mutate({ method: "DELETE", done: `${member.name} revoked` })}
               onCancel={() => {
-                setConfirm(false);
+                setConfirm("");
                 act.reset();
               }}
             >
-              Revoking removes {member.name} from every space in this org and closes their live sessions.
+              Revoking removes {member.name} from every space in this org and disconnects them from any open room.
+              Each of those spaces that uses a join code gets a new one, so links already sent for it stop working.
+              {inviteLink !== null &&
+                ` ${inviteLink ? "The org invite link" : "If there is an org invite link, it"} stops working too, because they may still have it. You can make a new one.`}
               {!!stranded?.length && (
                 <p id="revoke-stranded" className="tt-alert mt-2">
                   {member.name} is still the only owner of {stranded.map(spaceName).join(", ")}. Delete{" "}
@@ -856,8 +1081,7 @@ function SpacePanel({
   const me = useMe().data;
   const [name, setName] = useState(space.name);
   const [owner, setOwner] = useState("");
-  const [confirm, setConfirm] = useState<"private" | "archive" | "claim" | null>(null);
-  const [typed, setTyped] = useState("");
+  const [confirm, setConfirm] = useState<"private" | "archive" | "claim" | "delete" | null>(null);
   const [said, setSaid] = useState("");
   const url = `${adminApi(org)}/spaces/${encodeURIComponent(space.slug)}`;
   const act = useMutation({
@@ -957,7 +1181,7 @@ function SpacePanel({
       {space.memberCount === 0 && (
         <div className="mt-4">
           <p className="text-sm">
-            Nobody is left in this space. Claiming it makes you its owner, with full access to its sessions and
+            Nobody is left in this space. Claiming it makes you its owner, with full access to its rooms and
             their history.
           </p>
           <button type="button" className={`${quiet} mt-2`} onClick={() => setConfirm("claim")}>Claim this space…</button>
@@ -976,31 +1200,27 @@ function SpacePanel({
           </button>
         </div>
         <p className="mt-4 text-sm">
-          Deleting removes every session in this space and its history too. This cannot be undone.
+          Deleting removes every room in this space and its history too. This cannot be undone.
         </p>
-        <label className={fieldLabel} htmlFor="space-delete">
-          Type <span className="select-all whitespace-pre-wrap font-sans font-bold normal-case tracking-normal text-(color:--tt-ink)">{space.name}</span> to confirm
-        </label>
-        <input
-          id="space-delete"
-          className={field44}
-          autoComplete="off"
-          aria-describedby="space-delete-hint"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-        />
-        <p id="space-delete-hint" aria-live="polite" className="mt-1 text-[13px] text-(color:--tt-ink-mute)">
-          {typed && typed !== space.name ? "Doesn't match yet" : ""}
-        </p>
-        <button
-          type="button"
-          className={`${danger} mt-3 disabled:opacity-50`}
-          disabled={busy || typed !== space.name}
-          onClick={() => act.mutate({ method: "DELETE", done: `${space.name} deleted` })}
-        >
-          Delete this space
+        <button type="button" className={`${quiet} mt-3`} onClick={() => setConfirm("delete")}>
+          Delete this space…
         </button>
       </section>
+      {confirm === "delete" && (
+        <ConfirmDialog
+          title={`Delete ${space.name}?`}
+          action="Delete this space"
+          word={space.name}
+          blocked={busy}
+          onConfirm={() => {
+            setConfirm(null);
+            act.mutate({ method: "DELETE", done: `${space.name} deleted` });
+          }}
+          onCancel={() => setConfirm(null)}
+        >
+          Deleting removes every room in this space and its history too. This cannot be undone.
+        </ConfirmDialog>
+      )}
       {confirm === "private" && (
         <ConfirmDialog
           title={`Make ${space.name} unlisted?`}
@@ -1022,7 +1242,7 @@ function SpacePanel({
           onConfirm={() => act.mutate({ method: "POST", path: "/claim", done: `You now own ${space.name}` })}
           onCancel={() => setConfirm(null)}
         >
-          Claiming it makes you its owner, with full access to its sessions and their history.
+          Claiming it makes you its owner, with full access to its rooms and their history.
         </ConfirmDialog>
       )}
       {confirm === "archive" && (

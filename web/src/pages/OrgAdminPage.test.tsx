@@ -7,6 +7,10 @@ import { api } from "../lib/api";
 import { OrgAdminPage } from "./OrgAdminPage";
 import { seenWhen } from "../lib/seenWhen";
 import { actionText, familyOf } from "../lib/auditActions";
+import { noOrgMemberships } from "../test/queryFixtures";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 /**
  * Page-level: both tables arrive from the custody API the way they really do,
@@ -26,9 +30,15 @@ let meGate: Promise<void> | null = null;
 let auditRows: unknown[] | null = null;
 // The org's saved audit retention, in days; null is forever.
 let retention: number | null = null;
+let selfService = false;
+// The claimed org's invite switch, and its one invite link as the server reports it.
+let invitesEnroll = false;
+let link: { createdAt: string; createdBy: string | null } | null = null;
+let authMode = "oidc";
 // A GET status to throw, keyed by path.
 let failGet: Record<string, number> = {};
 let spacesGate: Promise<void> | null = null;
+let linkGate: Promise<void> | null = null;
 const said = (dialog: HTMLElement) => within(dialog).getByRole("status").textContent;
 const toast = () => document.querySelector("[data-toast]")!.textContent;
 
@@ -46,6 +56,7 @@ vi.mock("../lib/api", async () => {
       if (f) throw new actual.ApiError(f[0], f[1], undefined, undefined, f[2]);
       if (refuse) throw new actual.ApiError(refuse, "forbidden");
       if (failGet[path]) throw new actual.ApiError(failGet[path], "broken");
+      if (method === "GET" && path === "/api/orgs") return noOrgMemberships;
       if (path === "/api/orgs/acme/admin/spaces")
         return [
           { id: "s1", slug: "design", name: "Design crit", ownerIds: ["u1", "u2"], visibility: "org", memberCount: 4, archivedAt: null, protected: false },
@@ -63,6 +74,15 @@ vi.mock("../lib/api", async () => {
           { userId: "u4", name: "Leo Fischer", role: "member", revokedAt: null, spaceCount: 1, lastSeenAt: "2026-04-20T12:00:00Z" },
           ...extra,
         ];
+      if (path === "/api/auth") return { mode: authMode };
+      if (path === "/api/orgs/acme/admin/invites/link") {
+        await linkGate;
+        if (method === "GET") return { link };
+        link = method === "POST" ? { createdAt: `2026-05-0${calls.filter((c) => c.startsWith("POST")).length}T10:00:00Z`, createdBy: "Dana Whitfield" } : null;
+        return method === "POST" ? { token: `tok-${link!.createdAt.slice(9, 10)}`, createdAt: link!.createdAt } : undefined;
+      }
+      if (path === "/api/orgs/acme/admin/invites/settings")
+        return method === "GET" ? { invitesEnroll, selfService } : { ...(body as object), selfService };
       if (path === "/api/orgs/acme/admin/audit/settings") return method === "GET" ? { retentionDays: retention } : body;
       if (path === "/api/orgs/acme/admin/audit" && auditRows) return auditRows;
       if (path === "/api/orgs/acme/admin/audit")
@@ -70,7 +90,8 @@ vi.mock("../lib/api", async () => {
           { id: "a1", createdAt: "2026-05-02T10:00:00Z", actorName: "Dana Whitfield", action: "space.delete", spaceSlug: "old", detail: "" },
           { id: "a2", createdAt: "2026-05-01T10:00:00Z", actorName: null, action: "plugin.install", spaceSlug: "", detail: "retro 1.0.0" },
           { id: "a3", createdAt: "2026-04-30T10:00:00Z", actorName: "Leo Fischer", action: "theme.reset", spaceSlug: "", detail: "" },
-          ...Array.from({ length: 47 }, (_, i) => ({
+          { id: "a4", createdAt: "2026-04-29T10:00:00Z", actorName: "Dana Whitfield", action: "org.create", spaceSlug: "", detail: "created org ops" },
+          ...Array.from({ length: 46 }, (_, i) => ({
             id: `f${i}`, createdAt: "2026-04-01T10:00:00Z", actorName: "Leo Fischer", action: "space.mystery", spaceSlug: "", detail: "",
           })),
         ];
@@ -92,6 +113,11 @@ beforeEach(() => {
   meGate = null;
   auditRows = null;
   retention = null;
+  selfService = false;
+  invitesEnroll = false;
+  link = null;
+  linkGate = null;
+  authMode = "oidc";
   failGet = {};
   spacesGate = null;
   vi.mocked(api).mockClear();
@@ -99,7 +125,7 @@ beforeEach(() => {
 
 describe("org admin hub", () => {
   it("retains loaded audit rows when loading older records fails", async () => {
-    failGet["/api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f46"] = 400;
+    failGet["/api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f45"] = 400;
     render("/o/acme/admin/audit");
     await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
     await screen.findByRole("alert");
@@ -251,6 +277,7 @@ describe("org admin hub", () => {
       const plugin = screen.getByText("Installed a plugin").closest("tr")!;
       expect(within(plugin).getByText("Unknown or removed account")).toBeTruthy();
       expect(within(plugin).getByText("retro 1.0.0")).toBeTruthy();
+      expect(within(screen.getByText("Created an org").closest("tr")!).getByText("created org ops")).toBeTruthy();
       // An unknown code falls back to itself.
       expect(screen.getAllByText("space.mystery").length).toBeGreaterThan(0);
       expect(within(screen.getByRole("navigation", { name: "Org admin" })).getByRole("link", { name: "Audit log" }).getAttribute("aria-current")).toBe("page");
@@ -284,12 +311,13 @@ describe("org admin hub", () => {
     it("pins the codes the server writes and their families", () => {
       // Hand-written: every code a server path writes to org_audit_log.
       expect(Object.keys(actionText).sort()).toEqual([
-        "org.purge", "plugin.action", "plugin.catalog.refused", "plugin.catalog.upload", "plugin.dev_register",
+        "org.create", "org.purge", "plugin.action", "plugin.catalog.refused", "plugin.catalog.upload", "plugin.dev_register",
         "plugin.disable", "plugin.enable", "plugin.install", "plugin.rollback", "plugin.rollback_requested",
         "plugin.settings", "plugin.uninstall", "plugin.upgrade", "plugin.upgrade_approved", "plugin.upgrade_requested",
         "space.add_owner", "space.claim", "space.delete", "theme.install", "theme.reset",
-        "space.rename", "space.visibility", "space.archive", "space.unarchive",
-        "member.role", "member.revoke", "member.restore",
+        "space.rename", "space.visibility", "space.passcode.rotate", "space.passcode.remove", "space.passcode.protect", "space.archive", "space.unarchive",
+        "member.role", "member.revoke", "member.restore", "member.enroll",
+        "org.invites_enroll", "org.invite.create", "org.invite.rotate", "org.invite.revoke",
       ].concat("audit.retention_changed").sort());
       expect(familyOf("member.revoke")).toBe("members");
       expect(familyOf("space.archive")).toBe("spaces");
@@ -297,15 +325,203 @@ describe("org admin hub", () => {
       expect(familyOf("plugin.install")).toBe("plugins");
       expect(familyOf("space.claim")).toBe("spaces");
       expect(familyOf("org.purge")).toBe("all");
+      expect(familyOf("org.create")).toBe("all");
     });
 
     it("loads older records from the last one shown", async () => {
       render("/o/acme/admin/audit");
       await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
       expect(await screen.findByText("Claimed an abandoned space")).toBeTruthy();
-      expect(calls).toContain("GET /api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f46");
+      expect(calls).toContain("GET /api/orgs/acme/admin/audit?before=2026-04-01T10%3A00%3A00Z&beforeId=f45");
       // A short page is the end of the log.
       expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+    });
+
+    it("turns on invites that add people to a claimed org", async () => {
+      render("/o/acme/admin/members");
+      const select = (await screen.findByLabelText("Invite links add people to")) as HTMLSelectElement;
+      await vi.waitFor(() => expect(select.disabled).toBe(false));
+      expect(select.value).toBe("space");
+      await userEvent.selectOptions(select, "org");
+      await vi.waitFor(() => expect(calls).toContain("PATCH /api/orgs/acme/admin/invites/settings"));
+      expect(bodies).toEqual([{ invitesEnroll: true }]);
+    });
+
+    it("says what turning invites on does", async () => {
+      render("/o/acme/admin/members");
+      await screen.findByLabelText("Invite links add people to");
+      expect(screen.getByText(/anyone signed in who has a space's join code or invite link becomes a member of this org/)).toBeTruthy();
+    });
+
+    it("explains instead of offering a choice in a self-service org", async () => {
+      selfService = true;
+      render("/o/acme/admin/members");
+      expect(await screen.findByText(/Invite links always add people to this org\. This can't be changed/)).toBeTruthy();
+      expect(screen.queryByLabelText("Invite links add people to")).toBeNull();
+    });
+
+    describe("org invite link", () => {
+      const card = async () => {
+        render("/o/acme/admin/members");
+        return within((await screen.findByRole("heading", { name: "Org invite link" })).closest<HTMLElement>("[data-org-invite]")!);
+      };
+      const linkCalls = () => calls.filter((c) => c.endsWith("/invites/link") && !c.startsWith("GET"));
+
+      it("makes a link, shows it once to copy, and keeps it out of the caches", async () => {
+        const user = userEvent.setup();
+        invitesEnroll = true;
+        const { queryClient } = render("/o/acme/admin/members");
+        await user.click(await screen.findByRole("button", { name: "Make an org invite link" }));
+        const field = (await screen.findByLabelText("New org invite link")) as HTMLInputElement;
+        expect(field.value).toBe(`${window.location.origin}/invite#t=tok-1`);
+        await user.click(screen.getByRole("button", { name: "Copy link" }));
+        expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/invite#t=tok-1`);
+        expect(screen.getByText(/It has no expiry/)).toBeTruthy();
+        const cached = [
+          ...queryClient.getQueryCache().getAll().map((q) => [q.queryKey, q.state.data]),
+          ...queryClient.getMutationCache().getAll().map((m) => m.state),
+        ];
+        expect(JSON.stringify(cached)).not.toContain("tok-1");
+      });
+
+      it("shows an existing link's age and never the link", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        const c = await card();
+        expect(await c.findByText(new RegExp(`Made ${seenWhen(link.createdAt)} by Leo Fischer\\. .*It was shown once`))).toBeTruthy();
+        expect(c.queryByRole("textbox")).toBeNull();
+        expect(c.queryByRole("button", { name: "Make an org invite link" })).toBeNull();
+      });
+
+      it("replaces and revokes only after a confirm", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        const c = await card();
+        await userEvent.click(await c.findByRole("button", { name: "Replace link…" }));
+        expect(screen.getByRole("dialog", { name: "Replace the org invite link?" }).textContent).toContain("Every copy already sent stops working right away.");
+        expect(linkCalls()).toEqual([]);
+        await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+        const field = (await screen.findByLabelText("New org invite link")) as HTMLInputElement;
+        const [before] = field.value.split("#");
+        expect(document.activeElement).toBe(field);
+        expect(toast()).toBe("Org invite link replaced. Copy the new one.");
+        // A second replace shows another link in the same place, and says so too.
+        await userEvent.click(c.getByRole("button", { name: "Replace link…" }));
+        await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+        await vi.waitFor(() => expect((screen.getByLabelText("New org invite link") as HTMLInputElement).value).toBe(`${before}#t=tok-2`));
+        const again = screen.getByLabelText("New org invite link") as HTMLInputElement;
+        await vi.waitFor(() => expect(document.activeElement).toBe(again));
+        expect(again.selectionEnd).toBe(again.value.length);
+        expect(again.getAttribute("aria-describedby")).toBe(screen.getByText(/switch Admin tabs/).id);
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(linkCalls()).toHaveLength(2);
+        await userEvent.click(screen.getByRole("button", { name: "Revoke link" }));
+        const makeButton = await c.findByRole("button", { name: "Make an org invite link" });
+        await vi.waitFor(() => expect(document.activeElement).toBe(makeButton));
+        expect(screen.queryByLabelText("New org invite link")).toBeNull();
+        expect(linkCalls()).toEqual(["POST /api/orgs/acme/admin/invites/link", "POST /api/orgs/acme/admin/invites/link", "DELETE /api/orgs/acme/admin/invites/link"]);
+      });
+
+      it("explains instead of offering a link while the org takes no invites", async () => {
+        const c = await card();
+        expect(await c.findByText(/To make one, first set/)).toBeTruthy();
+        expect(c.queryByRole("button")).toBeNull();
+      });
+
+      it("says a link is paused, and still lets it be revoked, once the org stops taking invites", async () => {
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: null };
+        const c = await card();
+        expect(await c.findByText(/^This link is paused and adds nobody\. To turn it back on, .* Made /)).toBeTruthy();
+        expect(c.getByText("Paused")).toBeTruthy();
+        expect(c.getAllByRole("button").map((b) => b.textContent)).toEqual(["Revoke link…"]);
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(screen.getByRole("dialog").textContent).toContain("Once revoked, this link can't be turned back on.");
+        // Nothing can be made here, so the heading is where focus lands.
+        await userEvent.click(screen.getByRole("button", { name: "Revoke link" }));
+        await vi.waitFor(() => expect(document.activeElement).toBe(c.getByRole("heading")));
+      });
+
+      it("offers nothing on a server without a sign-in", async () => {
+        authMode = "open";
+        const c = await card();
+        expect(await c.findByText(/This server has no sign-in/)).toBeTruthy();
+        expect(c.queryByRole("button")).toBeNull();
+      });
+
+      it("returns focus to the button a failed write came from", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        fail["POST /api/orgs/acme/admin/invites/link"] = [500, "broken"];
+        fail["DELETE /api/orgs/acme/admin/invites/link"] = [500, "broken"];
+        const c = await card();
+        for (const what of ["Replace", "Revoke"]) {
+          await userEvent.click(await c.findByRole("button", { name: `${what} link…` }));
+          await userEvent.click(screen.getByRole("button", { name: `${what} link` }));
+          expect((await c.findByRole("alert")).textContent).toBe("broken");
+          expect(document.activeElement).toBe(c.getByRole("button", { name: `${what} link…` }));
+        }
+      });
+
+      it("opens no dialog while a write is running", async () => {
+        selfService = true;
+        link = { createdAt: "2026-03-04T12:00:00Z", createdBy: "Leo Fischer" };
+        let finish = () => {};
+        const c = await card();
+        await userEvent.click(await c.findByRole("button", { name: "Replace link…" }));
+        linkGate = new Promise<void>((done) => (finish = done));
+        await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        finish();
+        await screen.findByLabelText("New org invite link");
+        await userEvent.click(c.getByRole("button", { name: "Revoke link…" }));
+        expect(screen.getByRole("dialog", { name: "Revoke the org invite link?" })).toBeTruthy();
+      });
+
+      it("clears a copy error once a copy works", async () => {
+        const user = userEvent.setup();
+        selfService = true;
+        const c = await card();
+        await user.click(await c.findByRole("button", { name: "Make an org invite link" }));
+        const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
+        onTestFinished(() => write.mockRestore());
+        await user.click(await c.findByRole("button", { name: "Copy link" }));
+        expect((await c.findByRole("alert")).textContent).toContain("copy it by hand");
+        await user.click(c.getByRole("button", { name: "Copy link" }));
+        await vi.waitFor(() => expect(c.queryByRole("alert")).toBeNull());
+      });
+
+      it("never says there is no link when it could not look, and can look again", async () => {
+        selfService = true;
+        failGet["/api/orgs/acme/admin/invites/link"] = 500;
+        const c = await card();
+        expect((await c.findByRole("alert")).textContent).toBe("broken");
+        expect(c.queryByText(/One link that adds people/)).toBeNull();
+        expect(c.queryByRole("button", { name: "Make an org invite link" })).toBeNull();
+        failGet = {};
+        let load = () => {};
+        linkGate = new Promise<void>((done) => (load = done));
+        await userEvent.click(c.getByRole("button", { name: "Try again" }));
+        expect((await c.findByRole("status")).textContent).toBe("Checking for a link…");
+        expect(document.activeElement).toBe(c.getByRole("heading"));
+        load();
+        expect(await c.findByRole("button", { name: "Make an org invite link" })).toBeTruthy();
+        expect(c.queryByRole("alert")).toBeNull();
+      });
+
+      it("shows the server's refusal", async () => {
+        invitesEnroll = true;
+        fail["POST /api/orgs/acme/admin/invites/link"] = [409, "this org does not take invites"];
+        const c = await card();
+        await userEvent.click(await c.findByRole("button", { name: "Make an org invite link" }));
+        expect((await c.findByRole("alert")).textContent).toBe("this org does not take invites");
+      });
+    });
+
+    it("shows how somebody joined in the audit log", async () => {
+      auditRows = [{ id: "e1", createdAt: "2026-05-02T10:00:00Z", actorName: "Priya Raman", action: "member.enroll", spaceSlug: "", detail: "via org invite" }];
+      render("/o/acme/admin/audit");
+      expect(await screen.findByText("via org invite")).toBeTruthy();
     });
 
     it("shortens retention only after a confirm that is not focused", async () => {
@@ -313,6 +529,11 @@ describe("org admin hub", () => {
       const select = (await screen.findByLabelText("Keep records for")) as HTMLSelectElement;
       await vi.waitFor(() => expect(select.disabled).toBe(false));
       expect(select.value).toBe("forever");
+      // A setting that deletes data, in its own row, not beside the view filter.
+      const row = screen.getByRole("region", { name: "Retention" });
+      expect(row.contains(select)).toBe(true);
+      expect(row.textContent).toMatch(/Shortening it deletes every older record/);
+      expect(select.closest(".tt-toolbar")).toBeNull();
       await userEvent.selectOptions(select, "90");
       expect(calls.filter((c) => c.startsWith("PATCH"))).toEqual([]);
       expect(screen.getByText(/older than 90 days will be deleted and cannot be recovered/)).toBeTruthy();
@@ -441,28 +662,30 @@ describe("org admin hub", () => {
     it("deletes only once the exact space name is typed", async () => {
       const { dialog } = await open();
       const d = within(dialog);
-      expect(d.getByText(/every session in this space and its history/i)).toBeTruthy();
-      const go = d.getByRole("button", { name: "Delete this space" }) as HTMLButtonElement;
-      const typed = d.getByLabelText(/Type Design crit to confirm/);
-      // Shown in its real case, never uppercased by the label style.
-      const shown = d.getByText("Design crit", { selector: "label span" });
+      expect(d.getByText(/every room in this space and its history/i)).toBeTruthy();
+      // A quiet entry point: red waits for the confirming step.
+      const entry = d.getByRole("button", { name: "Delete this space…" });
+      expect(entry.classList.contains("tt-btn-danger")).toBe(false);
+      await userEvent.click(entry);
+      const confirm = screen.getByRole("dialog", { name: "Delete Design crit?" });
+      const c = within(confirm);
+      const go = c.getByRole("button", { name: "Delete this space" }) as HTMLButtonElement;
+      expect(go.classList.contains("tt-btn-danger")).toBe(true);
+      const typed = c.getByLabelText(/Type Design crit to confirm/);
+      // Shown in its real case, in mono, never uppercased by the label style.
+      const shown = c.getByText("Design crit", { selector: "label code" });
       expect(shown.className).toMatch(/normal-case/);
       expect(shown.className).toMatch(/select-all/);
-      expect(document.activeElement).not.toBe(typed);
-      expect(go.disabled).toBe(true);
-      expect(d.queryByText("Doesn't match yet")).toBeNull();
-      expect(typed.getAttribute("aria-describedby")).toBe("space-delete-hint");
-      expect(document.getElementById("space-delete-hint")!.getAttribute("aria-live")).toBe("polite");
       expect(shown.className).toMatch(/whitespace-pre-wrap/);
+      expect(go.disabled).toBe(true);
       await userEvent.type(typed, "design crit");
       expect(go.disabled).toBe(true);
-      expect(d.getByText("Doesn't match yet")).toBeTruthy();
+      expect(c.getByText("Doesn't match yet")).toBeTruthy();
       await userEvent.click(go);
       expect(mutations()).toEqual([]);
       await userEvent.clear(typed);
       await userEvent.type(typed, "Design crit");
       expect(go.disabled).toBe(false);
-      expect(d.queryByText("Doesn't match yet")).toBeNull();
       await userEvent.click(go);
       await vi.waitFor(() => expect(mutations()).toEqual(["DELETE /api/orgs/acme/admin/spaces/design"]));
       await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -490,9 +713,9 @@ describe("org admin hub", () => {
       expect(within(dialog).getByText("Unlisted")).toBeTruthy();
     });
 
-    it("warns that claiming gives full access to sessions and history before claiming", async () => {
+    it("warns that claiming gives full access to rooms and history before claiming", async () => {
       const { dialog } = await open("Empty room");
-      expect(within(dialog).getByText(/full access to its sessions/)).toBeTruthy();
+      expect(within(dialog).getByText(/full access to its rooms/)).toBeTruthy();
       await userEvent.click(within(dialog).getByRole("button", { name: "Claim this space…" }));
       expect(mutations()).toEqual([]);
       await userEvent.click(within(dialog).getByRole("button", { name: "Claim this space" }));
@@ -544,12 +767,27 @@ describe("org admin hub", () => {
       await expectNoViolations(container);
     });
 
+    it("Escape on the make-admin confirm keeps the member panel open", async () => {
+      const { dialog } = await open("Priya Raman");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin…" }));
+      screen.getByRole("dialog", { name: "Make Priya Raman an admin?" }).dispatchEvent(new Event("cancel", { cancelable: true }));
+      await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Make Priya Raman an admin?" })).toBeNull());
+      expect(dialog.isConnected).toBe(true);
+      expect(mutations()).toEqual([]);
+    });
+
     it("promotes a member and refetches the members", async () => {
       const { container, dialog } = await open("Priya Raman");
       await expectNoViolations(container);
       expect(within(dialog).queryByRole("button", { name: "Restore" })).toBeNull();
       const before = gets("members");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin…" }));
+      // A privilege grant asks first, in a neutral tone: nothing is lost.
+      expect(mutations()).toEqual([]);
+      const ask = screen.getByRole("dialog", { name: "Make Priya Raman an admin?" });
+      const grant = within(ask).getByRole("button", { name: "Make admin" });
+      expect(grant.classList.contains("tt-btn-danger")).toBe(false);
+      await userEvent.click(grant);
       await vi.waitFor(() => expect(mutations()).toEqual(["POST /api/orgs/acme/admin/members/u3/role"]));
       expect(bodies).toEqual([{ role: "admin" }]);
       await vi.waitFor(() => expect(gets("members")).toBeGreaterThan(before));
@@ -561,7 +799,9 @@ describe("org admin hub", () => {
       await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
       expect(mutations()).toEqual([]);
       expect(d.getByText(/every space in this org/)).toBeTruthy();
-      expect(d.getByText(/live sessions/)).toBeTruthy();
+      expect(d.getByText(/disconnects them from any open room/)).toBeTruthy();
+      expect(d.getByText(/uses a join code gets a new one, so links already sent for it stop working/)).toBeTruthy();
+      expect(d.queryByText(/org invite link/)).toBeNull();
       const go = d.getByRole("button", { name: "Revoke" });
       expect(document.activeElement).toBe(d.getByRole("button", { name: "Cancel" }));
       await userEvent.click(go);
@@ -570,6 +810,18 @@ describe("org admin hub", () => {
       await vi.waitFor(() =>
         expect(queryClient.getQueryState(["admin", "acme", "spaces"])?.isInvalidated).toBe(true),
       );
+    });
+
+    it("says a revoke takes the org invite link too, and hedges while it cannot tell", async () => {
+      link = { createdAt: "2026-03-04T12:00:00Z", createdBy: null };
+      const { dialog, unmount } = await open("Priya Raman");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Revoke…" }));
+      expect(await within(dialog).findByText(/The org invite link stops working too, because they may still have it\. You can make a new one\./)).toBeTruthy();
+      unmount();
+      failGet["/api/orgs/acme/admin/invites/link"] = 500;
+      const again = await open("Priya Raman");
+      await userEvent.click(within(again.dialog).getByRole("button", { name: "Revoke…" }));
+      expect(within(again.dialog).getByText(/If there is an org invite link, it stops working too, because/)).toBeTruthy();
     });
 
     it("offers only Restore on a revoked member", async () => {
@@ -592,7 +844,8 @@ describe("org admin hub", () => {
       };
       const { dialog } = await open("Priya Raman");
       const d = within(dialog);
-      await userEvent.click(d.getByRole("button", { name: "Make admin" }));
+      await userEvent.click(d.getByRole("button", { name: "Make admin…" }));
+      await userEvent.click(within(screen.getByRole("dialog", { name: "Make Priya Raman an admin?" })).getByRole("button", { name: "Make admin" }));
       expect((await d.findByRole("alert")).textContent).toMatch(/left with no admin/);
       await userEvent.click(d.getByRole("button", { name: "Revoke…" }));
       await userEvent.click(d.getByRole("button", { name: "Revoke" }));
@@ -604,7 +857,7 @@ describe("org admin hub", () => {
       expect(alert.textContent).toMatch(/promoted from its existing members/);
       // Archiving never unblocks a revoke; only a delete or a newcomer does.
       expect(alert.textContent).toMatch(/Archiving does not help/);
-      expect(alert.textContent).toMatch(/destroys its sessions and history/);
+      expect(alert.textContent).toMatch(/destroys its rooms and history/);
       expect(alert.textContent).toMatch(/somebody joins/);
       expect(alert.textContent).not.toMatch(/Archive or/);
       expect(within(dialog).queryAllByRole("link")).toHaveLength(0);
@@ -657,13 +910,14 @@ describe("org admin hub", () => {
       const { dialog } = await open("Priya Raman");
       expect(within(dialog).queryByRole("button", { name: /make|revoke|restore/i })).toBeNull();
       release();
-      expect(await within(dialog).findByRole("button", { name: "Make admin" })).toBeTruthy();
+      expect(await within(dialog).findByRole("button", { name: "Make admin…" })).toBeTruthy();
     });
 
     it("says a vanished member is not in this org", async () => {
       fail = { "POST /api/orgs/acme/admin/members/u3/role": [404, "that person is not a member of this org"] };
       const { dialog } = await open("Priya Raman");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Make admin…" }));
+      await userEvent.click(within(screen.getByRole("dialog", { name: "Make Priya Raman an admin?" })).getByRole("button", { name: "Make admin" }));
       expect(await within(dialog).findByText(/not in this org any more/)).toBeTruthy();
     });
   });
@@ -726,13 +980,15 @@ describe("org admin hub", () => {
       expect(design.closest("tr")!.hasAttribute("aria-current")).toBe(false);
     });
 
-    it("tags your own row, dims revoked rows and writes dates unambiguously", async () => {
+    it("tags your own row, badges revoked rows and writes dates unambiguously", async () => {
       const { container } = render("/o/acme/admin/members");
       const mine = (await screen.findByRole("button", { name: /Manage Dana Whitfield/ })).closest("tr")!;
       expect(await within(mine).findByText("(you)")).toBeTruthy();
       expect(screen.getAllByText("(you)")).toHaveLength(1);
       const revoked = screen.getByText("Marcus Okonjo").closest("tr")!;
-      expect(revoked.hasAttribute("data-dim")).toBe(true);
+      // A sunken row band reads as hover or selection; revoked is a stop badge, as on phone.
+      expect(revoked.hasAttribute("data-dim")).toBe(false);
+      expect(revoked.querySelector('td[data-label="Status"] .tt-badge-stop')!.textContent).toMatch(/^Revoked/);
       await expectNoViolations(container);
     });
 
@@ -813,15 +1069,15 @@ describe("org admin hub", () => {
       const design = (await screen.findByText("Design crit")).closest("tr")!;
       expect(design.querySelector("[data-subline]")!.textContent).toBe("Listed");
       const orphan = screen.getByText("Orphaned").closest("tr")!;
-      expect(orphan.querySelector("[data-subline]")!.textContent).toBe("UnlistedProtected");
-      // Listed wears an eye, Unlisted an eye with a slash, Protected a lock.
+      expect(orphan.querySelector("[data-subline]")!.textContent).toBe("UnlistedJoin code");
+      // Listed wears an eye, Unlisted an eye with a slash, Join code a lock.
       expect(design.querySelectorAll("[data-subline] svg")).toHaveLength(1);
       expect(design.querySelector("[data-subline] svg circle")).not.toBeNull();
       expect(orphan.querySelectorAll("[data-subline] svg")).toHaveLength(2);
       expect(orphan.querySelector("[data-subline] svg rect")).not.toBeNull();
-      // On desktop, Protected is its own badge beside Unlisted in Access.
+      // On desktop, Join code is its own badge beside Unlisted in Access.
       const access = orphan.querySelector('td[data-label="Access"]')!;
-      expect([...access.querySelectorAll(".tt-badge")].map((b) => b.textContent)).toEqual(["Unlisted", "Protected"]);
+      expect([...access.querySelectorAll(".tt-badge")].map((b) => b.textContent)).toEqual(["Unlisted", "Join code"]);
     });
 
     it("says last seen as Today/Yesterday with 24-hour time, then the date, and the year only outside this one", () => {

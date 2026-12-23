@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import type { Envelope, Story as Row } from "../lib/api";
 import { PokerSummary } from "./PokerSummary";
@@ -20,15 +21,15 @@ const env = {
   facilitatorId: "c", facilitatorConnected: true, endedAt: "2026-12-08T16:47:00.000Z", presence: [],
   orgSlug: "acme", spaceSlug: "platform", serverTime: "2026-12-08T16:50:00.000Z",
   participants: [
-    person("c", "Carrie Mitchell", 20), person("k", "Kyle Brennan", 200), person("y", "Yolanda Ortiz", 320),
-    person("d", "Derek Hall", 140), person("l", "Levi Turner", 260, true),
+    person("c", "Carrie Lawson", 20), person("k", "Kyle Brennan", 200), person("y", "Yolanda Pierce", 320),
+    person("d", "Derek Holt", 140), person("l", "Levi Hartmann", 260, true),
   ],
   state: { deck: { name: "fibonacci", values: ["½", "1", "2", "3", "5", "8", "13", "?", "coffee"], ordinal: false }, autoReveal: false, openVoting: false, currentStoryId: null, stories },
 } as unknown as Envelope;
 
 const meta = {
   component: PokerSummary,
-  decorators: [(S) => <MemoryRouter><div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}><S /></div></MemoryRouter>],
+  decorators: [(S) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)" }}><S /></div></MemoryRouter></QueryClientProvider>],
   args: { env, stories, guest: false, isFacilitator: true, onReopen: () => {} },
 } satisfies Meta<typeof PokerSummary>;
 export default meta;

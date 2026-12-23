@@ -85,7 +85,11 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      /* A nested dialog's cancel and close reach this one through React;
+         only this dialog's own events are its dismissal. */
+      onClose={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
       /* Escape fires cancel and then, once the dialog actually closes, close.
          Reporting both handed the caller one dismissal twice — a duplicate
          write under commit-on-close — so cancel only performs the close, and
@@ -95,6 +99,7 @@ export function Modal({
          reported, so closing would only strand the user behind a blank page.
          Such a modal is simply not dismissable: cancel the cancel. */
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (onClose) e.currentTarget.close();
       }}
@@ -120,7 +125,7 @@ export function Modal({
       data-modal={opaque ? "opaque" : ""}
       data-anchor={anchor}
       className={
-        "relative rounded-panel border border-line bg-surface text-ink shadow-lift " +
+        "relative rounded-panel border border-(color:--tt-line) bg-(color:--tt-raised) text-(color:--tt-ink) shadow-lift " +
         (anchor === "side" ? "p-0 " : "p-6 ") +
         (anchor === "top"
           ? "mx-auto mb-auto mt-[12dvh] max-h-[calc(100dvh-12dvh-1rem)] overflow-y-auto "
@@ -129,8 +134,8 @@ export function Modal({
               "mx-0 mb-0 mt-auto max-h-[90dvh] w-full max-w-full overflow-y-auto max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:w-full md:mr-0 md:ml-auto md:my-0 md:h-dvh md:max-h-dvh md:w-(--modal-w) "
             : "m-auto ") +
         (opaque
-          ? "backdrop:bg-surface backdrop:backdrop-blur-none"
-          : "backdrop:bg-card-back/50")
+          ? "backdrop:bg-(color:--tt-ground) backdrop:backdrop-blur-none"
+          : "backdrop:bg-(color:--tt-scrim)")
       }
       style={{
         ...(anchor === "side" ? { "--modal-w": `min(92vw, ${width})` } : { width: `min(92vw, ${width})` }),
@@ -141,7 +146,7 @@ export function Modal({
         <>
           {/* A side panel scrolls, so its title and ✕ sit on a solid bar the
               content passes under, rather than scrolling away. */}
-          <div data-dialog-head="" className="sticky top-0 z-10 flex items-center gap-2 bg-surface px-6 pb-2 pt-4">
+          <div data-dialog-head="" className="sticky top-0 z-10 flex items-center gap-2 bg-(color:--tt-raised) px-6 pb-2 pt-4">
             <h2 id={titleId} className="min-w-0 flex-1 text-[19px] font-bold tracking-tight">
               {title}
             </h2>
@@ -216,20 +221,24 @@ export function ErrorRow({
   fail,
   onDismiss,
   onRetry,
+  retryLocked,
+  retryDescribedBy,
 }: {
   fail: Fail;
   onDismiss: () => void;
   onRetry?: () => void;
+  retryLocked?: boolean;
+  retryDescribedBy?: string;
 }) {
   return (
     <div
       role="alert"
-      className="flex items-center gap-2 rounded-chip px-3 py-2 text-[13px] font-bold text-stop"
-      style={{ background: "color-mix(in oklab, var(--color-stop) 12%, var(--color-surface))" }}
+      className="flex items-center gap-2 rounded-chip px-3 py-2 text-[13px] font-bold text-(color:--tt-stop)"
+      style={{ background: "var(--tt-stop-wash)" }}
     >
       <span className="min-w-0 flex-1">{fail.msg}</span>
       {fail.retry && onRetry && (
-        <button onClick={onRetry} className="tt-link touch-hit -my-2 inline-flex shrink-0 items-center">
+        <button onClick={retryLocked ? undefined : onRetry} aria-disabled={retryLocked || undefined} aria-describedby={retryDescribedBy} className="tt-link touch-hit -my-2 inline-flex shrink-0 items-center">
           Try again
         </button>
       )}

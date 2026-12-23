@@ -84,7 +84,13 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.release_commit }}
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: ghcr.io/lets-parley/mirror/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      # Builder images from Parley's own GHCR mirror (.github/mirror), pinned to Docker
+      # Hub's digests: the runners' anonymous pulls elsewhere are refused at times.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=ghcr.io/lets-parley/mirror/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - name: Build immutable OCI artifact
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -125,7 +131,13 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.release_commit }}
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: ghcr.io/lets-parley/mirror/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      # Builder images from Parley's own GHCR mirror (.github/mirror), pinned to Docker
+      # Hub's digests: the runners' anonymous pulls elsewhere are refused at times.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=ghcr.io/lets-parley/mirror/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - name: Build immutable OCI artifact
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -172,7 +184,8 @@ jobs:
         with:
           name: release-image-${{ needs.validate.outputs.tag }}
           path: release
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # No setup-buildx here: imagetools runs in the CLI and needs no builder,
+      # and the builder's Docker Hub pull failed v0.33.1's FIPS publish.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -266,7 +279,8 @@ jobs:
         with:
           name: release-image-${{ needs.validate.outputs.tag }}-fips
           path: release
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # No setup-buildx here: imagetools runs in the CLI and needs no builder,
+      # and the builder's Docker Hub pull failed v0.33.1's FIPS publish.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -356,7 +370,15 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | helm registry login ghcr.io \
             --username "$GITHUB_ACTOR" --password-stdin
           helm package deploy/charts/parley --destination /tmp
-          helm push /tmp/parley-*.tgz "oci://ghcr.io/${owner}/charts"
+          # Retry the same package, so every attempt pushes the same digest.
+          # v0.37.0 needed five runs; registry lag is likely but unproven.
+          attempt=1
+          until helm push /tmp/parley-*.tgz "oci://ghcr.io/${owner}/charts"; do
+            [ "$attempt" -lt 5 ] || { echo "helm push failed after $attempt attempts" >&2; exit 1; }
+            echo "helm push attempt $attempt failed; retrying" >&2
+            sleep $((attempt * 30))
+            attempt=$((attempt + 1))
+          done
 
   # SBOM generation is deliberately split across two jobs. This one reads the
   # registry and holds no write scope; the attaching job below writes to the
@@ -366,6 +388,8 @@ jobs:
   sbom:
     needs: [validate, publish]
     runs-on: ubuntu-24.04
+    outputs:
+      sha256: ${{ steps.inventory.outputs.sha256 }}
     permissions:
       contents: read
       packages: read
@@ -437,6 +461,15 @@ jobs:
           output-file: /tmp/parley-${{ needs.validate.outputs.tag }}-source.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Record SBOM inventory digest
+        id: inventory
+        working-directory: /tmp
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -o pipefail
+          hash=$(sha256sum "parley-$TAG"{,-source}.{spdx,cdx}.json | sha256sum)
+          echo "sha256=${hash%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-sbom-${{ needs.validate.outputs.tag }}
@@ -451,6 +484,8 @@ jobs:
   sbom-fips:
     needs: [validate, publish-fips]
     runs-on: ubuntu-24.04
+    outputs:
+      sha256: ${{ steps.inventory.outputs.sha256 }}
     permissions:
       contents: read
       packages: read
@@ -514,6 +549,15 @@ jobs:
           output-file: /tmp/parley-${{ needs.validate.outputs.tag }}-fips-source.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Record SBOM inventory digest
+        id: inventory
+        working-directory: /tmp
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -o pipefail
+          hash=$(sha256sum "parley-$TAG-fips"{,-source}.{spdx,cdx}.json | sha256sum)
+          echo "sha256=${hash%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-sbom-${{ needs.validate.outputs.tag }}-fips
@@ -641,70 +685,67 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 
-  # The retrospective ships as a .parley bundle beside the image. It depends on
-  # nothing but the validated commit, so a failed image publish does not keep
-  # it off the release, nor it the image.
-  retrospective-bundle:
+  lean-coffee-bundle:
     needs: [validate]
     runs-on: ubuntu-24.04
     environment: release
+    outputs:
+      asset: ${{ steps.sign.outputs.asset }}
+      sha256: ${{ steps.attach.outputs.sha256 }}
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.release_commit }}
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - name: Test and pack the retrospective
-        run: make -C plugins/retrospective test bundle
-      # The seed is written to a 0600 file under RUNNER_TEMP and never printed;
-      # the public key is derived from it so the two cannot drift apart.
+      - name: Test and pack Lean Coffee
+        run: |
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" \
+            --working-directory="$PWD" --setenv="HOME=$HOME" --setenv="PATH=$PATH" \
+            -p MemoryMax=4G -p TasksMax=128 make -j1 -C plugins/lean-coffee test bundle
       - name: Sign the bundle with the release key
         id: sign
         env:
           SIGNING_KEY: ${{ secrets.PARLEY_PLUGIN_SIGNING_KEY }}
         run: |
-          set -eu
+          set -euo pipefail
+          base=$(jq -er 'select(.name == "lean-coffee") | .name + "-" + .version' plugins/lean-coffee/manifest.json)
+          [[ "$base" =~ ^lean-coffee-[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bundle="plugins/lean-coffee/dist/$base.parley"
           if [ -z "$SIGNING_KEY" ]; then
-            # An unsigned bundle never carries the plain name.
-            bundle=$(ls plugins/retrospective/dist/retrospective-*.parley)
             mv "$bundle" "${bundle%.parley}-UNSIGNED.parley"
-            echo "::warning::PARLEY_PLUGIN_SIGNING_KEY is not set; attaching the retrospective bundle unsigned."
-            echo "The retrospective bundle on this release is UNSIGNED: $(basename "${bundle%.parley}")-UNSIGNED.parley" >> "$GITHUB_STEP_SUMMARY"
-            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::PARLEY_PLUGIN_SIGNING_KEY is unset. Publishing Lean Coffee unsigned."
+            echo "Lean Coffee is UNSIGNED ($base-UNSIGNED.parley)." >> "$GITHUB_STEP_SUMMARY"
+            echo "asset=$base-UNSIGNED.parley" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          key="$RUNNER_TEMP/parley-plugin-signing.key"
-          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key")
-          bundle=$(ls plugins/retrospective/dist/retrospective-*.parley)
-          node sdk/plugin-sdk/src/cli.js sign "$bundle" --key "$key"
-          KEY_FILE="$key" node -e '
-            const c = require("node:crypto"), fs = require("node:fs");
-            const seed = Buffer.from(fs.readFileSync(process.env.KEY_FILE, "utf8").trim(), "base64");
-            const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
-            const x = c.createPublicKey(c.createPrivateKey({ key: der, format: "der", type: "pkcs8" })).export({ format: "jwk" }).x;
-            process.stdout.write(Buffer.from(x, "base64url").toString("base64") + "\n");
-          ' > plugins/retrospective/dist/parley-plugin-signing.pub
-          echo "signed=true" >> "$GITHUB_OUTPUT"
-      - name: Remove the signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/parley-plugin-signing.key"
-      - name: Attach the retrospective bundle
+          node --input-type=module - "$bundle" <<'JS'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { loadKey, sign } from "./sdk/plugin-sdk/src/bundle.js";
+          const file = process.argv[2];
+          writeFileSync(file, sign(readFileSync(file), loadKey(process.env.SIGNING_KEY)));
+          JS
+          # MANIFEST.sig starts with the 32-byte Ed25519 public key.
+          pub=plugins/lean-coffee/dist/parley-plugin-signing.pub
+          tar -xzOf "$bundle" MANIFEST.sig | head -c 32 | base64 > "$pub"
+          grep -Fxq -- "- public key (for \`PLUGIN_TRUSTED_KEYS\`): \`$(cat "$pub")\`" SECURITY.md
+          echo "asset=$base.parley" >> "$GITHUB_OUTPUT"
+      - name: Attach Lean Coffee
+        id: attach
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.validate.outputs.tag }}
-          SIGNED: ${{ steps.sign.outputs.signed }}
+          ASSET: ${{ steps.sign.outputs.asset }}
         run: |
-          set -eu
-          files=(plugins/retrospective/dist/retrospective-*.parley)
-          if [ "$SIGNED" = true ]; then
-            files+=(plugins/retrospective/dist/parley-plugin-signing.pub)
-          else
-            notes=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
-            printf '%s\n\n%s\n' "$notes" "The retrospective plugin bundle on this release is unsigned (\`$(basename "${files[0]}")\`)." \
-              | gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file -
+          files=("plugins/lean-coffee/dist/$ASSET")
+          digest=$(sha256sum "${files[0]}")
+          echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
+          if [[ "$ASSET" != *-UNSIGNED.parley ]]; then
+            files+=(plugins/lean-coffee/dist/parley-plugin-signing.pub)
           fi
           gh release upload "$TAG" "${files[@]}" \
             --repo "$GITHUB_REPOSITORY" \
@@ -755,7 +796,7 @@ jobs:
   # receipt that only repeats `needs` would confirm the workflow's opinion of
   # itself, which is the failure mode being fixed.
   publish-receipt:
-    needs: [validate, publish, publish-fips, chart, release-assets, attestation-assets, attestation-assets-fips, retrospective-bundle]
+    needs: [validate, publish, publish-fips, chart, release-assets, lean-coffee-bundle, attestation-assets, attestation-assets-fips]
     runs-on: ubuntu-24.04
     # No registry credential, deliberately. The sbom jobs above split reading
     # the registry from writing to the release precisely so no single job holds
@@ -825,6 +866,7 @@ jobs:
           echo "fips sigstore bundle asset size: $fips_size"
       - name: Record the receipt on the release
         env:
+          PLUGIN: ${{ needs.lean-coffee-bundle.outputs.asset }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
@@ -832,6 +874,11 @@ jobs:
           FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
         run: |
           set -eu
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets |
+            jq -e --arg plugin "$PLUGIN" '
+              [.assets[] | select(.name | endswith(".parley"))] |
+              length == 1 and .[0].name == $plugin and .[0].size > 0
+            ' >/dev/null
           # `.body // ""` because a release created with no notes returns a JSON
           # null, which --jq renders as the literal word "null" and would be
           # prepended to the notes as text.
@@ -871,8 +918,61 @@ jobs:
               "$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')" "$VERSION" "$FIPS_DIGEST"
             printf -- '- chart `oci://ghcr.io/%s/charts/parley` version `%s`\n' \
               "$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')" "$VERSION"
+            printf -- '- Lean Coffee plugin `%s` attached to this release\n' "$PLUGIN"
             printf -- '- offline-verifiable Sigstore bundle `parley-%s.sigstore.json` attached to this release\n' "$TAG"
             printf -- '- offline-verifiable Sigstore bundle `parley-%s-fips.sigstore.json` attached to this release\n\n' "$TAG"
             printf 'Checked by resolving both from the registry, not by trusting the jobs that made them. If this block is absent from a release, do not deploy it without checking by hand — a red run means the artifacts may be missing, incomplete, or fine, and the badge alone does not say which.\n'
           } > /tmp/body.md
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file /tmp/body.md
+
+  verify-release-inventory:
+    needs: [validate, publish, publish-fips, chart, release-assets, lean-coffee-bundle, attestation-assets, attestation-assets-fips, sbom, sbom-fips, sbom-assets, sbom-assets-fips, publish-receipt]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.release_commit }}
+          persist-credentials: false
+      - name: Set up the YAML parser
+        run: sudo apt-get install --yes --no-install-recommends python3-yaml
+      - name: Check published inventory, provenance, and plugin status
+        env:
+          EXPECTED_SBOM_SHA256: ${{ needs.sbom.outputs.sha256 }}
+          EXPECTED_FIPS_SBOM_SHA256: ${{ needs.sbom-fips.outputs.sha256 }}
+          EXPECTED_PLUGIN: ${{ needs.lean-coffee-bundle.outputs.asset }}
+          EXPECTED_PLUGIN_SHA256: ${{ needs.lean-coffee-bundle.outputs.sha256 }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          SOURCE: ${{ needs.validate.outputs.release_commit }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
+        run: |
+          test -n "$EXPECTED_SBOM_SHA256" && test -n "$EXPECTED_FIPS_SBOM_SHA256" || exit 1
+          test -n "$EXPECTED_PLUGIN" && test -n "$EXPECTED_PLUGIN_SHA256" || exit 1
+          scripts/verify-release-inventory.sh "$GITHUB_REPOSITORY" "$TAG" "$SOURCE" \
+            "$DIGEST" "$FIPS_DIGEST" "$SKOPEO_IMAGE" "$RUNNER_TEMP/verified-plugin" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Prepare browser checks
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium-headless-shell
+      - name: Exercise native Retro and Lean Coffee on both verified images
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          FIPS_DIGEST: ${{ needs.publish-fips.outputs.digest }}
+        run: |
+          plugin=("$RUNNER_TEMP/verified-plugin/"*.parley)
+          key="$RUNNER_TEMP/verified-plugin/parley-plugin-signing.pub"
+          if [ -f "$key" ]; then plugin+=("$key"); fi
+          for digest in "$DIGEST" "$FIPS_DIGEST"; do
+            scripts/tests/retro-image-smoke.sh "ghcr.io/${GITHUB_REPOSITORY,,}@$digest"
+            echo "Native Retro passed on $digest" >> "$GITHUB_STEP_SUMMARY"
+            scripts/tests/coffee-smoke.sh "ghcr.io/${GITHUB_REPOSITORY,,}@$digest" "${plugin[@]}"
+            echo "Lean Coffee passed on $digest" >> "$GITHUB_STEP_SUMMARY"
+          done

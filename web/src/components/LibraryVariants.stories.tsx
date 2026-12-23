@@ -18,7 +18,7 @@ function Fields() {
     <Specimen name="tt-input tt-input-lg · tt-textarea (inputClass)">
       <label className="tt-field">
         Your name
-        <input className={inputClass} placeholder="Carrie Whitfield" />
+        <input className={inputClass} placeholder="Carrie Lawson" />
       </label>
       <label className="tt-field">
         Deck
@@ -70,8 +70,24 @@ function Buttons() {
       </div>
       <button type="button" className="tt-btn tt-btn-quiet tt-btn-row">
         <span aria-hidden className="tt-badge">CW</span>
-        Carrie Whitfield
+        Carrie Lawson
       </button>
+    </Specimen>
+  );
+}
+
+function Dismiss() {
+  return (
+    <Specimen name="tt-dismiss (on the felt)">
+      <div data-felt="" style={{ display: "flex", gap: "var(--tt-s4)", padding: "var(--tt-s4)", borderRadius: "var(--tt-r-card)", background: "var(--tt-felt)" }}>
+        <button type="button" aria-label="Remove Carrie Lawson" className="tt-dismiss touch-hit">
+          <span>
+            <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+              <path d="M3 3l6 6M9 3l-6 6" />
+            </svg>
+          </span>
+        </button>
+      </div>
     </Specimen>
   );
 }
@@ -151,7 +167,7 @@ const meta = {
   parameters: { layout: "fullscreen" },
   decorators: [
     (Story) => (
-      <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)", display: "grid", gap: "var(--tt-s6)" }}>
+      <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh", padding: "var(--tt-s6)", display: "grid", alignContent: "start", gap: "var(--tt-s6)" }}>
         <Story />
       </div>
     ),
@@ -169,6 +185,8 @@ export const TextLinks: Story = { render: () => <Links /> };
 export const TextLinksDark: Story = { ...TextLinks, ...dark };
 export const SmallAndRowButtons: Story = { render: () => <Buttons /> };
 export const SmallAndRowButtonsDark: Story = { ...SmallAndRowButtons, ...dark };
+export const DismissButton: Story = { render: () => <Dismiss /> };
+export const DismissButtonDark: Story = { ...DismissButton, ...dark };
 export const CardLinkRows: Story = { render: () => <CardLinks /> };
 export const CardLinkRowsDark: Story = { ...CardLinkRows, ...dark };
 export const Checkboxes: Story = { render: () => <Checks /> };

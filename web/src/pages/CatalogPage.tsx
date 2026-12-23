@@ -1,7 +1,7 @@
 import { useDocumentTitle, useToast } from "../lib/ui";
 import { useId, useRef, useState, type DragEvent } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, errorText, NetworkError, type OrgMembership } from "../lib/api";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, apiNoContent, ApiError, errorText, NetworkError, type OrgMembership } from "../lib/api";
 import type { Catalog, CatalogVersion, DescribedGrant, InstalledPlugin } from "../lib/plugins";
 import { direction } from "../lib/plugins";
 import { catalogApi, pluginsApi, pluginsPath } from "../lib/paths";
@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { Modal, buttonPrimary, buttonQuiet } from "../components/Modal";
 import { GrantList } from "../components/GrantList";
 import { AdminFrame } from "../components/AdminFrame";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ConsentDialog } from "../components/ConsentDialog";
 import { TtIcon } from "../components/TtIcon";
 
@@ -166,7 +167,7 @@ export function CatalogPage() {
         )}
       </div>
       <p className="tt-sub -mt-2 max-w-prose">
-        Signed plugin bundles this instance holds, for any org to install. Every bundle was verified against a key this instance trusts.
+        Plugins this server holds, for any org to install. Details shows who signed each version.
       </p>
       <div className="tt-toolbar">
         <div className="tt-search">
@@ -227,7 +228,7 @@ export function CatalogPage() {
                 <h2>The catalog is empty</h2>
                 <p>
                   {catalog.data.can_upload
-                    ? "Add the first signed bundle, and every org on this instance can install it."
+                    ? "Add the first signed bundle, and every org on this server can install it."
                     : "An admin of the default org adds bundles here. Once one does, your org can install it."}
                 </p>
                 {catalog.data.can_upload && (
@@ -246,7 +247,7 @@ export function CatalogPage() {
         <div className="tt-grid" aria-label={`Available plugins (${shown.length})`} role="list">
           {shown.map((p) => (
             <div role="listitem" key={p.name} className="flex">
-              <PluginCard name={p.name} versions={p.versions} adminOrgs={installable} installsIn={installsIn} settled={settled} />
+              <PluginCard name={p.name} versions={p.versions} adminOrgs={installable} installsIn={installsIn} settled={settled} canUpload={!!catalog.data?.can_upload} />
             </div>
           ))}
         </div>
@@ -372,7 +373,7 @@ function AddBundle({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="mt-4 flex justify-end">
-        <button type="button" className={buttonQuiet} onClick={onClose}>
+        <button type="button" data-lead="" className={buttonPrimary} onClick={onClose}>
           Done
         </button>
       </div>
@@ -413,18 +414,22 @@ function PluginCard({
   adminOrgs,
   installsIn,
   settled,
+  canUpload,
 }: {
   name: string;
   versions: CatalogVersion[];
   adminOrgs: OrgMembership[];
   installsIn: Record<string, InstalledPlugin[]>;
   settled: boolean;
+  canUpload: boolean;
 }) {
   const headId = useId();
   const [open, setOpen] = useState<"details" | "install" | null>(null);
   const sorted = [...versions].sort(byVersionDesc);
   const latest = sorted[0];
   const provides = latest.provides ?? [];
+  // A plugin that provides one room kind is called what that kind is called.
+  const title = provides.length === 1 ? provides[0] : name;
   // Where it already runs, among the orgs this person administers.
   const where = adminOrgs.filter((o) => installsIn[o.slug]?.some((p) => p.name === name));
   const first = adminOrgs[0];
@@ -437,14 +442,14 @@ function PluginCard({
           <TtIcon name="catalog" />
         </span>
         <h2 id={headId}>
-          {name} <span className="tt-badge">{latest.version}</span>
+          {title} <span className="tt-badge">{latest.version}</span>
         </h2>
       </div>
       <p className="tt-sub">
-        {latest.key_id ? `Signed by ${signer(latest.key_id)}` : "Unsigned"} · {provides.length ? "Room kind" : "Plugin"} ·{" "}
+        {title !== name && `${name} · `}{latest.key_id ? "Signed" : "Unsigned"} · {provides.length ? "Room kind" : "Plugin"} ·{" "}
         {sorted.length} {sorted.length === 1 ? "version" : "versions"}
       </p>
-      {provides.length > 0 && (
+      {provides.length > 1 && (
         <p className="tt-sub">
           Provides <strong>{provides.join(", ")}</strong>
         </p>
@@ -462,27 +467,61 @@ function PluginCard({
         </div>
       )}
       <div className="tt-plug-foot">
-        <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setOpen("details")} aria-label={`Details for ${name}`}>
+        <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setOpen("details")} aria-label={`Details for ${title}`}>
           <TtIcon name="info" size={16} />
           Details
         </button>
         <span className="flex-1" />
         {first && !settled && <span className="tt-sub">Checking…</span>}
         {first && settled && (
-          <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} onClick={() => setOpen("install")} aria-label={`${upgradable ? "Upgrade" : "Install"} ${name}`}>
+          <button type="button" className={buttonQuiet + " inline-flex items-center gap-1.5"} onClick={() => setOpen("install")} aria-label={`${upgradable ? "Upgrade" : "Install"} ${title}`}>
             <TtIcon name={upgradable ? "refresh" : "download"} size={16} />
             {upgradable ? "Upgrade" : "Install"}
           </button>
         )}
       </div>
-      {open === "details" && <Details name={name} sorted={sorted} onClose={() => setOpen(null)} />}
-      {open === "install" && <Install name={name} sorted={sorted} adminOrgs={adminOrgs} installsIn={installsIn} onClose={() => setOpen(null)} />}
+      {open === "details" && <Details canUpload={canUpload} name={title === name ? name : `${title} (${name})`} sorted={sorted} onClose={() => setOpen(null)} />}
+      {open === "install" && <Install name={name} title={title} sorted={sorted} adminOrgs={adminOrgs} installsIn={installsIn} onClose={() => setOpen(null)} />}
     </section>
   );
 }
 
 /** Every version, what it changes, its signer and digest, and what the latest may do. */
-function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersion[]; onClose: () => void }) {
+function Details({ name, sorted, canUpload, onClose }: {
+  name: string;
+  sorted: CatalogVersion[];
+  canUpload: boolean;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [selected, setSelected] = useState<CatalogVersion | null>(null);
+  const remove = useMutation({
+    mutationFn: ({ digest, key_id }: CatalogVersion) => apiNoContent("DELETE", `${catalogApi}/bundles`, { digest, key_id }),
+    onSuccess: (_, version) => {
+      onClose();
+      toast(`Removed ${name} ${version.version} from the catalog.`);
+      void qc.invalidateQueries({ queryKey: ["catalog"] });
+    },
+  });
+  if (canUpload && selected) return (
+    <ConfirmDialog
+      title={`Remove ${name} ${selected.version}?`}
+      action={remove.isPending ? "Removing…" : "Remove bundle"}
+      blocked={remove.isPending}
+      onCancel={() => {
+        if (remove.isPending) return;
+        remove.reset();
+        setSelected(null);
+      }}
+      onConfirm={() => remove.mutate(selected)}
+    >
+      <p>This permanently removes the bundle for every org. You cannot upload it again. Installed, pending and rollback versions are protected.</p>
+      <p className="mt-3 break-all">{selected.key_id ? `Signing key ${selected.key_id}` : "Unsigned"}</p>
+      <p className="break-all">Digest {selected.digest}</p>
+      {remove.isError && <p role="alert" className="tt-alert mt-3">{errorText(remove.error)}</p>}
+    </ConfirmDialog>
+  );
   const latest = sorted[0];
   return (
     <Modal title={name} onClose={onClose} width="40rem">
@@ -498,6 +537,7 @@ function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersi
               <th scope="col">Signer</th>
               <th scope="col">Digest</th>
               <th scope="col" className="tt-hide-sm">Published</th>
+              {canUpload && <th scope="col">Action</th>}
             </tr>
           </thead>
           <tbody>
@@ -522,6 +562,14 @@ function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersi
                     </details>
                   </td>
                   <td className="tt-hide-sm tt-sub tabular-nums">{v.published_at ? new Date(v.published_at).toLocaleDateString() : ""}</td>
+                  {canUpload && (
+                    <td>
+                      <button type="button" className={buttonQuiet} onClick={() => setSelected(v)}
+                        aria-label={`Remove ${v.version} · ${signer(v.key_id)} · ${shortDigest(v.digest)}`}>
+                        Remove
+                      </button>
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -529,7 +577,7 @@ function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersi
         </table>
       </div>
       <div className="mt-4 flex justify-end">
-        <button type="button" className={buttonQuiet} onClick={onClose}>
+        <button type="button" data-lead="" className={buttonPrimary} onClick={onClose}>
           Close
         </button>
       </div>
@@ -543,12 +591,15 @@ function Details({ name, sorted, onClose }: { name: string; sorted: CatalogVersi
  */
 function Install({
   name,
+  title,
   sorted,
   adminOrgs,
   installsIn,
   onClose,
 }: {
   name: string;
+  /** What the card calls it. */
+  title: string;
   sorted: CatalogVersion[];
   adminOrgs: OrgMembership[];
   installsIn: Record<string, InstalledPlugin[]>;
@@ -564,8 +615,8 @@ function Install({
   const current = installsIn[selectedOrg.slug]?.find((p) => p.name === name);
   const installed = current?.bundle?.digest === selectedVersion.digest && current.bundle.key_id === selectedVersion.key_id;
   const move = current ? direction(selectedVersion.version, current.version) : "install";
-  const verb = move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : current ? "Re-pin" : "Install";
-  const action = current ? `${verb} ${selectedOrg.name} to ${selectedVersion.version}` : `Install in ${selectedOrg.name}`;
+  const verb = move === "upgrade" ? "Upgrade" : move === "rollback" ? "Roll back" : current ? "Switch" : "Install";
+  const action = !current ? `Install in ${selectedOrg.name}` : move === "upgrade" || move === "rollback" ? `${verb} ${selectedOrg.name} to ${selectedVersion.version}` : `Switch bundle in ${selectedOrg.name}`;
   if (consent)
     return (
       <ConsentDialog
@@ -583,11 +634,11 @@ function Install({
       />
     );
   return (
-    <Modal title={`Install ${name}`} onClose={onClose} width="32rem">
+    <Modal title={title === name ? `Install ${name}` : `Install ${title} (${name})`} onClose={onClose} width="32rem">
       <div className="tt-sel-row mt-3">
         <label className="tt-field">
           Organization
-          <select className="tt-select touch-hit" aria-label={`Organization for ${name}`} value={selectedOrg.slug} onChange={(e) => setChosenOrg(e.target.value)}>
+          <select className="tt-select touch-hit" aria-label={`Organization for ${title}`} value={selectedOrg.slug} onChange={(e) => setChosenOrg(e.target.value)}>
             {adminOrgs.map((o) => (
               <option key={o.slug} value={o.slug}>{o.name}</option>
             ))}
@@ -595,7 +646,7 @@ function Install({
         </label>
         <label className="tt-field">
           Version
-          <select className="tt-select touch-hit" aria-label={`Version for ${name}`} value={`${selectedVersion.digest}/${selectedVersion.key_id}`} onChange={(e) => setChosenVersion(e.target.value)}>
+          <select className="tt-select touch-hit" aria-label={`Version for ${title}`} value={`${selectedVersion.digest}/${selectedVersion.key_id}`} onChange={(e) => setChosenVersion(e.target.value)}>
             {sorted.map((v, i) => (
               <option key={`${v.digest}/${v.key_id}`} value={`${v.digest}/${v.key_id}`}>
                 {v.version}
@@ -614,7 +665,7 @@ function Install({
           Cancel
         </button>
         {!installed && (
-          <button type="button" className={buttonPrimary + " inline-flex items-center gap-1.5"} aria-label={`${action} (${name} ${selectedVersion.version})`} onClick={() => setConsent(true)}>
+          <button type="button" data-lead="" className={buttonPrimary + " inline-flex items-center gap-1.5"} aria-label={`${action} (${title} ${selectedVersion.version})`} onClick={() => setConsent(true)}>
             <TtIcon name={move === "install" ? "download" : "refresh"} size={16} />
             {action}
           </button>

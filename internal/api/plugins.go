@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/lets-parley/parley/internal/api/custody"
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/plugin"
 )
@@ -105,10 +107,12 @@ type installView struct {
 // Removed is what it would give up. The plugin keeps running on Current until
 // somebody approves.
 type pendingView struct {
-	Version string           `json:"version"`
-	Grants  []describedGrant `json:"grants"`
-	Added   []describedGrant `json:"added"`
-	Removed []describedGrant `json:"removed"`
+	Revision string            `json:"revision"`
+	Bundle   *plugin.BundleRef `json:"bundle,omitempty"`
+	Version  string            `json:"version"`
+	Grants   []describedGrant  `json:"grants"`
+	Added    []describedGrant  `json:"added"`
+	Removed  []describedGrant  `json:"removed"`
 }
 
 // previewResponse is what the consent screen renders before anything is
@@ -135,7 +139,15 @@ func (a *app) pluginsAvailable() bool { return a.plugins != nil }
 // pluginAdmin scopes the store to the org this request resolved to. Nothing in
 // this file touches a.plugins directly for an install lookup.
 func (a *app) pluginAdmin(r *http.Request) *plugin.Admin {
-	return a.plugins.InOrg(orgFrom(r.Context()).ID)
+	return a.plugins.InOrg(orgFrom(r.Context()).ID, actorCheck(r))
+}
+
+// actorCheck reads the acting admin's role in the transaction it is run in.
+func actorCheck(r *http.Request) plugin.TxHook {
+	org := orgFrom(r.Context())
+	p, _ := PrincipalFrom(r.Context())
+	scope := custody.Scope{OrgID: org.ID, OrgSlug: org.Slug, ActorID: p.UserID}
+	return func(ctx context.Context, tx pgx.Tx) error { return custody.LockAdmin(ctx, tx, scope) }
 }
 
 // notFound is the answer to an install id this org does not own, and to one
@@ -259,10 +271,12 @@ func (a *app) installView(ctx context.Context, adm *plugin.Admin, id string) (in
 	if ok {
 		added, removed := diffGrants(state.Grants, pending.Grants)
 		out.Pending = &pendingView{
-			Version: pending.Version,
-			Grants:  plugin.DescribeAll(sortGrants(pending.Grants)),
-			Added:   plugin.DescribeAll(added),
-			Removed: plugin.DescribeAll(removed),
+			Revision: approvalRevision(state, pending),
+			Bundle:   pending.Bundle,
+			Version:  pending.Version,
+			Grants:   plugin.DescribeAll(sortGrants(pending.Grants)),
+			Added:    plugin.DescribeAll(added),
+			Removed:  plugin.DescribeAll(removed),
 		}
 	}
 	return out, nil
@@ -282,10 +296,6 @@ func (a *app) handlePreviewPlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	grants := pkg.grants()
-	kinds := pkg.Kinds
-	if kinds == nil {
-		kinds = []plugin.KindDef{}
-	}
 	out := previewResponse{
 		Name:    pkg.Name,
 		Version: pkg.Version,
@@ -296,7 +306,7 @@ func (a *app) handlePreviewPlugin(w http.ResponseWriter, r *http.Request) {
 		// crashes a browser indexing into .length.
 		Added:   plugin.DescribeAll(nil),
 		Removed: plugin.DescribeAll(nil),
-		Kinds:   kinds,
+		Kinds:   pkg.Kinds,
 		Bundle:  pin,
 	}
 	current, found, err := a.pluginAdmin(r).ByName(r.Context(), pkg.Name)
@@ -374,13 +384,13 @@ func (a *app) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	if !a.settingsFit(w, r, adm, current.Install.ID, pkg) {
 		return
 	}
-	err = adm.UpgradeTo(r.Context(), current.Install.ID, pkg.Version, grants, pkg.Kinds, pin)
+	err = adm.UpgradeTo(r.Context(), current, pkg.Version, grants, pkg.Kinds, pin)
 	switch {
 	case errors.Is(err, plugin.ErrUpgradePending):
 		// The install keeps its old version and its old grants. This is the
 		// success path for a widening upgrade, not a failure.
 		a.auditPlugin(r, "plugin.upgrade_requested",
-			fmt.Sprintf("%s requested %s with wider capabilities; it is waiting for approval", pkg.Name, pkg.Version))
+			fmt.Sprintf("%s requested %s with wider capabilities; it is waiting for approval", pkg.Name, pkg.Version)+trustChange(current.Install.PinnedTo, pin))
 		view, viewErr := a.installView(r.Context(), adm, current.Install.ID)
 		if viewErr != nil {
 			http.Error(w, `{"error":"could not read the installed plugins"}`, http.StatusInternalServerError)
@@ -393,7 +403,7 @@ func (a *app) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auditPlugin(r, "plugin.upgrade",
-		fmt.Sprintf("upgraded %s to %s within the capabilities already granted", pkg.Name, pkg.Version))
+		fmt.Sprintf("upgraded %s to %s within the capabilities already granted", pkg.Name, pkg.Version)+trustChange(current.Install.PinnedTo, pin))
 	view, err := a.installView(r.Context(), adm, current.Install.ID)
 	if err != nil {
 		http.Error(w, `{"error":"could not read the installed plugins"}`, http.StatusInternalServerError)
@@ -402,13 +412,22 @@ func (a *app) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
+func approvalRevision(state plugin.State, pending plugin.PendingUpgrade) string {
+	data, err := json.Marshal([]any{state.Install.ID, state.Install.Version, state.Install.PinnedTo, sortGrants(state.Grants), pending})
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
 func (a *app) handleApproveUpgrade(w http.ResponseWriter, r *http.Request) {
 	if !a.requirePluginStore(w) {
 		return
 	}
 	id := chi.URLParam(r, "id")
 	var body struct {
-		Approve bool `json:"approve"`
+		Approve  bool   `json:"approve"`
+		Revision string `json:"revision"`
 	}
 	if err := decodeOptional(w, r, &body); err != nil {
 		http.Error(w, `{"error":"that is not a decision"}`, http.StatusBadRequest)
@@ -424,7 +443,8 @@ func (a *app) handleApproveUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adm := a.pluginAdmin(r)
-	if _, err := adm.State(r.Context(), id); err != nil {
+	state, err := adm.State(r.Context(), id)
+	if err != nil {
 		http.Error(w, `{"error":"no such plugin"}`, http.StatusNotFound)
 		return
 	}
@@ -437,6 +457,10 @@ func (a *app) handleApproveUpgrade(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"there is no upgrade waiting on this plugin"}`, http.StatusNotFound)
 		return
 	}
+	if body.Revision == "" || body.Revision != approvalRevision(state, pending) {
+		writeError(w, http.StatusConflict, plugin.ErrStaleUpgrade.Error())
+		return
+	}
 	// Settings saved while the upgrade waited are checked against the schema
 	// it brings, the same as at the request.
 	if pending.Bundle != nil {
@@ -445,18 +469,25 @@ func (a *app) handleApproveUpgrade(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := adm.ApproveUpgrade(r.Context(), id); err != nil {
+	if err := adm.ApproveUpgrade(r.Context(), state); err != nil {
 		a.pluginError(w, err, "could not approve that upgrade")
 		return
 	}
 	a.auditPlugin(r, "plugin.upgrade_approved",
-		fmt.Sprintf("approved %s and the %d capabilities it asked for", pending.Version, len(pending.Grants)))
+		fmt.Sprintf("approved %s and the %d capabilities it asked for", pending.Version, len(pending.Grants))+trustChange(state.Install.PinnedTo, pending.Bundle))
 	view, err := a.installView(r.Context(), adm, id)
 	if err != nil {
 		http.Error(w, `{"error":"could not read the installed plugins"}`, http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, view)
+}
+
+func trustChange(from, to *plugin.BundleRef) string {
+	if from != nil && from.KeyID != "" && to != nil && to.KeyID == "" {
+		return " (signed to unsigned)"
+	}
+	return ""
 }
 
 // handleRollbackPlugin moves an install to any trusted catalog version of the
@@ -499,13 +530,7 @@ func (a *app) handleRollbackPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	detail := fmt.Sprintf("%s from %s (%s) to %s (%s)", pkg.Name, state.Install.Version, from, pkg.Version, pin)
 	code, action := http.StatusOK, "plugin.rollback"
-	// A version that declares no kinds is an empty declaration here: moving
-	// onto it retires the kinds a newer version provided.
-	kinds := pkg.Kinds
-	if kinds == nil {
-		kinds = []plugin.KindDef{}
-	}
-	err = adm.UpgradeTo(r.Context(), id, pkg.Version, pkg.grants(), kinds, pin)
+	err = adm.UpgradeTo(r.Context(), state, pkg.Version, pkg.grants(), pkg.Kinds, pin)
 	switch {
 	case errors.Is(err, plugin.ErrUpgradePending):
 		code, action = http.StatusAccepted, "plugin.rollback_requested"
@@ -516,7 +541,7 @@ func (a *app) handleRollbackPlugin(w http.ResponseWriter, r *http.Request) {
 	default:
 		detail = "rolled back " + detail
 	}
-	a.auditPlugin(r, action, detail)
+	a.auditPlugin(r, action, detail+trustChange(state.Install.PinnedTo, pin))
 	view, err := a.installView(r.Context(), adm, id)
 	if err != nil {
 		http.Error(w, `{"error":"could not read the installed plugins"}`, http.StatusInternalServerError)
@@ -547,9 +572,9 @@ func (a *app) handleSetPluginEnabled(w http.ResponseWriter, r *http.Request) {
 	// the plugin's stored data and its unrecoverable encrypted secrets.
 	if a.pluginHost != nil {
 		if body.Enabled {
-			err = a.pluginHost.Enable(r.Context(), id)
+			err = a.pluginHost.Enable(r.Context(), adm, id)
 		} else {
-			err = a.pluginHost.Disable(r.Context(), id, "an operator switched it off")
+			err = a.pluginHost.DisableAs(r.Context(), adm, id, "an operator switched it off")
 		}
 	} else {
 		err = adm.SetEnabled(r.Context(), id, body.Enabled)
@@ -635,12 +660,16 @@ func (a *app) handleAuditThemeInstall(w http.ResponseWriter, r *http.Request) {
 	if body.ContrastAcknowledged {
 		detail += " after acknowledging that it fails the contrast gate"
 	}
-	a.auditPlugin(r, "theme.install", detail)
+	if err := a.auditAsAdmin(r, "theme.install", detail); custody.WriteRefused(w, err) {
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *app) handleAuditThemeReset(w http.ResponseWriter, r *http.Request) {
-	a.auditPlugin(r, "theme.reset", "reset to the built-in palette")
+	if err := a.auditAsAdmin(r, "theme.reset", "reset to the built-in palette"); custody.WriteRefused(w, err) {
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -676,9 +705,14 @@ func (a *app) choose(w http.ResponseWriter, r *http.Request, c pluginChoice) (pl
 		http.Error(w, `{"error":"the bundle's manifest is not a plugin package"}`, http.StatusBadRequest)
 		return pluginPackage{}, nil, false
 	}
-	if msg, ok := out.validate(); !ok {
+	if msg, ok := out.validate(b.KeyID != ""); !ok {
 		http.Error(w, `{"error":`+jsonString(msg)+`}`, http.StatusBadRequest)
 		return pluginPackage{}, nil, false
+	}
+	// UpgradeTo reserves nil for callers without a manifest. A bundle
+	// that omits kinds retires any kinds the previous version provided.
+	if out.Kinds == nil {
+		out.Kinds = []plugin.KindDef{}
 	}
 	return out, &plugin.BundleRef{Digest: b.Digest, KeyID: b.KeyID}, true
 }
@@ -693,11 +727,19 @@ func versionLess(a, b string) bool {
 }
 
 // pluginError keeps a refusal the plugin package already worded — an
-// unenforceable allowlist entry, secrets with no key, a session kind the host
-// will not accept, a kind name already taken — as a 400 the operator can act
-// on, rather than flattening it into "something went wrong".
+// unenforceable allowlist entry, secrets with no key, an events grant that
+// names no event, a session kind the host will not accept, a kind name
+// already taken, a settings schema outside the accepted subset — as a 400 the
+// operator can act on, rather than flattening it into "something went wrong".
 func (a *app) pluginError(w http.ResponseWriter, err error, fallback string) {
-	if errors.Is(err, plugin.ErrNoSecretKey) || errors.Is(err, plugin.ErrAllowPattern) || errors.Is(err, plugin.ErrBadKindDef) || errors.Is(err, plugin.ErrKindTaken) || errors.Is(err, plugin.ErrBadSettingsSchema) {
+	if custody.WriteRefused(w, err) {
+		return
+	}
+	if errors.Is(err, plugin.ErrStaleUpgrade) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if errors.Is(err, plugin.ErrNoSecretKey) || errors.Is(err, plugin.ErrAllowPattern) || errors.Is(err, plugin.ErrEventsScope) || errors.Is(err, plugin.ErrBadKindDef) || errors.Is(err, plugin.ErrKindTaken) || errors.Is(err, plugin.ErrBadSettingsSchema) {
 		http.Error(w, `{"error":`+jsonString(err.Error())+`}`, http.StatusBadRequest)
 		return
 	}
@@ -724,6 +766,22 @@ func (a *app) auditPlugin(r *http.Request, action, detail string) {
 		return
 	}
 	logSecEvent(r, secEvent{Event: action, Target: clip(detail, 500), Org: org.Slug})
+}
+
+// auditAsAdmin is auditPlugin for an action whose row is its only write, so the
+// row carries the role check. Any other failure is logged here, as auditPlugin
+// logs it; the caller answers a refusal.
+func (a *app) auditAsAdmin(r *http.Request, action, detail string) error {
+	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
+		if err := actorCheck(r)(r.Context(), tx); err != nil {
+			return err
+		}
+		return a.auditPluginTx(r.Context(), tx, r, action, detail)
+	})
+	if err != nil && !errors.Is(err, custody.ErrNotInOrg) && !errors.Is(err, custody.ErrNotAdmin) {
+		slog.Error("could not write a plugin audit record", "action", action, "error", err)
+	}
+	return err
 }
 
 // auditPluginTx writes the same row inside a caller's transaction, so an
@@ -784,7 +842,7 @@ var pluginVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
 // validate screens the uploaded file. The shape mirrors the theme pack's, so
 // an operator's two tiers read as two versions of the same act.
-func (p pluginPackage) validate() (string, bool) {
+func (p pluginPackage) validate(signed bool) (string, bool) {
 	switch {
 	case p.Manifest != 1:
 		return "the manifest version must be 1", false
@@ -799,6 +857,20 @@ func (p pluginPackage) validate() (string, bool) {
 	}
 	if _, err := plugin.ParseSettingsSchema(p.Settings); err != nil {
 		return err.Error(), false
+	}
+	for i, k := range p.Kinds {
+		if k.IconPNG == "" {
+			continue
+		}
+		if !signed {
+			p.Kinds[i].IconPNG = ""
+			continue
+		}
+		icon, ok := kindIcon(k.IconPNG)
+		if !ok {
+			return "a plugin icon must be a base64 square PNG up to 128 pixels and 16 KiB", false
+		}
+		p.Kinds[i].IconPNG = icon
 	}
 	for _, s := range p.Slots {
 		if !allowedUISlots[s] {

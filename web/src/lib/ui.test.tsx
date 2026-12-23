@@ -31,18 +31,20 @@ describe("useTheme", () => {
     expect(root().hasAttribute("data-theme")).toBe(false);
   });
 
+  // The test setup's matchMedia answers false: the device is on light, so
+  // the first click leaves system for dark, never for the light already shown.
   it("cycles all three ways round, so system is reachable again", () => {
     const { result } = renderHook(() => useTheme());
     expect(result.current.theme).toBe("system");
 
     act(() => result.current.cycle());
-    expect(result.current.theme).toBe("light");
-    expect(root().getAttribute("data-theme")).toBe("light");
-    expect(localStorage.getItem("parley:theme")).toBe("light");
-
-    act(() => result.current.cycle());
     expect(result.current.theme).toBe("dark");
     expect(root().getAttribute("data-theme")).toBe("dark");
+    expect(localStorage.getItem("parley:theme")).toBe("dark");
+
+    act(() => result.current.cycle());
+    expect(result.current.theme).toBe("light");
+    expect(root().getAttribute("data-theme")).toBe("light");
 
     // The one the old two-state toggle could never get back to.
     act(() => result.current.cycle());
@@ -61,7 +63,7 @@ describe("useTheme", () => {
     const { result } = renderHook(() => useTheme());
     expect(result.current.isDark).toBe(false);
     act(() => result.current.cycle());
-    expect(root().getAttribute("data-theme")).toBe("light");
+    expect(root().getAttribute("data-theme")).toBe("dark");
   });
 });
 

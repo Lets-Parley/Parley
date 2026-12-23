@@ -24,13 +24,6 @@ import (
 	"github.com/lets-parley/parley/internal/store"
 )
 
-// broadcastState pushes the new state to this replica's clients and tells the
-// other replicas to do the same. Handlers call it after any mutation.
-func (a *app) broadcastState(ctx context.Context, sessionID string) {
-	a.broadcastLocal(ctx, sessionID)
-	a.notify(ctx, sessionID)
-}
-
 // broadcastLocal rebuilds the envelope and pushes it to every connection held
 // by THIS replica. It deliberately does not notify: it is also what the
 // notification listener calls, and a replica that re-notified on every message
@@ -42,27 +35,48 @@ func (a *app) broadcastState(ctx context.Context, sessionID string) {
 // waited behind one which began after it was asked for has nothing left to
 // do — that one already carried its change — so a burst of changes costs
 // far fewer state builds than changes.
-func (a *app) broadcastLocal(ctx context.Context, sessionID string) {
+func (a *app) broadcastLocal(ctx context.Context, sessionID string, retry bool) roomDeliveryResult {
 	c := a.casts.enter(sessionID)
 	defer a.casts.leave(sessionID, c)
-	mine := c.asked.Add(1)
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	var mine int64
+	if retry {
+		// Leave the shared retry worker free to handle other due rooms.
+		select {
+		case c.gate <- struct{}{}:
+			mine = c.asked.Add(1)
+		default:
+			return roomDeliveryDeferred
+		}
+	} else {
+		mine = c.asked.Add(1)
+		select {
+		case c.gate <- struct{}{}:
+		case <-ctx.Done():
+			return roomDeliveryFailed
+		}
+	}
+	defer func() { <-c.gate }()
 	if c.sent >= mine {
-		return
+		a.metrics.countCoalescedDelivery()
+		return roomDeliverySent
+	}
+	if ctx.Err() != nil {
+		return roomDeliveryFailed
 	}
 	began := c.asked.Load()
-	if a.broadcastNow(ctx, sessionID) {
-		c.sent = began
+	if !a.broadcastNow(ctx, sessionID) {
+		return roomDeliveryFailed
 	}
+	c.sent = began
+	return roomDeliverySent
 }
 
 // roomCast is one room's broadcasts on this replica.
 type roomCast struct {
-	mu    sync.Mutex   // held across a build and its send
-	asked atomic.Int64 // broadcasts asked for so far
-	sent  int64        // what asked read when the last sent build began; guarded by mu
-	users int          // guarded by roomCasts.mu
+	gate  chan struct{} // held across a build and its send
+	asked atomic.Int64  // broadcasts asked for so far
+	sent  int64         // what asked read when the last sent build began; guarded by gate
+	users int           // guarded by roomCasts.mu
 }
 
 // roomCasts holds a roomCast for each room with a broadcast under way.
@@ -79,7 +93,7 @@ func (r *roomCasts) enter(sessionID string) *roomCast {
 		if r.rooms == nil {
 			r.rooms = map[string]*roomCast{}
 		}
-		c = &roomCast{}
+		c = &roomCast{gate: make(chan struct{}, 1)}
 		r.rooms[sessionID] = c
 	}
 	c.users++
@@ -97,21 +111,24 @@ func (r *roomCasts) leave(sessionID string, c *roomCast) {
 // broadcastNow builds the room's envelope and sends it, and reports whether
 // it did.
 func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
+	start := a.metrics.deliveryStart()
 	env, err := a.kinds.BuildEnvelope(ctx, a.pool, a.presence, a.sessions, sessionID)
+	a.metrics.observeDeliverySince("state_build", "shared", start, err)
 	// The room is gone — deleted outright, or cascaded away with its space.
 	// Every replica reaches this through the same notification, so this one
 	// branch closes the sockets cluster-wide. Nothing else would: unlike a
 	// removed member, a deleted room leaves no membership row whose absence
 	// the revalidation tick could notice.
 	if errors.Is(err, store.ErrNoSession) {
-		a.hub.DisconnectSession(sessionID)
-		return true
+		return a.hub.OfferRoomDisconnect(ctx, sessionID)
 	}
 	if err != nil {
 		slog.Error("could not build session state for broadcast", "session", sessionID, "error", err)
 		return false
 	}
+	start = a.metrics.deliveryStart()
 	payload, err := json.Marshal(env)
+	a.metrics.observeDeliverySince("encode", "member", start, err)
 	if err != nil {
 		slog.Error("could not marshal session state", "session", sessionID, "error", err)
 		return false
@@ -120,13 +137,14 @@ func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
 	// guest payload is built even when nobody in the room is one — the hub
 	// owns the connections, and asking it first would be a second round trip
 	// through its event loop for every broadcast.
+	start = a.metrics.deliveryStart()
 	guestPayload, err := json.Marshal(env.RedactForGuest(""))
+	a.metrics.observeDeliverySince("encode", "guest", start, err)
 	if err != nil {
 		slog.Error("could not marshal redacted session state", "session", sessionID, "error", err)
 		return false
 	}
-	a.hub.BroadcastGuest(sessionID, payload, guestPayload)
-	return true
+	return a.hub.OfferRoomState(ctx, sessionID, payload, guestPayload)
 }
 
 // unknownKindMessage names the kinds the server actually has registered, so

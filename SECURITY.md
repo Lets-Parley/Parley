@@ -28,8 +28,8 @@ patch and minor releases do not receive backported security fixes.
 
 | Version | Supported |
 |---|---|
-| 0.26.0 | Yes |
-| 0.25.0, 0.24.0, 0.23.0, 0.22.0, 0.21.2, 0.21.1, 0.21.0, 0.20.0, 0.19.0, 0.18.1, 0.18.0, 0.17.0, 0.16.2, 0.16.1, 0.16.0, 0.15.0, 0.14.0, 0.13.0, 0.12.0, 0.11.1, 0.11.0, 0.10.0, 0.9.1, 0.9.0, 0.8.0, 0.7.3, 0.7.2, 0.7.1, 0.7.0, 0.6.1, 0.6.0, 0.5.0, 0.4.4, 0.4.3, 0.4.2, 0.4.1, 0.4.0, 0.3.0, 0.2.3, 0.2.2 | No — superseded |
+| 0.37.0 | Yes |
+| 0.36.1, 0.36.0, 0.35.0, 0.34.0, 0.33.1, 0.33.0, 0.32.0, 0.31.0, 0.30.0, 0.29.0, 0.28.0, 0.27.0, 0.26.0, 0.25.0, 0.24.0, 0.23.0, 0.22.0, 0.21.2, 0.21.1, 0.21.0, 0.20.0, 0.19.0, 0.18.1, 0.18.0, 0.17.0, 0.16.2, 0.16.1, 0.16.0, 0.15.0, 0.14.0, 0.13.0, 0.12.0, 0.11.1, 0.11.0, 0.10.0, 0.9.1, 0.9.0, 0.8.0, 0.7.3, 0.7.2, 0.7.1, 0.7.0, 0.6.1, 0.6.0, 0.5.0, 0.4.4, 0.4.3, 0.4.2, 0.4.1, 0.4.0, 0.3.0, 0.2.3, 0.2.2 | No — superseded |
 | 0.2.0, 0.2.1 | **No — have a known vulnerability, see below** |
 | 0.1.0 | **No — has known vulnerabilities, see below** |
 
@@ -61,18 +61,18 @@ pulled it, and would break digest verification. A clearly-labeled bad version
 is safer than a mutated one, so v0.1.0, v0.2.0 and v0.2.1 all still point at the
 code they shipped with.
 
-v0.2.2 is the floor for both; upgrade to the current release, v0.26.0.
+v0.2.2 is the floor for both; upgrade to the current release, v0.37.0.
 
 To confirm an upgrade actually took effect, ask the running instance which build
-it is on: `curl -s https://your-parley/version` answers `{"version":"0.26.0"}`.
+it is on: `curl -s https://your-parley/version` answers `{"version":"0.37.0"}`.
 The endpoint is unauthenticated and does not touch the database on purpose, so
 it answers even when the instance is otherwise unhealthy. Details:
 <https://www.letsparley.io/operations/runbook/#which-version-is-this-instance-running>.
 
 ## Security model, in one paragraph
 
-Parley's access boundary is a shared passcode per space. Any member can rotate
-or remove that code; inside a session, the facilitator alone creates, edits,
+Parley's access boundary is a shared passcode per space. Members can read and
+share that code; only an owner can rotate, remove, or add it. Inside a session, the facilitator alone creates, edits,
 reorders, selects, and deletes stories and controls the meeting, while ordinary
 members may vote or write their own standup entry. Passcodes are stored
 readable on purpose, so a database dump discloses them. Vote secrecy before a
@@ -132,11 +132,11 @@ These are documented, deliberate, and not bugs:
 
 - **Passcodes are readable in the database.** By design; a code is meant to be
   read off the space page and passed on.
-- **Any member can rotate or remove a space's passcode.** Spaces can have
-  several owners, and an org admin has custody of every space in their org
-  (management without access — see
-  <https://www.letsparley.io/security/organizations/>). Neither role gates the
-  passcode: any member may still rotate or remove it.
+- **Any member can read and share a space's passcode.** Only an owner can
+  rotate it, remove it, or add one to an open space, and each change is
+  written to the org audit log. An org admin has custody of every space in
+  their org (management without access — see
+  <https://www.letsparley.io/security/organizations/>).
 - **Story-queue control is facilitator-only.** Ordinary members retain voting
   and their own standup entries.
 - **Anonymous participation.** That is the default product.

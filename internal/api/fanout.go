@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 )
 
 // notifyChannel carries session ids between replicas. The payload is only an id
-// and the sender's instance: every replica rebuilds the envelope from the
-// database itself, so no session state ever crosses the wire and the 8KB
+// and the sender's instance with an optional timestamp. Each replica rebuilds
+// the envelope from the database, so no session state ever crosses the wire and the 8KB
 // payload cap is never in play.
 const notifyChannel = "parley_session"
 
@@ -92,15 +93,20 @@ func newInstanceID() string {
 
 // notify tells the other replicas that a session changed.
 //
-// Best-effort on purpose: the local broadcast has already happened by the time
-// this runs, so a failure here costs remote clients one update rather than
-// failing the mutation that the user just made successfully.
-func (a *app) notify(ctx context.Context, sessionID string) {
-	_, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", notifyChannel, a.instanceID+" "+sessionID)
+// A failed send can be retried because peers rebuild the current snapshot.
+func (a *app) notify(ctx context.Context, sessionID string) bool {
+	sender := a.instanceID
+	if a.metrics != nil {
+		// Keep the room id in the second field for listeners from older versions.
+		sender += "@" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	}
+	_, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", notifyChannel, sender+" "+sessionID)
 	if err != nil {
 		slog.Error("could not notify other replicas of a session change",
 			"session", sessionID, "error", err)
+		return false
 	}
+	return true
 }
 
 // notifyRevoke tells the other replicas to drop every WebSocket authenticated
@@ -286,15 +292,19 @@ func (a *app) listenOnce(ctx context.Context) error {
 			slog.Warn("ignoring malformed notification", "channel", n.Channel)
 			continue
 		}
-		// This replica already did the work locally when it handled the
-		// request. Acting on the echo would double every update for everyone
-		// connected here, and re-run a disconnect that is already done.
+		// The originating replica delivers through its own local path.
+		// Acting on the echo would double its updates and disconnects.
+		var sent string
+		if n.Channel == notifyChannel {
+			from, sent, _ = strings.Cut(from, "@")
+		}
 		if from == a.instanceID {
 			continue
 		}
 		switch n.Channel {
 		case notifyChannel:
-			a.broadcastLocal(ctx, rest)
+			a.metrics.observeNotificationArrival(sent)
+			a.deliverRoom(ctx, rest, roomSnapshot)
 		case pluginChannel:
 			a.requestPluginReconcile()
 		case revokeChannel:
@@ -312,10 +322,14 @@ func (a *app) listenOnce(ctx context.Context) error {
 			}
 			a.hub.DisconnectSpaceMember(spaceID, userID)
 		case emoteChannel:
-			// session user emote to id, with "-" for no target. An older
-			// pod's payload is dropped during a rolling deploy: cosmetic.
+			// session user emote to id on|off, with "-" for no target. A
+			// replica on the previous version sends no on|off: that is
+			// delivered as on, its behavior before the switch rode the frame.
 			parts := strings.Fields(rest)
-			if len(parts) != 5 || !seatEmotes[parts[2]] {
+			if len(parts) == 5 {
+				parts = append(parts, "on")
+			}
+			if len(parts) != 6 || !seatEmotes[parts[2]] || (parts[5] != "on" && parts[5] != "off") {
 				slog.Warn("ignoring malformed emote notification")
 				continue
 			}
@@ -323,7 +337,7 @@ func (a *app) listenOnce(ctx context.Context) error {
 			if to == "-" {
 				to = ""
 			}
-			a.broadcastEmote(parts[0], parts[1], parts[2], to, parts[4])
+			a.broadcastEmote(parts[0], parts[1], parts[2], to, parts[4], parts[5] == "on")
 		case participantRemoveChannel:
 			sessionID, rest, ok := strings.Cut(rest, " ")
 			if !ok {
@@ -415,7 +429,7 @@ const (
 // anything, this one did.
 func (a *app) resyncLocalSessions(ctx context.Context) {
 	for _, sessionID := range a.hub.Sessions() {
-		a.broadcastLocal(ctx, sessionID)
+		a.deliverRoom(ctx, sessionID, roomSnapshot)
 	}
 }
 

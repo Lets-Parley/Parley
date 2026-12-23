@@ -1,12 +1,18 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import { action, errorText, type Story } from "../lib/api";
+import { useQuery } from "@tanstack/react-query";
+import { action, api, ApiError, errorText, type Story } from "../lib/api";
+import { useToast } from "../lib/ui";
+import { JiraImportDialog } from "./JiraImportDialog";
+import { JiraWrite } from "./JiraWrite";
+import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
-import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, provenanceText } from "../lib/splitFan";
-import { ErrorRow, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
+import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, indexStoryRelationships, nextDeal, provenanceText, queueDealIds, queueParts, type QueueParts } from "../lib/splitFan";
+import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelText, Modal, type Fail } from "./Modal";
 import { TicketEstimate } from "./StoryDependencies";
 import { faceOf } from "./Table";
-import { cardNumber } from "../lib/tally";
+import { isSettledStory, sessionTally } from "../lib/derive";
 import { ActionMenu, menuItem } from "./ActionMenu";
+import { TtIcon } from "./TtIcon";
 import { FRAME_MS, flipDeltas, motionReduced, springSettle, type Box } from "../lib/motion";
 
 /**
@@ -38,11 +44,17 @@ function useEndedCrossfade(root: RefObject<HTMLElement | null>, ended: boolean) 
     ghost.removeAttribute("aria-labelledby");
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
-    Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "5", pointerEvents: "none" });
+    ghost.setAttribute("data-queue-ghost", "");
+    // Under the live queue, so nothing it draws covers the incoming lead's edge (#1325).
+    Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", zIndex: "0", pointerEvents: "none" });
+    Object.assign(el.style, { position: "relative", zIndex: "1" });
+    // Reopened, the live queue rises into place on a spring: no pop, and no fade on its lead.
+    if (!ended && !motionReduced()) el.animate(QUEUE_SPRING.map((x) => ({ transform: `translateY(${(16 * x).toFixed(1)}px)` })), { duration: QUEUE_SPRING.length * FRAME_MS, easing: "linear" });
     el.parentElement?.appendChild(ghost);
     const ms = motionReduced() ? 160 : 280;
-    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: "ease-in-out", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-in-out" });
+    // The old queue drops away, gathering speed as it goes; the new one is there at full strength under it,
+    // so a lead in it has its edge from the first frame (#1325).
+    ghost.animate([{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: `translateY(${motionReduced() ? 0 : 16}px)` }], { duration: ms, easing: "cubic-bezier(0.55, 0, 1, 0.45)", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
     const from = easing.current ? shown : prev.h;
     easing.current?.cancel();
     easing.current = null;
@@ -134,11 +146,15 @@ export function StoryQueue({
   sessionId,
   stories,
   allStories = stories,
+  queue = queueParts(stories, indexStoryRelationships(allStories)),
   currentStoryId,
   shownSplitId = null,
   onShowSplit,
   onContinueSplit,
   isFacilitator,
+  leadDeal: leads = false,
+  leadAdd = false,
+  paused = false,
   onQuickRound,
   onDeal,
   fail,
@@ -147,15 +163,24 @@ export function StoryQueue({
   composing: composingProp,
   onComposingChange,
   ended = false,
+  orgSlug,
+  spaceSlug,
 }: {
   sessionId: string;
   stories: Story[];
   allStories?: Story[];
+  queue?: QueueParts;
   currentStoryId: string | null;
   shownSplitId?: string | null;
   onShowSplit?: (parent: Story) => void;
   onContinueSplit?: (parent: Story) => void;
   isFacilitator: boolean;
+  /** The room's lead (PokerRoom's pokerLead) is a Deal in this queue. */
+  leadDeal?: boolean;
+  /** The queue leads; with no Deal drawn, its Add story does. */
+  leadAdd?: boolean;
+  /** Reconnecting: the facilitator's controls stay in place, disabled, with the reason. */
+  paused?: boolean;
   onQuickRound: () => void;
   onDeal?: (story: Story) => void;
   /** Owned by PokerRoom, rendered here: the aside's failures stay in the aside. */
@@ -165,47 +190,53 @@ export function StoryQueue({
   /** Lets the empty table open the same dialog; the queue keeps its own state when absent. */
   composing?: boolean;
   onComposingChange?: (composing: boolean) => void;
-  /** The room has ended: nothing is "to go" any more, it was never dealt. */
+  /** The room has ended: the tally drops "so far". */
   ended?: boolean;
+  /** The room's org: Import from Jira uses the facilitator's connection there. */
+  orgSlug?: string;
+  /** The room's space: Write to Jira links to its settings. */
+  spaceSlug?: string;
 }) {
   const [ownComposing, setOwnComposing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const say = useToast();
+  // The profile's status call: a 404 (Jira off) or no connection hides Import.
+  // A server blip retries, and a later focus refetches.
+  const jira = useQuery({
+    queryKey: ["jira", orgSlug],
+    queryFn: () => api<JiraStatus>("GET", `/api/orgs/${encodeURIComponent(orgSlug!)}/jira/connection`),
+    enabled: isFacilitator && !!orgSlug,
+    retry: (n, e) => n < 3 && !(e instanceof ApiError && e.status < 500),
+  });
+  const jiraConnected = isFacilitator && Boolean(jira.data?.connected);
   const composing = composingProp ?? ownComposing;
   const setComposing = onComposingChange ?? setOwnComposing;
   const headingId = useId();
-  const groups = allStories.filter(s =>
-    !s.parentId && !s.removedAt && !hasParkedDrafts(s) && allStories.some(child => child.parentId === s.id && !child.removedAt),
-  );
-  const removedCountOf = (story: Story) =>
-    groups.some(parent => parent.id === story.id)
-      ? 0
-      : allStories.filter(child => child.parentId === story.id && child.removedAt).length;
-  const parkedDraftCountOf = (story: Story) =>
-    hasParkedDrafts(story) && story.id !== currentStoryId
-      ? allStories.filter(child => child.parentId === story.id && !child.removedAt && child.planningRole === "proposed").length
-      : 0;
-  const standalone = stories.filter(s =>
-    (!s.parentId || !groups.some(p => p.id === s.parentId)) && !groups.some(p => p.id === s.id),
-  );
+  const { groups, standalone, childrenByParent, positionById } = queue;
 
-  // Points only when every estimate is a number: a sum over T-shirt sizes
-  // would be a lie, and a partial one worse.
-  const estimatedStories = stories.filter((s) => s.estimate && !s.estimateNeedsReview);
-  const points = estimatedStories.map((s) => cardNumber(s.estimate!));
-  const showPoints = estimatedStories.length > 0 && points.every(Number.isFinite);
-  const total = Math.round(points.reduce((a, b) => a + b, 0) * 10) / 10;
-  // One segment per story, in queue order (prototype .segbar).
-  const segs = stories.map((s) =>
-    s.id === currentStoryId ? "current" : s.estimate && !s.estimateNeedsReview ? "done" : s.estimateNeedsReview ? "review" : s.status === "voting" ? "skip" : "",
+  const { planning, estimated, points } = sessionTally(stories);
+  // One segment per planning story, in queue order (prototype .segbar).
+  // Estimated before current: the bar counts what the count beside it counts.
+  const segs = planning.map((s) =>
+    isSettledStory(s) ? "done" : s.estimateNeedsReview ? "review" : s.id === currentStoryId ? "current" : s.status === "voting" ? "skip" : "",
   );
   const count = (c: string) => segs.filter((x) => x === c).length;
-  const todo = ended ? "Not dealt" : "To go";
+  const todo = "To go";
   const segLabel = [
     `${count("done")} estimated`,
     count("current") && "1 on the table",
     count("review") && `${count("review")} ${count("review") === 1 ? "needs" : "need"} review`,
-    count("skip") && `${count("skip")} left unestimated`,
+    count("skip") && `${count("skip")} not estimated`,
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
+  // The Deal buttons this queue renders, in order: the lead is picked from these, so it is never one that is not drawn.
+  const dealIds = isFacilitator ? queueDealIds(queue, currentStoryId) : [];
+  const next = nextDeal(queue, currentStoryId)?.id;
+  const leadDeal = leads && !paused ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
+  const addLeads = leadAdd && !paused && dealIds.length === 0;
+  const pausedId = useId();
+  // Spread on every facilitator control: disabled in style and to a screen reader, and says why.
+  const hold = paused ? { "aria-disabled": true, "aria-describedby": pausedId } : {};
   const flipRoot = useQueueFlip(stories.map((s) => s.id).join(" "));
   useEndedCrossfade(flipRoot, ended);
 
@@ -218,13 +249,13 @@ export function StoryQueue({
   }
 
   function move(story: Story, dir: -1 | 1) {
-    const idx = stories.findIndex((s) => s.id === story.id);
+    const idx = positionById.get(story.id)!;
     if (idx + dir < 0 || idx + dir >= stories.length) return;
     moveTo(story, idx + dir);
   }
 
   function moveTo(story: Story, index: number) {
-    if (stories.findIndex((s) => s.id === story.id) === index) return;
+    if (positionById.get(story.id) === index) return;
     const remaining = stories.filter((s) => s.id !== story.id);
     const before = remaining[index - 1];
     const after = remaining[index];
@@ -239,28 +270,39 @@ export function StoryQueue({
           Story queue
         </h2>
         {isFacilitator && (
-          <button
-            onClick={() => setComposing(true)}
-            className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}
-          >
-            + Add story
-          </button>
+          // One cluster: if the row is too narrow the two actions wrap together, never Import alone.
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            {paused && <span id={pausedId} className="text-[12px] font-semibold text-(color:--tt-ink-mute)">Reconnecting…</span>}
+            <button
+              {...hold}
+              onClick={() => !paused && setComposing(true)}
+              data-lead={addLeads || undefined}
+              className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
+            >
+              Add story
+            </button>
+            {jiraConnected && (
+              <button {...hold} onClick={() => !paused && setImporting(true)} aria-label="Import from Jira" title="Import from Jira" className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}>
+                Import
+              </button>
+            )}
+          </div>
         )}
       </div>
-      {stories.length > 0 && (
+      {planning.length > 0 && (
         <div data-queue-meta className="flex flex-col gap-2 px-1.5">
           <p className="flex items-baseline justify-between gap-2 text-xs font-medium text-(color:--tt-ink-soft)">
-            <span><b className="font-bold text-(color:--tt-ink)">{estimatedStories.length} of {stories.length}</b> estimated</span>
-            {showPoints && <span><b className="font-bold text-(color:--tt-ink)">{total}</b> {total === 1 ? "point" : "points"}{ended ? "" : " so far"}</span>}
+            <span><b className="font-bold text-(color:--tt-ink)">{estimated.length} of {planning.length}</b> estimated</span>
+            {points !== null && <span><b className="font-bold text-(color:--tt-ink)">{points}</b> {points === 1 ? "point" : "points"}{ended ? "" : " so far"}</span>}
           </p>
           <div data-segbar role="img" aria-label={segLabel} className="flex h-2 gap-[3px]">
-            {segs.map((c, i) => <i key={stories[i].id} data-flip-id={`seg-${stories[i].id}`} data-seg={c || "todo"} />)}
+            {segs.map((c, i) => <i key={planning[i].id} data-flip-id={`seg-${planning[i].id}`} data-seg={c || "todo"} />)}
           </div>
-          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[11px] font-medium text-(color:--tt-ink-mute)">
+          <div aria-hidden="true" data-seg-legend className="flex flex-wrap gap-3 text-[12px] font-medium text-(color:--tt-ink-mute)">
             <span><i data-seg="done" />Estimated</span>
             {count("current") > 0 && <span><i data-seg="current" />On the table</span>}
             {count("review") > 0 && <span><i data-seg="review" />Needs review</span>}
-            {count("skip") > 0 && <span><i data-seg="skip" />Unestimated</span>}
+            {count("skip") > 0 && <span><i data-seg="skip" />Not estimated</span>}
             <span><i data-seg="todo" />{todo}</span>
           </div>
         </div>
@@ -271,6 +313,8 @@ export function StoryQueue({
           fail={fail}
           onDismiss={onDismiss}
           onRetry={fail.retry && (() => run(fail.retry!))}
+          retryLocked={paused}
+          retryDescribedBy={paused ? pausedId : undefined}
         />
       )}
 
@@ -279,14 +323,14 @@ export function StoryQueue({
         // for them — name who fills it instead.
         <p className="tt-sub px-2 py-3.5 text-center text-pretty">
           {isFacilitator
-            ? "Nothing queued. Add a story to get started."
+            ? jiraConnected ? "Nothing queued yet. Add a story or import one from Jira." : "Nothing queued yet. Add a story."
             : "Nothing queued yet — the facilitator deals the next story."}
         </p>
       )}
 
       <ul className="flex flex-col">
         {groups.map(parent => {
-          const children = allStories.filter(s => s.parentId === parent.id && !s.removedAt);
+          const children = childrenByParent.get(parent.id)!.active;
           const isAdopted = parent.planningRole === "context";
           const counted = isAdopted ? children.filter(child => child.planningRole !== "proposed") : children;
           const drafted = children.length - counted.length;
@@ -303,8 +347,8 @@ export function StoryQueue({
               aria-current={parent.id === shownSplitId ? "true" : undefined}
               onClick={() => onShowSplit?.(parent)}
             >
-              <span className="block font-mono text-[11px] text-(color:--tt-ink-mute)">
-                {parent.ref || "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
+              <span className="block text-[12px] text-(color:--tt-ink-mute)">
+                {parent.ref ? <span className="font-mono">{parent.ref}</span> : "split"} · {isAdopted ? `${counted.length} stories` : "splitting"}
               </span>
               <span className="line-clamp-2 font-semibold wrap-anywhere" title={nameOf(parent)}>{nameOf(parent)}</span>
             </button>
@@ -314,15 +358,16 @@ export function StoryQueue({
                 : `${children.length} drafted · not counted until the split`}
             </p>
             {isAdopted && parent.estimate != null && <p className="break-words text-xs text-(color:--tt-ink-soft)">Ticket: <TicketEstimate story={parent} /></p>}
-            {(current || parent.id === currentStoryId) && <p className="break-words text-xs text-(color:--tt-signal-text)">On the table: {nameOf(current ?? parent)}</p>}
-            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button className={buttonQuiet + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => onDeal?.(parent)}>Deal</button>}
+            {(current || parent.id === currentStoryId) && <p className="break-words text-xs font-semibold text-(color:--tt-ink)">On the table: {nameOf(current ?? parent)}</p>}
+            {isFacilitator && !isAdopted && parent.id !== currentStoryId && <button {...hold} data-lead={parent.id === leadDeal || undefined} className={(parent.id === leadDeal ? buttonLead : buttonQuiet) + " mt-1"} aria-label={`Deal ${nameOf(parent)}`} onClick={() => !paused && onDeal?.(parent)}>Deal</button>}
           </li>
           );
         })}
         {standalone.map((s) => {
-          const i = stories.findIndex(story => story.id === s.id);
-          const parkedDraftCount = parkedDraftCountOf(s);
-          const removedCount = parkedDraftCount > 0 ? 0 : removedCountOf(s);
+          const i = positionById.get(s.id)!;
+          const children = childrenByParent.get(s.id);
+          const parkedDraftCount = hasParkedDrafts(s) && s.id !== currentStoryId ? children?.drafted ?? 0 : 0;
+          const removedCount = parkedDraftCount > 0 ? 0 : children?.removed ?? 0;
           return (
           <li
             key={s.id}
@@ -335,10 +380,10 @@ export function StoryQueue({
           >
             <span className="min-w-0 flex-1">
               <span
-                className={"block text-[11px] text-(color:--tt-ink-mute) " + (s.ref ? "font-mono" : "font-sans italic")}
+                className={"block text-[12px] text-(color:--tt-ink-mute) " + (s.ref ? "font-mono" : "font-sans italic")}
               >
                 {s.ref || "ad hoc"}
-                {s.id === currentStoryId && <span className="font-sans text-(color:--tt-signal-text)"> · current</span>}
+                {s.id === currentStoryId && <span className="font-sans text-(color:--tt-ink-soft)"> · current</span>}
               </span>
               {s.title && (
                 <span className="line-clamp-2 text-[13px] font-semibold wrap-anywhere" title={s.title}>
@@ -347,17 +392,18 @@ export function StoryQueue({
               )}
               {s.status === "voting" && !s.estimate && s.id !== currentStoryId && (
                 // Dealt and then left: it has had a round, so it must not read as never-dealt.
-                <span className="tt-badge tt-badge-outline mt-0.5">Unestimated</span>
+                <span className="tt-badge tt-badge-outline mt-0.5">Not estimated</span>
               )}
               {s.estimateNeedsReview && (<span className="block text-xs text-(color:--tt-ink-soft)">Needs review · previous {s.estimate}</span>
               )}
               {parkedDraftCount > 0 && (isFacilitator && onContinueSplit ? (
                 <button
+                  {...hold}
                   type="button"
                   data-queue-drafts
                   aria-label={`Continue splitting ${nameOf(s)}, ${draftStoriesText(parkedDraftCount)}`}
                   className="tt-link inline-flex min-h-[44px] items-center text-left text-xs"
-                  onClick={() => onContinueSplit(s)}
+                  onClick={() => !paused && onContinueSplit(s)}
                 >
                   {draftStoriesText(parkedDraftCount)}
                 </button>
@@ -380,7 +426,7 @@ export function StoryQueue({
               <span
                 role="img"
                 aria-label={`${s.estimateNeedsReview ? "Needs review" : s.estimateProvenance ? provenanceText(s.estimateProvenance) : "Agreed"} estimate ${faceOf(s.estimate)}`}
-                className="flex h-[33px] w-6 shrink-0 items-center justify-center rounded-[5px] border border-settled bg-surface font-mono text-[0.8rem] text-settled shadow-rest"
+                className="flex h-[33px] w-6 shrink-0 items-center justify-center rounded-[5px] border border-(color:--tt-ink) bg-(color:--tt-surface) font-mono text-[0.8rem] text-(color:--tt-ink) shadow-(--tt-edge-card)"
               >
                 {faceOf(s.estimate)}
               </span>
@@ -389,17 +435,21 @@ export function StoryQueue({
               isFacilitator &&
               s.id !== currentStoryId && (
                 <button
+                  {...hold}
                   data-queue-deal
+                  data-lead={s.id === leadDeal || undefined}
                   aria-label={`Deal ${nameOf(s)}`}
-                  className={`${TOUCH_HIT} tt-btn tt-btn-quiet tt-btn-sm shrink-0`}
-                  onClick={() => onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))}
+                  className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
+                  onClick={() => { if (!paused) void (onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))); }}
                 >
                   Deal
                 </button>
               )}
             {/* Prototype `movable`: an estimated or skipped row has had its turn. */}
-            {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (
-              <ActionMenu label={`Reorder ${nameOf(s)}`} trigger="Reorder" triggerClassName={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm shrink-0`}>
+            {isFacilitator && !(s.estimate && !s.estimateNeedsReview) && !(s.status === "voting" && s.id !== currentStoryId) && (paused ? (
+              <button {...hold} aria-label={`Reorder ${nameOf(s)}`} data-tip="Reorder" className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon shrink-0`}><TtIcon name="sort" size={16} /></button>
+            ) : (
+              <ActionMenu label={`Reorder ${nameOf(s)}`} trigger={<TtIcon name="sort" size={16} />} triggerTip="Reorder" triggerClassName={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-icon shrink-0`}>
                 {(close) => <>
                   <button aria-label={`Move ${nameOf(s)} up`} disabled={i === 0} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, -1); close(); }}>Move up</button>
                   <button aria-label={`Move ${nameOf(s)} down`} disabled={i === stories.length - 1} className={`${menuItem} ${TOUCH_HIT} disabled:opacity-40`} onClick={() => { move(s, 1); close(); }}>Move down</button>
@@ -411,14 +461,18 @@ export function StoryQueue({
                   </label>
                 </>}
               </ActionMenu>
-            )}
+            ))}
           </li>
           );
         })}
       </ul>
 
+      {isFacilitator && <JiraWrite paused={paused} sessionId={sessionId} orgSlug={orgSlug} spaceSlug={spaceSlug} stories={stories} />}
+
+      {importing && <JiraImportDialog paused={paused} sessionId={sessionId} onClose={() => setImporting(false)} onImported={say} />}
       {composing && (
         <StoryComposer
+          paused={paused}
           onQuickRound={() => {
             setComposing(false);
             onQuickRound();
@@ -440,10 +494,12 @@ export function StoryQueue({
 }
 
 function StoryComposer({
+  paused,
   onClose,
   onSubmit,
   onQuickRound,
 }: {
+  paused: boolean;
   onClose: () => void;
   onQuickRound: () => void;
   onSubmit: (title: string, notes: string, ref: string) => Promise<string | null>;
@@ -456,7 +512,7 @@ function StoryComposer({
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || e.currentTarget.dataset.submitting || (!title.trim() && !ref.trim())) return;
+    if (paused || busy || e.currentTarget.dataset.submitting || (!title.trim() && !ref.trim())) return;
     const form = e.currentTarget;
     form.dataset.submitting = "true";
     setBusy(true);
@@ -500,15 +556,16 @@ function StoryComposer({
             maxLength={500}
           />
         </label>
+        {paused && <p role="status">Reconnecting… Your draft is kept here.</p>}
         {error && <p role="alert" className="tt-alert">{error}. Your draft is kept here. Check the queue before adding again if the response was lost.</p>}
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2.5">
-          <button type="button" className={buttonQuiet + " mr-auto"} disabled={busy} onClick={onQuickRound}>
+          <button type="button" className={buttonQuiet + " mr-auto"} disabled={busy || paused} onClick={onQuickRound}>
             Point something now
           </button>
           <button type="button" className={buttonQuiet} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={buttonPrimary} disabled={busy || (!title.trim() && !ref.trim())}>
+          <button type="submit" data-lead="" className={buttonPrimary} disabled={paused || busy || (!title.trim() && !ref.trim())}>
             {busy ? "Adding…" : "Add to queue"}
           </button>
         </div>

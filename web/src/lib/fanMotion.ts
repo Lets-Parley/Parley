@@ -1,56 +1,41 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
+import { SPRING_FRAME_MS, eulerStep, springSamples, type SpringTuning } from "./motion/spring";
+import { FRAME_MS, slideIn } from "./motion/baton";
+import { GRAVITY, SNAPPY_G_SCALE } from "./motion/world";
+import { flinchFor, motionReduced, stretchAlong } from "./motion/impact";
+
+/** Snappy: the estimate falls and slaps flat under the shared gravity times SNAPPY_G_SCALE. */
+const STAMP_G = GRAVITY * SNAPPY_G_SCALE;
+
+// The sampler moved to lib/motion/spring; re-exported for existing callers.
+export { springDurationMs, springEasing, springSamples, type SpringTuning } from "./motion/spring";
+
 const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
 const CAPTION_MS = 320;
 const FLIP_ID = "fan-reflow";
 const GHOST_PREFIX = "ghost:";
 /** An estimate card falls this far onto its slot under constant gravity. */
 export const ESTIMATE_DROP_PX = 34;
-export const ESTIMATE_GRAVITY = 2600;
 const ESTIMATE_TILT_DEG = -7;
 
 export type LayoutBox = { left: number; top: number; width: number; height: number };
-export type SpringTuning = { stiffness: number; damping: number };
 
 const DEAL_SPRING: SpringTuning = { stiffness: 230, damping: 19 };
 const REFLOW_SPRING: SpringTuning = { stiffness: 320, damping: 32 };
 const MARKER_SPRING: SpringTuning = { stiffness: 250, damping: 21 };
 const STAMP_SPRING: SpringTuning = { stiffness: 520, damping: 20 };
-const SPRING_FRAME_MS = 1000 / 60;
-const SPRING_MAX_FRAMES = 84;
-const SPRING_SUBSTEPS = 4;
-
-const sampledSprings = new Map<string, number[]>();
-
-export function springSamples(tuning: SpringTuning): number[] {
-  const cacheKey = `${tuning.stiffness}/${tuning.damping}`;
-  const cached = sampledSprings.get(cacheKey);
-  if (cached) return cached;
-  const samples = [0];
-  const stepSeconds = SPRING_FRAME_MS / 1000 / SPRING_SUBSTEPS;
-  let position = 0;
-  let velocity = 0;
-  for (let frame = 1; frame <= SPRING_MAX_FRAMES; frame += 1) {
-    for (let substep = 0; substep < SPRING_SUBSTEPS; substep += 1) {
-      velocity += (tuning.stiffness * (1 - position) - tuning.damping * velocity) * stepSeconds;
-      position += velocity * stepSeconds;
-    }
-    if (Math.abs(1 - position) < 0.002 && Math.abs(velocity) < 0.03) break;
-    samples.push(position);
-  }
-  samples.push(1);
-  sampledSprings.set(cacheKey, samples);
-  return samples;
-}
-
-/** The spring as a CSS `linear()` easing over `springDurationMs(tuning)`; it overshoots 1 and settles. */
-export function springEasing(tuning: SpringTuning): string {
-  return `linear(${springSamples(tuning).map((x) => +x.toFixed(4)).join(", ")})`;
-}
-
-/** How long the sampled spring takes to settle, one frame per sample. */
-export function springDurationMs(tuning: SpringTuning): number {
-  return (springSamples(tuning).length - 1) * SPRING_FRAME_MS;
+/** Paper skidding on the felt: its spin slows under this constant friction, deg/s². */
+const SKID_DEG_PER_S2 = 200;
+/** Turns `element` from `from`deg to `to`deg as a skid: no overshoot, spin slowing to rest. */
+function animateSkid(element: Element, from: number, to: number, delayMs = 0): Animation {
+  const offsets = slideIn(Math.abs(to - from), SKID_DEG_PER_S2);
+  const sign = Math.sign(from - to);
+  return element.animate(offsets.map((o) => ({ rotate: `${(to + sign * o).toFixed(3)}deg` })), {
+    duration: (offsets.length - 1) * FRAME_MS,
+    delay: delayMs,
+    easing: "linear",
+  });
 }
 
 function animateSpring(
@@ -65,14 +50,6 @@ function animateSpring(
     delay: delayMs,
     easing: "linear",
   });
-}
-
-export function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 }
 
 function canAnimate(element: Element): boolean {
@@ -117,15 +94,14 @@ function playEntrance(element: HTMLElement, box: LayoutBox, origin: LayoutBox | 
     animateSpring(element, DEAL_SPRING, (progress, frameIndex) => {
       const remaining = 1 - progress;
       return {
-        transform: `translate(${offsetX * remaining}px, ${offsetY * remaining}px) rotate(${tilt * remaining}deg) scale(${0.3 + 0.7 * progress})`,
+        transform: `translate(${offsetX * remaining}px, ${offsetY * remaining}px) scale(${0.3 + 0.7 * progress})`,
         opacity: Math.min(1, frameIndex / 3),
       };
     });
+    animateSkid(element, tilt, 0);
   } else if (entrance === "rise") {
-    animateSpring(element, REFLOW_SPRING, (progress, frameIndex) => ({
-      transform: `translateY(${-14 * (1 - progress)}px)`,
-      opacity: Math.min(1, frameIndex / 3),
-    }));
+    // No fade: a rising panel can carry the view's lead, and its edge snaps on (#1315).
+    animateSpring(element, REFLOW_SPRING, (progress) => ({ transform: `translateY(${-14 * (1 - progress)}px)` }));
   }
 }
 
@@ -227,7 +203,7 @@ export function useFanReflow(scopeRef: RefObject<HTMLElement | null>, isMotionHe
     queueMicrotask(() => {
       hasRunThisCommit.current = false;
     });
-    const shouldAnimate = hasSettled.current && !holdCheck.current() && !prefersReducedMotion();
+    const shouldAnimate = hasSettled.current && !holdCheck.current() && !motionReduced();
     boxes.current = reflow(scope, boxes.current, shouldAnimate);
     measuredWidth.current = scope.offsetWidth;
     hasSettled.current = true;
@@ -262,27 +238,55 @@ export function useMotionHold(shouldHold: boolean, holdMs: number): () => boolea
   return useCallback(() => millisecondsNow() < heldUntil.current, []);
 }
 
-/** The keyframes of an estimate card falling onto its slot: constant gravity, so it accelerates, frame by frame at 60 fps. */
-export function estimateFallFrames(): Keyframe[] {
-  const fallSeconds = Math.sqrt((2 * ESTIMATE_DROP_PX) / ESTIMATE_GRAVITY);
-  const frames = Math.ceil((fallSeconds * 1000) / SPRING_FRAME_MS);
-  return Array.from({ length: frames + 1 }, (_, frameIndex) => {
+/**
+ * The keyframes of an estimate card falling onto its slot. In the air nothing turns it, so it falls at its tilt,
+ * accelerating under constant gravity. Its low corner lands first (the transform origin, so the corner stays on
+ * the slot); the impact's angular momentum about that corner, m*v*(W/2)*cos(tilt) over I = m*W²/3, sets the card
+ * turning, and gravity's torque about the corner, alpha = 3*g*cos(angle)/(2W), slaps it flat. `slapSpeed` is the
+ * middle of its bottom edge at that slap, px/s: the squash's impact.
+ */
+export function estimateFallFrames(width = 0): { frames: Keyframe[]; slapSpeed: number } {
+  const fallSeconds = Math.sqrt((2 * ESTIMATE_DROP_PX) / STAMP_G);
+  const steps = Math.ceil((fallSeconds * 1000) / SPRING_FRAME_MS);
+  const origin = ESTIMATE_TILT_DEG < 0 ? "0% 100%" : "100% 100%";
+  const frames: Keyframe[] = Array.from({ length: steps + 1 }, (_, frameIndex) => {
     const seconds = Math.min((frameIndex * SPRING_FRAME_MS) / 1000, fallSeconds);
-    const drop = -ESTIMATE_DROP_PX + 0.5 * ESTIMATE_GRAVITY * seconds * seconds;
-    const tilt = ESTIMATE_TILT_DEG * (1 - seconds / fallSeconds);
+    const drop = -ESTIMATE_DROP_PX + 0.5 * STAMP_G * seconds * seconds;
     return {
-      transform: `translateY(${Number(drop.toFixed(2))}px) rotate(${Number(tilt.toFixed(2))}deg)`,
+      // Stretched along its fall (straight down), volume kept.
+      transform: `translateY(${Number(drop.toFixed(2))}px)${stretchAlong({ x: 0, y: STAMP_G * seconds })} rotate(${ESTIMATE_TILT_DEG}deg)`,
+      transformOrigin: origin,
       opacity: Math.min(1, frameIndex / 2),
     };
   });
+  if (!(width > 0)) {
+    frames.push({ transform: "translateY(0px) rotate(0deg)", transformOrigin: origin, opacity: 1 });
+    return { frames, slapSpeed: STAMP_G * fallSeconds };
+  }
+  let angle = Math.abs(ESTIMATE_TILT_DEG) * (Math.PI / 180);
+  let omega = (3 * STAMP_G * fallSeconds * Math.cos(angle)) / (2 * width);
+  const dt = SPRING_FRAME_MS / 1000 / 10;
+  for (let i = 1; angle > 0; i++) {
+    // Angle falls at omega, so step the turn toward flat on -omega under -alpha.
+    let turn: number;
+    [angle, turn] = eulerStep(angle, -omega, -(3 * STAMP_G * Math.cos(angle)) / (2 * width), dt);
+    omega = -turn;
+    if (i % 10 === 0 || angle <= 0) {
+      const deg = Math.sign(ESTIMATE_TILT_DEG) * Math.max(0, angle) * (180 / Math.PI);
+      frames.push({ transform: `translateY(0px) rotate(${Number(deg.toFixed(2))}deg)`, transformOrigin: origin, opacity: 1 });
+    }
+  }
+  return { frames, slapSpeed: (omega * width) / 2 };
 }
 
-/** An estimate lands: it falls onto its slot, squashes on its bottom edge and rebounds, and its words wipe in from the left. */
+/** An estimate lands: it falls onto its slot, slaps flat, squashes on its bottom edge as hard as it hit and rebounds, and its words wipe in from the left. */
 export function playEstimateStamp(card: HTMLElement | null) {
-  if (!card || !canAnimate(card) || prefersReducedMotion()) return;
-  const fall = estimateFallFrames();
+  if (!card || !canAnimate(card) || motionReduced()) return;
+  const { frames: fall, slapSpeed } = estimateFallFrames(card.offsetWidth);
+  // Snappy: it gives as hard as it slapped, SNAPPY_FLINCH times the emote throws' squash.
+  const amount = flinchFor(slapSpeed);
   const rebound: Keyframe[] = springSamples(STAMP_SPRING).map((progress) => ({
-    transform: `scale(${1 + 0.1 * (1 - progress)}, ${1 - 0.14 * (1 - progress)})`,
+    transform: `scale(${1 + amount * 0.6 * (1 - progress)}, ${1 - amount * (1 - progress)})`,
     transformOrigin: "50% 100%",
   }));
   card.animate([...fall, ...rebound], {
@@ -302,18 +306,11 @@ export function playEstimateStamp(card: HTMLElement | null) {
   }
 }
 
-/** The split is made: loose slips square up and their ordinals stamp in. Undone, they tilt back loose like paper settling. */
-export function playSquaring(cards: HTMLElement[], tilts: number[], isAdopted: boolean) {
-  if (prefersReducedMotion()) return;
+/** The split is made: the slips' ordinals stamp in. Slips sit square throughout; nothing turns them. */
+export function playSquaring(cards: HTMLElement[], isAdopted: boolean) {
+  if (motionReduced()) return;
   cards.forEach((card, index) => {
     if (!canAnimate(card)) return;
-    const tilt = tilts[index] ?? 0;
-    animateSpring(
-      card,
-      isAdopted ? REFLOW_SPRING : DEAL_SPRING,
-      (progress) => ({ rotate: `${(isAdopted ? tilt * (1 - progress) : tilt * progress).toFixed(3)}deg` }),
-      index * 40,
-    );
     const ordinal = card.querySelector("[data-ord]");
     if (isAdopted && ordinal && canAnimate(ordinal)) {
       animateSpring(ordinal, STAMP_SPRING, (progress) => ({ transform: `scale(${0.4 + 0.6 * progress})` }), 120 + index * 70);
@@ -322,7 +319,7 @@ export function playSquaring(cards: HTMLElement[], tilts: number[], isAdopted: b
 }
 
 export function playArrival(element: Element | null) {
-  if (!element || !canAnimate(element) || prefersReducedMotion()) return;
+  if (!element || !canAnimate(element) || motionReduced()) return;
   animateSpring(element, DEAL_SPRING, (progress, frameIndex) => ({
     scale: String(0.82 + 0.18 * progress),
     opacity: Math.min(1, frameIndex / 3),
@@ -392,7 +389,7 @@ export function scrollRoundBy(
     .filter((element): element is Element => Boolean(element))
     .map((element) => element.getBoundingClientRect());
   const distance = permittedScroll(wanted, kept, trayFreeArea());
-  if (Math.abs(distance) >= 1) window.scrollBy(smooth && !prefersReducedMotion() ? { top: distance, behavior: "smooth" } : { top: distance });
+  if (Math.abs(distance) >= 1) window.scrollBy(smooth && !motionReduced() ? { top: distance, behavior: "smooth" } : { top: distance });
 }
 
 export function bringRoundIntoView(roundTop: Element | null, region: Element | null = null): void {

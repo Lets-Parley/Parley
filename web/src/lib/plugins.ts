@@ -28,6 +28,8 @@ export type PluginHealth = {
 
 /** An upgrade waiting on an operator, as a diff against the grants in force. */
 export type PendingUpgrade = {
+  revision: string;
+  bundle?: BundleRef;
   version: string;
   grants: DescribedGrant[];
   added: DescribedGrant[];
@@ -54,6 +56,12 @@ export type InstalledPlugin = {
 /** A stored bundle an install names, by the digest and key id the catalog lists. */
 export type BundleRef = { digest: string; key_id: string };
 
+export function trustWarning(from: BundleRef | null | undefined, to: BundleRef | undefined): string {
+  return from?.key_id && to?.key_id === ""
+    ? "This will replace a signed bundle with an unsigned bundle. Parley cannot verify its publisher."
+    : "";
+}
+
 export type CatalogVersion = BundleRef & {
   version: string;
   grants: DescribedGrant[];
@@ -77,6 +85,7 @@ export type PluginRegistry = {
 
 /** One session kind a package declares, as preview and install both carry it. */
 export type PluginKindDef = {
+  icon_png?: string;
   kind: string;
   display: string;
 };
@@ -173,6 +182,7 @@ export type SettingField = {
  * is set, and whether a configured key can open it.
  */
 export type PluginSettings = {
+  revision: string;
   schema: { properties?: Record<string, SettingField>; required?: string[] } | null;
   values: Record<string, string | number | boolean>;
   secrets: Record<string, { set: boolean; undecryptable: boolean }>;

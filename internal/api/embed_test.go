@@ -767,11 +767,21 @@ func TestEmbedSigninPageHeadersAndFormContract(t *testing.T) {
 		`id="code" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false"`,
 		`<button type="submit">Continue as Ada</button>`,
 		`role="img" aria-label="Parley"`,
-		`url("/embed-fonts/instrument-sans-400.woff2")`,
-		`url("/embed-fonts/jetbrains-mono-400.woff2")`,
+		`url("/embed-fonts/geist-latin-wght-normal.woff2")`,
+		`url("/embed-fonts/geist-mono-latin-wght-normal.woff2")`,
+		`font-family: "Geist Variable"`,
+		`font-family: "Geist Mono Variable"`,
+		`--tt-ground: #F3F4F6`,
+		`--tt-ground: #101216`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("sign-in page form contract missing %q\npage: %s", want, page)
+		}
+	}
+	// The Maritime fonts and palette are retired; none may linger.
+	for _, gone := range []string{"Instrument Sans", "instrument-sans", "JetBrains", "jetbrains", "--color-felt"} {
+		if strings.Contains(page, gone) {
+			t.Errorf("sign-in page still references retired %q", gone)
 		}
 	}
 }

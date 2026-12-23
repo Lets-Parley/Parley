@@ -73,15 +73,43 @@ describe("springEasing", () => {
 });
 
 describe("throwTo", () => {
-  it("flies the prototype arc: 120px over the chord at the midpoint, 620ms, then squashes the target", async () => {
+  it("flies the prototype arc, snappy: 120px over the chord at the midpoint in 620 / 1.5 ms, then squashes the target", async () => {
     const { el, target } = pair();
     expect(await throwTo(el, target, { reduced: false })).toBe("finished");
     const [flight, landing] = calls;
-    expect(flight.opts.duration).toBe(620);
+    // 413.33ms of flight plus one 16.67ms frame holding the landing flatten.
+    expect(flight.opts.duration).toBeCloseTo(430, 2);
     // u=.5: y = 0*.5 - 4*120*.25 = -120; rotate = 0 + 36*.5
     expect(flight.frames[15]).toMatchObject({ translate: "50px -120px", rotate: "18deg" });
     expect(flight.frames[30]).toMatchObject({ translate: "100px 0px", rotate: "36deg" });
     expect(landing.el).toBe(target);
+  });
+
+  it("snappy: stretches along its velocity in flight and flattens along it on the landing frame, added on", async () => {
+    const { el, target } = pair();
+    await throwTo(el, target, { reduced: false });
+    const [flight] = calls;
+    // u = 0: v = (100, -480) / 413.33 ms = (241.9, -1161.3) px/s, 1186 px/s: 1.297 along, 0.771 across, at -78.2deg.
+    expect(flight.frames[0]).toMatchObject({ transform: "rotate(-78.2deg) scale(1.297, 0.771) rotate(78.2deg)", composite: "add" });
+    // u = .5: v = (241.9, 0): 1.060 along, 0.943 across, at 0deg less the 18deg it has spun.
+    expect(flight.frames[15]).toMatchObject({ transform: "rotate(-18.0deg) scale(1.060, 0.943) rotate(18.0deg)" });
+    // u = 1: v = (241.9, 1161.3), at 78.2deg less 36: squashed to 0.6 along it.
+    expect(flight.frames[30]).toMatchObject({ transform: "rotate(42.2deg) scale(0.600, 1.667) rotate(-42.2deg)" });
+    // And holds it a whole frame: landing at offset 413.33 / 430 = 0.9612, the same pose again at 1.
+    expect(flight.frames[30].offset).toBeCloseTo(0.9612, 4);
+    expect(flight.frames[31]).toMatchObject({ offset: 1, transform: "rotate(42.2deg) scale(0.600, 1.667) rotate(-42.2deg)", translate: "100px 0px" });
+  });
+
+  it("lands still turning and spins down on the felt to the same final angle", async () => {
+    const { el, target } = pair();
+    Object.defineProperty(el, "offsetWidth", { value: 60 });
+    await throwTo(el, target, { reduced: false });
+    // THROW_G = 8 * 120 / 413.33² = 0.0056191 px/ms²; half 30: alpha = 4 * .4 * g / 90 rad = 0.0057236 deg/ms².
+    // w = alpha * (-413.33 + √(413.33² + 72 / alpha)) = 0.08555 deg/ms; it spins out over w / alpha = 14.95ms.
+    const slide = calls.find((c) => c.el === el && c !== calls[0])!;
+    expect(slide.opts.duration).toBeCloseTo(14.95, 1);
+    expect(slide.frames[slide.frames.length - 1]).toMatchObject({ rotate: "36deg" });
+    expect(el.style.rotate).toBe("36deg");
   });
 
   it("lands at the given angle with one spin, and without a landing squash when land is off", async () => {
@@ -205,27 +233,29 @@ describe("throwTo", () => {
 
   it("a retarget at u = 0.4 continues the old vertical velocity at normal gravity", async () => {
     hold = true;
-    const { el, target } = pair(); // dy = 0, arc 120, 620ms
+    const { el, target } = pair(); // dy = 0, arc 120, 413.33ms
     vi.spyOn(performance, "now").mockReturnValue(1000);
     void throwTo(el, target, { reduced: false });
-    // vy = (0 - 480 * (1 - 0.8)) / 620 = -0.15484; dy' = 100: T' = (0.15484 + sqrt(0.023975 + 0.49948)) / g = 351.70ms,
-    // arc' = (100 + 0.15484 * 351.70) / 4 = 38.61; u = 1/30: y = 3.33 - 4 * 38.61 * 29/900 = -1.64px
-    retarget(el, -100, 100, 1248);
-    expect(calls[1].opts.duration).toBeCloseTo(351.70, 1);
+    // At 165.33ms, u = 0.4. vy = (0 - 480 * (1 - 0.8)) / 413.33 = -0.23226; g = 0.0056191; dy' = 100:
+    // T' = (0.23226 + sqrt(0.053944 + 1.12383)) / g = 234.47ms, arc' = (100 + 0.23226 * 234.47) / 4 = 38.61;
+    // u = 1/30: y = 3.33 - 4 * 38.61 * 29/900 = -1.64px
+    retarget(el, -100, 100, 1165.3333);
+    expect(calls[1].opts.duration).toBeCloseTo(234.47 + 16.67, 1);
     expect(calls[1].frames[1]).toMatchObject({ translate: "-3.33px -1.64px" });
-    expect(Math.abs(-1.64 / (351.70 / 30) - -96 / 620)).toBeLessThan(0.02);
+    // The first frame's mean slope trails the release slope by g * (T'/30) / 2 = 0.0056191 * 7.82 / 2 = 0.022.
+    expect(Math.abs(-1.64 / (234.47 / 30) - -96 / 413.33)).toBeLessThan(0.025);
   });
 
-  it("the brief's case: vy = -0.102 px/ms and dy' = 112.6 fly for 343.90ms", async () => {
+  it("the brief's case: vy = -0.102 px/ms and dy' = 112.6 fly for 219.17ms", async () => {
     hold = true;
     const { el, target } = pair();
     vi.spyOn(performance, "now").mockReturnValue(1000);
     void throwTo(el, target, { reduced: false });
-    // u = (1 - 0.102 * 620 / 480) / 2 = 0.434125, at 269.1575ms. T' = (0.102 + sqrt(0.010404 + 0.562414)) / g = 343.90ms,
-    // arc' = (112.6 + 0.102 * 343.90) / 4 = 36.92; u = 1/30: y = 3.7533 - 4 * 36.92 * 29/900 = -1.01px
-    retarget(el, 100, 112.6, 1269.1575);
-    expect(calls[1].opts.duration).toBeCloseTo(343.9, 1);
-    expect(calls[1].frames[1]).toMatchObject({ translate: "3.33px -1.01px" });
+    // u = (1 - 0.102 * 413.33 / 480) / 2 = 0.456083, at 188.5144ms. T' = (0.102 + sqrt(0.010404 + 1.26544)) / g = 219.17ms,
+    // arc' = (112.6 + 0.102 * 219.17) / 4 = 33.74; u = 1/30: y = 3.7533 - 4 * 33.74 * 29/900 = -0.60px
+    retarget(el, 100, 112.6, 1188.5144);
+    expect(calls[1].opts.duration).toBeCloseTo(219.17 + 16.67, 1);
+    expect(calls[1].frames[1]).toMatchObject({ translate: "3.33px -0.6px" });
   });
 
   it("clamps a retarget's flight to 200ms", async () => {
@@ -233,10 +263,11 @@ describe("throwTo", () => {
     const { el, target } = pair();
     vi.spyOn(performance, "now").mockReturnValue(1000);
     void throwTo(el, target, { reduced: false });
-    // dy' = 0: T' = 2 * 0.15484 / g = 124.0ms, clamped to 200; arc' = 0.15484 * 200 / 4 = 7.74; y(1/30) = -1px
-    retarget(el, -100, 0, 1248);
-    expect(calls[1].opts.duration).toBe(200);
-    expect(calls[1].frames[1]).toMatchObject({ translate: "-3.33px -1px" });
+    // u = 0.4, vy = -0.23226; dy' = 0: T' = 2 * 0.23226 / g = 82.67ms, clamped to 200; arc' = 0.23226 * 200 / 4 = 11.61;
+    // y(1/30) = -4 * 11.61 * 29/900 = -1.5px
+    retarget(el, -100, 0, 1165.3333);
+    expect(calls[1].opts.duration).toBeCloseTo(216.67, 1);
+    expect(calls[1].frames[1]).toMatchObject({ translate: "-3.33px -1.5px" });
   });
 
   it("a chained retarget A to B to C continues B's flight, not a fresh throw", async () => {
@@ -244,24 +275,24 @@ describe("throwTo", () => {
     const { el, target } = pair();
     vi.spyOn(performance, "now").mockReturnValue(1000);
     void throwTo(el, target, { reduced: false });
-    retarget(el, -100, 100, 1248); // B: T' 351.70, arc' 38.61
+    retarget(el, -100, 100, 1165.3333); // B: T' 234.47, arc' 38.61
     await flush(); // A's cancellation settles
-    // 100ms into B: u = 0.28433, vy = (100 - 154.457 * 0.43134) / 351.70 = 0.09490 down; dy' = 50:
-    // T' = (-0.0949 + sqrt(0.009006 + 0.24974)) / g = 165.7ms, clamped to 200; arc' = (50 - 18.98) / 4 = 7.75;
-    // y(1/30) = 1.6667 - 4 * 7.75 * 29/900 = 0.67px
-    retarget(el, 0, 50, 1348);
-    expect(calls[2].opts.duration).toBe(200);
-    expect(calls[2].frames[1]).toMatchObject({ translate: "0px 0.67px" });
+    // 100ms into B: u = 0.42650, vy = (100 - 154.457 * 0.14700) / 234.47 = 0.32966 down; dy' = 50:
+    // T' = (-0.32966 + sqrt(0.10867 + 0.56191)) / g = 87.07ms, clamped to 200; arc' = max(0, (50 - 65.93) / 4) = 0;
+    // y(1/30) = 50 / 30 = 1.67px
+    retarget(el, 0, 50, 1265.3333);
+    expect(calls[2].opts.duration).toBeCloseTo(216.67, 1);
+    expect(calls[2].frames[1]).toMatchObject({ translate: "0px 1.67px" });
   });
 
-  it("a fresh throw after landing keeps the full 120px arc over 620ms", async () => {
+  it("a fresh throw after landing keeps the full 120px arc over 413.33ms", async () => {
     const { el, target } = pair();
     vi.spyOn(performance, "now").mockReturnValue(1000);
     await throwTo(el, target, { reduced: false });
     vi.mocked(performance.now).mockReturnValue(5000);
     await throwTo(el, target, { reduced: false });
     const second = calls.filter((c) => c.el === el)[1];
-    expect(second.opts.duration).toBe(620);
+    expect(second.opts.duration).toBeCloseTo(430, 2);
     expect(second.frames[15]).toMatchObject({ translate: "50px -120px" });
   });
 
@@ -274,6 +305,19 @@ describe("throwTo", () => {
 });
 
 describe("squash", () => {
+  it("flinches harder the faster the hit, twice squashFor", async () => {
+    // px/s over 60 = px per frame: 5 -> floor 0.06; 10 -> 0.12; 20 -> cap 0.17, each doubled (SNAPPY_FLINCH):
+    // 0.12, 0.24, 0.34. First frame is full displacement, scale(1 + 0.6a, 1 - a).
+    const amp = [];
+    for (const speed of [300, 600, 1200]) {
+      calls = [];
+      const el = document.createElement("div");
+      await squash(el, { speed, reduced: false });
+      amp.push(calls[0].frames[0].transform);
+    }
+    expect(amp).toEqual(["scale(1.072, 0.88)", "scale(1.144, 0.76)", "scale(1.204, 0.66)"]);
+  });
+
   it("starts at full compression and ends at rest", async () => {
     await squash(document.createElement("div"), { reduced: false, amount: 0.1 });
     const { frames } = calls[0];
@@ -328,10 +372,11 @@ describe("flip (card)", () => {
       { transform: "perspective(500px) rotateY(0) translateZ(0)" },
       { transform: "perspective(500px) rotateY(90deg) translateZ(14px)" },
     ]);
-    expect(calls[0].opts).toMatchObject({ duration: 170, delay: 40, easing: "cubic-bezier(.55,0,1,.45)" });
+    // Exact parabolas: rising to the edge 1-(1-t)^2, falling from it t^2.
+    expect(calls[0].opts).toMatchObject({ duration: 170, delay: 40, easing: "cubic-bezier(0.3333, 0.6667, 0.6667, 1)" });
     expect(order).toEqual(["swap after 1"]);
     expect(calls[1].frames[0]).toEqual({ transform: "perspective(500px) rotateY(-90deg) translateZ(14px)" });
-    expect(calls[1].opts).toMatchObject({ duration: 300, easing: "cubic-bezier(.16,1,.3,1)", composite: "add" });
+    expect(calls[1].opts).toMatchObject({ duration: 300, easing: "cubic-bezier(0.3333, 0, 0.6667, 0.3333)", composite: "add" });
     expect(calls[0].opts.composite).toBe("add");
     // squash 0.06: scale(1 + 0.06*0.6, 1 - 0.06) at full compression
     expect(calls[2].frames[0].transform).toBe("scale(1.036, 0.94)");

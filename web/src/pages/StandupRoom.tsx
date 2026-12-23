@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { action, api, ApiError, errorText, getBearer, type Envelope, type Me, type SpaceView } from "../lib/api";
+import { flushSync } from "react-dom";
+import { action, api, ApiError, errorText, getBearer, NetworkError, type Envelope, type Me, type SpaceView } from "../lib/api";
 import { spaceApi, spaceSettingsPath, standupTrendApi } from "../lib/paths";
-import { safeDisplayName } from "../lib/displayName";
+import { listNames, safeDisplayName } from "../lib/displayName";
 import type { ConnectionStatus } from "../lib/socket";
-import { useMediaQuery, useToast } from "../lib/ui";
+import { useCountdown, useMediaQuery, useToast } from "../lib/ui";
+import { claimState } from "../lib/derive";
 import { Avatar } from "../components/Avatar";
 import {
   FacilitatorClaim,
   FacilitatorHandoff,
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
-import { ErrorRow, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
+import { ErrorRow, buttonLead, buttonPrimary, buttonQuiet, inputClass } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Commitments, type Commitment, type CommitmentReceipt } from "../components/Commitments";
 import type { Fail } from "../components/Modal";
@@ -21,15 +23,19 @@ import { EndedBanner, useJustEnded } from "../components/EndedBanner";
 import { KudoAnswer, KudoMessageField, KudoNote, type AnswerResult } from "../components/Kudos";
 import { AsyncDigest, type CommitmentChange, type ExpectedPerson } from "../components/AsyncDigest";
 import { AwayDays } from "../components/AwayDays";
+import { TtIcon } from "../components/TtIcon";
+import { blockerCount, countedEntries, OUTCOME, roundTally, SEAT_LABEL } from "../lib/standupTally";
 import { RoomToolbar } from "../components/RoomToolbar";
 import { Felt } from "../components/Felt";
 import { Seat } from "../components/Seat";
 import { BatonArt, StandupCircle, type CircleSeat } from "../components/StandupCircle";
 import { ParticipationChart, type TrendWeek } from "../components/ParticipationChart";
-import { FRAME_MS, fallFrames, motionReduced, slideIn, springSettle } from "../lib/motion";
+import { FRAME_MS, fallFrames, motionReduced, shortestTurn, slideIn } from "../lib/motion";
 
 // Marigold is "me, now": the speaker ending their own turn.
-const buttonSignal = buttonPrimary.replace("tt-btn-piece", "tt-btn-signal");
+const buttonSignal = buttonLead.replace("tt-btn-piece", "tt-btn-signal");
+// How long a Done, Next or Skip may hold the turn lock before it is given up.
+const TURN_TIMEOUT_MS = 10_000;
 
 export type StandupEntry = {
   userId: string;
@@ -68,6 +74,11 @@ type StandupState = {
   /** Kudos given in this session, oldest first. Empty for most rounds. */
   kudos: SessionKudo[];
   currentSpeakerId: string | null;
+  /** What Done/Next does, by the server's rule: end the round, or hand the
+   *  turn to nextSpeakerId (left out for a guest who cannot see that person).
+   *  Both absent outside a live sync turn, or from an older server. */
+  turnEndsRound?: boolean;
+  nextSpeakerId?: string;
   speakerStartedAt: string | null;
   speakerWrapUntil?: string;
   secondsPerPerson: number;
@@ -75,11 +86,23 @@ type StandupState = {
   mode: "sync" | "async";
   /** An async standup's published cutoff. Passing it does not end the session. */
   closesAt: string | null;
+  /** Changes when a private mention list in this async room may be stale. */
+  mentionsRevision?: number;
   /** Members away today. Sent only by an open async standup. */
   away?: string[];
   /** Who an open async standup is waiting on. Absent for a guest. */
   expected?: ExpectedPerson[];
 };
+
+type PrivateMentions = { needsYou: string[]; asked: string[]; revision?: number };
+
+function isPrivateMentions(value: unknown): value is PrivateMentions {
+  if (value === null || typeof value !== "object") return false;
+  const { needsYou, asked, revision } = value as Record<string, unknown>;
+  return Array.isArray(needsYou) && needsYou.every((id: unknown) => typeof id === "string") &&
+    Array.isArray(asked) && asked.every((id: unknown) => typeof id === "string") &&
+    (revision === undefined || (typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0));
+}
 
 type EntryDraft = { yesterday: string; today: string; blockers: string };
 const entryDrafts = new Map<string, EntryDraft>();
@@ -262,10 +285,8 @@ export function Timer({
   const remaining = useRemaining({ startedAt, seconds, serverTime, live, wrapUntil });
   const overtime = live && remaining <= 0;
   const shown = Math.max(0, remaining);
-  // Brass marks the facilitator and nothing else (DESIGN.md, the One Brass
-  // Rule), so a turn running short escalates by weight and ink instead of
-  // borrowing authority's hue — which also reads further across a room than a
-  // hue shift does.
+  // A turn running short escalates by weight and ink instead of a hue, which
+  // also reads further across a room than a hue shift does.
   const tone = !live
     ? "font-medium text-[var(--tt-ink-mute)]"
     : remaining <= 0
@@ -294,7 +315,7 @@ export function Timer({
       {overtime && (
         <span
           aria-hidden="true"
-          className={`${compact ? "text-xs" : "mt-1 text-sm"} block font-bold uppercase tracking-[0.08em] text-[var(--tt-stop)] motion-safe:animate-[pulse_600ms_ease-out_1]`}
+          className={`${compact ? "text-xs" : "mt-1 text-sm"} block font-bold text-[var(--tt-stop)] motion-safe:animate-[pulse_600ms_ease-out_1]`}
         >
           Time
         </span>
@@ -344,11 +365,14 @@ export function StandupRoom({
   // Where it failed, not just that it did. One string at the foot of the page
   // took failures from ready, start, next, skip and end alike — the same shape
   // the poker room shed in #223.
+  // One turn: the speaker and when they began, so a restart that opens on the
+  // same speaker is a new turn.
+  const turnKey = `${st.currentSpeakerId}:${st.speakerStartedAt}`;
   const [fail, setFail] = useState<(Fail & { where: Where; turn?: string | null }) | null>(null);
   // A turn action's error belongs to that turn: it goes when the turn does.
   useEffect(() => {
-    setFail((f) => (f?.turn !== undefined && f.turn !== st.currentSpeakerId ? null : f));
-  }, [st.currentSpeakerId]);
+    setFail((f) => (f?.turn !== undefined && f.turn !== turnKey ? null : f));
+  }, [turnKey]);
   // Which entry is on show. Read-only, and deliberately separate from the
   // viewer's own draft above: reusing that would autosave someone else's words
   // onto your row. Null means "follow the turn"; a pick holds against it, so a
@@ -380,7 +404,26 @@ export function StandupRoom({
       setLocked(false);
     }, 400);
   }, []);
-  useEffect(() => () => clearTimeout(lockTimer.current), []);
+  // Hiding the room (Activity, StrictMode replay) clears the beat's timer, so the lock goes with it.
+  useEffect(
+    () => () => {
+      clearTimeout(lockTimer.current);
+      lockedRef.current = false;
+      setLocked(false);
+    },
+    [],
+  );
+  // The turn lock holds until the request has settled as well as the beat has
+  // passed, so a slow retry cannot race a second Done.
+  const busyRef = useRef(false);
+  // The request that holds busy: a revoked one still releases it when it settles.
+  const busyOwner = useRef(0);
+  const heldBy = useRef(0);
+  // The request in flight (its turn and its retry), and an answer that came while the room was hidden.
+  const inflight = useRef<{ fire: () => void } | null>(null);
+  const parked = useRef<{ turn: string; replay: () => void } | null>(null);
+  const stallTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
   // When the turn bar last became pressable, and when the press now under way
   // began. A press that started before the bar was there (a held key or button
   // carried across a handoff) is not a press of this bar.
@@ -400,8 +443,45 @@ export function StandupRoom({
   };
   // My own Done, once pressed, holds its fill in a pressed look through the exit.
   const [pressedKey, setPressedKey] = useState<string | null>(null);
-  const speakerNow = useRef(st.currentSpeakerId);
-  speakerNow.current = st.currentSpeakerId;
+  const turnNow = useRef(turnKey);
+  turnNow.current = turnKey;
+  // The outcome on screen when the request goes (a retry sends the fresh one):
+  // the server refuses a Done whose "who is next" has since changed.
+  const nextNow = useRef<string | undefined>(undefined);
+  nextNow.current = st.turnEndsRound ? "" : st.nextSpeakerId;
+  const qc = useQueryClient();
+  const turnReq = useRef(0);
+  // Unmounting ends every request's claim on this page, in the commit that
+  // removes it: none may speak after.
+  // Hiding the room (Activity) runs this too: a request still in flight keeps
+  // busy, so no second press goes out until it settles; shown again, a fresh
+  // stall timer gives it up if it never does.
+  useLayoutEffect(() => {
+    const req = turnReq;
+    const stall = stallTimer;
+    const owner = busyOwner;
+    // Shown again: the pending request answers here once more.
+    const held = heldBy.current;
+    heldBy.current = 0;
+    if (busyRef.current) {
+      owner.current = held;
+      // The same timeout as the request's own race: a late answer takes it back,
+      // and a turn that moved on hears nothing.
+      stall.current = setTimeout(() => inflight.current?.fire(), TURN_TIMEOUT_MS);
+    }
+    // An answer that came while hidden is given now, unless the turn has moved on.
+    const p = parked.current;
+    parked.current = null;
+    if (p && p.turn === turnNow.current) p.replay();
+    return () => {
+      req.current++;
+      // Hidden or gone, nothing answers; a room shown again takes the request back above.
+      heldBy.current = owner.current;
+      owner.current = 0;
+      clearTimeout(stall.current);
+      setPressedKey(null);
+    };
+  }, []);
   const turnAction = (name: "next" | "skip", e: { detail: number }) => {
     const began = pressAt.current;
     pressAt.current = null;
@@ -409,23 +489,84 @@ export function StandupRoom({
     if (e.detail > 0 && began !== null && began < operableAt.current) return;
     // Nothing is sent while the piece is in the air: the bar still shows the
     // turn before it.
-    if (lockedRef.current || caughtId !== st.currentSpeakerId) return;
+    if (lockedRef.current || busyRef.current || caughtId !== st.currentSpeakerId) return;
     lockBriefly();
-    if (name === "next" && myTurn) setPressedKey(turnBtnKey);
+    busyRef.current = true;
+    setBusy(true);
+    const press = name === "next" && myTurn ? turnBtnKey : null;
     // Names the turn being ended, so a Done and a Next sent together move
     // the round on once. Losing that race (409) is the outcome asked for, and
     // an answer for a turn that has since moved on says nothing about this one.
     const expected = st.currentSpeakerId;
+    const turn = turnKey;
+    const startedAt = st.speakerStartedAt;
+    // Try again is for this turn only: once the turn moves on it sends nothing.
+    const again = () => void (turnNow.current === turn && turnActionRef.current(name, { detail: 0 }));
     void run(async () => {
+      // Only the latest request may clear the press or speak; a retry is a new one.
+      const mine = ++turnReq.current;
+      busyOwner.current = mine;
+      let stallId: ReturnType<typeof setTimeout> | undefined;
+      if (press) setPressedKey(press);
       try {
-        await action(env.id, name, { expectedSpeakerId: expected });
+        // A stalled response would hold the lock forever: after a while the
+        // press is given up and offered again. The server's turn check refuses
+        // the old request if it lands after a retry.
+        const req = action(env.id, name, { expectedSpeakerId: expected, expectedNextId: nextNow.current, speakerStartedAt: startedAt });
+        let timedOut = false;
+        const stalled = new NetworkError("turn request timed out");
+        // A late answer still speaks for the latest press: a success or a 409
+        // takes back the timeout's error (only that one), and a 409 refetches the room.
+        const takeBack = () => setFail((f) => (f?.turn === turn && f.msg === errorText(stalled) ? null : f));
+        req.then(
+          () => timedOut && mine === busyOwner.current && takeBack(),
+          (late: unknown) => {
+            if (!timedOut || mine !== busyOwner.current || !(late instanceof ApiError && late.status === 409)) return;
+            void qc.invalidateQueries({ queryKey: ["session", env.id] });
+            takeBack();
+          },
+        );
+        await Promise.race([
+          req,
+          new Promise((_, reject) => {
+            clearTimeout(stallTimer.current);
+            const fire = () => {
+              timedOut = true;
+              reject(stalled);
+            };
+            inflight.current = { fire };
+            stallTimer.current = stallId = setTimeout(fire, TURN_TIMEOUT_MS);
+          }),
+        ]);
       } catch (err) {
-        const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
-        if (moved || speakerNow.current !== expected) return;
-        throw err;
+        const answer = () => {
+          // The latest request owns the press, whatever became of the turn.
+          setPressedKey(null);
+          const moved = err instanceof ApiError && err.status === 409 && err.message === "the turn has already moved on";
+          // The advance's broadcast may have been lost, or who is next changed
+          // under us: fetch the room's state afresh.
+          if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey: ["session", env.id] });
+          if (moved || turnNow.current !== turn) return;
+          throw err;
+        };
+        // Answered while hidden: kept for the show, which never comes after an unmount.
+        if (mine === heldBy.current) parked.current = { turn, replay: () => void run(async () => answer(), { turn, again }) };
+        if (mine !== busyOwner.current) return;
+        answer();
+      } finally {
+        clearTimeout(stallId);
+        // Settled while hidden: the lock still goes, though nothing else answers.
+        if (mine === busyOwner.current || mine === heldBy.current) {
+          clearTimeout(stallTimer.current);
+          busyRef.current = false;
+          setBusy(false);
+        }
       }
-    }, { turn: expected });
+    }, { turn, again });
   };
+  // Try again goes through the same guarded entry as the click, from the latest render.
+  const turnActionRef = useRef(turnAction);
+  turnActionRef.current = turnAction;
   // The closing beat. Draft state only: what has been given lives in the
   // envelope, which every socket in the room already receives.
   const [kudoTo, setKudoTo] = useState("");
@@ -465,16 +606,85 @@ export function StandupRoom({
     return p.guest ? `${name} (guest)` : name;
   };
   const isAsync = st.mode === "async";
-  // "Needs you" and whom you asked are yours alone, so they are read per
-  // caller rather than off the broadcast. The version is in the key: a mention
-  // bumps it, so everyone re-reads their own list when anything changes. A
-  // guest is never asked and never asks, so it reads nothing.
+  // Private results stay with this identity. Older servers without a
+  // dedicated revision still invalidate on the room version.
+  const canReadMentions = isAsync && !guest;
+  const mentionsRevision = st.mentionsRevision ?? env.version;
+  const mentionKey = ["standup-mentions", env.id, me.id] as const;
+  const confirmedMentionRead = useRef<{ room: string; viewer: string; throughRevision?: number; read: Promise<void> } | null>(null);
+  const latestMentionRevision = useRef<{ room: string; viewer: string; revision?: number } | null>(null);
+  useLayoutEffect(() => {
+    latestMentionRevision.current = canReadMentions ? { room: env.id, viewer: me.id, revision: st.mentionsRevision } : null;
+  }, [canReadMentions, env.id, me.id, st.mentionsRevision]);
   const mentions = useQuery({
-    queryKey: ["standup-mentions", env.id, env.version],
-    queryFn: () => api<{ needsYou: string[]; asked: string[] }>("GET", `/api/sessions/${env.id}/mentions`),
-    enabled: isAsync && !guest,
-    placeholderData: (prev) => prev,
+    queryKey: mentionKey,
+    queryFn: async ({ signal }) => {
+      // Keep the deadline through body parsing on browsers without the newer signal helpers.
+      const controller = new AbortController();
+      const cancelRead = () => controller.abort(signal.reason);
+      if (signal.aborted) cancelRead();
+      else signal.addEventListener("abort", cancelRead, { once: true });
+
+      const deadline = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const result = await api<unknown>("GET", `/api/sessions/${env.id}/mentions`, undefined, undefined, controller.signal);
+        if (controller.signal.aborted) throw controller.signal.reason;
+        const latest = latestMentionRevision.current;
+        if (!isPrivateMentions(result) || (latest?.room === env.id && latest.viewer === me.id &&
+            latest.revision !== undefined && result.revision !== undefined && result.revision < latest.revision)) {
+          throw new Error("The current help requests could not be loaded.");
+        }
+        return result;
+      } finally {
+        clearTimeout(deadline);
+        signal.removeEventListener("abort", cancelRead);
+      }
+    },
+    enabled: canReadMentions,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
   });
+  const previousMentionView = useRef<{ room: string; viewer: string; revision: number; status: ConnectionStatus } | null>(null);
+  useEffect(() => {
+    const previous = previousMentionView.current;
+    previousMentionView.current = canReadMentions ? { room: env.id, viewer: me.id, revision: mentionsRevision, status } : null;
+    if (!canReadMentions) return;
+    const filter = { queryKey: ["standup-mentions", env.id, me.id], exact: true };
+    if (previous?.room !== env.id || previous.viewer !== me.id) {
+      // The observer starts a read for an empty key. A rapid return can still
+      // find cached data before the previous entry's cleanup runs.
+      if (qc.getQueryData(filter.queryKey) !== undefined) void qc.invalidateQueries(filter);
+      return;
+    }
+    const reconnected = previous.status !== "live" && status === "live";
+    if (previous.revision === mentionsRevision && !reconnected) return;
+    let current = true;
+    async function refresh() {
+      const pending = confirmedMentionRead.current;
+      if (pending?.room === env.id && pending.viewer === me.id) {
+        // The acknowledgement and the frame for its change can share a read.
+        // A newer revision must be free to supersede that read immediately.
+        if (!reconnected && st.mentionsRevision !== undefined &&
+            pending.throughRevision !== undefined && st.mentionsRevision <= pending.throughRevision) {
+          await pending.read;
+        } else {
+          confirmedMentionRead.current = null;
+        }
+      }
+      if (!reconnected && st.mentionsRevision !== undefined) {
+        const cached = qc.getQueryData<PrivateMentions>(filter.queryKey);
+        if (cached?.revision !== undefined && cached.revision >= st.mentionsRevision) return;
+      }
+      if (!current) return;
+      // Discard a superseded read, even if it was this identity's first.
+      await qc.cancelQueries(filter);
+      if (current) await qc.invalidateQueries(filter, { cancelRefetch: false });
+    }
+    void refresh();
+    return () => { current = false; };
+  }, [canReadMentions, env.id, me.id, mentionsRevision, qc, st.mentionsRevision, status]);
+  const mentionData = canReadMentions ? mentions.data : undefined;
   // The picker offers the whole space, not only who has opened the room: in an
   // async standup the person you need may not have looked yet.
   const space = useQuery({
@@ -485,8 +695,10 @@ export function StandupRoom({
   const askable = (space.data?.members ?? [])
     .filter((m) => m.userId !== me.id)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const asked = new Set(mentions.data?.asked ?? []);
+  const asked = new Set(mentionData?.asked ?? []);
   const spectating = env.participants.find((p) => p.userId === me.id)?.spectator ?? false;
+  const claim = claimState(env, isFacilitator || guest);
+  const claimable = useCountdown(claim.graceLeft) === 0 && claim.showClaim;
   // Ending never moves the phase, so a room ended mid-round would keep its
   // turn controls and clock while the server refuses every one of them.
   const ended = Boolean(env.endedAt);
@@ -550,7 +762,13 @@ export function StandupRoom({
     catchMs.current = 0;
   });
   const caughtIndex = st.entries.findIndex((e) => e.userId === caughtId);
-  const caughtNext = st.entries.slice(caughtIndex + 1).find((e) => !e.skipped);
+  // The server says who follows the live speaker. While the piece is in the
+  // air the caught seat is the one before, and the live speaker follows it.
+  const settled = caughtId === st.currentSpeakerId;
+  // true: Done ends the round. false: someone follows. undefined: not said.
+  const caughtEnds = settled ? st.turnEndsRound : st.currentSpeakerId ? false : undefined;
+  const caughtNextId = settled ? st.nextSpeakerId : st.currentSpeakerId;
+  const caughtNext = caughtNextId ? st.entries.find((e) => e.userId === caughtNextId) : undefined;
   const prevCaught = useRef(caughtId);
   // The turn bar's shown state as of the last commit, read before it updates.
   const turnBarWasShown = useRef(false);
@@ -634,7 +852,7 @@ export function StandupRoom({
       try {
         await flush();
       } catch {
-        throw new Error("Your last changes could not be saved, so the session is still open. Try again.");
+        throw new Error("Your last changes could not be saved, so the room is still open. Try again.");
       }
       await api("DELETE", `/api/sessions/${env.id}`);
       if (closeGeneration.current === generation) setCloseAcknowledged(true);
@@ -646,7 +864,7 @@ export function StandupRoom({
 
   async function run(
     fn: () => Promise<unknown>,
-    { where = "round", retry = true, turn }: { where?: Where; retry?: boolean; turn?: string | null } = {},
+    { where = "round", retry = true, turn, again }: { where?: Where; retry?: boolean; turn?: string | null; again?: () => void } = {},
   ) {
     try {
       setFail(null);
@@ -655,9 +873,40 @@ export function StandupRoom({
     } catch (e) {
       // Ending is the one action a retry cannot simply repeat — it is offered
       // by the confirm rather than by the row, and its message says so itself.
-      setFail({ where, turn, msg: errorText(e), retry: retry ? () => run(fn, { where, retry, turn }) : undefined });
+      const next = { where, turn, msg: errorText(e), retry: retry ? (again ? async () => again() : () => run(fn, { where, retry, turn })) : undefined };
+      // A turn's error never displaces one it does not own, such as a failed End.
+      setFail((f) => (turn !== undefined && f && f.turn !== turn ? f : next));
       return false;
     }
+  }
+
+  function changeMention(to: string, needed: boolean) {
+    return run(async () => {
+      await action(env.id, "mention", { to, needed });
+      const filter = { queryKey: mentionKey, exact: true, type: "active" as const };
+      const showsChange = () => qc.getQueryData<PrivateMentions>(mentionKey)?.asked.includes(to) === needed;
+      if (showsChange()) return;
+      const joinedRead = qc.isFetching(filter) > 0;
+      const latest = latestMentionRevision.current;
+      const throughRevision = st.mentionsRevision === undefined ? undefined : Math.max(
+        st.mentionsRevision + 1,
+        latest?.room === env.id && latest.viewer === me.id ? latest.revision ?? 0 : 0,
+      );
+      const pending = {
+        room: env.id, viewer: me.id, throughRevision,
+        read: qc.refetchQueries(filter, { cancelRefetch: false }),
+      };
+      confirmedMentionRead.current = pending;
+      pending.read = pending.read.then(async () => {
+        // A joined read may have begun before the write. Refresh it once unless
+        // a newer frame has already taken over.
+        if (joinedRead && confirmedMentionRead.current === pending && !showsChange()) {
+          await qc.refetchQueries(filter, { cancelRefetch: false });
+        }
+      });
+      await pending.read;
+      if (confirmedMentionRead.current === pending) confirmedMentionRead.current = null;
+    }, { where: "gathering" });
   }
 
   async function recordCommitment(id: string, kind: "answer" | "drop", landed?: boolean) {
@@ -701,10 +950,13 @@ export function StandupRoom({
         fail={fail}
         onDismiss={() => setFail(null)}
         onRetry={fail.retry ? () => void fail.retry!() : undefined}
+        retryLocked={fail.where === "round" && (busy || locked)}
       />
     ) : null;
 
-  const skipped = st.entries.filter((e) => e.skipped);
+  const counted = countedEntries(st.entries, env.participants);
+  const tally = roundTally(counted);
+  const { skipped } = tally;
   const closing = roundDone && isFacilitator && !env.endedAt;
 
   // The closing beat. Guests may neither send nor receive — the action refuses
@@ -733,7 +985,7 @@ export function StandupRoom({
     seenKudos.current = new Set(givenKudos.map((k) => k.id));
     const fresh = seen ? givenKudos.filter((k) => !seen.has(k.id)) : [];
     if (fresh.length === 0) return;
-    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = motionReduced();
     const still = reduced || document.hidden;
     const lines: string[] = [];
     const next: Record<string, "note" | "row"> = {};
@@ -798,12 +1050,10 @@ export function StandupRoom({
 
   // One derivation, two renderings: rows for the screen, joined text for the
   // clipboard. They cannot drift because the string is built from the rows.
-  const blockerRows = st.entries
-    .filter((e) => e.blockers.trim() && !e.skipped)
+  const blockerRows = tally.blocked
     .map((e) => ({ userId: e.userId, name: nameOf(e.userId), text: e.blockers.trim() }));
   const blockersText = blockerRows.map((r) => `${r.name}: ${r.text}`).join("\n");
-  const updateRows = st.entries
-    .filter((e) => e.today.trim() && !e.skipped)
+  const updateRows = tally.updates
     .map((e) => ({ userId: e.userId, name: nameOf(e.userId), text: e.today.trim() }));
   const summaryText = [
     ...updateRows.map((r) => `${r.name}: ${r.text}`),
@@ -858,7 +1108,9 @@ export function StandupRoom({
   const composerId = "standup-today";
   // Gathering and live-turn bars are sticky: the page scrolls clear of them so a
   // focused field is never left under one.
-  const memberBar = gatheringPhase && !isFacilitator && showComposer && phone;
+  // Readiness is actionable only for someone the round counts, not a spectator.
+  const hasReadyAction = gatheringPhase && !spectating;
+  const memberBar = hasReadyAction && !isFacilitator && showComposer && phone;
   // The speaker ends their own turn; skipping or finishing anyone else's is the
   // facilitator's, which is all the server accepts.
   // Turn controls follow the piece: Done waits for the catch, like the seats.
@@ -867,21 +1119,47 @@ export function StandupRoom({
   // moves off me), so a press is answered at once, and rises on the catch.
   const mineCaught = speaking && !!caught && caughtId === me.id;
   const myTurn = mineCaught && st.currentSpeakerId === me.id;
+  // On your turn the form folds away, but only if it is at rest: never while
+  // you are typing in it or it holds words not yet saved.
+  // Away days hide by the same rule: never while focus is inside them.
+  const [collapsed, setCollapsed] = useState(false);
+  const [awayHidden, setAwayHidden] = useState(false);
+  const [wasMyTurn, setWasMyTurn] = useState(myTurn);
+  if (wasMyTurn !== myTurn) {
+    setWasMyTurn(myTurn);
+    const typing = !!document.activeElement?.closest(".tt-su-composer");
+    setCollapsed(myTurn && !typing && saveState !== "saving" && saveState !== "error");
+    setAwayHidden(myTurn && !document.activeElement?.closest(".tt-su-away"));
+  }
   const inFlight = caughtId !== st.currentSpeakerId;
   const barShown = !isAsync && !done && (isFacilitator || memberBar || myTurn);
   // Label order: ending someone else's turn while viewing another seat names
   // them; the facilitator's last turn finishes the round; the speaker's own
   // turn is Done, in marigold while someone follows.
-  const turnBarNow = caught && (isFacilitator || myTurn)
+  const turnBarNow = speaking && caught && (isFacilitator || myTurn)
     ? {
         shown: true,
         skip: isFacilitator ? (pickedId ? `Skip ${nameOf(caught.userId)}’s turn` : "Skip turn") : "",
-        label: !caughtNext
+        label: caughtEnds
           ? "Finish round"
-          : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : "Next",
-        signal: mineCaught && !!caughtNext,
+          : pickedId && !mineCaught ? `Finish ${nameOf(caught.userId)}’s turn` : mineCaught ? "Done" : caughtEnds === false ? "Next" : "End turn",
+        signal: mineCaught && caughtEnds === false,
       }
     : null;
+  // The bar stays mounted, hidden, for its exit when the round ends, so the
+  // recap does not cut it off mid-fall. 220ms is the longest exit (phone).
+  const roundBar = speaking && !!current;
+  const [barLeaving, setBarLeaving] = useState(false);
+  const [prevRoundBar, setPrevRoundBar] = useState(roundBar);
+  if (prevRoundBar !== roundBar) {
+    setPrevRoundBar(roundBar);
+    setBarLeaving(!roundBar);
+  }
+  useEffect(() => {
+    if (!barLeaving) return;
+    const t = setTimeout(() => setBarLeaving(false), 220);
+    return () => clearTimeout(t);
+  }, [barLeaving]);
   const lastTurnBar = useRef({ shown: false, skip: "", label: "Done", signal: false });
   if (turnBarNow) lastTurnBar.current = turnBarNow;
   const turnBar = turnBarNow ?? { ...lastTurnBar.current, shown: false };
@@ -900,11 +1178,26 @@ export function StandupRoom({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turnBtnKey]);
   // Locked from the press until the catch.
-  const barLocked = turnBar.shown && (locked || inFlight);
+  const barLocked = turnBar.shown && (locked || busy || inFlight);
   const operable = turnBar.shown && !barLocked;
   useLayoutEffect(() => {
     if (operable) operableAt.current = performance.now();
   }, [operable, turnBtnKey]);
+  // N moves the round on for the facilitator. It never fires from a field,
+  // a menu, a dialog, with a modifier, on repeat, or while the socket is down.
+  // Skip has no undo yet (#1417), so it has no key.
+  const nKey = operable && isFacilitator && status === "live";
+  useEffect(() => {
+    if (!nKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "n" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (document.querySelector("dialog[open], [role=dialog], [role=menu]")) return;
+      if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+      turnActionRef.current("next", { detail: 0 });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [nKey]);
   // A bar that drops away with focus inside (Done was pressed) hands focus to
   // the heading, as a phase change does, rather than to <body>.
   const turnBarRef = useRef<HTMLDivElement>(null);
@@ -946,9 +1239,11 @@ export function StandupRoom({
       root.style.scrollPaddingBottom = before;
     };
   }, [barShown]);
-  const focusComposer = () => document.getElementById(composerId)?.focus();
+  const focusComposer = () => {
+    flushSync(() => setCollapsed(false));
+    document.getElementById(composerId)?.focus();
+  };
   const personOf = (userId: string) => people.get(userId);
-  const listNames = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] ?? "");
 
   // Spoken means had a turn: a skipped seat ahead of the speaker did not.
   const caughtSpoken = Math.min(speakers.length, st.entries.slice(0, Math.max(0, caughtIndex)).filter((e) => !e.skipped).length);
@@ -957,14 +1252,14 @@ export function StandupRoom({
   const seatState = (e: StandupEntry, i: number): Pick<CircleSeat, "state" | "label"> => {
     if (gatheringPhase) {
       const here = env.presence.includes(e.userId) || e.userId === me.id;
-      if (readyIds.has(e.userId)) return { state: "ready", label: here ? "Ready" : "Ready, not here" };
-      return here ? { state: "writing", label: "Writing" } : { state: "absent", label: "Not here yet" };
+      if (readyIds.has(e.userId)) return { state: "ready", label: here ? SEAT_LABEL.ready : SEAT_LABEL.readyAway };
+      return here ? { state: "writing", label: SEAT_LABEL.writing } : { state: "absent", label: SEAT_LABEL.absent };
     }
-    if (e.skipped) return { state: "skipped", label: "Skipped" };
+    if (e.skipped) return { state: "skipped", label: SEAT_LABEL.skipped };
     // The seats follow the piece, like the queue: the new speaker on the catch.
-    if (e.userId === caughtId) return { state: "speaking", label: e.userId === me.id ? "Your turn" : "Speaking" };
-    if (i < caughtIndex) return { state: "spoken", label: "Spoke" };
-    return { state: "waiting", label: caughtNext?.userId === e.userId ? "Up next" : "" };
+    if (e.userId === caughtId) return { state: "speaking", label: e.userId === me.id ? "Your turn" : SEAT_LABEL.speaking };
+    if (i < caughtIndex) return { state: "spoken", label: SEAT_LABEL.spoken };
+    return { state: "waiting", label: caughtNext?.userId === e.userId ? SEAT_LABEL.next : "" };
   };
   const circleSeats: CircleSeat[] = st.entries.flatMap((e, i) => {
     const p = personOf(e.userId);
@@ -991,18 +1286,25 @@ export function StandupRoom({
         me: p.userId === me.id,
         facilitator: p.userId === env.facilitatorId,
         state: here ? "writing" : "absent",
-        label: here ? "Writing" : "Not here yet",
+        label: here ? SEAT_LABEL.writing : SEAT_LABEL.absent,
       });
     }
   }
 
   // "Next …" for every turn, stacked in one cell so the pill keeps the width
-  // of its longest line and never re-centers mid-round.
+  // of its longest line and never re-centers mid-round. Only the shown line
+  // matters, and it says only what the server does: who follows, or that
+  // this is the last turn. The hidden lines are width placeholders.
   const nextLines = st.entries.map((_, i) => {
-    const rest = st.entries.slice(i + 1).filter((e) => !e.skipped);
-    return { rest, text: rest.length ? `Next: ${rest.map((e) => nameOf(e.userId)).join(", then ")}` : "Last turn" };
+    const later = st.entries.slice(i + 1).find((n) => !n.skipped);
+    // An older server, or a guest, is not told who follows: the next unskipped entry stands in.
+    const after = i === caughtIndex ? caughtNext ?? (caughtEnds === undefined ? later : undefined) : later;
+    const rest = after ? [after] : [];
+    const ends = i === caughtIndex ? caughtEnds : !after;
+    return { rest, text: after ? `Next: ${nameOf(after.userId)}` : ends ? "Last turn" : "" };
   });
 
+  const iAmWriting = waitingOn.some((p) => p.userId === me.id);
   const rosterLine =
     speakers.length === 0
       ? env.participants.some((p) => !p.spectator && env.presence.includes(p.userId))
@@ -1010,7 +1312,7 @@ export function StandupRoom({
         : "Waiting for people to join"
       : waitingOn.length === 0
         ? "Everyone is ready."
-        : `${listNames(waitingOn.map((p) => nameOf(p.userId)))} ${waitingOn.length === 1 ? "is" : "are"} still writing.`;
+        : `${listNames([...(iAmWriting ? ["You"] : []), ...waitingOn.filter((p) => p.userId !== me.id).map((p) => nameOf(p.userId))])} ${waitingOn.length === 1 && !iAmWriting ? "is" : "are"} still writing.`;
 
   // One felt, one friction: every card on it slides under the same mu.
   const CARD_MU = 2400;
@@ -1124,8 +1426,8 @@ export function StandupRoom({
           : env.phase === "speaking"
             ? "Round ended early"
             : "Updates on file";
-  // Ended counts the way the summary does: every seat not skipped spoke.
-  const spoke = st.entries.filter((e, i) => !e.skipped && (done || i < orderIndex));
+  // Ended counts the way the summary and Present do: every seat not skipped spoke.
+  const { spoke } = tally;
   const phaseSub = gatheringPhase
     ? isFacilitator
       ? "Updates are written before the round"
@@ -1133,16 +1435,23 @@ export function StandupRoom({
     : speaking
       ? `${caughtSpoken} of ${speakers.length} spoken · ${st.secondsPerPerson} seconds each`
       : !isAsync && done
-        ? `${spoke.length} of ${st.entries.length} spoke · ${blockerRows.length ? `${blockerRows.length} blocker${blockerRows.length > 1 ? "s" : ""}` : "no blockers"}`
+        ? `${spoke.length} of ${counted.length} spoke · ${blockerCount(blockerRows.length)}`
         : "";
 
+  // One edged primary per gathering view (#1151): a claimable chair, else Start
+  // round for a facilitator, whose own I'm ready stays quiet (#1376), else your I'm ready.
+  // Readiness is actionable only for someone the round counts, not a spectator.
+  const claimLeads = claimable;
+  const readyLeads = !claimLeads && !isFacilitator && hasReadyAction && !iAmReady;
+  const startLeads = !claimLeads && isFacilitator;
   const readyButton = (
     <button
       ref={readyBtn}
       type="button"
       data-testid="ready-state"
       aria-pressed={iAmReady}
-      className={(iAmReady ? buttonQuiet : buttonPrimary) + " tt-su-ready"}
+      data-lead={readyLeads || undefined}
+      className={(readyLeads ? buttonLead : buttonQuiet) + " tt-su-ready"}
       onClick={() => {
         noteCommitment(iAmReady ? "You are no longer ready." : "You are ready.");
         void run(() => action(env.id, "ready", { ready: !iAmReady }), { where: "gathering" });
@@ -1180,7 +1489,7 @@ export function StandupRoom({
           </div>
           {gatheringPhase && isFacilitator && (
             <div className="tt-su-acts" data-testid="gathering-actions" data-sticky-bar>
-              <button type="button" className={readyCount > 0 ? buttonPrimary : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
+              <button type="button" data-lead={startLeads || undefined} className={startLeads ? buttonLead : buttonQuiet} onClick={() => void run(() => action(env.id, "start"), { where: "gathering" })}>
                 <Play />
                 {speakers.length ? `Start round · ${readyCount} of ${speakers.length} ready` : "Start round"}
               </button>
@@ -1195,7 +1504,7 @@ export function StandupRoom({
               {readyButton}
             </div>
           )}
-          {speaking && current && (
+          {(roundBar || barLeaving) && (
             // Mounted for the whole round so it can rise and drop away rather
             // than pop; hidden, it keeps the labels it was last shown with.
             <div
@@ -1214,8 +1523,10 @@ export function StandupRoom({
                 </button>
               )}
               {/* A new node on each rise or tone change, so no fill tweens from
-                  one tone into another; the same node on the hide. */}
-              <button key={turnBtnKey} ref={turnBtn} type="button" className={turnBar.signal ? buttonSignal : buttonPrimary} aria-disabled={(barLocked && pressedKey !== turnBtnKey) || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
+                  one tone into another; the same node on the hide. My own
+                  Done is shown live on arrival; a second press of the Next
+                  that handed it to me, inside the lock, is still dropped. */}
+              <button key={turnBtnKey} ref={turnBtn} type="button" data-lead={!claimable || undefined} className={claimable ? buttonQuiet : turnBar.signal ? buttonSignal : buttonLead} aria-keyshortcuts={isFacilitator ? "N" : undefined} aria-disabled={barLocked || undefined} data-pressed={pressedKey === turnBtnKey || undefined} {...pressHandlers} onClick={(e) => turnAction("next", e)}>
                 {turnBar.label}
                 <ArrowRight />
               </button>
@@ -1223,14 +1534,14 @@ export function StandupRoom({
           )}
           {done && !isAsync && (blockersText || updateRows.length > 0 || closing) && (
             <div className="tt-su-acts">
-              {(blockersText || updateRows.length > 0) && (
-                <button type="button" className={closing ? buttonQuiet : buttonPrimary} onClick={() => void copy("summary", summaryText)}>
+              {!guest && (blockersText || updateRows.length > 0) && (
+                <button type="button" data-lead={!(closing || claimable || ended) || undefined} className={closing || claimable || ended ? buttonQuiet : buttonLead} onClick={() => void copy("summary", summaryText)}>
                   <CopyIcon />
                   {copied === "summary" ? "Copied!" : "Copy summary"}
                 </button>
               )}
               {closing && (
-                <button type="button" className={buttonPrimary} disabled={ending} onClick={() => setConfirmEnd(true)}>
+                <button type="button" data-lead="" className={buttonLead} disabled={ending} onClick={() => setConfirmEnd(true)}>
                   <FlagIcon />
                   End standup
                 </button>
@@ -1245,6 +1556,7 @@ export function StandupRoom({
               canManage={isFacilitator && !ended}
               canExport={!guest}
               present={!ended && !isAsync}
+              menuFooter={nKey && !phone && <span data-testid="key-hint">Press N to move the round on</span>}
               onAction={(a) => {
                 if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
                 else if (a === "handoff") setHandoffOpen(true);
@@ -1267,7 +1579,7 @@ export function StandupRoom({
         )}
         {failRow("chrome")}
         <p aria-live="polite" aria-atomic="true" className={closeAcknowledged ? "text-sm font-semibold text-[var(--tt-ink-soft)]" : "sr-only"}>
-          {closeAcknowledged && "Session closed — members can still open the results"}
+          {closeAcknowledged && "Room ended — members can still open the results"}
         </p>
         {ended && (
           <EndedBanner
@@ -1303,7 +1615,7 @@ export function StandupRoom({
             seats={circleSeats}
             holder={speaking ? st.currentSpeakerId : null}
             footer={
-              speaking && (
+              speaking && nextLines[caughtIndex]?.text && (
                 <span className="tt-su-next-stack">
                   {nextLines.map((l, i) => (
                     <span key={i} data-on={i === caughtIndex || undefined} aria-hidden={i !== caughtIndex || undefined}>
@@ -1409,54 +1721,66 @@ export function StandupRoom({
         {/* Async: no speaking order at all, so the answer form and the digest
             replace the round. The server refuses start/next/skip here. A
             spectator watches the digest and does not get the form. */}
-        {isAsync && !env.endedAt && !spectating && (
-          <section className="tt-card tt-su-async">
-            <div>
-              <p className="tt-su-sub">Your notes save automatically and stay editable until the standup ends.</p>
-              {st.closesAt && <Cutoff key={st.closesAt} at={st.closesAt} serverTime={env.serverTime} />}
-            </div>
-            {commitments}
-            {entryForm}
-            {!guest && askable.length > 0 && (
-              <fieldset className="flex flex-col gap-2">
-                <legend className="tt-su-label">Who do you need?</legend>
-                <p className="text-sm text-[var(--tt-ink-mute)]">Only the people you pick see that you asked, at the top of their digest.</p>
-                <ul className="flex flex-wrap gap-x-4 gap-y-1">
-                  {askable.map((m) => (
-                    <li key={m.userId}>
-                      <label className="touch-hit inline-flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          className="tt-check"
-                          checked={asked.has(m.userId)}
-                          disabled={mentions.isPending}
-                          onChange={(e) =>
-                            void run(() => action(env.id, "mention", { to: m.userId, needed: e.target.checked }), { where: "gathering" }).then(() => mentions.refetch())
-                          }
-                        />
-                        {safeDisplayName(m.name)}
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </fieldset>
-            )}
-            {/* A link guest has no account to be away from. */}
-            {!guest && <AwayDays />}
-            {failRow("gathering")}
-          </section>
-        )}
         {isAsync && (
           <div className="flex flex-col gap-4">
+          {canReadMentions && mentions.isError && (
+            <div className="tt-card flex flex-wrap items-center gap-2 p-3">
+              <p role="status">Help requests may be out of date.</p>
+              <button type="button" className={buttonQuiet} disabled={mentions.isFetching}
+                onClick={() => void mentions.refetch({ cancelRefetch: false })}>
+                Refresh help requests
+              </button>
+            </div>
+          )}
           <AsyncDigest
             entries={st.entries}
             participants={env.participants}
             ended={Boolean(env.endedAt)}
             changes={st.changes ?? []}
-            needsYou={mentions.data?.needsYou ?? []}
+            needsYou={mentionData?.needsYou ?? []}
             away={st.away ?? []}
             expected={st.expected}
-          />
+          >
+            {!env.endedAt && !spectating && (
+              <section className="tt-card tt-su-async">
+                <div>
+                  <p className="tt-su-sub">Your notes save automatically and stay editable until the standup ends.</p>
+                  {st.closesAt && <Cutoff key={st.closesAt} at={st.closesAt} serverTime={env.serverTime} />}
+                </div>
+                {commitments}
+                {entryForm}
+                {!guest && askable.length > 0 && (
+                  <details className="group" aria-labelledby="su-need">
+                    {/* The same disclosure as Away days below it. */}
+                    <summary id="su-need" className="touch-hit inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-[var(--tt-ink-soft)] hover:text-[var(--tt-ink)] [&::-webkit-details-marker]:hidden">
+                      <span aria-hidden className="inline-flex shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none [&>svg]:size-3"><TtIcon name="chev" size={16} /></span>
+                      Who do you need?{asked.size > 0 && ` · ${asked.size} asked`}
+                    </summary>
+                    <p className="mt-2 text-sm text-[var(--tt-ink-mute)]">Only the people you pick see that you asked, at the top of their digest.</p>
+                    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                      {askable.map((m) => (
+                        <li key={m.userId}>
+                          <label className="touch-hit inline-flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              className="tt-check"
+                              checked={asked.has(m.userId)}
+                              disabled={mentions.isPending || mentions.isError}
+                              onChange={(e) => void changeMention(m.userId, e.target.checked)}
+                            />
+                            {safeDisplayName(m.name)}
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {/* A link guest has no account to be away from. */}
+                {!guest && <AwayDays />}
+                {failRow("gathering")}
+              </section>
+            )}
+          </AsyncDigest>
           </div>
         )}
 
@@ -1466,7 +1790,7 @@ export function StandupRoom({
               <div className="tt-su-recap-tally">
                 <div className="tt-su-recap-row">
                   <span className="tt-su-baton tt-su-baton-rest" ref={restBaton} aria-hidden="true"><BatonArt /></span>
-                  <p className="tt-su-tally">{spoke.length} <small>of {st.entries.length} spoke</small></p>
+                  <p className="tt-su-tally">{spoke.length} <small>of {counted.length} spoke</small></p>
                 </div>
                 {skipped.length > 0 && (
                   <p data-testid="skipped-recap" className="tt-su-recap-line">
@@ -1477,13 +1801,13 @@ export function StandupRoom({
                 )}
               </div>
               <div className="tt-su-recap-seats" aria-hidden="true">
-                {st.entries.map((e) => {
+                {counted.map((e) => {
                   const p = personOf(e.userId);
                   if (!p) return null;
                   const didSpeak = spoke.includes(e);
                   return (
                     <div key={e.userId} className="tt-su-spot" data-st={didSpeak ? "spoken" : "skipped"}>
-                      <Seat name={firstName(safeDisplayName(p.name))} hue={p.avatarHue} icon={p.avatarIcon} offline={!didSpeak} state={didSpeak ? "Spoke" : "Skipped"} />
+                      <Seat name={firstName(safeDisplayName(p.name))} hue={p.avatarHue} icon={p.avatarIcon} offline={!didSpeak} state={didSpeak ? SEAT_LABEL.spoken : SEAT_LABEL.skipped} />
                       {didSpeak && <i className="tt-su-mark"><svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 6.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></i>}
                     </div>
                   );
@@ -1577,7 +1901,7 @@ export function StandupRoom({
                   <section className="tt-card tt-su-card" aria-labelledby="standup-kudos-h">
                     {/* Focusable for the one moment it is handed focus: when the note
                         an answer was being written on turns out to be withdrawn. */}
-                    <h3 id="standup-kudos-h" ref={kudosHeading} tabIndex={-1}>Thank somebody</h3>
+                    <h3 id="standup-kudos-h" ref={kudosHeading} tabIndex={-1}>Thank someone</h3>
                     {canGiveKudos && (
                       <form className="tt-su-kudo-form" onSubmit={(e) => void giveKudo(e)}>
                         <fieldset className="tt-su-thank">
@@ -1711,10 +2035,11 @@ export function StandupRoom({
               </ol>
             </section>
           )}
-          {showComposer && (
+          {/* On your turn the update is on the felt: the form waits behind its Edit my update. */}
+          {showComposer && !(myTurn && collapsed) && (
             <section className="tt-su-aside-sec tt-su-composer">
               {entryForm}
-              {gatheringPhase && !(phone && !isFacilitator) && readyButton}
+              {hasReadyAction && !(phone && !isFacilitator) && readyButton}
               {gatheringPhase && failRow("gathering")}
             </section>
           )}
@@ -1729,7 +2054,7 @@ export function StandupRoom({
             </section>
           )}
           {/* A link guest has no account to be away from. */}
-          {!guest && !done && <section className="tt-su-aside-sec"><AwayDays /></section>}
+          {!guest && !done && !(myTurn && awayHidden) && <section className="tt-su-aside-sec tt-su-away"><AwayDays /></section>}
         </aside>
       )}
 
@@ -1754,7 +2079,6 @@ export function StandupRoom({
 }
 
 const FIELD_LABELS = { yesterday: "Yesterday", today: "Today", blockers: "Blockers" } as const;
-const OUTCOME = { landed: "Landed", dropped: "Dropped", carried: "Still on it" } as const;
 
 const icon = (d: string) => () => (
   <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -1773,11 +2097,14 @@ const MicIcon = icon("M10 3a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5
 const PencilIcon = icon("M13.5 4.5l2 2L7 15H5v-2zM12 6l2 2");
 const HeartIcon = icon("M10 16s-6-3.6-6-8a3.3 3.3 0 0 1 6-1.9A3.3 3.3 0 0 1 16 8c0 4.4-6 8-6 8z");
 
+/** The ring mark's friction, deg/s²: one seat of five (72deg) stops in 0.3 s, 2 * 72 / 0.3^2. */
+const RING_SKID_DEG_PER_S2 = 1600;
+
 /**
  * The room's mark: the circle of seats, with the marigold piece turned to the
- * current turn. The turn is a spring transition (overshoot, then settle).
+ * current turn. The turn skids to a stop under constant friction.
  */
-function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
+export function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
   const rot = useRef<SVGGElement>(null);
   const shown = useRef<number | null>(null);
   const angle = turn === null ? null : (turn * 360) / seats;
@@ -1786,8 +2113,13 @@ function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
     const from = shown.current;
     shown.current = angle;
     if (!el || angle === null || from === null || from === angle || motionReduced() || typeof el.animate !== "function") return;
-    const k = springSettle();
-    const a = el.animate(k.map((x) => ({ transform: `rotate(${(angle - (angle - from) * x).toFixed(2)}deg)` })), { duration: (k.length - 1) * FRAME_MS, easing: "linear" });
+    // Pushed round and slowing under constant friction: no overshoot, so the
+    // piece never swings back past the seat it points at.
+    // The short way round: seat 4 to seat 0 of five is +72deg, not -288deg.
+    const delta = shortestTurn(from, angle);
+    const k = slideIn(Math.abs(delta), RING_SKID_DEG_PER_S2);
+    const sign = -Math.sign(delta);
+    const a = el.animate(k.map((x) => ({ transform: `rotate(${(angle + sign * x).toFixed(2)}deg)` })), { duration: (k.length - 1) * FRAME_MS, easing: "linear" });
     return () => a.cancel();
   }, [angle]);
   return (
@@ -1798,7 +2130,7 @@ function RingMark({ turn, seats }: { turn: number | null; seats: number }) {
       </g>
       {turn !== null && (
         <g ref={rot} className="tt-su-ringmark-rot" style={{ transform: `rotate(${angle}deg)` }}>
-          <circle cx="20" cy="7" r="5" fill="#F0B429" />
+          <circle cx="20" cy="7" r="5" fill="var(--tt-signal)" />
         </g>
       )}
     </svg>
@@ -2030,7 +2362,7 @@ function DaybreakArt() {
           line rather than sitting on top of it. Filled, not outlined — an
           unfilled disc on a surface-colored panel is just an arc. */}
       <span className="absolute inset-x-0 top-4 bottom-10 overflow-hidden">
-        <span className="absolute top-0 left-1/2 h-20 w-20 -translate-x-1/2 rounded-full border-2 border-[var(--tt-signal)] bg-[var(--tt-signal-wash)]" />
+        <span className="absolute top-0 left-1/2 h-20 w-20 -translate-x-1/2 rounded-full border-2 border-[var(--tt-line-strong)] bg-[var(--tt-sunken)]" />
       </span>
       <span className="absolute inset-x-0 bottom-10 h-px bg-[var(--tt-line)]" />
       <span className="absolute inset-x-6 bottom-6 h-px bg-[var(--tt-line)] opacity-70" />

@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { dropBounce } from "./physics";
+import { SNAPPY_FLINCH, SNAPPY_G_SCALE, SNAPPY_IMPACT_SQUASH, SNAPPY_STRETCH } from "./world";
 import {
+  leaveDelays,
   DROP_DISTANCE_PX,
   FLIP_MS,
   fadeInRamp,
   flipPlan,
   PILE_ON_EMOJI,
   IMPACT_GAP_MS,
-  STRAGGLER_MS,
   joinBeats,
   pileOnBeats,
   pileOnOutlier,
@@ -31,6 +32,13 @@ import {
 } from "./plan";
 
 const ballots = (values: string[]) => values.map((value, i) => ({ userId: `u${i}`, value }));
+
+describe("CARD_WOBBLE_MS", () => {
+  it("keeps the cartoon settle quick and inside the hop's beat", () => {
+    expect(CARD_WOBBLE_MS).toBe(340);
+    expect(CARD_WOBBLE_MS).toBeLessThan(CARD_HOP_MS);
+  });
+});
 
 describe("pileOnOutlier", () => {
   it("names the single dissenter", () => {
@@ -111,13 +119,6 @@ describe("beats", () => {
     expect(revealSettledAt(0)).toBe(revealSettledAt(1));
   });
 
-  it("keeps the wobble exactly as long as the hop, so nothing downstream slips", () => {
-    expect(CARD_WOBBLE_MS).toBe(420);
-    expect(CARD_WOBBLE_MS).toBe(CARD_HOP_MS);
-    expect(revealSettledAt(3)).toBe(885);
-    expect(resultStampsAt(3)).toBe(495);
-  });
-
   it("lands every card face-up before the result stamps in", () => {
     expect(flipEndsAt(6)).toBe(704);
     expect(resultStampsAt(6)).toBe(794);
@@ -195,16 +196,15 @@ describe("planPileOn", () => {
     }
   });
 
-  it("has one straggler land about a second after the rest of the room", () => {
-    const at = planPileOn(geom(5)).throws.map((t) => t.delayMs + t.impactMs).sort((x, y) => x - y);
-    const late = at[at.length - 1] - at[at.length - 2];
-    expect(late).toBeGreaterThanOrEqual(STRAGGLER_MS - 200);
-    for (let i = 1; i < at.length - 1; i++) expect(at[i] - at[i - 1]).toBeLessThan(STRAGGLER_MS - 200);
+  it("fires as one burst: no impact more than 400ms after the one before, five or twelve throwers", () => {
+    for (const n of [2, 5, 12]) {
+      const at = planPileOn(geom(n)).throws.map((t) => t.delayMs + t.impactMs).sort((x, y) => x - y);
+      for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1]).toBeLessThan(400);
+    }
   });
 
-  it("has no straggler with only two throwers, which would just be a slow room", () => {
-    const at = planPileOn(geom(2)).throws.map((t) => t.delayMs + t.impactMs).sort((x, y) => x - y);
-    expect(at[1] - at[0]).toBeLessThan(STRAGGLER_MS - 200);
+  it("pins the snappy-cartoon amplitudes", () => {
+    expect([SNAPPY_G_SCALE, SNAPPY_STRETCH, SNAPPY_IMPACT_SQUASH, SNAPPY_FLINCH]).toEqual([2.25, { perPxS: 0.00025, max: 0.3 }, 0.4, 2]);
   });
 
   it("is deterministic, so a websocket repaint cannot restart a throw", () => {
@@ -246,6 +246,18 @@ describe("planPileOn", () => {
     const plan = planPileOn(geom(0));
     expect(plan.throws).toHaveLength(0);
     expect(plan.endMs).toBe(0);
+  });
+});
+
+describe("pile-on reactions", () => {
+  it("gives the avatar one reaction per impact, at that impact, with its closing speed", () => {
+    const plan = planPileOn(geom(5));
+    expect(plan.reactions).toHaveLength(5);
+    plan.throws.forEach((t, i) => {
+      expect(plan.reactions[i].atMs).toBe(t.delayMs + t.impactMs);
+      expect(plan.reactions[i].speed).toBe(t.impactSpeed);
+      expect(t.impactSpeed).toBeGreaterThan(0);
+    });
   });
 });
 
@@ -325,6 +337,26 @@ describe("planKick", () => {
     expect(m.startOffsetX).toBeGreaterThanOrEqual(150);
     expect(plan.boot.velocity.x).toBeLessThan(0);
     expect(plan.boot.velocity.y).toBeLessThan(0);
+  });
+
+  it("snappy: the seat flinches flat along the kick at contact, unspun, then stretches along its flight", () => {
+    const plan = planKick(geometry())!;
+    // The boot tip lands at about 1600 * 1.5 px/s and the seat takes 0.95 of it, past the 1200 px/s where
+    // squashFor caps at 0.17: flinched twice that, 1 - 0.34 = 0.660 along the kick and 1/0.66 = 1.515 across.
+    const [first, second] = plan.launch.frames;
+    expect(first.transform).toMatch(/\) rotate\(-?[\d.]+deg\) scale\(0\.660, 1\.515\) rotate\(-?[\d.]+deg\) rotate\(0\.0deg\)$/);
+    // In flight still past 1200 px/s, so at the 0.3 cap: 1.300 along and 1/1.3 = 0.769 across.
+    expect(second.transform).toContain("scale(1.300, 0.769)");
+  });
+
+  it("snappy: the boot swings in 1/1.5 the time, the same arc under 2.25 g", () => {
+    // At one g this geometry swings 96.7ms after the 200ms wind-up and sends the seat off at 1540.8 px/s.
+    // Scaled, the wind-up is 200 / 1.5 = 133.3ms and the arc 96.7 / 1.5 = 64.5ms (to within the 16ms Euler
+    // step), so contact is at about 197.8ms, and the seat leaves 1.5x faster.
+    const plan = planKick(geometry())!;
+    expect(plan.boot.frames[1].offset * plan.boot.durationMs).toBeCloseTo(133.33, 1);
+    expect(Math.abs(plan.impactMs - 197.8)).toBeLessThan(2);
+    expect(Math.hypot(plan.velocity.x, plan.velocity.y) / (1540.8 * 1.5)).toBeCloseTo(1, 1);
   });
 
   it("sends the seat up and to the left, and off the screen", () => {
@@ -409,5 +441,22 @@ describe("fadeInRamp", () => {
     expect(f.slice(0, 3).map((x) => +x.toFixed(2))).toEqual([0, 0.01, 0.04]);
     expect(f[9]).toBeCloseTo(0.81);
     expect(f.slice(10)).toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe("leaveDelays", () => {
+  it("jitters each piece inside its 50ms slot and keeps the last on its beat", () => {
+    const d = leaveDelays(7, 50);
+    expect(d[6]).toBe(300);
+    d.slice(0, 6).forEach((ms, i) => {
+      expect(ms).toBeGreaterThanOrEqual(i * 50);
+      expect(ms).toBeLessThanOrEqual(i * 50 + 42.5);
+    });
+    // Not a metronome: some piece is off the 50ms grid.
+    expect(d.some((ms) => ms % 50 !== 0)).toBe(true);
+  });
+
+  it("starts a lone piece at once", () => {
+    expect(leaveDelays(1, 50)).toEqual([0]);
   });
 });

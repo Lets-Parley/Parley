@@ -1,15 +1,16 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
-import { api, errorText, type Me } from "../lib/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, errorText, type Me, type OrgMembership } from "../lib/api";
 import { describeFace, faceId, faceLabel, parseFace, presets, type Face } from "../lib/face";
 import { squash } from "../lib/motion";
 import { useMotionPreference } from "../lib/motionPreference";
 import { notificationAudio } from "../lib/notificationAudio";
-import { saveNotificationSounds } from "../lib/notificationSettings";
+import { saveNotificationSounds, writeMe } from "../lib/notificationSettings";
 import { useDocumentTitle, useTheme, useToast } from "../lib/ui";
 import { AdminFrame } from "../components/AdminFrame";
 import { Avatar } from "../components/Avatar";
+import { JiraConnection } from "../components/JiraConnection";
 import { FaceCustomizer, FaceGrid } from "../components/FacePicker";
 import { clearSessionMemory, useAuthMode, useMe } from "../components/NameGate";
 import { Pending } from "../components/Pending";
@@ -85,6 +86,14 @@ function ProfileEditor({ me }: { me: Me }) {
     };
   }, []);
 
+  // A full-page leave (reload, close, a typed URL) asks first while edits are unsaved.
+  useEffect(() => {
+    if (!dirty) return;
+    const hold = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", hold);
+    return () => window.removeEventListener("beforeunload", hold);
+  }, [dirty]);
+
   useEffect(() => {
     if (lastFace.current === face) return;
     lastFace.current = face;
@@ -113,7 +122,7 @@ function ProfileEditor({ me }: { me: Me }) {
     if (tried.face) {
       try {
         const updated = await api<Me>("PATCH", "/api/me/avatar", { icon: face });
-        qc.setQueryData(["me"], updated);
+        writeMe(qc, updated);
         setStored((s) => ({ ...s, face }));
       } catch {
         failed.face = true;
@@ -123,7 +132,7 @@ function ProfileEditor({ me }: { me: Me }) {
     if (tried.name) {
       try {
         const updated = await api<Me>("POST", "/api/me", { name: trimmed });
-        qc.setQueryData(["me"], updated);
+        writeMe(qc, updated);
         setStored((s) => ({ ...s, name: trimmed }));
       } catch {
         failed.name = true;
@@ -272,12 +281,19 @@ function ProfileEditor({ me }: { me: Me }) {
         </div>
       </section>
       <Preferences me={me} oidc={oidc} />
+      {oidc && <JiraSection announce={setLive} blocked={dirty ? "Save or discard your name and face first. Connecting leaves this page." : undefined} />}
       <SaveBar state={shownState} dirty={dirty} error={error} name={shown} face={face} onDiscard={discard} onSave={() => void save()} />
       <p role="status" aria-live="polite" className="sr-only" data-profile-live="">
         {live}
       </p>
     </div>
   );
+}
+
+/** Jira is OIDC-only; the org list is the one the frame already loads. */
+function JiraSection({ announce, blocked }: { announce: (text: string) => void; blocked?: string }) {
+  const orgs = useQuery({ queryKey: ["my-orgs"], queryFn: () => api<OrgMembership[]>("GET", "/api/orgs"), staleTime: 60_000, retry: false });
+  return Array.isArray(orgs.data) && orgs.data.length > 0 ? <JiraConnection orgs={orgs.data} announce={announce} blocked={blocked} /> : null;
 }
 
 const THEMES = [
@@ -294,11 +310,11 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
   const headId = useId();
   const themeId = useId();
   const soundsId = useId();
-  const [sounds, setSounds] = useState(me.notificationSounds ?? false);
   const [signingOut, setSigningOut] = useState(false);
   return (
     <section aria-labelledby={headId} data-profile-sec="">
       <h2 id={headId}>Preferences</h2>
+      <p data-hint="" data-profile-instant="" style={{ margin: 0 }}>Saves instantly. Save and Discard cover only your name and face.</p>
       <div data-profile-prefs="">
         <div data-profile-pref="">
           <span id={themeId} data-profile-pref-label="">
@@ -324,16 +340,16 @@ function Preferences({ me, oidc }: { me: Me; oidc: boolean }) {
               type="checkbox"
               role="switch"
               className="tt-switch"
-              checked={sounds}
+              checked={me.notificationSounds ?? false}
               onChange={(e) => {
                 const on = e.target.checked;
-                setSounds(on);
                 if (on) void notificationAudio.activate();
                 else notificationAudio.stop();
-                saveNotificationSounds(qc, on).catch((err) => {
-                  setSounds(!on);
-                  say(errorText(err));
-                });
+                // The save shows the choice and then what the server holds; nothing to roll back here.
+                saveNotificationSounds(qc, on, me.id).then(
+                  () => say(on ? "Notification sounds on" : "Notification sounds off"),
+                  (err) => say(errorText(err)),
+                );
               }}
             />
         </div>

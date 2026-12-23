@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -39,19 +40,21 @@ func newUser(t *testing.T, a *app, name string) string {
 
 const chiPkgPath = "github.com/go-chi/chi/v5"
 
-// typeCheckAPIPackage type-checks this package's non-test sources so the
-// static assertions below can resolve a call to the package that declares it
-// rather than to a string that happens to look like one.
-//
-// It uses go/types with the source importer rather than go/packages, because
-// that is the same guarantee out of the standard library and this repository
-// does not otherwise depend on golang.org/x/tools.
-func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info) {
-	t.Helper()
+type apiPackageAnalysis struct {
+	fset            *token.FileSet
+	files           []*ast.File
+	chiNames        map[*ast.Ident]string
+	spaceSelections map[*ast.SelectorExpr]struct{}
+}
+
+// loadAPIPackage caches the non-test package analysis for the static route
+// guards. Keep the syntax and the facts the guards read so the imported
+// package and type graph can be collected after the source check.
+var loadAPIPackage = sync.OnceValues(func() (apiPackageAnalysis, error) {
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(".")
 	if err != nil {
-		t.Fatal(err)
+		return apiPackageAnalysis{}, err
 	}
 	var files []*ast.File
 	for _, e := range entries {
@@ -61,7 +64,7 @@ func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info
 		}
 		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
 		if err != nil {
-			t.Fatal(err)
+			return apiPackageAnalysis{}, err
 		}
 		files = append(files, f)
 	}
@@ -69,11 +72,40 @@ func typeCheckAPIPackage(t *testing.T) (*token.FileSet, []*ast.File, *types.Info
 		Uses:       map[*ast.Ident]types.Object{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
 	}
+	// Use the standard-library source importer to resolve which package
+	// declares each call, without adding a dependency on golang.org/x/tools.
 	conf := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
 	if _, err := conf.Check("github.com/lets-parley/parley/internal/api", fset, files, info); err != nil {
-		t.Fatalf("type-checking internal/api: %v", err)
+		return apiPackageAnalysis{}, fmt.Errorf("type-checking internal/api: %w", err)
 	}
-	return fset, files, info
+	analysis := apiPackageAnalysis{
+		fset:            fset,
+		files:           files,
+		chiNames:        make(map[*ast.Ident]string),
+		spaceSelections: make(map[*ast.SelectorExpr]struct{}),
+	}
+	for ident, obj := range info.Uses {
+		if obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == chiPkgPath {
+			analysis.chiNames[ident] = obj.Name()
+		}
+	}
+	for selector, selection := range info.Selections {
+		method := selector.Sel.Name
+		if ast.IsExported(method) && strings.Contains(method, "Slug") &&
+			strings.HasSuffix(selection.Recv().String(), "store.Spaces") {
+			analysis.spaceSelections[selector] = struct{}{}
+		}
+	}
+	return analysis, nil
+})
+
+func typeCheckAPIPackage(t *testing.T) apiPackageAnalysis {
+	t.Helper()
+	analysis, err := loadAPIPackage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return analysis
 }
 
 // enclosingFunc names the top-level function a position falls inside.
@@ -99,7 +131,7 @@ func enclosingFunc(f *ast.File, pos token.Pos) string {
 // this: a handler that re-derived the org would still answer correctly for the
 // happy path.
 func TestOrgParamHasOneReader(t *testing.T) {
-	fset, files, info := typeCheckAPIPackage(t)
+	analysis := typeCheckAPIPackage(t)
 
 	// orgSlugFromRoute is the one reader. requireOrgMember calls it and puts
 	// the resolved org in the request context; handleGetSpace calls it
@@ -108,7 +140,7 @@ func TestOrgParamHasOneReader(t *testing.T) {
 	const permitted = "orgSlugFromRoute"
 
 	found := false
-	for _, f := range files {
+	for _, f := range analysis.files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -127,14 +159,14 @@ func TestOrgParamHasOneReader(t *testing.T) {
 			if !ok {
 				return true
 			}
-			obj := info.Uses[sel.Sel]
-			if obj == nil || obj.Pkg() == nil || obj.Pkg().Path() != chiPkgPath {
+			name, ok := analysis.chiNames[sel.Sel]
+			if !ok {
 				return true
 			}
 			found = true
 			if fn := enclosingFunc(f, call.Pos()); fn != permitted {
 				t.Errorf("%s: %s reads the \"org\" route parameter through chi.%s — read it from the request context with orgFrom instead, so one middleware stays the single source of truth",
-					fset.Position(call.Pos()), fn, obj.Name())
+					analysis.fset.Position(call.Pos()), fn, name)
 			}
 			return true
 		})
@@ -159,7 +191,6 @@ func TestEverySpaceLookupIsGated(t *testing.T) {
 	wantContextOrg := map[string]bool{
 		"handleMarkSpaceSeen": true,
 		"handleJoinSpace":     true,
-		"handleSetPasscode":   true,
 		"handleCreateSession": true,
 		"requireSpaceOwner":   true,
 		"requireSpaceMember":  true,
@@ -179,9 +210,9 @@ func TestEverySpaceLookupIsGated(t *testing.T) {
 		"legacySpaceRedirect": "OrgSlugsForMemberSpaceSlug",
 	}
 
-	fset, files, info := typeCheckAPIPackage(t)
+	analysis := typeCheckAPIPackage(t)
 	seen := map[string]bool{}
-	for _, f := range files {
+	for _, f := range analysis.files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -192,28 +223,24 @@ func TestEverySpaceLookupIsGated(t *testing.T) {
 				return true
 			}
 			method := sel.Sel.Name
-			// Any exported store.Spaces method naming a slug resolves a space
-			// by slug as far as this check is concerned.
-			if !ast.IsExported(method) || !strings.Contains(method, "Slug") {
-				return true
-			}
-			// Resolve the receiver to *store.Spaces, so an unrelated BySlug
-			// (store.Orgs has one) is not counted.
-			selection := info.Selections[sel]
-			if selection == nil {
-				return true
-			}
-			recv := selection.Recv().String()
-			if !strings.HasSuffix(recv, "store.Spaces") {
+			// The source checker recorded exported store.Spaces methods
+			// naming a slug, excluding unrelated receivers such as store.Orgs.
+			if _, ok := analysis.spaceSelections[sel]; !ok {
 				return true
 			}
 			fn := enclosingFunc(f, call.Pos())
 			seen[fn] = true
-			pos := fset.Position(call.Pos())
+			pos := analysis.fset.Position(call.Pos())
 			switch {
 			case anonymous[fn]:
 				if method != "BySlugInOrg" {
 					t.Errorf("%s: %s must use BySlugInOrg so a bad org and a bad slug cost the same one query", pos, fn)
+				}
+			// The enroll route is pre-membership like the two above, and its
+			// one query also returns the org it enrolls into.
+			case fn == "handleEnroll":
+				if method != "EnrollTargetBySlugs" {
+					t.Errorf("%s: handleEnroll must resolve org and space together with EnrollTargetBySlugs", pos)
 				}
 			case wantContextOrg[fn]:
 				if method != "BySlug" {
@@ -257,6 +284,9 @@ var routeScoping = map[string]string{
 	"GET /api/sessions/{id}/publication/reviews":                     "anonymous-exempt",
 	"POST /api/sessions/{id}/publication/preview":                    "anonymous-exempt",
 	"POST /api/sessions/{id}/publication/approve":                    "anonymous-exempt",
+	"POST /api/sessions/{id}/jira/search":                            "anonymous-exempt",
+	"POST /api/sessions/{id}/jira/import":                            "anonymous-exempt",
+	"POST /api/sessions/{id}/jira/write":                             "anonymous-exempt",
 	"GET /api/sessions/{id}/publication/reviews/{reviewId}/receipts": "anonymous-exempt",
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/run":     "anonymous-exempt",
 	"POST /api/sessions/{id}/publication/reviews/{reviewId}/verify":  "anonymous-exempt",
@@ -268,8 +298,10 @@ var routeScoping = map[string]string{
 	"GET /metrics":       "non-slug",
 	"GET /auth/login":    "non-slug",
 	"GET /auth/callback": "non-slug",
-	"GET /ws":            "non-slug",
-	"GET /api/auth":      "non-slug",
+	// The org comes from the sealed flow cookie, and membership is re-checked.
+	"GET /auth/jira/callback": "non-slug",
+	"GET /ws":                 "non-slug",
+	"GET /api/auth":           "non-slug",
 	// The embedded-session handoff carries no space and no org: the frame
 	// has neither until it holds a session.
 	"GET /embed/signin":         "non-slug",
@@ -301,20 +333,30 @@ var routeScoping = map[string]string{
 
 	// Cross-org by definition: they answer which orgs and spaces a cookie
 	// reaches, so they cannot name an org first.
-	"GET /api/orgs":    "non-slug",
+	"GET /api/orgs": "non-slug",
+	// Instance-wide: creating an org names no existing one.
+	"POST /api/orgs":   "non-slug",
 	"GET /api/spaces":  "non-slug",
 	"POST /api/spaces": "non-slug",
 	// Instance-wide: the catalog belongs to no one org.
-	"GET /api/catalog":          "non-slug",
-	"POST /api/catalog/bundles": "non-slug",
-	"GET /api/catalog/loaded":   "non-slug",
+	"GET /api/catalog":            "non-slug",
+	"DELETE /api/catalog/bundles": "non-slug",
+	"POST /api/catalog/bundles":   "non-slug",
+	"GET /api/catalog/loaded":     "non-slug",
 
 	// Every space route hangs off an org.
 	"GET /api/orgs/{org}/spaces":                               "org-scoped",
 	"GET /api/orgs/{org}/plugins/panels":                       "org-scoped",
+	"POST /api/orgs/{org}/jira/connect":                        "org-scoped",
+	"GET /api/orgs/{org}/jira/connection":                      "org-scoped",
+	"DELETE /api/orgs/{org}/jira/connection":                   "org-scoped",
+	"PUT /api/orgs/{org}/jira/connection/site":                 "org-scoped",
+	"GET /api/orgs/{org}/spaces/{slug}/jira-estimate-field/":   "org-scoped",
+	"PUT /api/orgs/{org}/spaces/{slug}/jira-estimate-field/":   "org-scoped",
 	"GET /api/orgs/{org}/spaces/{slug}":                        "org-scoped",
 	"PATCH /api/orgs/{org}/spaces/{slug}/visibility":           "org-scoped",
 	"POST /api/orgs/{org}/spaces/{slug}/invite":                "org-scoped",
+	"POST /api/orgs/{org}/spaces/{slug}/enroll":                "org-scoped",
 	"PATCH /api/orgs/{org}/spaces/{slug}":                      "org-scoped",
 	"DELETE /api/orgs/{org}/spaces/{slug}":                     "org-scoped",
 	"POST /api/orgs/{org}/spaces/{slug}/join":                  "org-scoped",
@@ -376,6 +418,11 @@ var routeScoping = map[string]string{
 	"GET /api/orgs/{org}/admin/audit":                     "org-scoped",
 	"GET /api/orgs/{org}/admin/audit/settings":            "org-scoped",
 	"PATCH /api/orgs/{org}/admin/audit/settings":          "org-scoped",
+	"GET /api/orgs/{org}/admin/invites/settings":          "org-scoped",
+	"PATCH /api/orgs/{org}/admin/invites/settings":        "org-scoped",
+	"GET /api/orgs/{org}/admin/invites/link":              "org-scoped",
+	"POST /api/orgs/{org}/admin/invites/link":             "org-scoped",
+	"DELETE /api/orgs/{org}/admin/invites/link":           "org-scoped",
 
 	// The legacy space link. It carries a slug and no org — that is the whole
 	// point of it — so it is neither org-scoped nor a route with nothing to
@@ -401,6 +448,8 @@ var routeScoping = map[string]string{
 	// globally-unique uuids and Spaces.IsMemberOrLinkGuest is the
 	// authorization that replaces org scoping here.
 	"POST /api/links/redeem": "anonymous-exempt",
+	// An org invite's token names its org; the caller is not in it yet.
+	"POST /api/org-invites/redeem": "non-slug",
 	// The join-code lookup names no org or slug: the code alone is the
 	// capability, as with an invite link.
 	"POST /api/join-codes/lookup":                          "non-slug",
@@ -415,6 +464,7 @@ var routeScoping = map[string]string{
 	"POST /api/sessions/{id}/emote":                        "anonymous-exempt",
 	"PUT /api/sessions/{id}/throw-pref":                    "anonymous-exempt",
 	"POST /api/sessions/{id}/facilitator":                  "anonymous-exempt",
+	"PUT /api/sessions/{id}/throws":                        "anonymous-exempt",
 	"POST /api/sessions/{id}/participants/{userId}/remove": "anonymous-exempt",
 	"POST /api/sessions/{id}/facilitator/claim":            "anonymous-exempt",
 	"GET /api/sessions/{id}/links":                         "anonymous-exempt",

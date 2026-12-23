@@ -97,6 +97,11 @@ const cases: [string, () => React.ReactElement][] = [
           consensus: false,
         }}
         deck={["1", "2", "3", "5", "8"]}
+        vote={{
+          votes: { a: "3", b: "3", c: "5" },
+          voterIds: ["a", "b", "c"],
+          person: (id) => ({ name: `Person ${id}`, hue: 0 }),
+        }}
       />
     ),
   ],

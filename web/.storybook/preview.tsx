@@ -1,10 +1,4 @@
 import type { Decorator, Preview } from "@storybook/react-vite";
-import "@fontsource/instrument-sans/400.css";
-import "@fontsource/instrument-sans/600.css";
-import "@fontsource/instrument-sans/700.css";
-import "@fontsource/jetbrains-mono/400.css";
-import "@fontsource/jetbrains-mono/500.css";
-import "@fontsource/jetbrains-mono/700.css";
 import "@fontsource-variable/geist/index.css";
 import "@fontsource-variable/geist-mono/index.css";
 import "../src/tokens.css";
@@ -69,7 +63,7 @@ const backdrop = (el: Element) => {
   }
   return rgbaOf(getComputedStyle(document.body).backgroundColor);
 };
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href], summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 // Read end states, not the first frame of a box-shadow transition.
 const settle = (parts: (Element | null)[]) => {
   for (const p of parts) p?.getAnimations().forEach((a) => a instanceof CSSTransition && a.finish());
@@ -87,8 +81,9 @@ const checkFocusRings: NonNullable<Preview["afterEach"]> = async ({ canvasElemen
   for (const el of canvasElement.ownerDocument.body.querySelectorAll<HTMLElement>(`[data-world="tabletop"] :is(${FOCUSABLE})`)) {
     // An inline box-shadow (a token specimen) cannot carry a :focus-visible state.
     if (!el.checkVisibility({ visibilityProperty: true }) || el.style.boxShadow) continue;
-    // Behind an open modal dialog a control is inert and cannot take focus.
-    const modal = document.querySelector("dialog:modal");
+    // Behind an open modal dialog a control is inert and cannot take focus;
+    // with dialogs stacked, only the last in document order is live.
+    const modal = [...document.querySelectorAll("dialog:modal")].pop();
     if (modal && !modal.contains(el)) continue;
     const parts = [el, el.parentElement, el.firstElementChild];
     (document.activeElement as HTMLElement | null)?.blur();
@@ -129,7 +124,16 @@ const preview: Preview = {
     },
   },
   initialGlobals: { theme: typeof STORYBOOK_TEST_THEME === "undefined" ? "light" : STORYBOOK_TEST_THEME },
-  parameters: { a11y: { test: "error" } },
+  parameters: {
+    a11y: { test: "error" },
+    // The two widths every one-edge dialog story is read at; a file may add its own.
+    viewport: {
+      options: {
+        phone: { name: "Phone 390", styles: { width: "390px", height: "844px" }, type: "mobile" },
+        wide1440: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" }, type: "desktop" },
+      },
+    },
+  },
 };
 
 export default preview;

@@ -115,7 +115,7 @@ One-line refusals; mechanisms are in the linked anchors.
 23. [Paths](docs/agents/http.md#paths): space URLs from `web/src/lib/paths.ts`.
 24. [Legacy slug](docs/agents/http.md#legacy-slug): `/s/{slug}` only caller's orgs; 302.
 25. [Visibility](docs/agents/http.md#visibility): listing ≠ entry; don't cross-write passcode/visibility.
-26. [Custody](docs/agents/http.md#custody): management without access; four clauses.
+26. [Custody](docs/agents/http.md#custody): management without access; every write reads the actor's role in its own transaction.
 27. [Revoke](docs/agents/http.md#revoke): last-owner promote or write nothing; tombstone upsert.
 28. [Audit FK](docs/agents/http.md#audit-fk): `org_audit_log` FKs `ON DELETE SET NULL`.
 29. [Purge](docs/agents/http.md#purge): one transaction; confirm=slug; refuse default org.
@@ -131,7 +131,7 @@ One-line refusals; mechanisms are in the linked anchors.
 39. [Fetch](docs/agents/plugins.md#fetch): dial the screened address on every redirect hop.
 40. [Consent](docs/agents/plugins.md#consent): consent copy in `describe.go`; need `grantsAccepted`.
 41. [Uninstall](docs/agents/plugins.md#uninstall): not Disable; one transaction with refusal/audit.
-42. [Install org](docs/agents/plugins.md#install-org): `InOrg`; foreign install **404**, never confirms id.
+42. [Install org](docs/agents/plugins.md#install-org): `InOrg` with the actor check on writes; foreign install **404**, never confirms id.
 43. [Kinds](docs/agents/plugins.md#kinds): COW registry; `KnownInOrg` create; client-safe `StateFunc`.
 44. [Core untouched](docs/agents/plugins.md#core-untouched): `plugins/` PR must not touch core/`web/src`.
 45. [Request-ID](docs/agents/http.md#request-id): honor `X-Request-Id` only from trusted TCP peer.
@@ -139,6 +139,7 @@ One-line refusals; mechanisms are in the linked anchors.
 47. [Action order](docs/agents/plugins.md#action-order): room line → slot → two-key lock; unlock before broadcast.
 48. [Module](docs/agents/plugins.md#module): `unuse` cached modules; compile under `Host.compiles`.
 49. [Broadcast](docs/agents/plugins.md#broadcast): `broadcastLocal` mutex; may skip.
+50. [Enroll](docs/agents/http.md#enroll): only `/invite` 8-char handles and the org invite enroll; revoke rotates codes, drops the org invite.
 
 Unnumbered: kind configs `DisallowUnknownFields`; `StateFunc` returns only
 client-safe data — [plugins.md#kinds](docs/agents/plugins.md#kinds).

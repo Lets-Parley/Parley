@@ -11,6 +11,8 @@ import (
 	"sort"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Plugin settings are a flat JSON Schema subset a manifest declares and an org
@@ -57,6 +59,7 @@ func (f *SettingField) Secret() bool { return f.Format == "secret" }
 // SettingsSchema is a parsed manifest settings block. A nil schema declares
 // no settings.
 type SettingsSchema struct {
+	revision             string
 	Type                 string                   `json:"type"`
 	Properties           map[string]*SettingField `json:"properties,omitempty"`
 	Required             []string                 `json:"required,omitempty"`
@@ -136,7 +139,7 @@ func (f *SettingField) check() error {
 	case len(f.Enum) > maxEnumValues:
 		return fmt.Errorf("an enum has at most %d values", maxEnumValues)
 	case f.Pattern != nil && len(*f.Pattern) > maxPatternLength:
-		return fmt.Errorf("a pattern is at most %d characters", maxPatternLength)
+		return fmt.Errorf("a pattern is at most %d bytes", maxPatternLength)
 	}
 	if f.Pattern != nil {
 		re, err := regexp.Compile(*f.Pattern)
@@ -332,12 +335,25 @@ func parsedSchema(ref *string, raw []byte) (*SettingsSchema, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s != nil {
+		s.revision = *ref
+	}
 	schemaCache.Store(*ref, s)
 	return s, nil
 }
 
-// Settings reads an install's schema and stored non-secret values. It is
-// read on every call; there is no cache to go stale after a PUT or upgrade.
+// Revision identifies the immutable bundle that supplied this form.
+func (s *SettingsSchema) Revision() string {
+	if s == nil {
+		return ""
+	}
+	return s.revision
+}
+
+var ErrSettingsChanged = errors.New("plugin settings have changed. Review the current form and try again")
+
+// Settings reads stored non-secret values on each call. Only the parsed
+// schema is cached by bundle digest.
 func (s *Store) Settings(ctx context.Context, installID string) (*SettingsSchema, map[string]any, error) {
 	var ref *string
 	var rawSchema, rawValues []byte
@@ -374,15 +390,6 @@ func (s *Store) SecretState(ctx context.Context, installID, name string) (set, u
 	return true, false, err
 }
 
-// DeleteSecret clears one secret. Clearing one that is not set is not an error.
-func (s *Store) DeleteSecret(ctx context.Context, installID, name string) error {
-	if _, err := s.Pool.Exec(ctx,
-		`delete from plugin_secrets where install_id = $1 and name = $2`, installID, name); err != nil {
-		return fmt.Errorf("clearing plugin secret %q: %w", name, err)
-	}
-	return nil
-}
-
 // Settings reads one of this org's installs' settings.
 func (a *Admin) Settings(ctx context.Context, installID string) (*SettingsSchema, map[string]any, error) {
 	if err := a.own(ctx, installID); err != nil {
@@ -402,13 +409,7 @@ func (a *Admin) SecretState(ctx context.Context, installID, name string) (set, u
 // SaveSettings writes validated values and secret changes for one of this
 // org's installs. secrets maps a field to its new value, or to nil to clear
 // it; a field not in the map is left alone. The caller has validated both.
-//
-// Refusals are decided before anything is written: a secret with no key to
-// seal it refuses the whole save. The values and each secret are then separate
-// writes, because every secret write takes its own transaction under the
-// binding-marker lock; a database failure part way leaves the earlier ones
-// applied, and the admin sees the error and saves again.
-func (a *Admin) SaveSettings(ctx context.Context, installID string, values map[string]any, secrets map[string]*string) error {
+func (a *Admin) SaveSettings(ctx context.Context, installID, revision string, values map[string]any, secrets map[string]*string) error {
 	if err := a.own(ctx, installID); err != nil {
 		return err
 	}
@@ -421,20 +422,33 @@ func (a *Admin) SaveSettings(ctx context.Context, installID string, values map[s
 	if err != nil {
 		return fmt.Errorf("encoding the settings of %s: %w", installID, err)
 	}
-	if _, err := a.s.Pool.Exec(ctx,
-		`update plugin_installs set settings = $3 where id = $1 and org_id = $2`,
-		installID, a.orgID, raw); err != nil {
-		return fmt.Errorf("writing the settings of %s: %w", installID, err)
-	}
-	for name, v := range secrets {
-		if v == nil {
-			err = a.s.DeleteSecret(ctx, installID, name)
-		} else {
-			err = a.s.PutSecret(ctx, installID, name, *v)
-		}
+	return writeAs(ctx, a.s.Pool, a.actor, func(tx pgx.Tx) error {
+		// The conditional update locks the reviewed pin until every secret is written.
+		tag, err := tx.Exec(ctx,
+			`update plugin_installs set settings = $3 where id = $1 and org_id = $2
+			 and bundle_digest || '/' || bundle_key_id = $4`,
+			installID, a.orgID, raw, revision)
 		if err != nil {
-			return err
+			return fmt.Errorf("writing the settings of %s: %w", installID, err)
 		}
-	}
-	return nil
+		if tag.RowsAffected() == 0 {
+			return ErrSettingsChanged
+		}
+		// Sets acquire the binding lock before touching plugin_secrets, as reseal does.
+		for name, v := range secrets {
+			if v != nil {
+				if err := a.s.putSecretTx(ctx, tx, installID, name, *v); err != nil {
+					return err
+				}
+			}
+		}
+		for name, v := range secrets {
+			if v == nil {
+				if _, err := tx.Exec(ctx, `delete from plugin_secrets where install_id = $1 and name = $2`, installID, name); err != nil {
+					return fmt.Errorf("clearing plugin secret %q: %w", name, err)
+				}
+			}
+		}
+		return nil
+	})
 }

@@ -37,7 +37,7 @@ on this schedule** and save. Each scheduled day opens a new async standup, and o
 <Screenshot
   light={scheduleLight}
   dark={scheduleDark}
-  alt="The Standup schedule panel on a space's settings page: Monday to Friday ticked, Saturday and Sunday not, opening at 09:00 AM in America/New_York with a 240-minute window, and Start an async standup on schedule switched on and marked Active, above Save schedule."
+  alt="The Standup schedule panel on a space's settings page: Monday to Friday ticked, Saturday and Sunday not, opening at 09:00 AM in America/New_York with a 240-minute window, and Start an async standup on schedule switched on and marked Saved: Active, above Save schedule."
   caption="A schedule is weekdays, a local open time, a time zone and a window. A change reaches the next standup, never one already open."
 />
 
@@ -62,7 +62,7 @@ that you asked, at the top of their digest.
 <Screenshot
   light={answerLight}
   dark={answerDark}
-  alt="An open async standup: Answer when you can, with the cutoff time beneath it, one commitment carried over from last time with Done, Still on it and Dropped, empty yesterday, today and blockers fields, a Who do you need? row of five teammates to tick, and Away days with one range already set, Wed, Dec 30 to Sun, Jan 3."
+  alt="An open async standup: Answer when you can, then Needs you and Blockers from the digest, then the form with the cutoff time at its top, one commitment carried over from last time with Landed, Still on it and Dropped, empty yesterday, today and blockers fields, a Who do you need? row of six teammates to tick, and Away days with one range already set, Wed, Dec 30 to Sun, Jan 3."
   caption="Everything you write is on one form: last time's commitment, your update, who you need, and your away days."
 />
 
@@ -83,7 +83,8 @@ never read back into it.
 
 The digest reads top to bottom: **Needs you**, **Blockers**, **Changed
 commitments**, **Updates**, then one **Who has answered** panel holding
-**Answered**, **Not yet** and **Away**. Names
+**Answered**, **Not yet** and **Away**. While the standup is open, your own
+form sits between **Blockers** and **Changed commitments**. Names
 are listed without counts and without alarm colors. **Not yet** covers every
 member of the space who is not a spectator, including anyone who has not
 opened the standup yet, and each signed-link guest once it has joined; an
@@ -99,13 +100,13 @@ standup does not bring the away list back, because that day is not today.
 <Screenshot
   light={digestLight}
   dark={digestDark}
-  alt="The digest of an open async standup, top to bottom: Needs you with Yolanda Park asking for a review; Blockers from Kyle Ford and Yolanda Park; Changed commitments with one still on it, one dropped and one landed; Updates collapsed to one line each with a posted time; then Answered (three names), Not yet (two) and Away (Meghan Cole)."
+  alt="The part of an open async standup's digest that sits under your form: Changed commitments with one landed, one dropped and one still on it; Updates collapsed to one line each with a posted time; then Answered (three names), Not yet (three) and Away (Meghan Fischer). Needs you and Blockers are above the form, in the previous image."
   caption="Names without counts and without alarm colors. Someone away today is listed under Away, not under Not yet."
 />
 
 ## 6. Look at the trend, as a team
 
-On the space page, **Standup participation** shows, for each of the last 12
+On the space page, **Standup rhythm** shows, for each of the last 12
 completed weeks, the share of eligible people who answered that week's
 **scheduled** standups. It is one number per week for the whole team — never
 per person.
@@ -113,7 +114,7 @@ per person.
 <Screenshot
   light={trendLight}
   dark={trendDark}
-  alt="Standup participation on a space page: six weeks from Oct 26 to Nov 30, five at 80% and Nov 23 at 90%, the line Last week 80% answered, down 10 points, a legend, and the Away days form beneath."
+  alt="Standup rhythm on a space page: six weeks from Nov 2 to Dec 7, five at 80% and Nov 30 at 90%, the line Last week 80% answered, down 10 points, a legend, and the Away days form beneath."
   caption="One rounded team figure per completed week. A week whose days all had fewer than four eligible people is not shown."
 />
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { THEME_TOKENS } from "./lib/theme";
+import { PUBLIC_COLORS } from "./lib/theme";
 
 // jsdom does not compute CSS custom properties, so this test reads the
 // stylesheet source directly and asserts on its text instead of on
@@ -94,25 +94,162 @@ describe("base cursor", () => {
   });
 });
 
-describe("speaker entrance", () => {
-  it("is a short rise and fade on the solid panel, with a hand-written curve", () => {
-    expect(css).toContain("@keyframes speaker-in { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }");
-    expect(css).toContain(".speaker-in { animation: speaker-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both; }");
-  });
-});
+/**
+ * Text sizes under the 12px floor in one source file. Reads literal px and rem
+ * (any case) in Tailwind `text-[…]`/`text-[length:…]`, CSS `font-size` and the
+ * `font` shorthand, inline and SVG `fontSize` (unitless means px), quoted sizes
+ * in a computed `fontSize`, and the x-small/xx-small/smaller keywords. It does
+ * not evaluate em, clamp(), calc(), custom properties or zoom; the rendered
+ * stories hold those.
+ */
+function floorViolations(src: string): string[] {
+  const bad: string[] = [];
+  const toPx = (n: string, unit = "px") => Number(n) * (unit.toLowerCase() === "rem" ? 16 : 1);
+  const sized =
+    /(?:text-\[(?:length:)?|font-size:\s*|\bfont:\s*["'`]?(?:(?:italic|oblique|normal|bold|bolder|lighter|small-caps|\d{3})\s+)*)(\d*\.?\d+)(px|rem)\b/gi;
+  for (const m of src.matchAll(sized)) if (toPx(m[1], m[2]) < 12) bad.push(m[0]);
+  for (const m of src.matchAll(/fontSize\s*[:=]\s*\{?\s*["'`]?(\d*\.?\d+)(px|rem)?["'`]?\s*[,}\s>/]/gi))
+    if (toPx(m[1], m[2]) < 12) bad.push(m[0]);
+  // A computed fontSize ("a ? '.6rem' : '1rem'") hides its sizes in quotes.
+  for (const line of src.split("\n").filter((l) => /fontSize/i.test(l)))
+    for (const m of line.matchAll(/["'](\d*\.?\d+)(px|rem)["']/gi)) if (toPx(m[1], m[2]) < 12) bad.push(m[0]);
+  for (const m of src.matchAll(/(?:font-size|\bfont|fontSize)\s*[:=][^;\n]*\b(xx-small|x-small|smaller)\b/gi)) bad.push(m[0]);
+  return [...new Set(bad)];
+}
 
 describe("type floor", () => {
-  it("has no 9px or 10px text anywhere in web/src", () => {
-    const here = __dirname;
+  it.each([
+    "font-size: 11px;",
+    "font-size: 9PX;",
+    "font-size:.6rem;",
+    "font: 600 10px/1 x;",
+    "font: italic 600 10px/1 x;",
+    "font-size: x-small;",
+    "style={{ fontSize: 11.5 }}",
+    "style={{ fontSize: 11 }}",
+    'style={{ fontSize: "11px" }}',
+    'style={{ font: "italic 600 10px var(--f)" }}',
+    'className="text-[10px]"',
+    'className="text-[length:10px]"',
+    'className="text-[0.6rem]"',
+    '<text fontSize="9">',
+    "<text fontSize={9}>",
+    'fontSize: v.length > 5 ? ".6rem" : "1rem",',
+  ])("catches %s", (src) => {
+    expect(floorViolations(src)).not.toEqual([]);
+  });
+
+  it.each(["font-size: 12px;", "font: 600 var(--tt-t-micro) var(--f);", 'className="text-xs"', "fontSize: Math.max(12, n)", "<text fontSize={12}>"])(
+    "passes %s",
+    (src) => {
+      expect(floorViolations(src)).toEqual([]);
+    },
+  );
+
+  it("has no literal size under 12px in web/src", () => {
     const bad: string[] = [];
     const walk = (dir: string) => {
       for (const f of readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, f.name);
         if (f.isDirectory()) walk(p);
-        else if (/\.(tsx?|css)$/.test(f.name) && !/\.test\./.test(f.name) && /text-\[(9|10)px\]/.test(readFileSync(p, "utf8"))) bad.push(p);
+        else if (/\.(tsx?|css)$/.test(f.name) && !/\.test\./.test(f.name))
+          for (const v of floorViolations(readFileSync(p, "utf8"))) bad.push(`${path.relative(__dirname, p)}: ${v}`);
       }
     };
-    walk(here);
+    walk(__dirname);
+    expect(bad).toEqual([]);
+  });
+});
+
+/** Every source file under web/src that ships (no tests, no stories). */
+function shippedSources(dir: string, out: string[] = []): string[] {
+  for (const f of readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, f.name);
+    if (f.isDirectory()) shippedSources(p, out);
+    else if (/\.(tsx|css)$/.test(f.name) && !/\.(test|stories)\./.test(f.name)) out.push(p);
+  }
+  return out;
+}
+
+// DESIGN.md: round is for people. Badges take 6px, controls 8px.
+describe("shape rules", () => {
+  const tt = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
+  /** The declarations of every rule whose selector matches. */
+  const rulesFor = (sel: RegExp) =>
+    [...tt.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => sel.test(m[1])).map((m) => `${m[1].trim()} => ${m[2]}`);
+
+  it("defines a 6px badge radius", () => {
+    expect(tt).toMatch(/--tt-r-badge:\s*6px;/);
+  });
+
+  it("gives every badge the badge radius", () => {
+    // Any selector naming a badge (.tt-badge-go, .tt-badge:is(…), [data-x-badge]).
+    // Present mode scales every length in em, so its badge is left out.
+    const rules = rulesFor(/badge/).filter((r) => !/data-present/.test(r.split(" => ")[0]) && /border-radius/.test(r));
+    expect(rules.length).toBeGreaterThanOrEqual(4);
+    expect(rules.filter((r) => !/border-radius:\s*var\(--tt-r-badge\)/.test(r))).toEqual([]);
+    const chip = readFileSync(path.resolve(__dirname, "./components/KindChip.tsx"), "utf-8");
+    // The unregistered-kind chip; the round token below it stays round.
+    expect(chip).toMatch(/title=\{name\}\s*className="[^"]*rounded-\(--tt-r-badge\)/);
+  });
+
+  it("draws Thank on the member card as a shared button", () => {
+    const card = readFileSync(path.resolve(__dirname, "./components/MemberCard.tsx"), "utf-8");
+    expect(card).toMatch(/className="tt-btn tt-btn-quiet touch-hit"[^\n]*>\s*Thank \{name\}/);
+  });
+
+  it.each([".tt-btn", "[data-arrow]", ".tt-su-upnext"])("%s is a control, not a pill or a circle", (sel) => {
+    // Every rule naming it, states and pseudo-classes included.
+    const rules = rulesFor(new RegExp(sel.replace(/[\\[\].]/g, "\\$&"))).filter((r) => /border-radius/.test(r));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const r of rules) expect(r).toMatch(/border-radius:\s*var\(--tt-r-control\)/);
+  });
+});
+
+// DESIGN.md No Eyebrow rule: no uppercase tracked labels.
+/** Uppercase labels in one source file: tracked class lists in either order, inline textTransform, CSS rules. */
+function eyebrows(src: string): string[] {
+  const bad: string[] = [];
+  for (const m of src.matchAll(/className=(?:"[^"]*"|\{[^>]*?\})/g))
+    if (/\buppercase\b/.test(m[0]) && /\btracking-/.test(m[0])) bad.push(m[0].slice(0, 80));
+  for (const m of src.matchAll(/textTransform:\s*["'`]uppercase/g)) bad.push(m[0]);
+  // CSS: only a ::first-letter (sentence case for alerts) may uppercase.
+  for (const m of src.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{[^{}]*text-transform:\s*uppercase[^{}]*\}/g))
+    if (m[1].split(",").some((sel) => !/::first-letter\s*$/.test(sel.trim()))) bad.push(m[1].trim());
+  return bad;
+}
+
+describe("no eyebrows", () => {
+  it.each([
+    '<p className="uppercase tracking-wide">',
+    '<p className="tracking-[0.08em] uppercase">',
+    '<p className={cx("uppercase", "tracking-wide")}>',
+    '<p style={{ textTransform: "uppercase", letterSpacing: 1 }}>',
+    ".label { text-transform: uppercase; letter-spacing: .08em; }",
+  ])("catches %s", (src) => {
+    expect(eyebrows(src)).not.toEqual([]);
+  });
+
+  it.each(['<input className="font-mono uppercase">', "[role=alert]::first-letter { text-transform: uppercase; }"])("passes %s", (src) => {
+    expect(eyebrows(src)).toEqual([]);
+  });
+
+  it("has no uppercase labels in shipped code", () => {
+    const bad = shippedSources(__dirname).flatMap((p) => eyebrows(readFileSync(p, "utf8")).map((e) => `${path.relative(__dirname, p)}: ${e}`));
+    expect(bad).toEqual([]);
+  });
+});
+
+// US English: lists and dates format as en-US, never hand-joined prose.
+describe("en-US formatting", () => {
+  it("has no en-GB locale and no hand-joined \"a, b and c\" lists", () => {
+    const bad = shippedSources(__dirname).filter((p) => /\.tsx$/.test(p)).flatMap((p) => {
+      const src = readFileSync(p, "utf8");
+      // Lists go through listNames (lib/displayName.ts), the one Intl.ListFormat("en-US").
+      return [/["']en-GB["']/, /Intl\.ListFormat/, /join\(", "\)\} and /, /\}, \$\{[^}]*\} and /]
+        .filter((re) => re.test(src))
+        .map((re) => `${path.relative(__dirname, p)}: ${re}`);
+    });
     expect(bad).toEqual([]);
   });
 });
@@ -137,7 +274,7 @@ describe("responsive tokens", () => {
  *
  * `line-strong` exists for exactly one reason: WCAG 2.2 AA 1.4.11 wants 3:1 on
  * the boundary that identifies a control, and `line` — a deliberately faint
- * hairline — measures 1.17–1.75 against the grounds those controls sit on. A
+ * hairline — measures 1.18–1.49 against the grounds those controls sit on. A
  * number that lives only in a commit message is a number nothing defends, and
  * the next person to warm up a surface by a few percent would take the token
  * under the floor with nothing going red.
@@ -227,31 +364,92 @@ describe("programmatic focus targets", () => {
 const block = (name: string) => css.match(new RegExp(`@keyframes ${name} \\{[\\s\\S]*?\\n\\}`))?.[0] ?? "";
 const squash = (s: string) => s.replace(/\s+/g, " ");
 
-describe("card wobble keyframes", () => {
-  it("swings the question mark through an impulse start and three decaying half-swings", () => {
-    const k = squash(block("card-wobble-question"));
-    for (const stop of [
-      "0% { transform: rotate(var(--rot,0deg)); animation-timing-function: cubic-bezier(.61,1,.88,1) }",
-      "13.21% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,7deg))); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "46.54% { transform: rotate(calc(var(--rot,0deg) - var(--wobble,7deg)*0.346)); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "79.88% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,7deg)*0.12)); animation-timing-function: cubic-bezier(.12,0,.39,0) }",
-      "100% { transform: rotate(var(--rot,0deg)) }",
-    ]) expect(k).toContain(stop);
+// The reveal's rotations (#1533): no angle springs. A card's angle moves one
+// way and stops; it reverses at most once, and only where it strikes something.
+const stops = (name: string) =>
+  [...block(name).matchAll(/([\d.]+)%\s*\{([^}]*)\}/g)].map(([, at, body]) => ({ at: Number(at), body }));
+/** Rotation offset at each stop that sets one, in degrees: rotate() past --rot, or rotateY(). */
+const angles = (name: string, fn: "rotate" | "rotateY") =>
+  stops(name).flatMap(({ at, body }) => {
+    const m = body.match(fn === "rotate" ? /rotate\((?:calc\(var\(--rot,\s*0deg\)\s*([+-])\s*([\d.]+)deg\)|(-?[\d.]+)deg|var\(--rot,\s*0deg\))\)/ : /rotateY\((-?[\d.]+)deg\)/);
+    if (!m) return [];
+    const v = fn === "rotateY" ? Number(m[1]) : m[3] !== undefined ? Number(m[3]) : m[1] ? Number(m[1] + m[2]) : 0;
+    return [{ at, v }];
+  });
+const reversals = (a: { v: number }[]) => {
+  const d = a.slice(1).map((p, i) => Math.sign(p.v - a[i].v)).filter(Boolean);
+  return d.slice(1).filter((x, i) => x !== d[i]).length;
+};
+
+describe("reveal rotations", () => {
+  it("never reverses a rotation in the deal or the flip", () => {
+    for (const name of ["deal-in", "flip-in", "card-turn-out", "card-turn-in", "card-hop"]) {
+      for (const fn of ["rotate", "rotateY"] as const) expect(reversals(angles(name, fn)), `${name} ${fn}`).toBe(0);
+    }
   });
 
-  it("gives the coffee a slower, heavier two-swing settle", () => {
-    const k = squash(block("card-wobble-coffee"));
-    for (const stop of [
-      "0% { transform: rotate(var(--rot,0deg)); animation-timing-function: cubic-bezier(.61,1,.88,1) }",
-      "14.29% { transform: rotate(calc(var(--rot,0deg) + var(--wobble,3.5deg))); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "57.14% { transform: rotate(calc(var(--rot,0deg) - var(--wobble,3.5deg)*0.163)); animation-timing-function: cubic-bezier(.37,0,.63,1) }",
-      "100% { transform: rotate(var(--rot,0deg)) }",
-    ]) expect(k).toContain(stop);
+  // A cartoon settle is allowed only as a reaction: it starts at the resting
+  // angle at the contact (0%), every swing is smaller than the one before, it
+  // reverses a bounded number of times and is back at rest by 100%.
+  const settle = (a: { at: number; v: number }[]) => ({
+    starts: a[0].at === 0 && a[0].v === 0,
+    ends: a[a.length - 1].at === 100 && a[a.length - 1].v === 0,
+    swings: a.slice(1, -1).map((p) => p.v),
+    reversals: reversals(a),
   });
 
-  it("has dropped the old uniform set", () => {
-    expect(css).not.toMatch(/@keyframes card-wobble \{/);
-    expect(css).not.toContain("20%  { transform: rotate(calc(var(--rot, 0deg) + var(--wobble");
+  it("rocks a landed ? card out in four shrinking swings", () => {
+    expect(settle(angles("card-wobble-question", "rotate"))).toEqual({ starts: true, ends: true, swings: [9, -4.5, 2, -0.6], reversals: 4 });
+    expect(block("card-wobble-question")).toMatch(/0%\s*\{ transform: rotate\(var\(--rot, 0deg\)\) scale\(1\.12, 0\.86\) \}/);
+  });
+
+  it("rocks a landed coffee card out in three, heavier and shorter", () => {
+    expect(settle(angles("card-wobble-coffee", "rotate"))).toEqual({ starts: true, ends: true, swings: [5, -2, 0.6], reversals: 3 });
+    expect(block("card-wobble-coffee")).toMatch(/0%\s*\{ transform: rotate\(var\(--rot, 0deg\)\) scale\(1\.1, 0\.88\) \}/);
+  });
+
+  // The pair lean into the slap: upright through the jump (to 32%), leaning
+  // hardest at the contact (48%, IMPACT), rebounding smaller, upright by 86%.
+  it("leans each high-five seat into the slap and lets it spring back", () => {
+    const right = angles("highfive-right", "rotate");
+    expect(right).toEqual([
+      { at: 0, v: 0 }, { at: 14, v: 0 }, { at: 32, v: 0 }, { at: 48, v: 12 }, { at: 58, v: -4 }, { at: 78, v: 1.5 }, { at: 86, v: 0 }, { at: 100, v: 0 },
+    ]);
+    expect(reversals(right)).toBe(3);
+    expect(angles("highfive-left", "rotate").map((p) => p.v)).toEqual([0, 0, 0, -12, 4, -1.5, 0, 0]);
+  });
+
+  it("does not tilt a lone seat with no partner to slap", () => {
+    expect(block("highfive-solo")).not.toMatch(/rotate/);
+  });
+
+  // Skids to rest under constant friction from 14deg under its angle:
+  // offset = -14 (1-u)^2 at u = 0, .2, .4, .6, .8, 1.
+  it("deals a card that skids to its angle, its spin slowing every step", () => {
+    const a = angles("deal-in", "rotate");
+    expect(a).toEqual([
+      { at: 0, v: -14 }, { at: 20, v: -8.96 }, { at: 40, v: -5.04 }, { at: 60, v: -2.24 }, { at: 80, v: -0.56 }, { at: 100, v: 0 },
+    ]);
+    // Angle covered per 20% step: 5.04, 3.92, 2.8, 1.68, 0.56. |omega| only falls.
+    const w = a.slice(1).map((p, i) => Math.abs(p.v - a[i].v));
+    for (let i = 1; i < w.length; i++) expect(w[i]).toBeLessThan(w[i - 1]);
+    expect(block("deal-in")).not.toMatch(/cubic-bezier/);
+  });
+
+  // Back rises to the balance point slowing (90 (1-(1-u)^2)); the face falls
+  // from it speeding up (-90 (1-u^2)) and lands flat, never past it.
+  it("turns a card over through its balance point without overshooting flat", () => {
+    expect(angles("card-turn-out", "rotateY").map((p) => p.v)).toEqual([0, 39.375, 67.5, 84.375, 90]);
+    expect(angles("card-turn-in", "rotateY").map((p) => p.v)).toEqual([-90, -84.375, -67.5, -39.375, 0]);
+    expect(angles("flip-in", "rotateY").map((p) => p.v)).toEqual([90, 84.375, 67.5, 39.375, 0]);
+    for (const name of ["card-turn-out", "card-turn-in", "flip-in"]) expect(block(name)).not.toMatch(/cubic-bezier/);
+  });
+
+  // y = up*u + fall*u^2: a parabola in time, fall = g T^2 / 2 set per bit.
+  it("throws confetti on a parabola", () => {
+    const k = squash(block("highfive-confetti"));
+    expect(k).toContain("50% { transform: translate(calc(var(--dx) * 0.5), calc(var(--up) * 0.5 + var(--fall) * 0.25)) rotate(calc(var(--spin) * 0.5)) }");
+    expect(k).toContain("100% { transform: translate(var(--dx), calc(var(--up) + var(--fall))) rotate(var(--spin)); opacity: 0 }");
   });
 
   it("still cancels every animation under reduced motion", () => {
@@ -274,8 +472,8 @@ describe("card wobble keyframes", () => {
 });
 
 /* --- Tabletop scope ---------------------------------------------------------
- * The redesign ships opt-in: `--tt-*` tokens exist only under
- * `[data-world="tabletop"]`, so an unmigrated page keeps every Maritime value.
+ * `--tt-*` tokens exist only under `[data-world="tabletop"]`, so `:root` cannot
+ * read them: the public `--color-*` tokens repeat their values as literals.
  */
 describe("tabletop scope", () => {
   const tt = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
@@ -286,26 +484,30 @@ describe("tabletop scope", () => {
     ':root:not([data-theme="light"]) [data-world="tabletop"]',
   );
 
-  // All sixteen Maritime theme tokens, hand-copied: [token, light, dark].
-  const MARITIME: [string, string, string][] = [
-    ["felt", "#E9E7E1", "#0E1726"], ["felt-deep", "#DBD8D0", "#0A101B"],
-    ["surface", "#F7F6F2", "#162032"], ["surface-hi", "#FFFFFF", "#1E2B3F"],
-    ["ink", "#12202F", "#E9E7E1"], ["ink-soft", "#46596B", "#A3B1C0"],
-    ["ink-faint", "#4F5D6A", "#8494A4"], ["line", "#C7C4BA", "#2A3648"],
-    ["line-strong", "#77746D", "#6D7A8A"], ["accent", "#1D4E6E", "#5FA8D3"],
-    ["accent-ink", "#F4F8FB", "#08131F"], ["accent-soft", "#D6E4EE", "#1C3247"],
-    ["brass", "#725411", "#D9AE54"], ["settled", "#5B3A63", "#C89BD1"],
-    ["go", "#266454", "#5FBFA6"], ["stop", "#AD2F23", "#EC786A"],
+  // The sixteen public color tokens, hand-copied: [token, Tabletop role, light, dark].
+  // The mapping is recorded in DESIGN.md, "Public color tokens".
+  const PUBLIC: [string, string, string, string][] = [
+    ["felt", "ground", "#F3F4F6", "#101216"], ["felt-deep", "sunken", "#E6E8EC", "#0A0B0E"],
+    ["surface", "surface", "#FFFFFF", "#1A1D23"], ["surface-hi", "raised", "#FFFFFF", "#20242B"],
+    ["ink", "ink", "#14171F", "#F1F2F4"], ["ink-soft", "ink-soft", "#474F5E", "#B5BBC7"],
+    ["ink-faint", "ink-mute", "#5B6372", "#8D95A4"], ["line", "line", "#D3D7DE", "#2B303A"],
+    ["line-strong", "line-strong", "#767E8D", "#737C8C"], ["accent", "action", "#14171F", "#F1F2F4"],
+    ["accent-ink", "action-ink", "#FFFFFF", "#101216"], ["accent-soft", "sunken", "#E6E8EC", "#0A0B0E"],
+    ["brass", "signal-text", "#7A5200", "#F0B429"], ["settled", "ink", "#14171F", "#F1F2F4"],
+    ["go", "go", "#14594B", "#5FC9A8"], ["stop", "stop", "#B8301F", "#F0796A"],
   ];
 
-  it("pins every Maritime theme token", () => {
-    expect(MARITIME.map(([t]) => t)).toEqual([...THEME_TOKENS]);
+  it("pins every public color token, and the mapping a theme pack goes through", () => {
+    expect(PUBLIC.map(([t, role]) => [t, role])).toEqual(Object.entries(PUBLIC_COLORS));
   });
 
-  it.each(MARITIME)("leaves --color-%s unchanged in light and both dark paths", (token, light, dark) => {
-    expect(tokenValue(rootBlock, `--color-${token}`)).toBe(light);
-    expect(tokenValue(darkAttrBlock, `--color-${token}`)).toBe(dark);
-    expect(tokenValue(darkMediaBlock, `--color-${token}`)).toBe(dark);
+  it.each(PUBLIC)("--color-%s carries --tt-%s in light and both dark paths", (token, role, light, dark) => {
+    for (const [pub, scoped, want] of [
+      [rootBlock, ttLight, light], [darkAttrBlock, ttDarkAttr, dark], [darkMediaBlock, ttDarkMedia, dark],
+    ]) {
+      expect(tokenValue(pub, `--color-${token}`)).toBe(want);
+      expect(tokenValue(scoped, `--tt-${role}`)).toBe(want);
+    }
   });
 
   it("declares every tabletop token only inside the scope", () => {
@@ -397,10 +599,55 @@ describe("tabletop scope", () => {
   });
 });
 
-describe("Undo split beside Reveal", () => {
-  it("drops only the resting edge, so a keyboard focus still draws its ring", () => {
-    const tt = readFileSync(path.resolve(__dirname, "./tabletop.css"), "utf-8");
-    expect(tt).toContain('[data-undo-trigger].tt-btn-danger:not(:focus-visible) { box-shadow: none; }');
-    expect(tt).not.toMatch(/\[data-undo-trigger\]\.tt-btn-danger \{/);
+// Tailwind `font-mono` is the same Geist Mono as --tt-font-mono, so a timer
+// and a join code never look like different kinds of thing.
+it("font-mono resolves to Geist Mono", () => {
+  expect(css).toMatch(/--font-mono: "Geist Mono Variable", ui-monospace, monospace;/);
+  expect(css).not.toMatch(/JetBrains/);
+});
+
+describe("spring samplers", () => {
+  const SAMPLER = /\b(springSamples|springSettle|springKick|animateSpring)\(/g;
+  /** From the "(" at `open`, the text up to its matching ")". */
+  const call = (src: string, open: number) => {
+    for (let i = open, depth = 0; i < src.length; i++) {
+      if (src[i] === "(") depth++;
+      else if (src[i] === ")" && --depth === 0) return src.slice(open, i + 1);
+    }
+    return src.slice(open);
+  };
+  /** Every rotation a sampler's output reaches: its own call, a `.map` on it, or a `.map` on a name it was stored in. */
+  const springRotations = (src: string) => {
+    const hits: string[] = [];
+    for (const m of src.matchAll(SAMPLER)) {
+      const open = m.index! + m[0].length - 1;
+      const own = call(src, open);
+      const after = src.slice(open + own.length);
+      const chained = after.startsWith(".map(") ? call(after, 4) : "";
+      if (/rotate/.test(own + chained)) hits.push(m[1]);
+      const name = src.slice(0, m.index).match(/(\w+)\s*=\s*$/)?.[1];
+      if (!name) continue;
+      for (const use of src.matchAll(new RegExp(`\\b${name}\\.map\\(`, "g"))) {
+        if (/rotate/.test(call(src, use.index! + use[0].length - 1))) hits.push(`${m[1]} via ${name}`);
+      }
+    }
+    return hits;
+  };
+
+  it("flags a rotation built from a stored spring, as the ring mark once was", () => {
+    const ring = "const k = springSettle();\nconst a = el.animate(k.map((x) => ({ transform: `rotate(${x}deg)` })), { duration: 1 });";
+    expect(springRotations(ring)).toEqual(["springSettle via k"]);
+    expect(springRotations("animateSpring(card, T, (p) => ({ rotate: `${p}deg` }), 40);")).toEqual(["animateSpring"]);
+    expect(springRotations("const k = springKick();\nel.animate(k.map((v) => ({ transform: `translateY(${v}px)` })));")).toEqual([]);
+  });
+
+  // A spring drives translation or scale; it never turns anything (#1533).
+  it("feed no rotation anywhere in the app", () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) && !/\.(test|stories)\./.test(e.name) ? [path.join(dir, e.name)] : []);
+    const offenders = walk(path.join(__dirname)).flatMap((file) =>
+      springRotations(readFileSync(file, "utf-8")).map((hit) => `${path.relative(__dirname, file)}: ${hit}`));
+    expect(offenders).toEqual([]);
   });
 });

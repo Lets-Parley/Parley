@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Installs belong to an org, and the administration surface reaches them
@@ -35,10 +36,36 @@ var ErrNoSuchInstall = errors.New("no such plugin install")
 type Admin struct {
 	s     *Store
 	orgID string
+	actor TxHook
 }
 
-// InOrg scopes a store to one org's installs.
-func (s *Store) InOrg(orgID string) *Admin { return &Admin{s: s, orgID: orgID} }
+// InOrg scopes a store to one org's installs. actor reads the acting admin's
+// role, and every write runs it first, inside its own transaction. An Admin
+// with no actor can only read.
+func (s *Store) InOrg(orgID string, actor TxHook) *Admin {
+	return &Admin{s: s, orgID: orgID, actor: actor}
+}
+
+var errNoActor = errors.New("a plugin write needs an actor check")
+
+// asHost is the actor of the Store's own write methods and of the boot import:
+// this process, acting for nobody.
+func asHost(context.Context, pgx.Tx) error { return nil }
+
+// writeAs runs fn in a transaction that checks actor first. The check locks the
+// org and the actor's membership, so it comes before any install row, and slow
+// work (a compile, a signature, a plugin call) belongs before writeAs.
+func writeAs(ctx context.Context, pool *pgxpool.Pool, actor TxHook, fn func(pgx.Tx) error) error {
+	if actor == nil {
+		return errNoActor
+	}
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := actor(ctx, tx); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
 
 // Unscoped is the underlying store, for the reads that are not about one
 // install — whether secrets are available at all, and so on.
@@ -117,15 +144,16 @@ func (a *Admin) ByName(ctx context.Context, name string) (State, bool, error) {
 // Install records a plugin against this org.
 func (a *Admin) Install(ctx context.Context, req InstallRequest) (Install, error) {
 	req.OrgID = a.orgID
-	return a.s.Install(ctx, req)
+	return a.s.install(ctx, a.actor, req)
 }
 
 // Upgrade moves one of this org's installs to a new version.
 func (a *Admin) Upgrade(ctx context.Context, installID, version string, want []Grant, kinds []KindDef) error {
-	if err := a.own(ctx, installID); err != nil {
+	current, err := a.State(ctx, installID)
+	if err != nil {
 		return err
 	}
-	return a.s.Upgrade(ctx, installID, version, want, kinds)
+	return a.UpgradeTo(ctx, current, version, want, kinds, nil)
 }
 
 // Pending returns the upgrade waiting on this org's operator.
@@ -138,11 +166,11 @@ func (a *Admin) Pending(ctx context.Context, installID string) (PendingUpgrade, 
 
 // ApproveUpgrade puts a wider grant set into force for one of this org's
 // installs.
-func (a *Admin) ApproveUpgrade(ctx context.Context, installID string) error {
-	if err := a.own(ctx, installID); err != nil {
+func (a *Admin) ApproveUpgrade(ctx context.Context, current State) error {
+	if err := a.own(ctx, current.Install.ID); err != nil {
 		return err
 	}
-	return a.s.ApproveUpgrade(ctx, installID)
+	return a.s.approveUpgrade(ctx, a.actor, current)
 }
 
 // SetEnabled turns one of this org's installs on or off.
@@ -150,7 +178,7 @@ func (a *Admin) SetEnabled(ctx context.Context, installID string, enabled bool) 
 	if err := a.own(ctx, installID); err != nil {
 		return err
 	}
-	return a.s.setEnabled(ctx, a.orgID, installID, enabled)
+	return a.s.setEnabled(ctx, a.actor, a.orgID, installID, enabled)
 }
 
 // BlockingSessions lists the kinds one of this org's installs provides that
@@ -168,5 +196,5 @@ func (a *Admin) Uninstall(ctx context.Context, installID string, inTx TxHook) er
 	if err := a.own(ctx, installID); err != nil {
 		return err
 	}
-	return a.s.uninstall(ctx, a.orgID, installID, inTx)
+	return a.s.uninstall(ctx, a.actor, a.orgID, installID, inTx)
 }

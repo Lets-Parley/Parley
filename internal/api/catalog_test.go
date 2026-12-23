@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -65,6 +66,10 @@ func TestOnlyADefaultOrgAdminCanUploadABundle(t *testing.T) {
 	member := signup(t, srv, "Member")
 	if code, body := uploadBundle(t, srv, data, member); code != http.StatusForbidden {
 		t.Fatalf("an ordinary member: got %d %s, want 403", code, body)
+	}
+	// The gate answers before the bundle is read: past it, this one is a 400.
+	if code, body := uploadBundle(t, srv, data[:20], member); code != http.StatusForbidden {
+		t.Fatalf("an ordinary member with a truncated bundle: got %d %s, want 403", code, body)
 	}
 
 	// An admin of another org, and of no role in the default one.
@@ -275,5 +280,71 @@ func TestABundleWithNoVersionIs400(t *testing.T) {
 	}
 	if code, body := uploadBundle(t, srv, data, curator); code != http.StatusBadRequest {
 		t.Fatalf("a manifest with no version: got %d %s, want 400", code, body)
+	}
+}
+
+func TestCatalogRemoval(t *testing.T) {
+	srv, pool, key := catalogServer(t)
+	user, id := signupWithID(t, srv, "Curator")
+	makeOrgAdmin(t, pool, id)
+	name := "cat" + randomKindSuffix(t)
+	data := packBundle(t, key, name, "1.0.0")
+	replica := &plugin.BundleStore{Pool: pool, Trusted: []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}}
+	replica.AllowUnsigned = true
+	unsigned, err := replica.Insert(t.Context(), packBundle(t, nil, name, "1.0.0"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := replica.Insert(t.Context(), data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = replica.Stored(t.Context(), name, "1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"digest":%q,"key_id":%q}`, b.Digest, b.KeyID)
+	remove := func(c *http.Cookie, want int) {
+		t.Helper()
+		resp, msg := doJSON(t, srv, "DELETE", bundleUploadPath, body, c)
+		if resp.StatusCode != want {
+			t.Fatalf("remove returned %d %v, want %d", resp.StatusCode, msg, want)
+		}
+	}
+	remove(signup(t, srv, "Member"), 403)
+	remove(user, 409)
+	signed := body
+	body = fmt.Sprintf(`{"digest":%q,"key_id":""}`, unsigned.Digest)
+	remove(user, 204)
+	body = signed
+	org := newOrgRow(t, pool)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("insert into plugin_installs (org_id,name,version,enabled,kv_quota_bytes) values ($1,$2,'1.0.0',false,1)", org, name)
+	remove(user, 409)
+	exec("update plugin_installs set version='2.0.0',pending_version='1.0.0',pending_digest=$1,pending_key_id=$2 where name=$3", b.Digest, b.KeyID, name)
+	remove(user, 409)
+	exec("update plugin_installs set pending_version=null,pending_digest=null,pending_key_id=null where name=$1", name)
+	exec("insert into plugin_install_history (install_id,digest,key_id) select id,$1,$2 from plugin_installs where name=$3", b.Digest, b.KeyID, name)
+	remove(user, 409)
+	exec("delete from plugin_installs where name=$1", name)
+	remove(user, 204)
+	remove(user, 404)
+	if _, err := replica.Stored(t.Context(), name, "1.0.0"); !errors.Is(err, plugin.ErrBundleUntrusted) {
+		t.Fatalf("cached resolution: %v", err)
+	}
+	if _, err := replica.Insert(t.Context(), data, nil); !errors.Is(err, plugin.ErrBundleConflict) {
+		t.Fatalf("reimport: %v", err)
+	}
+	_, list := doJSON(t, srv, "GET", "/api/catalog", "", user)
+	if strings.Contains(fmt.Sprint(list), name) {
+		t.Fatal("removed bundle in catalog")
+	}
+	var count int
+	if err := pool.QueryRow(t.Context(), "select count(*) from org_audit_log where action='plugin.catalog.remove' and actor_id=$1 and detail like $2", id, "%"+b.Digest+"/"+b.KeyID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("audit records %d: %v", count, err)
 	}
 }

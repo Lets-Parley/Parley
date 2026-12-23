@@ -2,6 +2,7 @@ package custody
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -180,7 +181,7 @@ func TestARevokeCostsTheSameNumberOfRoundTripsWhateverTheSpaceCount(t *testing.T
 			}
 		}
 
-		store := &Store{Pool: pool}
+		store := &Store{Pool: pool, NewPasscode: testPasscode}
 		before := counter.n
 		removed, blocked, err := store.RevokeOrgMember(ctx, Scope{OrgID: orgID, OrgSlug: orgSlug, ActorID: adminID}, ownerID)
 		cost := counter.n - before
@@ -220,7 +221,7 @@ func TestARevokeCostsTheSameNumberOfRoundTripsWhateverTheSpaceCount(t *testing.T
 func TestAnInterruptedPurgeLeavesEverythingStanding(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
-	store := &Store{Pool: pool}
+	store := &Store{Pool: pool, NewPasscode: testPasscode}
 
 	suffix := strings.ToLower(strings.ReplaceAll(t.Name(), "_", ""))
 	orgSlug := "interrupted-" + suffix[len(suffix)-8:]
@@ -243,7 +244,7 @@ func TestAnInterruptedPurgeLeavesEverythingStanding(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	scope := Scope{OrgID: orgID, OrgSlug: orgSlug}
+	scope := adminScope(t, pool, orgID, orgSlug)
 
 	counts, err := func() (Counts, error) {
 		tx, err := pool.Begin(ctx)
@@ -333,11 +334,11 @@ func TestThePurgeReportsTheSpacesItActuallyDestroyed(t *testing.T) {
 
 	// Somebody else creates a space in the org, and commits, in the window
 	// between the purge counting and the purge deleting.
-	store := &Store{Pool: pool, hooks: purgeHooks{afterCount: func(ctx context.Context) error {
+	store := &Store{Pool: pool, NewPasscode: testPasscode, hooks: purgeHooks{afterCount: func(ctx context.Context) error {
 		newSpace(t, pool, orgID, orgSlug+"-second")
 		return nil
 	}}}
-	counts, err := store.Purge(ctx, Scope{OrgID: orgID, OrgSlug: orgSlug}, orgSlug)
+	counts, err := store.Purge(ctx, adminScope(t, pool, orgID, orgSlug), orgSlug)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,11 +375,11 @@ func TestAPurgeRefusesWhenTheOrgRowIsAlreadyGone(t *testing.T) {
 	orgID, orgSlug := newOrg(t, pool, "vanishedorg")
 	newSpace(t, pool, orgID, orgSlug+"-only")
 
-	store := &Store{Pool: pool, hooks: purgeHooks{beforeOrgDelete: func(ctx context.Context, tx pgx.Tx) error {
+	store := &Store{Pool: pool, NewPasscode: testPasscode, hooks: purgeHooks{beforeOrgDelete: func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "delete from orgs where id = $1", orgID)
 		return err
 	}}}
-	if _, err := store.Purge(ctx, Scope{OrgID: orgID, OrgSlug: orgSlug}, orgSlug); err == nil {
+	if _, err := store.Purge(ctx, adminScope(t, pool, orgID, orgSlug), orgSlug); err == nil {
 		t.Fatal("a purge whose final delete removed no org row reported success")
 	}
 
@@ -395,8 +396,8 @@ func TestPurgeRollsBackItsOwnTransaction(t *testing.T) {
 	newSpace(t, pool, orgID, orgSlug+"-only")
 
 	boom := errors.New("the purge could not finish")
-	store := &Store{Pool: pool, hooks: purgeHooks{beforeOrgDelete: func(context.Context, pgx.Tx) error { return boom }}}
-	if _, err := store.Purge(ctx, Scope{OrgID: orgID, OrgSlug: orgSlug}, orgSlug); !errors.Is(err, boom) {
+	store := &Store{Pool: pool, NewPasscode: testPasscode, hooks: purgeHooks{beforeOrgDelete: func(context.Context, pgx.Tx) error { return boom }}}
+	if _, err := store.Purge(ctx, adminScope(t, pool, orgID, orgSlug), orgSlug); !errors.Is(err, boom) {
 		t.Fatalf("purge = %v, want the failure it hit", err)
 	}
 
@@ -442,6 +443,14 @@ func joinOrg(t *testing.T, pool *pgxpool.Pool, orgID, userID, role string) {
 		"insert into org_members (org_id, user_id, role) values ($1, $2, $3)", orgID, userID, role); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// adminScope is a new admin acting in the org.
+func adminScope(t *testing.T, pool *pgxpool.Pool, orgID, orgSlug string) Scope {
+	t.Helper()
+	id := newUser(t, pool, "Admin")
+	joinOrg(t, pool, orgID, id, "admin")
+	return Scope{OrgID: orgID, OrgSlug: orgSlug, ActorID: id}
 }
 
 // joinSpace puts somebody in a space with an explicit last_seen_at, which is
@@ -533,7 +542,7 @@ func TestTheSuccessorTiebreakSurvivesMultipleSpaces(t *testing.T) {
 		want[spaceID] = tied[len(tied)-1]
 	}
 
-	store := &Store{Pool: pool}
+	store := &Store{Pool: pool, NewPasscode: testPasscode}
 	removed, blocked, err := store.RevokeOrgMember(ctx, Scope{OrgID: orgID, OrgSlug: orgSlug, ActorID: adminID}, ownerID)
 	if err != nil {
 		t.Fatalf("revoke: %v (blocked %v)", err, blocked)
@@ -581,7 +590,7 @@ func TestTheSuccessorIsTheMostRecentlySeen(t *testing.T) {
 	joinSpace(t, pool, spaceID, staleID, "member", time.Now().UTC().Add(-24*time.Hour))
 	joinSpace(t, pool, spaceID, freshID, "member", time.Now().UTC())
 
-	store := &Store{Pool: pool}
+	store := &Store{Pool: pool, NewPasscode: testPasscode}
 	if _, blocked, err := store.RevokeOrgMember(ctx, Scope{OrgID: orgID, OrgSlug: orgSlug, ActorID: adminID}, ownerID); err != nil {
 		t.Fatalf("revoke: %v (blocked %v)", err, blocked)
 	}
@@ -619,7 +628,7 @@ func TestRevokingOneOfTwoOwnersPromotesNobody(t *testing.T) {
 	// promotion that ran at all would pick them.
 	joinSpace(t, pool, spaceID, bystanderID, "member", now)
 
-	store := &Store{Pool: pool}
+	store := &Store{Pool: pool, NewPasscode: testPasscode}
 	if _, blocked, err := store.RevokeOrgMember(ctx, Scope{OrgID: orgID, OrgSlug: orgSlug, ActorID: adminID}, leavingID); err != nil {
 		t.Fatalf("revoke: %v (blocked %v)", err, blocked)
 	}
@@ -647,11 +656,11 @@ func TestRevokingOneOfTwoOwnersPromotesNobody(t *testing.T) {
 func TestThePruneDeletesOnlyOldRowsOfOrgsWithAWindow(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
-	s := &Store{Pool: pool}
+	s := &Store{Pool: pool, NewPasscode: testPasscode}
 	a, aSlug := newOrg(t, pool, "keep30")
 	b, bSlug := newOrg(t, pool, "forever")
 	thirty := 30
-	if err := s.SetAuditRetention(ctx, Scope{OrgID: a, OrgSlug: aSlug}, &thirty); err != nil {
+	if err := s.SetAuditRetention(ctx, adminScope(t, pool, a, aSlug), &thirty); err != nil {
 		t.Fatal(err)
 	}
 	insert := func(orgID *string, slug, action string, age time.Duration) {
@@ -717,8 +726,42 @@ func TestUpdatingAVanishedSpaceIsNoSpace(t *testing.T) {
 	}
 	name := "Gone"
 	gone := SpaceRef{ID: "00000000-0000-0000-0000-000000000923", Slug: "vanished-923"}
-	err := (&Store{Pool: pool}).UpdateSpace(ctx, Scope{OrgID: orgID, OrgSlug: "default"}, gone, SpaceChange{Name: &name})
+	err := (&Store{Pool: pool, NewPasscode: testPasscode}).UpdateSpace(ctx, adminScope(t, pool, orgID, "default"), gone, SpaceChange{Name: &name})
 	if !errors.Is(err, ErrNoSpace) {
 		t.Fatalf("updating a vanished space = %v, want ErrNoSpace", err)
 	}
+}
+
+// TestOnlyACurrentAdminRestores: the store reads the actor's own membership,
+// whatever its caller checked, and an unnamed actor is nobody's admin.
+func TestOnlyACurrentAdminRestores(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	s := &Store{Pool: pool, NewPasscode: testPasscode}
+	orgID, orgSlug := newOrg(t, pool, "restorer")
+	scope := adminScope(t, pool, orgID, orgSlug)
+	if _, err := pool.Exec(ctx, "update org_members set revoked_at = now() where org_id = $1 and user_id = $2", orgID, scope.ActorID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RestoreOrgMember(ctx, scope, scope.ActorID); !errors.Is(err, ErrNotInOrg) {
+		t.Errorf("restore by a revoked admin = %v, want ErrNotInOrg", err)
+	}
+	if err := s.RestoreOrgMember(ctx, Scope{OrgID: orgID, OrgSlug: orgSlug}, scope.ActorID); err == nil {
+		t.Error("restore with no actor succeeded")
+	}
+	if err := s.RestoreOrgMember(ctx, adminScope(t, pool, orgID, orgSlug), scope.ActorID); err != nil {
+		t.Errorf("restore by a current admin = %v", err)
+	}
+}
+
+// testPasscode draws an 8-character code from the join code alphabet, for
+// the rotation a revoke performs.
+func testPasscode() string {
+	const alphabet = "ACDEFGHJKMNPQRTUVWXY34679"
+	b := make([]byte, 8)
+	rand.Read(b)
+	for i := range b {
+		b[i] = alphabet[int(b[i])%len(alphabet)]
+	}
+	return string(b)
 }

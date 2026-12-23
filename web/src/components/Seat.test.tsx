@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ sendEmote: vi.fn(), setThrowPref: vi.fn() }));
-vi.mock("../lib/api", async (orig) => ({ ...(await orig<typeof import("../lib/api")>()), sendEmote: api.sendEmote, setThrowPref: api.setThrowPref }));
+const api = vi.hoisted(() => ({ sendEmote: vi.fn(), setThrowPref: vi.fn(), setThrowsEnabled: vi.fn() }));
+vi.mock("../lib/api", async (orig) => ({ ...(await orig<typeof import("../lib/api")>()), sendEmote: api.sendEmote, setThrowPref: api.setThrowPref, setThrowsEnabled: api.setThrowsEnabled }));
 const pref = vi.hoisted(() => ({ calm: false, reduced: false }));
 vi.mock("../lib/motionPreference", () => ({ useMotionPreference: () => ({ reduced: pref.reduced, calm: pref.calm || pref.reduced, setCalm: () => {} }) }));
 
@@ -34,6 +34,7 @@ const discs = () => document.querySelectorAll("[data-reaction]");
 beforeEach(() => {
   api.sendEmote.mockReset().mockResolvedValue(undefined);
   api.setThrowPref.mockReset().mockResolvedValue(undefined);
+  api.setThrowsEnabled.mockReset().mockResolvedValue(undefined);
   pref.calm = false;
   pref.reduced = false;
   localStorage.clear();
@@ -91,7 +92,7 @@ describe("seat menu", () => {
     expect(api.sendEmote).toHaveBeenCalledWith("s1", "heart", "kyle");
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(kyle);
-    expect(screen.getByTestId("throw-announcer").textContent).toBe("You threw a heart at Kyle Brennan.");
+    await waitFor(() => expect(screen.getByTestId("throw-announcer").textContent).toBe("You threw a heart at Kyle Brennan."));
     fireEvent.click(kyle);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Heart at Kyle");
   });
@@ -160,7 +161,31 @@ describe("seat menu", () => {
     render(<Room />);
     fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
     await act(async () => fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Don't allow throws at me/ })));
-    expect(screen.getByTestId("throw-announcer").textContent).toBe("Couldn't change that. Try again.");
+    await waitFor(() => expect(screen.getByTestId("throw-announcer").textContent).toBe("Couldn't change that. Try again."));
+  });
+
+  it("the facilitator holds the room switch; while off, nobody can be thrown at", () => {
+    const seats = (on: boolean, canSwitch: boolean) => (
+      <ThrowsProvider sessionId="s1" meId="carrie" people={PEOPLE} reactions={[]} live throwsOn={on} canSwitch={canSwitch}>
+        <Seat userId="carrie" name="Carrie" hue={1} me state="Voted" />
+        <Seat userId="kyle" name="Kyle" hue={2} state="Voted" />
+      </ThrowsProvider>
+    );
+    const { rerender } = render(seats(true, false));
+    fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
+    expect(screen.queryByRole("menuitemcheckbox", { name: /Allow throws in this room/ })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    rerender(seats(true, true));
+    fireEvent.click(screen.getByRole("button", { name: "Carrie Nakamura, you, voted" }));
+    const box = screen.getByRole("menuitemcheckbox", { name: /Allow throws in this room/ });
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(box);
+    expect(api.setThrowsEnabled).toHaveBeenCalledWith("s1", false);
+    rerender(seats(false, true));
+    fireEvent.click(screen.getByRole("button", { name: "Kyle Brennan, Voted" }));
+    const menu = screen.getByRole("menu");
+    expect(menu.closest("[data-seat-menu]")!.querySelector("[role=status]")?.textContent).toBe("Throws are off in this room.");
+    expect([...menu.querySelectorAll("[role=menuitem]")].map((e) => e.textContent)).toEqual(["Mute Kyle's throws"]);
   });
 
   it("is a plain avatar outside a room with throws", () => {
@@ -217,13 +242,17 @@ describe("reaction stage", () => {
     vi.spyOn(performance, "now").mockImplementation(() => t);
     const buzz = vi.fn();
     Object.defineProperty(navigator, "vibrate", { value: buzz, configurable: true });
+    // The loop stops while the disc sleeps; its hold's timer wakes it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { rerender } = render(<Room reactions={[]} />);
     rerender(<Room reactions={[r("a", "kyle", "carrie")]} />);
     let fell = false;
-    for (let i = 0; i < 900 && q.length; i++) {
+    for (let i = 0; i < 900 && (q.length || document.querySelector('[data-reaction="a"]')); i++) {
+      if (!q.length) { t += 1000; act(() => void vi.advanceTimersByTime(1000)); }
       t += 16; act(() => q.splice(0).forEach((cb) => cb(t)));
       fell ||= !!document.querySelector('[data-reaction-stage="back"] [data-reaction="a"]');
     }
+    vi.useRealTimers();
     expect(fell).toBe(true);
     expect(buzz).toHaveBeenCalledTimes(1);
     Reflect.deleteProperty(navigator, "vibrate");

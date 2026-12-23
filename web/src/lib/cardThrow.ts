@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef } from "react";
-import { THROW_MS, cancelMotion, flip, motionReduced, squash, throwTo } from "./motion";
+import { THROW_MS, cancelMotion, flip, landingSpeed, motionReduced, squash, throwTo } from "./motion";
 
 /** The flip starts this long into a flight, so the card is face-down well before it lands. */
 const FLIP_DELAY_MS = 120;
 /** A changed vote: the old card leaves first, the new one this much later. */
 const CHANGE_STAGGER_MS = 80;
 /** Markup of a seat's face-down card (Table's SeatCard back), so the landing hands off pixel for pixel. */
-const BACK_CLASS = "flex items-center justify-center rounded-chip bg-card-back shadow-rest";
-const BACK_HTML = '<span class="h-3 w-3 rotate-45 border-2 border-pip opacity-55"></span>';
+const BACK_CLASS = "flex items-center justify-center rounded-chip bg-(color:--tt-card-back) shadow-(--tt-shadow-card-play)";
+const BACK_HTML = '<span class="h-3 w-3 rotate-45 border-2 border-[var(--tt-felt-ink-soft)] opacity-55"></span>';
 
 type Flight = { el: HTMLElement; value: string; out: boolean; token: number; faceClass: string; faceHTML: string };
 
@@ -93,7 +93,7 @@ export function useCardThrow(round: string, meId: string, revealed = false) {
         settle();
         // The flight's speed goes into the seat's card as it lands: a squash
         // that springs back, not a dead stop.
-        if (f.out && !slot.dataset.throwing) void squash(slot);
+        if (f.out && !slot.dataset.throwing) void squash(slot, { speed: landingSpeed.get(f.el) });
       };
       const launch = (v: string, out: boolean) => {
         const face = card(v);

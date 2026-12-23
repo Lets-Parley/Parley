@@ -97,3 +97,28 @@ func readDocs(t *testing.T, rel string) string {
 	}
 	return string(b)
 }
+
+// The default org's admins became the instance operator, who can create an
+// org; the security pages must not still deny that role exists.
+func TestSecurityDocsDescribeTheInstanceOperator(t *testing.T) {
+	for _, rel := range []string{
+		"security/hardening-checklist.mdx",
+		"security/review-pack.mdx",
+		"security/authorization.mdx",
+		"operations/organizations.mdx",
+	} {
+		body := readDocs(t, rel)
+		if strings.Contains(body, "no instance-wide operator account") {
+			t.Errorf("%s still says there is no instance-wide operator account", rel)
+		}
+		if strings.Contains(body, "There is no route and no screen for this yet") {
+			t.Errorf("%s still says there is no route to create an org", rel)
+		}
+		if !strings.Contains(body, "instance-operator") && !strings.Contains(body, "## Instance operator") {
+			t.Errorf("%s does not point at the Instance operator section", rel)
+		}
+	}
+	if !strings.Contains(readDocs(t, "reference/limits-and-defaults.mdx"), `name: "Org claim value", value: "1–256"`) {
+		t.Error("limits-and-defaults.mdx does not document the 256-character claim cap")
+	}
+}

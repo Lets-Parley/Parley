@@ -11,7 +11,7 @@ import spaceDark from "../../../assets/space-room-code-dark.png";
 import settingsLight from "../../../assets/space-settings-light.png";
 import settingsDark from "../../../assets/space-settings-dark.png";
 
-<VerifiedStamp source={["internal/api/spaces.go", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/SettingsPanelHeading.tsx", "web/src/components/StandupSchedulePanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "web/src/App.tsx", "internal/store/sessions.go"]} />
+<VerifiedStamp source={["internal/api/spaces.go", "internal/api/enroll.go", "web/src/lib/invite.ts", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/SettingsPanelHeading.tsx", "web/src/components/StandupSchedulePanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "web/src/App.tsx", "internal/store/sessions.go", "internal/store/spaces.go"]} />
 
 A space is a team's room. It has a memorable URL — `/o/acme/s/platform-team` — a roster,
 and a history of every session run in it.
@@ -22,18 +22,18 @@ same tomorrow, which is why Parley does not bury spaces behind a random slug.
 ## Landing on your spaces
 
 Signed in, the front page opens on the space you used last — its name is the
-page's heading — with every round open in it right now, who is sitting at each,
-and a **Join** that puts you straight into the round — or **Open**, when nobody
-is sitting at it yet. That list refreshes every
+page's heading — with every room open in it right now, who is sitting in each,
+and a **Join** that puts you straight into the room, whether or not anybody
+is sitting in it yet. That list refreshes every
 few seconds, so a teammate sitting down shows up without a reload. "Used last"
 means the last time you opened the space, not the day you joined it — the space
-page tells the server it was opened, so the table you use every week stays on
+page tells the server it was opened, so the space you use every week stays on
 top.
 
 Below it, your spaces are grouped by org, most recently active first. Each org's
 panel carries its own **Browse** link to the directory and, for an org
 administrator, **Plugins**. A padlock beside a space indicates that it requires
-a passcode. A row with a round open in it right now
+a passcode. A row with a room open in it right now
 shows a small face-down card when somebody is at the table, or a dashed empty
 seat when nobody is. In more than one org, a row of buttons narrows the page to
 one of them; past six spaces a **Find a space** box filters by name, and Enter
@@ -42,6 +42,12 @@ opens the first match.
 **Create a space** stays on the same page. In more than one org it always shows
 an **Org** picker for where the space goes; it follows the org the page is
 narrowed to until you pick one yourself.
+
+If the create response is unreadable, Parley refreshes **Your spaces**. Check
+that list for the space and use **Refresh your spaces** to check again. When
+the list has refreshed, you can finish checking or retry a request that
+specified an org. The retry uses the original name and org, where that space
+address can be created only once.
 
 When joining another space, the entry screen distinguishes a display name in
 open mode from the team account required by an OIDC instance. Until authentication
@@ -113,13 +119,16 @@ protected space at once, the box has its own budget of 20 lookups per hour per
 client. Every lookup is charged before anything is read, and the charge is
 refunded when a code matches.
 
-The space page itself shows no code. The code and the invite controls live under
-**Access** on [the settings page](#space-settings).
+Any member can share the way in: **Invite** in the space page's header copies
+the link with the code built in, and shows the code too. Owners also find the
+code and the invite controls under **Access** on
+[the settings page](#space-settings).
 Send the link or share the passcode with someone who already has the address.
 Minting a new passcode immediately retires the old one and drops everyone still holding
 it back to the gate. To mint a new passcode or open the space, use **Access**
-on [the settings page](#space-settings), which is owner-only. The server itself
-still accepts either request from any member.
+on [the settings page](#space-settings), which is owner-only. The server refuses
+a member with `403`, and records every change an owner makes in the org's audit
+log.
 
 **Copy invite link** puts one link on the clipboard, built from the address you are
 already on, with the passcode carried in the URL fragment:
@@ -134,7 +143,23 @@ next. Parley reads it once on arrival and wipes it from the address bar, so it
 does not survive into a bookmark, the back button, or a screenshot. The link is
 still a secret in transit — treat it exactly as you would the passcode itself.
 
-**Copy room code**, on the strip and beside the Access controls in settings, takes just the
+**Copy invite link** inside a room adds the room to the same link:
+`https://parley.example/o/acme/s/platform-team?room=…#c=V4KW7J`. Whoever opens
+it joins the space as above, then lands in that room.
+
+Under an identity provider, someone who signs in but is not in the space's org
+is asked "Join acme?" before anything happens. Pressing the button adds them to
+the org as well as the space, if the org takes invites: a self-service org
+does, and a claimed org does once an org admin turns it on. Otherwise the page
+says the invite can't add them and to ask an org admin. Only an eight-character
+code enrolls, and removing someone from the org gives every protected space
+they are in at that moment a new join code, and links already sent for those
+spaces stop working until you share the new one; see
+[organizations](/security/organizations/#invites-that-enroll). To add people to
+the org without a space, an org admin can make an
+[org invite link](/security/organizations/#the-org-invite-link).
+
+**Copy join code**, on the strip and beside the Access controls in settings, takes just the
 characters, for when you are reading it out or the link is already pinned
 somewhere. An open space has no passcode, so the invite is only the link, and
 the strip says so in the same one line rather than showing an empty panel.
@@ -216,7 +241,7 @@ keeps the record, and can be reopened.
 <Screenshot
   light={settingsLight}
   dark={settingsDark}
-  alt="The space settings page for Platform Team, with Access, People, Rooms and Danger zone listed on the left. The title is the space name with Rename and the fixed address under it. Access leads with the sentence Behind a join code, and listed, noting that one guest link is live, then the join code K7QM4P in six large tiles with Copy invite link, Copy code, New code… and Remove join code…, a Listed or Unlisted switch set to Listed, and Guest links with one Sprint 34 planning link at 0 of 25 and Revoke. People lists all seven, owners Carrie Lane and Yolanda Park first, each row with a ⋯ menu. Rooms folds the four built-in decks to one line above this space's Platform deck and ordinal Effort, then the standup schedule switched on and marked Active for Monday to Friday at 09:00 AM in America/New_York with a 240-minute window. The Danger zone at the bottom holds a red Delete space… button."
+  alt="The space settings page for Platform Team, with Access, Guest links, People, Rooms, Integrations and Danger zone listed on the left. The title is the space name with Rename and the fixed address under it. Access leads with the sentence Behind a join code, and unlisted, noting that two guest links are live, then the join code K7QM4P in six large tiles with Copy invite link, Copy code, New code… and Remove join code…, and a Listed or Unlisted switch set to Unlisted. Guest links is its own section: a room picker with Create link, and two Sprint 34 planning links at 0 of 25 and 3 of 25, each with Revoke. People lists all seven, owners Carrie Lawson and Yolanda Pierce first, each row with a ⋯ menu. Rooms folds the four built-in decks to one line above this space's Platform sizing deck and ordinal Bug triage, then the standup schedule switched on and marked Saved: Active for Monday to Friday at 09:00 AM in America/New_York with a 240-minute window. Integrations notes that standup webhooks are off on this instance. The Danger zone at the bottom holds a red Delete space… button."
   caption="Everything that changes the space, on one owner-only route — the space's own decks included, and the irreversible thing fenced off at the bottom."
 />
 
@@ -231,7 +256,7 @@ so it reflects an actual open connection.
 <Screenshot
   light={spaceLight}
   dark={spaceDark}
-  alt="A space page for Platform Team: a sidebar listing its rooms and its six members with presence dots and an Owner chip beside Carrie Whitfield; in the middle a Find a room box and New room, Sprint 34 planning live with five people sitting at it, Sprint 34 sizing and the Daily standup with nobody here, and the Logbook of ended rooms with story counts; and on the right a Standup rhythm chart of six weeks of participation and an empty Kudos card."
+  alt="A space page for Platform Team: a sidebar listing its rooms and its seven members with presence dots and Owner beside Carrie Lawson and Yolanda Pierce; in the middle a Find a room box and New room, Sprint 34 planning live with five people sitting at it, Sprint 34 sizing and the Daily standup with nobody here, and the Logbook of ended rooms; and on the right a Standup rhythm chart of six weeks of participation and an empty Kudos card."
   caption="Who is at which table, then what has been run. No code is shown here, and nothing on this page changes the door."
 />
 
@@ -302,6 +327,6 @@ has the whole of that argument, and what guests can and cannot do with one.
 <Capability rows={[
   { name: "Per-user or per-team access", status: "not-built", detail: "Put an SSO proxy in front, or turn on <a href='/security/authentication/'>OIDC</a> and keep spaces open only on a trusted network. Owners manage membership, but a passcode is still the only door." },
   { name: "Filtering history by date", status: "not-built", detail: "The list is newest first; scroll, and search matches titles." },
-  { name: "Roles beyond owner and member", status: "not-built", detail: "Ownership governs membership and the space itself — renaming and deleting the space and its sessions, and the settings page that holds those controls. It does not govern the door at the server: any member, owner or not, can still rotate the passcode or open the space through the API. Treat membership as trust, and see the <a href='/security/threat-model/'>threat model</a>." },
+  { name: "Roles beyond owner and member", status: "not-built", detail: "Ownership governs membership and the space itself: renaming and deleting the space and its sessions, and changing its passcode. Members can read and share the passcode but cannot change it. There is no finer role between owner and member, so treat membership as trust, and see the <a href='/security/threat-model/'>threat model</a>." },
   { name: "Knock-to-join", status: "not-built", detail: "Share the passcode. Requesting entry from the door is on the roadmap." },
 ]} />

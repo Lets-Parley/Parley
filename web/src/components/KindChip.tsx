@@ -1,5 +1,20 @@
-import type { CSSProperties } from "react";
+import { TtIcon } from "./TtIcon";
+import { useContext, type CSSProperties, type ReactNode } from "react";
 import { kindLabel } from "../lib/kinds";
+import { KindOptions } from "../lib/kindIcon";
+
+export function KindImage({ kind, png, size = 18, children }: {
+  kind?: string;
+  png?: string;
+  size?: number;
+  children?: ReactNode;
+}) {
+  const options = useContext(KindOptions);
+  const icon = png ?? options?.find((o) => o.plugin && o.kind === kind)?.icon_png;
+  return icon
+    ? <img src={`data:image/png;base64,${icon}`} alt="" width={size} height={size} className="inline-block shrink-0 align-middle" />
+    : children ?? null;
+}
 
 /*
  * How a session kind names itself: a small object taken from its own room,
@@ -26,16 +41,17 @@ export function KindChip({ kind, display, label = true, size = "md" }: Props) {
       <Card size={size} />
     ) : kind === "standup" ? (
       <Round size={size} />
+    ) : kind === "core.retro" ? (
+      <TtIcon name="k-retro" size={size === "lg" ? 20 : 16} />
     ) : size === "lg" ? (
-      // The picker offers plugin kinds too; they get one neutral piece.
-      <Piece />
+      <KindImage kind={kind} size={40}><Piece /></KindImage>
     ) : null;
 
   if (!object) {
     return (
       <span
         title={name}
-        className="inline-block max-w-full min-w-0 truncate rounded-full border border-(color:--tt-line) px-2 py-0.5 align-middle text-[11px] font-semibold text-(color:--tt-ink-soft)"
+        className="inline-block max-w-full min-w-0 truncate rounded-(--tt-r-badge) border border-(color:--tt-line) px-2 py-0.5 align-middle text-xs font-semibold text-(color:--tt-ink-soft)"
       >
         {name}
       </span>
@@ -75,8 +91,8 @@ const MOTION = "transition-[rotate,translate] duration-[var(--dur-lift)] ease-[v
 
 /*
  * The table's face-down card (`Table.tsx`, state "back"): card-back, its
- * diamond pip, dealt at an angle. The pip never themes — it is the same brass
- * on both backs, by design.
+ * diamond pip in the same Felt Ink Soft as the card's frame, dealt at an angle.
+ * A kind icon is never marigold.
  */
 function Card({ size }: { size: Size }) {
   return (
@@ -92,7 +108,7 @@ function Card({ size }: { size: Size }) {
     >
       <span
         className={
-          "rotate-45 border-pip opacity-85 " +
+          "rotate-45 border-(color:--tt-felt-ink-soft) opacity-85 " +
           (size === "lg" ? "h-3 w-3 border-2" : "h-[7px] w-[7px] border-[1.5px]")
         }
       />

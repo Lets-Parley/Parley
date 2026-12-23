@@ -4,12 +4,23 @@
    meta tag uses. No aggregateRating or review: Parley has none to report, so
    Google shows no rich result, but the markup is still valid.
    BusinessApplication rather than DeveloperApplication: Parley is a meeting
-   tool for whole teams, not a tool for writing software. */
+   tool for whole teams, not a tool for writing software.
+   The Organization node gives search engines one entity to attach the name
+   "Parley" to, so it is not confused with the unrelated organizations that
+   share the word. The logo is the same file as the favicon. */
 import { VERSION } from "../version.mjs";
 import { DESCRIPTION } from "../description.mjs";
 
-const data = {
-  "@context": "https://schema.org",
+const org = {
+  "@type": "Organization",
+  "@id": "https://www.letsparley.io/#organization",
+  name: "Parley",
+  url: "https://www.letsparley.io/",
+  logo: "https://www.letsparley.io/favicon.svg",
+  sameAs: ["https://github.com/lets-parley", "https://github.com/lets-parley/parley"],
+};
+
+const app = {
   "@type": ["SoftwareApplication", "SoftwareSourceCode"],
   name: "Parley",
   applicationCategory: "BusinessApplication",
@@ -21,6 +32,9 @@ const data = {
   codeRepository: "https://github.com/lets-parley/parley",
   programmingLanguage: "Go",
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  publisher: { "@id": org["@id"] },
 };
+
+const data = { "@context": "https://schema.org", "@graph": [org, app] };
 ---
 <script type="application/ld+json" set:html={JSON.stringify(data).replace(/</g, "\\u003c")} />

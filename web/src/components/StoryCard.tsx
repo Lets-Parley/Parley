@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
 import { useClearOfTray } from "../lib/fanMotion";
 import type { Story } from "../lib/api";
 import {
@@ -32,6 +32,7 @@ export type StoryEdit = {
 type Draft = { base: Story; title: string; notes: string };
 
 export function StoryCard({
+  onRemovalAsk,
   fan,
   story,
   heirOf,
@@ -64,6 +65,8 @@ export function StoryCard({
   fan: SplitFan;
   story: Story;
   heirOf?: string;
+  /** The Remove confirmation is open: it holds the room's one lead. */
+  onRemovalAsk?: (storyId: string, asking: boolean) => void;
   phase: "drafting" | "planning";
   ordinal: number | null;
   count: number;
@@ -93,12 +96,17 @@ export function StoryCard({
   const [openMenu, setOpenMenu] = useState<"blocked-by" | "more" | "estimate" | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [isConfirmingRemoval, setConfirmingRemoval] = useState(false);
+  const isRemovalAsked = canWrite && !draft && isConfirmingRemoval;
+  // Before paint, so the room's lead drops in the same frame the confirmation draws its own.
+  useLayoutEffect(() => {
+    onRemovalAsk?.(story.id, isRemovalAsked);
+    return () => onRemovalAsk?.(story.id, false);
+  }, [isRemovalAsked, onRemovalAsk, story.id]);
   const [estimateToConfirm, setEstimateToConfirm] = useState<string | null>(null);
   const estimateQuestionId = useId();
   const blockedByTrigger = useRef<HTMLButtonElement>(null);
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
-  const estimateTrigger = useRef<HTMLButtonElement>(null);
   const removeTrigger = useRef<HTMLButtonElement>(null);
   const removalTrigger = () => moreTrigger.current ?? removeTrigger.current;
   const canSetEstimate = canWrite && Boolean(onSetEstimate) && Boolean(estimateCards?.length);
@@ -124,7 +132,8 @@ export function StoryCard({
     }, 0);
   }
   function closeMenu(cause?: MenuCloseCause) {
-    const trigger = openMenu === "more" ? moreTrigger : openMenu === "estimate" ? estimateTrigger : blockedByTrigger;
+    // Estimate and, on a saved card, Blocked by open from the menu: focus goes back to its button.
+    const trigger = openMenu === "blocked-by" && blockedByTrigger.current ? blockedByTrigger : moreTrigger;
     setOpenMenu(null);
     if (cause !== "outside-press") focusSoon(() => trigger.current);
   }
@@ -140,7 +149,7 @@ export function StoryCard({
   function answerEstimateQuestion(shouldSet: boolean) {
     const card = estimateToConfirm;
     setEstimateToConfirm(null);
-    focusSoon(() => estimateTrigger.current);
+    focusSoon(() => moreTrigger.current);
     if (shouldSet && card !== null) onSetEstimate?.(card);
   }
   function startEditing() {
@@ -280,14 +289,15 @@ export function StoryCard({
           <div data-btns="">
             <button
               type="button"
-              className="tt-btn tt-btn-piece"
+              // Quiet beside the room's lead (an ink fill would outrank it, #1376); Cancel is a ghost, so the two never look alike.
+              className="tt-btn tt-btn-quiet"
               aria-label={`Save changes to ${name}`}
               disabled={!canSaveEdit}
               onClick={() => void saveEdit()}
             >
               Save
             </button>
-            <button type="button" className="tt-btn tt-btn-quiet" aria-label={`Cancel changes to ${name}`} onClick={stopEditing}>
+            <button type="button" className="tt-btn tt-btn-ghost" aria-label={`Cancel changes to ${name}`} onClick={stopEditing}>
               Cancel
             </button>
           </div>
@@ -319,28 +329,12 @@ export function StoryCard({
               {story.notes}
             </span>
           )}
-          {isStandingShown &&
-            (canSetEstimate ? (
-              <div data-stand="" data-can-set="">
-                <EstimateCard story={story} isOnTable={isOnTable} cardRef={slotRef} />
-                <StandingWords story={story} isOnTable={isOnTable} />
-                <button
-                  ref={estimateTrigger}
-                  type="button"
-                  data-stand-set=""
-                  aria-label={`${story.estimate ? "Change" : "Set"} estimate for ${name}`}
-                  aria-expanded={openMenu === "estimate"}
-                  onClick={() => setOpenMenu(openMenu === "estimate" ? null : "estimate")}
-                >
-                  <span data-stand-cue="">{story.estimate ? "Change" : "Set"}</span>
-                </button>
-              </div>
-            ) : (
-              <div data-stand="">
-                <EstimateCard story={story} isOnTable={isOnTable} cardRef={slotRef} />
-                <StandingWords story={story} isOnTable={isOnTable} />
-              </div>
-            ))}
+          {isStandingShown && (
+            <div data-stand="">
+              <EstimateCard story={story} isOnTable={isOnTable} cardRef={slotRef} />
+              <StandingWords story={story} isOnTable={isOnTable} />
+            </div>
+          )}
           <DependencyChips links={links} />
           {receipt && (
             <span data-receipt={receipt.state}>
@@ -366,7 +360,7 @@ export function StoryCard({
               ` Its ${affectedLinkCount === 1 ? "link stays" : `${affectedLinkCount} links stay`} on record for review.`}
           </p>
           <div data-btns="">
-            <button type="button" className="tt-btn tt-btn-danger" aria-label={`Confirm removing ${name}`} onClick={() => void remove()}>
+            <button type="button" data-lead="" className="tt-btn tt-btn-danger" aria-label={`Confirm removing ${name}`} onClick={() => void remove()}>
               <TtIcon name="trash" size={16} />
               Remove
             </button>
@@ -388,11 +382,11 @@ export function StoryCard({
           <p id={estimateQuestionId} data-q="">
             Set {faceOf(estimateToConfirm)} while this round is live?
           </p>
-          <p>It is recorded as Facilitator-set. The round on {briefNameOf(name)} ends and its votes are discarded.</p>
+          <p>It is recorded as set by the facilitator. The round on {briefNameOf(name)} ends and its votes are discarded.</p>
           <div data-btns="">
             <button
               type="button"
-              className="tt-btn tt-btn-piece"
+              className="tt-btn tt-btn-piece tt-btn-flat"
               aria-label={`Confirm estimating ${name} at ${faceOf(estimateToConfirm)}`}
               onClick={() => answerEstimateQuestion(true)}
             >
@@ -441,17 +435,20 @@ export function StoryCard({
             </button>
           )}
           <div data-slip-acts="">
-            <button
-              ref={blockedByTrigger}
-              type="button"
-              className="tt-btn tt-btn-quiet"
-              aria-label={`Set what ${name} is blocked by`}
-              aria-expanded={openMenu === "blocked-by"}
-              onClick={() => setOpenMenu(openMenu === "blocked-by" ? null : "blocked-by")}
-            >
-              <TtIcon name="link" size={16} />
-              Blocked by…
-            </button>
+            {/* A draft has no menu, so its one extra control stays on the row. */}
+            {isDraftingCard && (
+              <button
+                ref={blockedByTrigger}
+                type="button"
+                className="tt-btn tt-btn-quiet"
+                aria-label={`Set what ${name} is blocked by`}
+                aria-expanded={openMenu === "blocked-by"}
+                onClick={() => setOpenMenu(openMenu === "blocked-by" ? null : "blocked-by")}
+              >
+                <TtIcon name="link" size={16} />
+                Blocked by…
+              </button>
+            )}
             {isDraftingCard ? (
               <button
                 key="rename"
@@ -471,7 +468,6 @@ export function StoryCard({
                   type="button"
                   className="tt-btn tt-btn-ghost"
                   data-fan-deal=""
-                  data-deal-hint=""
                   aria-label={`Deal ${name}`}
                   onClick={onDeal}
                 >
@@ -488,7 +484,7 @@ export function StoryCard({
         <BlockedByMenu fan={fan} story={story} error={linkError} onToggle={onToggleLink} onClose={closeMenu} />
       )}
       {canSetEstimate && openMenu === "estimate" && (
-        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Facilitator-set, not a Poker result">
+        <CardMenu heading={`Estimate for ${name}`} onClose={closeMenu} footer="Set by the facilitator, not a team vote">
           <div data-deck="">
             {estimateCards?.map((card) => (
               <button
@@ -513,11 +509,15 @@ export function StoryCard({
             Rename or add notes
           </button>
           {canSetEstimate && (
-            <button type="button" className="tt-menu-item" onClick={() => setOpenMenu("estimate")}>
+            <button type="button" className="tt-menu-item" aria-label={`${story.estimate ? "Change" : "Set"} estimate for ${name}`} onClick={() => setOpenMenu("estimate")}>
               <TtIcon name="check" size={16} />
-              Set estimate
+              {story.estimate ? "Change" : "Set"} estimate
             </button>
           )}
+          <button type="button" className="tt-menu-item" aria-label={`Set what ${name} is blocked by`} onClick={() => setOpenMenu("blocked-by")}>
+            <TtIcon name="link" size={16} />
+            Blocked by…
+          </button>
           {whyNotRemovable ? (
             <>
               <p className="tt-menu-foot">{whyNotRemovable}</p>

@@ -93,11 +93,11 @@ describe("what may wait on what", () => {
 describe("the count sentence", () => {
   it("counts stories, not points", () => {
     const fan = fanOf(adoptedSplit([childStory("A", { estimate: "3" }), childStory("B", { estimate: "8" }), childStory("C", { estimate: "5" }), childStory("D")]));
-    expect(countSentence(fan)).toBe("4 stories. 3 estimated, 1 not estimated.");
+    expect(countSentence(fan)).toBe("4 stories. 3 estimated, 1 without an estimate.");
   });
   it("names an estimate that needs review apart from both", () => {
     const fan = fanOf(adoptedSplit([childStory("A", { estimate: "3" }), childStory("B", { estimate: "8", estimateNeedsReview: true })]));
-    expect(countSentence(fan)).toBe("2 stories. 1 estimated, 0 not estimated, 1 to review.");
+    expect(countSentence(fan)).toBe("2 stories. 1 estimated, 0 without an estimate, 1 needs review.");
   });
   it("says where the split stands", () => {
     expect(splitStateText(fanOf([parentStory, childStory("A")]))).toBe("Splitting");
@@ -120,8 +120,8 @@ describe("the count sentence", () => {
   });
   it("counts stories to review in the same words wherever the split is summarized", () => {
     const stories = [childStory("A", { estimate: "3" }), childStory("B", { estimate: "5", estimateNeedsReview: true }), childStory("C")];
-    expect(estimateCountsText(estimateCounts(stories))).toBe("1 estimated, 1 not estimated, 1 to review");
-    expect(countSentence(fanOf(adoptedSplit(stories)))).toBe("3 stories. 1 estimated, 1 not estimated, 1 to review.");
+    expect(estimateCountsText(estimateCounts(stories))).toBe("1 estimated, 1 without an estimate, 1 needs review");
+    expect(countSentence(fanOf(adoptedSplit(stories)))).toBe("3 stories. 1 estimated, 1 without an estimate, 1 needs review.");
   });
   it("deals a story after a commit only when no earlier votes would need a fresh round", () => {
     expect(canDealWithoutReview(childStory("A"))).toBe(true);
@@ -325,11 +325,11 @@ describe("asking about the parent of a finished split", () => {
     expect(parentDeclineRequest(fan)).toEqual({ parentId: "parent", answer: "none", expectedSplitRevision: 2 });
   });
   it("names every provenance, including a total", () => {
-    expect(provenanceText("story-total")).toBe("Story total");
-    expect(provenanceText("poker")).toBe("Poker");
-    expect(provenanceText("facilitator-set")).toBe("Facilitator-set");
-    expect(provenanceText("historical")).toBe("Historical");
-    expect(provenanceText(null)).toBe("Historical");
+    expect(provenanceText("story-total")).toBe("Sum of parts");
+    expect(provenanceText("poker")).toBe("");
+    expect(provenanceText("facilitator-set")).toBe("Set by the facilitator");
+    expect(provenanceText("historical")).toBe("Earlier estimate");
+    expect(provenanceText(null)).toBe("Earlier estimate");
   });
 });
 

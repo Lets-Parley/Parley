@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Person } from "../lib/api";
-import { cueVar, type CueState } from "../lib/cue";
 import { safeDisplayName } from "../lib/displayName";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { voteTally } from "../lib/derive";
@@ -35,13 +34,14 @@ import {
   stepSink,
   type Box,
 } from "../lib/motion";
+import { CONFETTI_GRAVITY } from "../lib/motion/world";
 import { useRosterDelta } from "../lib/rosterDelta";
 import type { ConnectionStatus } from "../lib/socket";
 import { Seat } from "./Seat";
 import { Avatar } from "./Avatar";
 import { notificationAudio } from "../lib/notificationAudio";
 import { Tumbleweed } from "./Tumbleweed";
-import { RING_INSET, ringHeight, ringWidth } from "../lib/ring";
+import { RING_INSET, ringHeight, ringInsetX, ringSeatsHeight, ringWidth } from "../lib/ring";
 
 /** The hand sinking out of the dock at the reveal. */
 export const HAND_LEAVE_MS = 260;
@@ -50,7 +50,19 @@ const ROTATIONS = [-2, 3, -1, 2, -3, 1, 2];
 
 /** A custom face may run to 8 characters: past 3 it takes a small size, and the card clips it with an ellipsis. */
 export const faceText = (value?: string | null) =>
-  value && faceOf(value).length > 3 ? "text-[11px] lg:text-xs" : "text-2xl lg:text-3xl";
+  value && faceOf(value).length > 3 ? "tt-face-long" : "text-2xl lg:text-3xl";
+
+/** A long face breaks onto two lines: after its hyphen or space, or else in half. */
+function FaceText({ value }: { value: string }) {
+  const t = faceOf(value);
+  if (t.length <= 3) return <span className="max-w-full truncate px-0.5">{t}</span>;
+  const h = Math.ceil(t.length / 2);
+  return (
+    <span className="max-w-full px-0.5">
+      {/[-\s]/.test(t) ? t : <>{t.slice(0, h)}<wbr />{t.slice(h)}</>}
+    </span>
+  );
+}
 
 export function faceOf(value: string): string {
   return value === "coffee" ? "☕" : value;
@@ -91,18 +103,18 @@ function SeatCard({
         <span
           aria-hidden
           data-reduced-card-back
-          className={`absolute inset-0 flex items-center justify-center rounded-chip bg-card-back shadow-rest ${state === "back" ? "opacity-100" : "opacity-0"}`}
+          className={`absolute inset-0 flex items-center justify-center rounded-chip tt-seat-back ${state === "back" ? "opacity-100" : "opacity-0"}`}
         >
-          <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
+          <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-felt-ink-soft)] opacity-55" />
         </span>
         <span
           aria-hidden
           data-reduced-card-face
-          className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-chip border border-line bg-surface font-mono shadow-rest ${faceText(value)} ${state === "face" && value ? "opacity-100" : "opacity-0"}`}
+          className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-chip tt-seat-face ${faceText(value)} ${state === "face" && value ? "opacity-100" : "opacity-0"}`}
         >
-          {state === "face" && value && <span className="max-w-full truncate px-0.5">{faceOf(value)}</span>}
+          {state === "face" && value && <FaceText value={value} />}
         </span>
-        {state === "empty" && <span aria-hidden className="absolute inset-0 rounded-chip border-2 border-dashed border-line" />}
+        {state === "empty" && <span aria-hidden className="absolute inset-0 rounded-chip border-2 border-dashed border-white/60" />}
       </span>
     );
   }
@@ -112,7 +124,7 @@ function SeatCard({
       <span
         role="img"
         aria-label={label}
-        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip bg-card-back shadow-rest"
+        className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip tt-seat-back"
         /* deal-in composes the resting angle into every stop. modal-drop used
            to run here, and because it animates `transform` it overrode the
            inline rotate() for its whole 250ms and then released — so every
@@ -121,7 +133,7 @@ function SeatCard({
           { "--rot": `${rot}deg`, animation: "deal-in 260ms linear both" } as CSSProperties
         }
       >
-        <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
+        <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-felt-ink-soft)] opacity-55" />
       </span>
     );
   }
@@ -143,26 +155,26 @@ function SeatCard({
     const hop = consensus
       ? `, card-hop ${CARD_HOP_MS}ms linear ${hopStartsAt(index)}ms`
       : "";
-    // The two personality cards get one damped wobble as they land: a shrug for
-    // "?", a lazy settle for the coffee. Not under a consensus, where the whole
+    // The two personality cards land with a cartoon settle: the landing squashes
+    // them and they rock out to rest. Not under a consensus, where the whole
     // table is already hopping on the same transform.
-    const wobble = !consensus && (value === "?" || value === "coffee");
-    const wobbleAnim = wobble ? `, card-wobble-${value === "?" ? "question" : "coffee"} ${CARD_WOBBLE_MS}ms linear ${hopStartsAt(index)}ms` : "";
+    const wobble = !consensus && (value === "?" || value === "coffee")
+      ? `, card-wobble-${value === "?" ? "question" : "coffee"} ${CARD_WOBBLE_MS}ms linear ${hopStartsAt(index)}ms`
+      : "";
     const card = (
       <span
         role="img"
         aria-label={label}
         title={value && faceOf(value).length > 3 ? faceOf(value) : undefined}
-        className={`flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center overflow-hidden rounded-chip border border-line bg-surface font-mono shadow-rest [grid-area:1/1] ${faceText(value)}`}
+        className={`flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center overflow-hidden rounded-chip tt-seat-face [grid-area:1/1] ${faceText(value)}`}
         style={
           {
             "--rot": `${rot}deg`,
-            "--wobble": value === "?" ? "7deg" : "3.5deg",
-            animation: still ? undefined : flip + hop + wobbleAnim,
+            animation: still ? undefined : flip + hop + wobble,
           } as CSSProperties
         }
       >
-        <span className="max-w-full truncate px-0.5">{value ? faceOf(value) : "—"}</span>
+        {value ? <FaceText value={value} /> : <span className="max-w-full truncate px-0.5">—</span>}
       </span>
     );
     // A seat with no card has nothing to turn over (prototype poker.html: an
@@ -173,7 +185,7 @@ function SeatCard({
           role="img"
           aria-label={label}
           data-no-card
-          className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-line"
+          className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-white/60"
           style={{ animation: `fade-out ${cardFlipMs(index)}ms ease-in ${still ? -cardFlipMs(index) : at}ms both` }}
         />
       );
@@ -183,10 +195,10 @@ function SeatCard({
         <span
           aria-hidden
           data-turning-back
-          className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip bg-card-back shadow-rest [grid-area:1/1]"
+          className="flex h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] items-center justify-center rounded-chip tt-seat-back [grid-area:1/1]"
           style={{ "--rot": `${rot}deg`, animation: `card-turn-out ${turnOut}ms linear ${at}ms both` } as CSSProperties}
         >
-          <span className="h-3 w-3 rotate-45 border-2 border-pip opacity-55" />
+          <span className="h-3 w-3 rotate-45 border-2 border-[var(--tt-felt-ink-soft)] opacity-55" />
         </span>
         {card}
       </span>
@@ -196,7 +208,7 @@ function SeatCard({
     <span
       role="img"
       aria-label={label}
-      className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-line"
+      className="h-[70px] w-[50px] lg:h-[88px] lg:w-[63px] rounded-chip border-2 border-dashed border-white/60"
     />
   );
 }
@@ -211,7 +223,7 @@ const CONFETTI_COLORS = ["#ffd54a", "#ff7ab8", "#6fe3c4", "#8ab6ff", "#fff1b8"];
  * Deterministic stand-in for Math.random, keyed by (pair, particle, axis).
  *
  * Not for the aesthetics — for stability. This app re-renders the table on
- * every websocket frame (a presence blip, a late vote, a cue change), and a
+ * every websocket frame (a presence blip, a late vote), and a
  * fresh random per render would rewrite each particle's animation string and
  * restart all of them mid-flight.
  */
@@ -235,6 +247,9 @@ export function celebrationBeats(seatCount: number, groupCount: number) {
 }
 
 type Celebration = { animation?: string; burst: boolean; beat: number; pair: number };
+
+/** A ring pair's measured lean, and (on the pair's first seat) where they meet. */
+type Reach = { x: number; y: number; burst?: { x: number; y: number } };
 
 /**
  * Pairs seats off for the high-five, one pass per rendered rank.
@@ -282,13 +297,15 @@ export function planCelebration(rows: number[], celebrate: boolean): Celebration
 }
 
 /** The impact flash and its confetti, anchored between a pair's two seats. */
-function Burst({ pair, beat }: { pair: number; beat: number }) {
+export function Burst({ pair, beat, at: meet }: { pair: number; beat: number; at?: { x: number; y: number } }) {
   const at = beat + CELEBRATION_MS * IMPACT;
   return (
     <span
       aria-hidden
       data-testid="highfive-burst"
       className="pointer-events-none absolute left-[calc(100%+6px)] top-[23px] z-[3] h-0 w-0"
+      // On the ring the pair meet between their measured discs, not beside the seat.
+      style={meet && { left: meet.x, top: meet.y }}
     >
       {/* Pulled 34ms early so the flash is at its brightest ON the contact
           frame. Peaking after it reads as two separate events. */}
@@ -303,6 +320,10 @@ function Burst({ pair, beat }: { pair: number; beat: number }) {
         const angle = scatter(pair, k, 1) * 2 * Math.PI;
         const speed = 30 + scatter(pair, k, 2) * 40;
         const spin = (scatter(pair, k, 5) < 0.5 ? -1 : 1) * (200 + scatter(pair, k, 6) * 430);
+        const ms = Math.round(560 + scatter(pair, k, 7) * 300);
+        const dy = Math.round(42 + scatter(pair, k, 4) * 44);
+        // Fall below the straight line over its flight: g T^2 / 2.
+        const fall = 0.5 * CONFETTI_GRAVITY * (ms / 1000) ** 2;
         return (
           <span
             key={k}
@@ -311,10 +332,10 @@ function Burst({ pair, beat }: { pair: number; beat: number }) {
               {
                 background: CONFETTI_COLORS[k % CONFETTI_COLORS.length],
                 "--dx": `${Math.round(Math.cos(angle) * speed)}px`,
-                "--dy0": `${Math.round(-12 - scatter(pair, k, 3) * 26)}px`,
-                "--dy": `${Math.round(42 + scatter(pair, k, 4) * 44)}px`,
+                "--up": `${(dy - fall).toFixed(1)}px`,
+                "--fall": `${fall.toFixed(1)}px`,
                 "--spin": `${Math.round(spin)}deg`,
-                animation: `highfive-confetti ${Math.round(560 + scatter(pair, k, 7) * 300)}ms linear ${Math.round(at - 24 + scatter(pair, k, 8) * 40)}ms both`,
+                animation: `highfive-confetti ${ms}ms linear ${Math.round(at - 24 + scatter(pair, k, 8) * 40)}ms both`,
               } as CSSProperties
             }
           />
@@ -344,7 +365,6 @@ export function Table({
   consensus,
   facilitatorId,
   meId,
-  cueState = null,
   status = "live",
   onRemove,
   kicked = null,
@@ -353,7 +373,10 @@ export function Table({
   deck = [],
   hasRound = true,
   center,
+  waiting,
 }: {
+  /** Who the round still waits on, one line under the tally and above the seats. */
+  waiting?: ReactNode;
   /** Drawn on the felt in the middle of the seats: the revealed result. */
   center?: ReactNode;
   /** The deck's values, in order. Gravity cards rank revealed votes by it. */
@@ -377,8 +400,6 @@ export function Table({
   consensus: boolean;
   facilitatorId: string;
   meId: string;
-  /** Owned and accumulated by PokerRoom. null when the light is cut. */
-  cueState?: CueState | null;
   /** The socket's state, and the only thing that tells a rejoin from a blip. */
   status?: ConnectionStatus;
   /**
@@ -454,8 +475,8 @@ export function Table({
   if (!revealed) revealedOnLoad.current = false;
   const ranksRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<number[]>([]);
-  const reduced =
-    typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [reach, setReach] = useState<Map<number, Reach>>(() => new Map());
+  const reduced = motionReduced();
   const [revealRing, setRevealRing] = useState(false);
   const wasRevealed = useRef(revealed);
   useEffect(() => {
@@ -506,7 +527,7 @@ export function Table({
       for (const b of bodies) {
         // Half pixels: the friction snap already ends the motion, and this
         // keeps any sub-pixel residue off the screen.
-        b.el.style.top = `${Math.round(b.s.y * 2) / 2}px`;
+        b.el.style.transform = `translateY(${Math.round(b.s.y * 2) / 2}px)`;
         b.el.style.setProperty("--dent", String(b.s.y / b.top));
       }
       if (bodies.every((b) => sinkAtRest(b.s))) {
@@ -518,11 +539,11 @@ export function Table({
     clock.raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(clock.raf);
-      // At rest React has already committed the final `top`; only an
+      // At rest React has already committed the final offset; only an
       // interrupted fall is wiped.
       if (!clock.done)
         for (const b of bodies) {
-          b.el.style.top = "";
+          b.el.style.transform = "";
           b.el.style.removeProperty("--dent");
         }
     };
@@ -545,28 +566,90 @@ export function Table({
   useEffect(() => {
     const layer = pileOnRef.current;
     if (!layer || !outlier || reduced || revealedOnLoad.current) return;
-    const target = layer.parentElement?.querySelector(
-      `[data-seat-user="${CSS.escape(outlier)}"] [data-avatar]`,
-    );
-    if (!target) return;
-    const throwers = Array.from(
-      layer.parentElement?.querySelectorAll("[data-seat-user] [data-avatar]") ?? [],
-    ).filter((el) => el !== target);
-    const geometry = measurePileOn({ layer, throwers, target, emojiRadius: EMOJI_RADIUS });
-    if (!geometry) return;
-    let seed = 0;
-    for (const ch of outlier) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
-    const plan = planPileOn(geometry, seed);
-    const stopMotion = playPileOn(layer, plan);
-    // Heard only by viewers with sounds on; a seat change mid-reveal replays
-    // the volley, and its sound with it.
-    const stopSound = notificationAudio.hits(
-      plan.throws.map((t) => ({ emoji: t.emoji, atMs: t.delayMs + t.impactMs })),
-      animationStart(layer),
-    );
+    // Measured when the volley leaves, not at the reveal. The reveal re-lays
+    // the table out (the result grows, the ring can give way to the ranks,
+    // the hand folds), so a seat read at the reveal is where the target used
+    // to sit: on a 1440x900 laptop that was 500px above where she ended up.
+    const wait = revealSettledAt(onTable.length);
+    const revealedAt = performance.now();
+    let stop = () => {};
+    let canceled = false;
+    let watch: ResizeObserver | null = null;
+    const aim = () => {
+      const target = layer.parentElement?.querySelector(
+        `[data-seat-user="${CSS.escape(outlier)}"] [data-avatar]`,
+      );
+      if (!target) return;
+      const throwers = Array.from(
+        layer.parentElement?.querySelectorAll("[data-seat-user] [data-avatar]") ?? [],
+      ).filter((el) => el !== target);
+      const geometry = measurePileOn({ layer, throwers, target, emojiRadius: EMOJI_RADIUS });
+      if (!geometry) return;
+      let seed = 0;
+      for (const ch of outlier) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
+      const plan = planPileOn(geometry, seed, performance.now() - revealedAt);
+      const stopMotion = playPileOn(layer, plan, target);
+      // Heard only by viewers with sounds on; a seat change mid-reveal replays
+      // the volley, and its sound with it.
+      const stopSound = notificationAudio.hits(
+        plan.throws.map((t) => ({ emoji: t.emoji, atMs: t.delayMs + t.impactMs })),
+        animationStart(layer),
+      );
+      const done = window.setTimeout(() => watch?.disconnect(), Math.round(plan.endMs));
+      stop = () => {
+        window.clearTimeout(done);
+        stopMotion();
+        stopSound();
+      };
+    };
+    const fire = () => {
+      stop();
+      stop = () => {};
+      // A seat mid-FLIP is drawn where it was, not where it now sits, and the
+      // volley is aimed at what is drawn. Wait the slide out first.
+      const sliding = Array.from(
+        layer.parentElement?.querySelectorAll<HTMLElement>("[data-seat-user]") ?? [],
+        (seat) => seat.getAnimations?.() ?? [],
+      )
+        .flat()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+      if (sliding.length === 0) return aim();
+      void Promise.all(sliding.map((a) => a.finished.catch(() => undefined))).then(() => {
+        if (!canceled) aim();
+      });
+    };
+    const timer = window.setTimeout(() => {
+      fire();
+      // The result keeps growing after the reveal and can tip the ranks into
+      // their dense size, which re-wraps the seats mid-volley. A change of the
+      // ranks' or the felt's size re-aims the volley from where the seats are
+      // now. The baseline is read here, not from the observer's first notice:
+      // that arrives a frame later and can already carry the re-wrap.
+      const field = fieldRef.current;
+      const ranks = ranksRef.current;
+      if (!field || !ranks || typeof ResizeObserver === "undefined") return;
+      const size = (el: HTMLElement) => `${el.offsetWidth}x${el.offsetHeight}`;
+      const sizes = new Map<Element, string>([
+        [field, size(field)],
+        [ranks, size(ranks)],
+      ]);
+      watch = new ResizeObserver((entries) => {
+        let moved = false;
+        for (const e of entries) {
+          const now = size(e.target as HTMLElement);
+          if (sizes.get(e.target) !== now) moved = true;
+          sizes.set(e.target, now);
+        }
+        if (moved) fire();
+      });
+      watch.observe(field);
+      watch.observe(ranks);
+    }, wait);
     return () => {
-      stopMotion();
-      stopSound();
+      canceled = true;
+      window.clearTimeout(timer);
+      watch?.disconnect();
+      stop();
     };
   }, [outlier, reduced, onTable.length]);
 
@@ -619,15 +702,6 @@ export function Table({
     // Keyed on the sequence number: the same person removed twice is two kicks.
   }, [kickSeq, victim, reduced]);
 
-  useLayoutEffect(() => {
-    const el = ranksRef.current;
-    if (!el) return;
-    // A single measurement, before paint: the celebration is a one-shot, so a
-    // resize mid-jump is not worth a ResizeObserver that outlives it.
-    const tops = Array.from(el.children, (c) => (c as HTMLElement).offsetTop);
-    const order = [...new Set(tops)].sort((x, y) => x - y);
-    setRows(tops.map((t) => order.indexOf(t)));
-  }, [onTable.length, revealed]);
 
   const plan = planCelebration(rows, celebrate);
 
@@ -650,43 +724,169 @@ export function Table({
 
   // On the ring (tabletop.css, lg and tall) the result sits in the middle of
   // the ellipse: the field takes the height at which the result's measured box
-  // clears every seat's measured box, at any seat count. Off the ring the
-  // result flows under the ranks and the field keeps its own height.
-  useLayoutEffect(() => {
+  // clears every seat's measured box, at any seat count. When that height
+  // is more than the room has above the hand, the table leaves the
+  // ring for the wrapped ranks (data-ring="compact"). Off the ring the result
+  // flows under the ranks and the field keeps its own height.
+  const ringSizes = useRef(new Map<string, { w: number; h: number }>());
+  const fitKey = useRef("");
+  const fitRef = useRef(() => {});
+  fitRef.current = () => {
     const field = fieldRef.current;
     const ranks = ranksRef.current;
-    const box = field?.querySelector<HTMLElement>("[data-table-center]");
     if (!field || !ranks) return;
-    const fit = () => {
-      if (!box || getComputedStyle(ranks).position !== "absolute") {
-        field.style.removeProperty("--ring-cw");
-        return field.style.removeProperty("--ring-h");
-      }
-      const seats = [...ranks.querySelectorAll<HTMLElement>("[data-seat-user]")].map((s) => ({
-        deg: parseFloat(s.style.getPropertyValue("--seat-a")) || 0,
-        w: s.offsetWidth,
-        h: s.offsetHeight,
-      }));
-      // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
-      const W = field.offsetWidth;
-      const w = ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100));
-      field.style.setProperty("--ring-cw", `${w}px`);
-      field.style.setProperty("--ring-h", `${ringHeight(W, seats, { w, h: box.offsetHeight })}px`);
+    const put = (k: string, v: string | null) => {
+      if (v === null) field.style.removeProperty(k);
+      else if (field.style.getPropertyValue(k) !== v) field.style.setProperty(k, v);
     };
-    fit();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(fit);
-    ro.observe(field);
-    if (box) ro.observe(box);
-    ranks.querySelectorAll("[data-seat-user]").forEach((s) => ro.observe(s));
-    return () => ro.disconnect();
+    const ring = (on: boolean) => {
+      if (on) {
+        delete field.dataset.ring;
+        delete field.dataset.density;
+      } else if (field.dataset.ring !== "compact") field.dataset.ring = "compact";
+    };
+    if (getComputedStyle(field).getPropertyValue("--ring-on").trim() !== "1") {
+      for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
+      return ring(true);
+    }
+    // Reads first. Seats are sized on the ring; in the compact ranks they keep
+    // their last ring size, so the choice does not flip on its own layout.
+    const compact = field.dataset.ring === "compact";
+    const els = [...ranks.querySelectorAll<HTMLElement>("[data-seat-user]")];
+    // A new roster or a renamed seat makes every cached size stale; a new
+    // width only the ranks' heights (the felt narrows by a scrollbar in compact,
+    // so the width cannot key the ring sizes without flipping the choice).
+    const key = els.map((s) => `${s.dataset.seatUser}:${s.querySelector("[data-seat-name-text]")?.textContent ?? ""}`).join(",");
+    if (key !== fitKey.current) {
+      fitKey.current = key;
+      ringSizes.current.clear();
+    }
+    if (!compact) for (const s of els) ringSizes.current.set(s.dataset.seatUser!, { w: s.offsetWidth, h: s.offsetHeight });
+    const known = [...ringSizes.current.values()];
+    const biggest = { w: Math.max(0, ...known.map((k) => k.w)), h: Math.max(0, ...known.map((k) => k.h)) };
+    const seats = els.map((s) => ({
+      deg: parseFloat(s.style.getPropertyValue("--seat-a")) || 0,
+      ...(ringSizes.current.get(s.dataset.seatUser!) ?? biggest),
+    }));
+    const box = field.querySelector<HTMLElement>("[data-table-center]");
+    const boxH = box?.offsetHeight ?? 0;
+    const W = field.offsetWidth;
+    const hand = document.querySelector<HTMLElement>("[data-poker-hand]");
+    let top = field.getBoundingClientRect().top + window.scrollY;
+    for (let el = field.parentElement; el; el = el.parentElement) top += el.scrollTop;
+    // The room above the hand, from the field's top at rest.
+    const budget = window.innerHeight - top - (hand?.offsetHeight ?? 0);
+    // The widest seat (a long name) pulls the ellipse in so its box stays on the felt.
+    const ix = ringInsetX(seats);
+    const apart = ringSeatsHeight(W, seats, ix);
+    // A wide seat at 3 or 9 o'clock narrows the result to the felt between them.
+    const w = box ? ringWidth(W, seats, Math.min(W * 0.54, W - 480, 1100), undefined, ix) : 0;
+    // The whole ring, the result included. Checking the seats alone let a
+    // revealed result (a column of faces per value) stretch a 316px ring to
+    // 1047px on a 1440x900 laptop and push half the table out of the window.
+    const height = box ? Math.max(apart, ringHeight(W, seats, { w, h: boxH }, ix)) : apart;
+    if (height > budget) {
+      for (const v of ["--ring-ix", "--ring-cw", "--ring-h"]) put(v, null);
+      ring(false);
+      // The wrapped ranks at full size, or denser when those measure taller
+      // than the budget; past the dense ranks the page scrolls under the docked
+      // hand. Both are measured in this pass, so a resize never leaves a
+      // density chosen from a height of another width (#1266).
+      delete field.dataset.density;
+      // Its laid-out height, not its drawn one: on a reveal the field's grow
+      // animation holds the old, shorter height for half a second, and a fit
+      // read from it undid the dense ranks and re-wrapped the seats mid-celebration.
+      if (Math.max(field.offsetHeight, field.scrollHeight) > budget) field.dataset.density = "dense";
+      return;
+    }
+    ring(true);
+    put("--ring-ix", `${ix}px`);
+    put("--ring-cw", box ? `${w}px` : null);
+    put("--ring-h", `${height}px`);
+  };
+  // One observer for the table's life. A notice that only the field's height
+  // changed is the fit's own write, not a reason to fit again.
+  const observer = useRef<ResizeObserver | null>(null);
+  const fieldW = useRef(-1);
+  useLayoutEffect(() => {
+    fitRef.current();
+    const field = fieldRef.current;
+    if (!field || typeof ResizeObserver === "undefined") return;
+    observer.current ??= new ResizeObserver((entries = []) => {
+      const f = entries.find((e) => e.target === fieldRef.current);
+      const onlyHeight = entries.length === 1 && f && f.contentRect.width === fieldW.current;
+      if (f) fieldW.current = f.contentRect.width;
+      if (!onlyHeight) fitRef.current();
+    });
+    observer.current.observe(field);
+    field.querySelectorAll("[data-table-center], [data-seat-user]").forEach((s) => observer.current!.observe(s));
   });
+  useEffect(() => {
+    const refit = () => fitRef.current();
+    window.addEventListener("resize", refit);
+    return () => {
+      window.removeEventListener("resize", refit);
+      observer.current?.disconnect();
+    };
+  }, []);
+
+  // After the fit's layout effect, not before: the reveal can take the table
+  // off the ring, and ranks read from the ring's seat positions would pair
+  // people across the table.
+  useLayoutEffect(() => {
+    const el = ranksRef.current;
+    const field = fieldRef.current;
+    if (!el || !field) return;
+    // A single measurement, before paint: the celebration is a one-shot, so a
+    // resize mid-jump is not worth a ResizeObserver that outlives it.
+    const seats = Array.from(el.children) as HTMLElement[];
+    const onRing =
+      field.dataset.ring !== "compact" && getComputedStyle(field).getPropertyValue("--ring-on").trim() === "1";
+    if (!onRing) {
+      const tops = seats.map((c) => c.offsetTop);
+      const order = [...new Set(tops)].sort((x, y) => x - y);
+      setRows(tops.map((t) => order.indexOf(t)));
+      setReach(new Map());
+      return;
+    }
+    // On the ring the seats are in ring order, so one rank pairs each seat
+    // with the neighbor beside it on the ellipse. Neighbors there sit a few
+    // hundred pixels apart, not the 17px lean the ranks were tuned for, so
+    // each partner is sent half the measured gap toward the other and the
+    // burst goes where they meet.
+    setRows(seats.map(() => 0));
+    const centers = seats.map((seat) => {
+      const r = seat.querySelector("[data-avatar]")?.getBoundingClientRect();
+      return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, radius: r.width / 2 } : null;
+    });
+    const next = new Map<number, Reach>();
+    for (let i = 0; i + 1 < seats.length; i += 2) {
+      const a = centers[i];
+      const b = centers[i + 1];
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const half = Math.max(0, len - a.radius - b.radius) / 2;
+      const ux = (dx / len) * half;
+      const uy = (dy / len) * half;
+      const box = seats[i].getBoundingClientRect();
+      const burst = { x: (a.x + b.x) / 2 - box.left, y: (a.y + b.y) / 2 - box.top };
+      next.set(i, { x: ux, y: uy, burst });
+      next.set(i + 1, { x: -ux, y: -uy });
+    }
+    setReach(next);
+  }, [onTable.length, revealed]);
 
   // The field grows to hold the center once the hand has gone. Measured in px
   // and animated here, so every engine eases it (CSS cannot transition to auto
   // outside Chromium); the old height holds through the delay. Ahead of the
-  // seat FLIP below, so it measures the seats at the held height.
+  // seat FLIP below, so it measures the seats at the held height. The height
+  // is read every render, so a seat that joined mid-round grows from where
+  // the voting field last stood, never from a stale, shorter one.
   const fieldHeight = useRef(0);
+  const hadCenter = useRef(false);
+  const grow = useRef<Animation | null>(null);
   const hasCenter = !!center;
   useLayoutEffect(() => {
     const el = fieldRef.current;
@@ -694,13 +894,16 @@ export function Table({
     const from = fieldHeight.current;
     const to = el.getBoundingClientRect().height;
     fieldHeight.current = to;
-    if (!hasCenter || !from || from === to || motionReduced() || typeof el.animate !== "function") return;
-    const grow = el.animate(
+    const revealing = hasCenter && !hadCenter.current;
+    hadCenter.current = hasCenter;
+    if (!hasCenter) grow.current?.cancel();
+    if (!revealing || !from || from === to || motionReduced() || typeof el.animate !== "function") return;
+    grow.current = el.animate(
       { height: [`${from}px`, `${to}px`] },
       { duration: 480, delay: HAND_LEAVE_MS, easing: "cubic-bezier(.45,0,.2,1)", fill: "backwards" },
     );
-    return () => grow.cancel();
-  }, [hasCenter]);
+  });
+  useEffect(() => () => grow.current?.cancel(), []);
 
   // FLIP, every render: the row has already re-laid-out by the time this runs,
   // so the seats that moved are pushed back to where they were and released.
@@ -714,10 +917,6 @@ export function Table({
     seatBoxes.current = last;
   });
 
-  // Background-color only, and never a transform or filter: this div is an
-  // ancestor of the per-seat `perspective: 600px` containers, and either one
-  // would flatten the flip's 3D context.
-  const field = cueState ? `var(${cueVar(cueState)})` : "var(--color-felt-deep)";
   const count = revealed
     ? `${votedCount} ${votedCount === 1 ? "vote" : "votes"} on the table`
     : `${votedCount} of ${canVote} voted`;
@@ -727,18 +926,13 @@ export function Table({
       <div
         ref={fieldRef}
         data-testid="table-field"
-        data-cue={cueState ?? "off"}
         data-reveal-ring={revealRing || undefined}
         // Antics: room under the cards for the deepest sink plus its overshoot.
-        className={`relative rounded-panel px-2 pt-4 ${antics ? "pb-6" : "pb-4"} ${revealRing ? "outline-2 outline-go" : ""}`}
-        style={{
-          background: field,
-          "--ring-ix": `${RING_INSET.x}px`,
-          "--ring-iy": `${RING_INSET.y}px`,
-          // Under reduced motion tokens.css leaves only a short color
-          // transition here. There is no JS interpolation to stop.
-          transition: "background-color var(--dur-flip) var(--ease-settle)",
-        } as CSSProperties}
+        className={`relative rounded-panel px-2 pt-4 ${antics ? "pb-6" : "pb-4"} ${revealRing ? "outline-2 outline-(--tt-felt-ink)" : ""}`}
+        // Never a transform or filter on this div: it is an ancestor of the
+        // per-seat `perspective: 600px` containers, and either one would
+        // flatten the flip's 3D context.
+        style={{ "--ring-iy": `${RING_INSET.y}px` } as CSSProperties}
       >
         {hasRound && (
           // The projected-screen question is "are we waiting on anyone?", and
@@ -752,18 +946,23 @@ export function Table({
             // Its text stays the pre-reveal "voted" line while it fades: a
             // change of words or width under the fade reads as a pop.
             style={revealed ? (reduced ? { visibility: "hidden" } : { animation: "fade-out 220ms ease-in both" }) : undefined}
-            className="mb-3 text-center font-mono text-[1.5rem] font-semibold tabular-nums text-ink-soft"
+            className="mb-3 text-center text-[1.5rem] font-semibold tabular-nums text-[var(--tt-felt-ink)]"
           >
             {votedCount}
-            <span className="text-ink-faint"> / {canVote}</span>
-            <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+            <span className="text-[var(--tt-felt-ink-soft)]"> / {canVote}</span>
+            <span className="ml-2 align-middle text-xs text-[var(--tt-felt-ink-soft)]">
               voted
             </span>
             {away > 0 && (
-              <span className="ml-2 align-middle text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+              <span className="ml-2 align-middle text-xs text-[var(--tt-felt-ink-soft)]">
                 · {away} away
               </span>
             )}
+          </p>
+        )}
+        {hasRound && !revealed && waiting && (
+          <p data-waiting-line="" className="-mt-2 mb-3 truncate text-center text-[13px] text-[var(--tt-felt-ink-soft)]">
+            {waiting}
           </p>
         )}
 
@@ -798,6 +997,15 @@ export function Table({
             const isAway = !online.has(p.userId);
             const dim = isAway && !voted.has(p.userId);
             const five = plan[i] ?? { burst: false, beat: 0, pair: 0 };
+            const lean = five.animation && !five.animation.startsWith("highfive-solo") ? reach.get(i) : undefined;
+            // The keyframe name only picks which way the body tilts, so it follows the measured direction.
+            const fiveStyle = lean
+              ? ({
+                  animation: five.animation!.replace(/highfive-(right|left)/, lean.x >= 0 ? "highfive-right" : "highfive-left"),
+                  "--hf-x": `${Math.round(lean.x)}px`,
+                  "--hf-y": `${Math.round(lean.y)}px`,
+                } as CSSProperties)
+              : { animation: five.animation };
             const seatA = 90 + (360 * (i - Math.max(0, onTable.findIndex((s) => s.userId === meId)))) / onTable.length;
             return (
               <div
@@ -828,16 +1036,16 @@ export function Table({
                     // 44px hit area, 20px visible chrome — a full-size disc
                     // overlapped neighbors on 74px seats.
                     data-seat-remove
-                    className={`absolute -right-2 -top-2 z-[5] ${TOUCH_HIT} flex items-center justify-center`}
+                    className={`tt-dismiss absolute -right-2 -top-2 z-[5] ${TOUCH_HIT}`}
                   >
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-ink-faint opacity-60 shadow-rest transition hover:text-stop hover:opacity-100">
-                      <svg aria-hidden="true" viewBox="0 0 12 12" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+                    <span>
+                      <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
                         <path d="M3 3l6 6M9 3l-6 6" />
                       </svg>
                     </span>
                   </button>
                 )}
-                {five.burst && <Burst pair={five.pair} beat={five.beat} />}
+                {five.burst && <Burst pair={five.pair} beat={five.beat} at={lean?.burst} />}
                 {/* The seat's state line is reserved on every seat, so cards line
                     up. The guest tell stays whole: any name is available to a
                     link guest, so the seat says where it came from. */}
@@ -850,10 +1058,11 @@ export function Table({
                   facilitator={p.userId === facilitatorId}
                   offline={Boolean(dim)}
                   state={[p.userId === meId && "you", p.guest && "guest", isAway && "away"].filter(Boolean).join(" · ") || undefined}
-                  avatarStyle={{ animation: five.animation }}
+                  avatarStyle={fiveStyle}
                 >
-                {/* Sinks by `top`, never a transform: this is the flip's
-                    perspective container. Absent before a story is dealt:
+                {/* Sinks by a translate, composited: `top` would lay out every
+                    frame. A perspective container stays flat, so the flip is
+                    unchanged. Absent before a story is dealt:
                     an empty card would say a round is open. */}
                 {hasRound && (
                 <div
@@ -867,7 +1076,7 @@ export function Table({
                   style={
                     {
                       perspective: "600px",
-                      top: sink === "rest" ? depths.get(p.userId) || undefined : undefined,
+                      transform: sink === "rest" && depths.get(p.userId) ? `translateY(${Math.round(depths.get(p.userId)!)}px)` : undefined,
                       "--dent": sink === "rest" ? (depths.get(p.userId) ?? 0) / maxSink(felt) : undefined,
                     } as CSSProperties
                   }
@@ -913,10 +1122,10 @@ export function Table({
           // dropped the heading to 2.8:1.
           <div
             data-testid="spectator-rail"
-            className="mx-auto mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-line pt-3"
+            className="mx-auto mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-white/60 pt-3"
           >
-            <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-faint">
-              spectators
+            <div className="text-xs font-semibold text-[var(--tt-felt-ink-soft)]">
+              Spectators
             </div>
             {spectators.map((p) => (
               <div key={p.userId} className="flex items-center gap-2">
@@ -927,10 +1136,10 @@ export function Table({
                   size="sm"
                   spectator
                 />
-                <span className="text-xs font-semibold text-ink-soft">
+                <span className="text-xs font-semibold text-[var(--tt-felt-ink)]">
                   {safeDisplayName(p.name)}
                   {p.userId === meId && " (you)"}
-                  {p.guest && <span className="font-normal text-ink-faint"> · guest</span>}
+                  {p.guest && <span className="font-normal text-[var(--tt-felt-ink-soft)]"> · guest</span>}
                 </span>
               </div>
             ))}
@@ -964,10 +1173,7 @@ export function Table({
         />
       </div>
 
-      {/* One live region for the whole table. The cue itself has no words: it
-          is a wash of color over the field, and its steps are internal
-          codenames that meant nothing to anyone reading them. The count is the
-          plain-language form of the same fact, so it is the only voice here. */}
+      {/* One live region for the whole table: the count is the only voice here. */}
       {hasRound && (
       <p role="status" className="sr-only">
         {/* Pre-reveal the count is already on the field at 1.5rem, so it is

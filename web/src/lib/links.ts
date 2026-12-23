@@ -29,6 +29,9 @@ export type Redemption = { sessionId: string; expiresAt: string; me: Me };
 /** How many times one link may be redeemed. A server constant, mirrored for display. */
 export const LINK_REDEMPTION_CAP = 25;
 
+/** How long a link lives after it is minted. Mirrors store.LinkLifetime. */
+export const LINK_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
 /**
  * True for an ordinary signed-in account; false for a link guest or nobody.
  *

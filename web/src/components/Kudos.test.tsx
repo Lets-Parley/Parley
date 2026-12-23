@@ -488,7 +488,7 @@ function placeRows(tops: Record<string, number>) {
 }
 
 describe("Kudos letter", () => {
-  const putName = /^Put it with the others, Dana Whitfield's thank-you$/;
+  const putName = /^Put away Dana Whitfield's thank-you$/;
   const letter = (id: string, over: Partial<Kudo> = {}): Kudo => ({
     id,
     fromUserId: "dana",
@@ -590,8 +590,8 @@ describe("Kudos letter", () => {
     const button = await screen.findByRole("button", { name: putName });
     // One name, spelled out, rather than visible words and a hidden tail that a
     // browser joins as "others , Dana".
-    expect(button.getAttribute("aria-label")).toBe("Put it with the others, Dana Whitfield's thank-you");
-    expect(button.textContent).toBe("Put it with the others");
+    expect(button.getAttribute("aria-label")).toBe("Put away Dana Whitfield's thank-you");
+    expect(button.textContent).toBe("Put away");
   });
 
   it("keeps the edge behind the note alone, never behind the button", async () => {
@@ -736,12 +736,12 @@ describe("Kudos letter", () => {
       expect(slide).toBeTruthy();
       const [first, push] = slide!.frames;
       // From rest: an ease-in whose opening slope is zero, never full speed on frame one.
-      expect(first.easing).toBe("cubic-bezier(0.333, 0, 0.667, 0.333)");
+      expect(first.easing).toBe("cubic-bezier(.3333,0,.6667,.3333)");
       // Hand-written: the push lasts 80-100ms of the slide, then friction.
       const pushMs = (push.offset as number) * (slide!.options.duration as number);
       expect(pushMs).toBeGreaterThanOrEqual(80);
       expect(pushMs).toBeLessThanOrEqual(100);
-      expect(push.easing).toBe("cubic-bezier(0.333, 0.667, 0.667, 1)");
+      expect(push.easing).toBe("cubic-bezier(.3333,.6667,.6667,1)");
     } finally {
       rects.restore();
       anim.restore();
@@ -751,7 +751,7 @@ describe("Kudos letter", () => {
   it("keeps the button out of reach until its pill can be seen", async () => {
     kudos = [letter("k1")];
     mount();
-    const button = (await screen.findByText("Put it with the others")).closest("button")!;
+    const button = (await screen.findByText("Put away")).closest("button")!;
     expect(button.hasAttribute("inert")).toBe(true);
     await waitFor(() => expect(button.hasAttribute("inert")).toBe(false), { timeout: 1500 });
   });
@@ -847,6 +847,32 @@ describe("Kudos letter", () => {
     mount();
     await screen.findByTestId("kudo-letter");
     expect(heights).toHaveLength(0);
+  });
+
+  it("swaps at once under the in-app reduce toggle alone, with nothing animated", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("min-width"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    }));
+    const animate = vi.fn(() => ({ finished: new Promise(() => {}), cancel: () => {} }) as unknown as Animation);
+    const original = Element.prototype.animate;
+    Element.prototype.animate = animate;
+    document.documentElement.classList.add("reduce");
+    try {
+      kudos = [letter("k1"), letter("k2", { text: "Second thanks." })];
+      mount();
+      await userEvent.click(await screen.findByRole("button", { name: putName }));
+      const next = await screen.findByRole("group", { name: "A thank-you waiting for you" });
+      expect(within(next).getByTestId("kudo-text").textContent).toBe("Second thanks.");
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.classList.remove("reduce");
+      Element.prototype.animate = original;
+    }
   });
 
   it("swaps at once under reduced motion, with nothing animated", async () => {
@@ -1066,7 +1092,7 @@ describe("Kudos letter", () => {
       const last = off!.frames[off!.frames.length - 1].transform as string;
       expect(Number(/translateY\((-?[\d.]+)px\)/.exec(last)![1])).toBeGreaterThanOrEqual(90);
       // Pushed from rest, then friction, like every other part of the move.
-      expect(off!.frames[0].easing).toBe("cubic-bezier(0.333, 0, 0.667, 0.333)");
+      expect(off!.frames[0].easing).toBe("cubic-bezier(.3333,0,.6667,.3333)");
       // Clipped by the letter, so it goes out of the slot rather than over the wall.
       expect(getComputedStyle(off!.el.parentElement!).overflow).toMatch(/clip|hidden/);
     } finally {

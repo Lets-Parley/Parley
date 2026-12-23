@@ -4,6 +4,7 @@ import { api, errorText } from "../lib/api";
 import { LINK_REDEMPTION_CAP, linkUrl, type MintedLink, type SessionLink } from "../lib/links";
 import { useCopy } from "../lib/ui";
 import { buttonPrimary, buttonQuiet, inputClass, labelClass } from "./Modal";
+import { RevokeLinkConfirm } from "./RevokeLinkConfirm";
 
 /** When a link dies, in the reader's own locale. */
 function expiryWord(iso: string): string {
@@ -24,6 +25,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
   const copy = useCopy();
   const [minted, setMinted] = useState<MintedLink[]>([]);
   const [error, setError] = useState("");
+  const [revoking, setRevoking] = useState<{ link: SessionLink; n: number } | null>(null);
   const fieldId = useId();
 
   const links = useQuery({
@@ -33,7 +35,10 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
   });
   const live = (links.data?.links ?? []).filter((l) => !l.revokedAt);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ["links", sessionId] });
+  const refresh = () => {
+    // Keep writes complete while the list reloads. The query displays read errors.
+    void qc.invalidateQueries({ queryKey: ["links", sessionId] }, { throwOnError: false });
+  };
 
   const create = useMutation({
     // The plain token comes back exactly once and is never stored: if this
@@ -62,7 +67,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
       <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
         A guest link seats whoever opens it in this room only — no space, no
         other rooms, and never as facilitator. The link is the whole credential,
-        so share it the way you would a room code.
+        so share it the way you would a join code.
       </p>
 
       <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
@@ -71,9 +76,10 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
       </p>
 
       <button
+        data-lead={!minted.length || undefined}
         className={minted.length ? buttonQuiet + " self-start" : buttonPrimary}
         disabled={ended || create.isPending}
-        title={ended ? "This session has ended — new links can't be created." : undefined}
+        title={ended ? "This room has ended — new links can't be created." : undefined}
         onClick={() => create.mutate()}
       >
         {create.isPending ? "Creating…" : minted.length ? "Create another guest link" : "Create a guest link"}
@@ -95,9 +101,10 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
           />
           <div className="flex flex-wrap items-center gap-2">
             <button
+              data-lead={index === minted.length - 1 || undefined}
               className={index === minted.length - 1 ? buttonPrimary : buttonQuiet}
               onClick={() =>
-                copy(linkUrl(link.token), "Guest link copied — it seats them in one click", setError)
+                void copy(linkUrl(link.token), "Guest link copied — it seats them in one click", setError)
               }
             >
               Copy link
@@ -141,7 +148,7 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
               className={buttonQuiet}
               aria-label={`Revoke link ${i + 1}`}
               disabled={revoke.isPending}
-              onClick={() => revoke.mutate(l.id)}
+              onClick={() => setRevoking({ link: l, n: i + 1 })}
             >
               Revoke
             </button>
@@ -153,6 +160,17 @@ export function LinkPanel({ sessionId, ended }: { sessionId: string; ended: bool
           </li>
         )}
       </ul>
+      {revoking && (
+        <RevokeLinkConfirm
+          label={`link ${revoking.n}`}
+          redemptions={revoking.link.redemptions}
+          onConfirm={() => {
+            setRevoking(null);
+            revoke.mutate(revoking.link.id);
+          }}
+          onCancel={() => setRevoking(null)}
+        />
+      )}
     </div>
   );
 }

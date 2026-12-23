@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { PluginPanels } from "./PluginPanels";
+import { PluginChrome } from "./PluginChrome";
 import { PokerRoom } from "../pages/PokerRoom";
 import { makePerson, renderApp } from "../test/render";
 import type { Envelope, Me } from "../lib/api";
@@ -62,6 +64,28 @@ function servePanels(panels: unknown[]) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("plugin panels in a poker room", () => {
+  it("refreshes toolbar and nested frames when the provider pin or grants change", async () => {
+    const first = { name: "retro", version: "1", bundle: "abc/", grants: ["session:read"], slots: ["panel", "toolbar"] };
+    const rows = [first];
+    const fetch = servePanels(rows);
+    const room = (plugin: typeof first) => {
+      const env = envelope({ plugin });
+      return <><PluginChrome slot="toolbar" env={env} /><PluginPanels env={env} /></>;
+    };
+    const view = renderApp(room(first));
+    await screen.findByTitle("retro plugin panel");
+    rows[0] = { ...first, bundle: "abc/key" };
+    view.rerender(room(rows[0]));
+    for (const slot of ["toolbar", "panel"]) {
+      await waitFor(() => expect(screen.getByTitle(`retro plugin ${slot}`).getAttribute("src")).toContain("abc%2Fkey"));
+    }
+    view.rerender(room({ ...rows[0], grants: [] }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(view.queryClient.isFetching()).toBe(0));
+    expect(screen.queryByTitle("retro plugin panel")).toBeNull();
+    expect(screen.queryByTitle("retro plugin toolbar")).toBeNull();
+  });
+
   it("frames an installed plugin's UI in the room", async () => {
     servePanels([{ name: "retro", version: "1.0.0", grants: ["session:read"] }]);
     renderApp(<PokerRoom env={envelope()} me={me} />);
@@ -124,7 +148,7 @@ describe("plugin panels in a poker room", () => {
     // a Tab from the dialog not walking into content the overlay has covered —
     // is verified in a real browser rather than here.
     await user.click(screen.getByRole("button", { name: "Vote again" }));
-    expect(screen.getByRole("heading", { name: "Reset this round?" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Vote again on this story?" })).toBeTruthy();
     await waitFor(() => expect(frame.hasAttribute("inert")).toBe(true));
 
     // And it is released again when the modal closes, so a plugin panel is

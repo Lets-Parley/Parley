@@ -37,7 +37,7 @@ func actions() map[string]session.Action {
 		"reveal":          {Verb: http.MethodPost, Do: reveal, FacilitatorOnly: true},
 		"reset":           {Verb: http.MethodPost, Do: reset, FacilitatorOnly: true},
 		"config":          {Verb: http.MethodPatch, Do: patchConfig, FacilitatorOnly: true},
-		"story":           {Verb: http.MethodPatch, Do: patchStory},
+		"story":           {Verb: http.MethodPatch, Do: patchStory, FacilitatorOnly: true},
 		"vote":            {Verb: http.MethodPost, Do: vote},
 	}
 }
@@ -123,29 +123,85 @@ func addStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 		http.Error(w, `{"error":"notes can be at most 2000 characters"}`, http.StatusBadRequest)
 		return
 	}
-	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, true,
-		func(tx pgx.Tx, _ store.Session) error {
-			var count int
-			if err := tx.QueryRow(r.Context(), "select count(*) from stories where session_id = $1", ac.Session.ID).Scan(&count); err != nil {
-				return err
-			}
-			if ac.StoryLimit > 0 && count >= ac.StoryLimit {
-				return store.ErrQuotaExceeded
-			}
-			if _, err := tx.Exec(r.Context(), `
-				insert into stories (session_id, title, notes, ref, position)
-				values ($1, $2, $3, $4, (select coalesce(max(position), 0) + 1 from stories where session_id = $1))`,
-				ac.Session.ID, title, body.Notes, ref); err != nil {
-				return err
-			}
-			_, err := tx.Exec(r.Context(), "update sessions set version = version + 1 where id = $1", ac.Session.ID)
-			return err
-		})
-	if err != nil {
+	if _, err := InsertStories(r.Context(), ac.Pool, ac.Session.ID, ac.UserID, ac.StoryLimit,
+		[]NewStory{{Title: title, Notes: body.Notes, Ref: ref}}, false); err != nil {
 		writeMutationError(r.Context(), w, err, "could not add story")
 		return
 	}
 	committed(w, r, ac)
+}
+
+// NewStory is one story to append to a session's queue.
+// NewStory is a story to add. JiraCloudID and JiraKey are set only by the
+// Jira import: the site the issue was read from and its key.
+type NewStory struct{ Title, Notes, Ref, JiraCloudID, JiraKey string }
+
+// LimitError is a batch that would pass the story limit; Fit is how many
+// more the session can take.
+type LimitError struct{ Fit int }
+
+func (e *LimitError) Error() string { return fmt.Sprintf("only %d more stories fit", e.Fit) }
+func (e *LimitError) Unwrap() error { return store.ErrQuotaExceeded }
+
+// ValidStory is the story identity rule: a title or a ref, within bounds. It
+// answers the message to show, or "".
+func ValidStory(title, ref string) string { return storyIdentityError(title, ref) }
+
+// InsertStories appends stories in one transaction, as the facilitator
+// userID, all or nothing against limit (0 is unlimited). With skipKnownRefs,
+// a story whose ref is already in the session, in any case, is skipped and its ref
+// returned. The caller validates and broadcasts.
+func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID string, limit int, stories []NewStory, skipKnownRefs bool) ([]string, error) {
+	var skipped []string
+	err := (&store.Sessions{Pool: pool}).WithActiveSession(ctx, sessionID, userID, true,
+		func(tx pgx.Tx, _ store.Session) error {
+			skipped = nil
+			add := stories
+			if skipKnownRefs {
+				add = nil
+				for _, st := range stories {
+					var known bool
+					if err := tx.QueryRow(ctx, "select exists(select 1 from stories where session_id = $1 and lower(ref) = lower($2))", sessionID, st.Ref).Scan(&known); err != nil {
+						return err
+					}
+					if known {
+						skipped = append(skipped, st.Ref)
+						// Re-importing is a live Jira read, so it stamps a story
+						// here that has no provenance yet. Existing provenance,
+						// even from another site, is never replaced.
+						if st.JiraKey != "" {
+							if _, err := tx.Exec(ctx, "update stories set jira_cloud_id = $3, jira_key = $4 where session_id = $1 and lower(ref) = lower($2) and jira_cloud_id is null",
+								sessionID, st.Ref, st.JiraCloudID, st.JiraKey); err != nil {
+								return err
+							}
+						}
+					} else {
+						add = append(add, st)
+					}
+				}
+			}
+			var count int
+			if err := tx.QueryRow(ctx, "select count(*) from stories where session_id = $1", sessionID).Scan(&count); err != nil {
+				return err
+			}
+			if limit > 0 && count+len(add) > limit {
+				return &LimitError{Fit: max(limit-count, 0)}
+			}
+			for _, st := range add {
+				if _, err := tx.Exec(ctx, `
+				insert into stories (session_id, title, notes, ref, jira_cloud_id, jira_key, position)
+				values ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), (select coalesce(max(position), 0) + 1 from stories where session_id = $1))`,
+					sessionID, st.Title, st.Notes, st.Ref, st.JiraCloudID, st.JiraKey); err != nil {
+					return err
+				}
+			}
+			if len(add) == 0 {
+				return nil
+			}
+			_, err := tx.Exec(ctx, "update sessions set version = version + 1 where id = $1", sessionID)
+			return err
+		})
+	return skipped, err
 }
 
 // patchBody is the story edit's body; the story it edits travels in StoryID.
@@ -306,7 +362,14 @@ func applyPatch(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, st
 					return errStoryUnidentified
 				}
 				if _, err := tx.Exec(r.Context(),
-					"update stories set title = $2, ref = $3 where id = $1", storyID, haveTitle, haveRef); err != nil {
+					// A changed ref naming another ticket drops the Jira provenance
+					// and last sent value of the old one; a title edit keeps them.
+					`update stories set title = $2, ref = $3,
+						jira_cloud_id = case when upper(ref) <> upper($3::text) and upper(jira_key) is distinct from upper($3::text) then null else jira_cloud_id end,
+						jira_key = case when upper(ref) <> upper($3::text) and upper(jira_key) is distinct from upper($3::text) then null else jira_key end,
+						jira_last_sent = case when upper(ref) <> upper($3::text) and upper(jira_key) is distinct from upper($3::text) then null else jira_last_sent end,
+						jira_write_baseline = case when upper(ref) <> upper($3::text) and upper(jira_key) is distinct from upper($3::text) then null else jira_write_baseline end
+						where id = $1`, storyID, haveTitle, haveRef); err != nil {
 					return err
 				}
 			}
@@ -365,9 +428,14 @@ func applyPatch(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, st
 						if body.ExpectedScopeRevision != nil && *body.ExpectedScopeRevision != scope {
 							return errRoundReview
 						}
-						current, _, err := roundIdentity(r.Context(), tx, sess.ID)
+						current, version, err := roundIdentity(r.Context(), tx, sess.ID)
 						if err != nil {
 							return err
+						}
+						// Saved over the revealed round on the table: record that round, as a
+						// Poker acceptance does, so every client reads it as this round's save.
+						if current == storyID && sess.Revealed {
+							acceptedRound = &version
 						}
 						if current == storyID && !sess.Revealed {
 							if !body.EndRound {
@@ -594,7 +662,7 @@ func castVote(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, stor
 		connected = nil
 	}
 
-	err = (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, false,
+	err = (&store.Sessions{Pool: ac.Pool, ObserveCommit: ac.ObserveVoteCommit}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, false,
 		func(tx pgx.Tx, sess store.Session) error {
 			var version *int64
 			if len(expected) > 0 {
@@ -984,11 +1052,7 @@ func reveal(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 
 	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, true,
 		func(tx pgx.Tx, sess store.Session) error {
-			if err := checkRound(r.Context(), tx, sess, b.StoryID, b.ExpectedRoundVersion); err != nil {
-				return err
-			}
-			_, err := tx.Exec(r.Context(), "update sessions set revealed = true, version = version + 1 where id = $1", ac.Session.ID)
-			return err
+			return revealRound(r.Context(), tx, sess, b)
 		})
 	if err != nil {
 		writeMutationError(r.Context(), w, err, "could not reveal votes")
@@ -1016,34 +1080,7 @@ func reset(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 
 	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(r.Context(), ac.Session.ID, ac.UserID, true,
 		func(tx pgx.Tx, sess store.Session) error {
-			if err := checkRound(r.Context(), tx, sess, b.StoryID, b.ExpectedRoundVersion); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(r.Context(),
-				"delete from votes where story_id = (select current_story_id from sessions where id = $1)", ac.Session.ID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(r.Context(), "update sessions set revealed = false, poker_round_version = poker_round_version + 1, version = version + 1 where id = $1", ac.Session.ID); err != nil {
-				return err
-			}
-			var cfg Config
-			if err := json.Unmarshal(sess.Config, &cfg); err != nil {
-				return fmt.Errorf("reading poker config: %w", err)
-			}
-			if !cfg.OpenVoting {
-				// A closed round's denominator is who is connected, and it has
-				// no roster: recording one here would change that quietly.
-				return nil
-			}
-			var storyID string
-			if err := tx.QueryRow(r.Context(),
-				"select coalesce(current_story_id::text,'') from sessions where id = $1", ac.Session.ID).Scan(&storyID); err != nil {
-				return err
-			}
-			if storyID == "" {
-				return nil
-			}
-			return snapshotVoters(r.Context(), tx, sess, storyID)
+			return resetRound(r.Context(), tx, sess, b)
 		})
 	if err != nil {
 		writeMutationError(r.Context(), w, err, "could not reset votes")

@@ -107,7 +107,9 @@ func TestAttemptLimiterWindow(t *testing.T) {
 	}
 
 	// Expired rows are swept rather than kept forever: only the key that came
-	// back inside the window survives the charges above.
+	// back inside the window survives. take sweeps only now and then, so the
+	// test runs the sweep itself.
+	l.sweep(ctx)
 	var rows int
 	if err := l.pool.QueryRow(ctx, "select count(*) from passcode_attempts").Scan(&rows); err != nil {
 		t.Fatal(err)
@@ -279,5 +281,98 @@ func TestAttemptLimiterRefillWithoutSweep(t *testing.T) {
 	}
 	if l.take(ctx, "addr|space") {
 		t.Fatal("a refilled window should run out like any other")
+	}
+}
+
+// TestJoinCodeChangesAreOwnerOnlyAndAudited pins #1343: a member reads the
+// code but cannot rotate, open or protect the space, and every change an
+// owner makes lands one org_audit_log row naming the owner and the space.
+func TestJoinCodeChangesAreOwnerOnlyAndAudited(t *testing.T) {
+	pool := testPool(t)
+	srv := testServerWith(t, pool, Options{})
+	ctx := context.Background()
+	owner, ownerID := signupWithID(t, srv, "Owner")
+	_, created := doJSON(t, srv, "POST", "/api/spaces", `{"name":"Audit Room"}`, owner)
+	code, _ := created["passcode"].(string)
+	member := signup(t, srv, "Member")
+	if resp, _ := doJSON(t, srv, "POST", "/api/orgs/default/spaces/audit-room/join", `{"passcode":"`+code+`"}`, member); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("member join: %d", resp.StatusCode)
+	}
+	var spaceID string
+	if err := pool.QueryRow(ctx, "select id from spaces where slug = 'audit-room'").Scan(&spaceID); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() string {
+		t.Helper()
+		var c string
+		if err := pool.QueryRow(ctx, "select passcode from spaces where id = $1", spaceID).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	audits := func() []string {
+		t.Helper()
+		rows, err := pool.Query(ctx, `select action from org_audit_log
+			where space_id = $1 and space_slug = 'audit-room' and actor_id = $2 and action like 'space.passcode.%' order by created_at`, spaceID, ownerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var a string
+			_ = rows.Scan(&a)
+			out = append(out, a)
+		}
+		var all int
+		_ = pool.QueryRow(ctx, "select count(*) from org_audit_log where space_id = $1 and action like 'space.passcode.%'", spaceID).Scan(&all)
+		if all != len(out) {
+			t.Fatalf("%d passcode audit rows, %d of them the owner's", all, len(out))
+		}
+		return out
+	}
+	path := "/api/orgs/default/spaces/audit-room/passcode"
+	deny := func(body string) {
+		t.Helper()
+		before := stored()
+		if resp, _ := doJSON(t, srv, "POST", path, body, member); resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("member %s = %d, want 403", body, resp.StatusCode)
+		}
+		if stored() != before {
+			t.Fatalf("member %s changed the code", body)
+		}
+	}
+	allow := func(body string, want ...string) {
+		t.Helper()
+		if resp, _ := doJSON(t, srv, "POST", path, body, owner); resp.StatusCode != http.StatusOK {
+			t.Fatalf("owner %s = %d, want 200", body, resp.StatusCode)
+		}
+		if got := strings.Join(audits(), ","); got != strings.Join(want, ",") {
+			t.Fatalf("audit actions = %s, want %s", got, strings.Join(want, ","))
+		}
+	}
+
+	deny("{}")
+	deny(`{"open":true}`)
+	allow("{}", "space.passcode.rotate")
+	allow(`{"open":true}`, "space.passcode.rotate", "space.passcode.remove")
+	deny("{}") // a member cannot protect the open space
+	allow("{}", "space.passcode.rotate", "space.passcode.remove", "space.passcode.protect")
+
+	// An audit write that fails takes the change back with it.
+	if _, err := pool.Exec(ctx, `
+		create or replace function refuse_audit() returns trigger language plpgsql as $$ begin raise exception 'no'; end $$;
+		create trigger refuse_audit before insert on org_audit_log for each row execute function refuse_audit()`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "drop trigger if exists refuse_audit on org_audit_log; drop function if exists refuse_audit()")
+	})
+	before := stored()
+	if resp, _ := doJSON(t, srv, "POST", path, "{}", owner); resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("rotate with a failing audit = %d, want 500", resp.StatusCode)
+	}
+	if stored() != before {
+		t.Fatal("the code changed although its audit row was refused")
 	}
 }

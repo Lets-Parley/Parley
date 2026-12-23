@@ -138,9 +138,10 @@ export function FacilitatorClaim({
       // the grace period has run out.
       disabled={claimLeft === null || claimLeft > 0}
       onClick={onClaim}
+      data-lead={claimable || undefined}
       className={
         "tt-btn touch-hit " +
-        (claimable ? "tt-btn-signal" : "tt-btn-quiet cursor-default")
+        (claimable ? "tt-btn-piece" : "tt-btn-quiet cursor-default")
       }
     >
       {claimable ? "Claim facilitator" : `Claim in 0:${String(claimLeft ?? 0).padStart(2, "0")}`}
@@ -159,14 +160,14 @@ export function FacilitatorClaim({
       className="tt-card flex flex-wrap items-center gap-4 px-5 py-4"
       style={{ animation: "modal-drop 300ms var(--ease-settle)" }}
     >
-      <span className="relative opacity-60">
+      <span className="relative">
         <Avatar
           name={facilitator.name}
           hue={facilitator.avatarHue}
           icon={facilitator.avatarIcon}
           size="md"
         />
-        <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full bg-(--tt-signal) ring-2 ring-(--tt-surface)" />
+        <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full bg-(--tt-ink-mute) ring-2 ring-(--tt-surface)" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-bold">
@@ -191,13 +192,13 @@ function GraceRing({ left, total }: { left: number; total: number }) {
   const circumference = 88;
   return (
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden>
-      <circle cx="17" cy="17" r="14" fill="none" stroke="var(--color-line)" strokeWidth="3" />
+      <circle cx="17" cy="17" r="14" fill="none" stroke="var(--tt-line)" strokeWidth="3" />
       <circle
         cx="17"
         cy="17"
         r="14"
         fill="none"
-        stroke="var(--color-brass)"
+        stroke="var(--tt-ink)"
         strokeWidth="3"
         strokeLinecap="round"
         strokeDasharray={circumference}

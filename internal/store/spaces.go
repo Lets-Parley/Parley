@@ -19,6 +19,7 @@ var (
 	ErrNoSpace       = errors.New("no such space")
 	ErrQuotaExceeded = errors.New("resource quota exceeded")
 	ErrNotMember     = errors.New("not a member of this space")
+	ErrNotOwner      = errors.New("not an owner of this space")
 	ErrBadRole       = errors.New("unknown role")
 	ErrLastOwner     = errors.New("the last owner cannot be demoted or removed")
 	ErrBadVisibility = errors.New("unknown visibility")
@@ -207,7 +208,100 @@ func (s *Spaces) OrgSlugsForMemberSpaceSlug(ctx context.Context, userID, slug st
 // SetPasscode replaces the passcode, or clears it to open the space.
 // It reports ErrPasscodeTaken when another space holds the code.
 func (s *Spaces) SetPasscode(ctx context.Context, spaceID, passcode string) error {
-	_, err := s.Pool.Exec(ctx, "update spaces set passcode = $2 where id = $1", spaceID, passcode)
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "update spaces set passcode = $2 where id = $1", spaceID, passcode); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "delete from space_invite_handles where space_id = $1", spaceID)
+		return err
+	})
+	if isPasscodeTaken(err) {
+		return ErrPasscodeTaken
+	}
+	return err
+}
+
+// SetPasscodeAsOwner replaces the passcode on behalf of actorID. Inside one
+// transaction it re-checks that the actor is still an unrevoked member of the
+// space's org and an owner of the space, so a demotion or revocation that
+// lands after the route's middleware cannot slip a change through; it reports
+// ErrNotOwner then, or ErrNoSpace if the space was deleted, and writes
+// nothing. audit runs in the same transaction and is told whether the space
+// had a code before.
+//
+// Lock order: spaces (for no key update), then org_members (for share), then
+// members (for share). The space lock is no key update, not for update: it
+// still serializes against deletion and other setters, but lets foreign-key
+// checks (key share) on the space through. The passcode update itself stays at
+// no key update, because spaces_passcode_unique is partial and
+// so is not a key. Writers checked against it:
+//   - Space deletion (Spaces.Delete, custody DeleteSpace, custody purge)
+//     deletes the spaces row first and reaches members and org_members by
+//     cascade: the same order.
+//   - custody.RevokeOrgMember locks the person's spaces (no key update), then
+//     deletes their invite handles, then calls LockAdmin, deletes the org's
+//     invite, then locks the other org_members rows, then members.
+//   - Every custody admin write calls LockAdmin, which locks the org (no key
+//     update) and then the actor's org_members row (no key update). It comes
+//     after the write's spaces and handles and before any other org_members or
+//     members row. A purge deletes the org's spaces, then calls it.
+//   - Spaces.Enroll locks the space (no key update), then an invite handle,
+//     then org_members, then members. Its org_members and members inserts take
+//     key share on orgs, users and spaces; the space is already held and a
+//     purge reaches orgs only after the spaces it must first lock.
+//   - Orgs.RedeemInvite touches no space: it locks the org (no key update), then
+//     its org invite, then org_members. custody CreateInvite and RevokeInvite
+//     call LockAdmin, then write the invite. A purge locks the org after its
+//     spaces and cascades to the invite and org_members.
+//   - Spaces.Join locks the space, then org_members, then members.
+//   - CreateInviteHandle takes share on the space, then inserts a handle.
+//
+// Each of these goes spaces, then invite handles, then the org, then
+// org_members, then members, skipping the ones it does not touch. An org's
+// invite is only locked while the org is held, so it has no place of its own
+// in that order. This function deletes the space's handles right after its
+// space lock: a new code, or none, retires every handle minted from the old
+// one, including the ones that would enroll.
+//   - mutateMembership (SetRole, RemoveMember) lock only members rows.
+//   - custody UpdateSpace, AddOwner and ClaimSpace lock the space first (for
+//     update), then call LockAdmin, then touch members: the same order.
+func (s *Spaces) SetPasscodeAsOwner(ctx context.Context, spaceID, actorID, passcode string, audit func(tx pgx.Tx, wasProtected bool) error) error {
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		var orgID, prev string
+		err := tx.QueryRow(ctx, "select org_id, passcode from spaces where id = $1 for no key update", spaceID).Scan(&orgID, &prev)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoSpace
+		}
+		if err != nil {
+			return fmt.Errorf("locking the space: %w", err)
+		}
+		if _, err := tx.Exec(ctx, "delete from space_invite_handles where space_id = $1", spaceID); err != nil {
+			return fmt.Errorf("retiring invite handles: %w", err)
+		}
+		err = tx.QueryRow(ctx,
+			"select 1 from org_members where org_id = $1 and user_id = $2 and revoked_at is null for share",
+			orgID, actorID).Scan(new(int))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotOwner
+		}
+		if err != nil {
+			return fmt.Errorf("locking the org membership: %w", err)
+		}
+		var role string
+		err = tx.QueryRow(ctx,
+			"select role from members where space_id = $1 and user_id = $2 for share",
+			spaceID, actorID).Scan(&role)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && role != RoleOwner) {
+			return ErrNotOwner
+		}
+		if err != nil {
+			return fmt.Errorf("locking the space membership: %w", err)
+		}
+		if _, err := tx.Exec(ctx, "update spaces set passcode = $2 where id = $1", spaceID, passcode); err != nil {
+			return err
+		}
+		return audit(tx, prev != "")
+	})
 	if isPasscodeTaken(err) {
 		return ErrPasscodeTaken
 	}
@@ -529,18 +623,31 @@ const InviteHandleLifetime = 5 * time.Minute
 
 // CreateInviteHandle records a minted handle against one space. Only the
 // digest is stored, the same way session_links stores a link token: the handle
-// itself exists in exactly one HTTP response and nowhere else.
-func (s *Spaces) CreateInviteHandle(ctx context.Context, spaceID string, tokenHash []byte, expiresAt time.Time) error {
-	if _, err := s.Pool.Exec(ctx,
-		"insert into space_invite_handles (token_hash, space_id, expires_at) values ($1, $2, $3)",
-		tokenHash, spaceID, expiresAt); err != nil {
-		return fmt.Errorf("creating an invite handle: %w", err)
+// itself exists in exactly one HTTP response and nowhere else. enrolls marks a
+// handle that may also enroll its holder in the org (see Enroll); only the
+// space's own mint door, given an eight-character code, sets it.
+//
+// passcode is the code the caller checked. The insert happens only while the
+// space still holds it, under a share lock on the space, so a rotation that
+// lands between the check and the insert either waits for this handle (and
+// then deletes it) or leaves nothing to insert: it reports false then.
+func (s *Spaces) CreateInviteHandle(ctx context.Context, spaceID, passcode string, tokenHash []byte, expiresAt time.Time, enrolls bool) (bool, error) {
+	tag, err := s.Pool.Exec(ctx, `
+		insert into space_invite_handles (token_hash, space_id, expires_at, enrolls)
+		select $1, sp.id, $3, $4 from spaces sp where sp.id = $2 and sp.passcode = $5
+		for share`,
+		tokenHash, spaceID, expiresAt, enrolls, passcode)
+	if err != nil {
+		return false, fmt.Errorf("creating an invite handle: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
 	}
 	// Opportunistic sweep of handles nobody came back for. A spent one is
 	// already gone — redemption deletes it — so this only ever removes rows
 	// that could no longer be redeemed anyway.
 	s.Pool.Exec(ctx, "delete from space_invite_handles where expires_at <= now()")
-	return nil
+	return true, nil
 }
 
 // RedeemInviteHandle spends a handle against one space, reporting whether it

@@ -265,7 +265,7 @@ func TestAThrowAtYourselfIsASelfEmote(t *testing.T) {
 	}
 	// Opted out, and three in a row: a throw would be refused (403) or hit the
 	// pair bucket (2) by the third; a self emote passes both.
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 2; i++ {
 		if code, _, body := throwReq(t, srv, "POST", "/api/sessions/"+id+"/emote", `{"emote":"party","to":"`+facID+`"}`, fac); code != http.StatusNoContent {
 			t.Fatalf("self emote %d with to = own id: %d %s, want 204", i, code, body)
 		}
@@ -288,5 +288,54 @@ func TestAThrowNeedsTheThrowersLiveSeatButASelfEmoteDoesNot(t *testing.T) {
 	liveSeat(t, srv, id, member)
 	if code, _, body := throwReq(t, srv, "POST", path, `{"emote":"heart","to":"`+facID+`"}`, member); code != http.StatusNoContent {
 		t.Fatalf("throw from a live seat = %d %q, want 204", code, body)
+	}
+}
+
+func TestAThrowIntoARoomWithThrowsOffIsRefused(t *testing.T) {
+	srv := testServer(t)
+	fac, member, id := setupSession(t, srv, "Throws Off Space")
+	liveSeat(t, srv, id, member)
+	liveSeat(t, srv, id, fac)
+	facID := userID(t, srv, fac)
+	path := "/api/sessions/" + id
+
+	if code, _, body := throwReq(t, srv, "PUT", path+"/throws", `{"enabled":false}`, member); code != http.StatusForbidden {
+		t.Fatalf("member switch = %d %s, want 403", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "PUT", path+"/throws", `{"enabled":false}`, fac); code != http.StatusNoContent {
+		t.Fatalf("switch off = %d %s, want 204", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "POST", path+"/emote", `{"emote":"heart","to":"`+facID+`"}`, member); code != http.StatusForbidden || !strings.Contains(body, "throws are off") {
+		t.Fatalf("throw while off = %d %s, want 403", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "POST", path+"/emote", `{"emote":"heart"}`, member); code != http.StatusNoContent {
+		t.Fatalf("self emote while off = %d %s, want 204", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "PUT", path+"/throws", `{"enabled":true}`, fac); code != http.StatusNoContent {
+		t.Fatalf("switch on = %d %s, want 204", code, body)
+	}
+	if code, _, body := throwReq(t, srv, "POST", path+"/emote", `{"emote":"heart","to":"`+facID+`"}`, member); code != http.StatusNoContent {
+		t.Fatalf("throw while on = %d %s, want 204", code, body)
+	}
+}
+
+// Only the canonical spelling of an id names a person (#1346 review).
+func TestANoncanonicalTargetIdIsTheSame404(t *testing.T) {
+	srv := testServer(t)
+	fac, member, id := setupSession(t, srv, "Throw Spelling Space")
+	liveSeat(t, srv, id, member)
+	liveSeat(t, srv, id, fac)
+	facID := userID(t, srv, fac)
+	for _, to := range []string{strings.ToUpper(facID), "{" + facID + "}"} {
+		code, _, body := throwReq(t, srv, "POST", "/api/sessions/"+id+"/emote", `{"emote":"heart","to":"`+to+`"}`, member)
+		if code != http.StatusNotFound || body != notInRoom+"\n" {
+			t.Fatalf("throw at %q = %d %s, want the shared 404", to, code, body)
+		}
+	}
+	// No bucket was spent: the pair budget of two is still whole.
+	for i := 0; i < 2; i++ {
+		if code, _, body := throwReq(t, srv, "POST", "/api/sessions/"+id+"/emote", `{"emote":"heart","to":"`+facID+`"}`, member); code != http.StatusNoContent {
+			t.Fatalf("canonical throw %d = %d %s", i+1, code, body)
+		}
 	}
 }

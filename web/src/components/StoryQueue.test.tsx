@@ -17,6 +17,7 @@ function renderQueue() {
       sessionId="sess-1"
       stories={stories}
       currentStoryId={null}
+      leadDeal
       isFacilitator
       onQuickRound={vi.fn()}
       fail={null}
@@ -27,10 +28,31 @@ function renderQueue() {
 }
 
 describe("StoryQueue add flow", () => {
+  it("keeps an open draft but pauses both writes until the room reconnects", async () => {
+    const onQuickRound = vi.fn();
+    const queue = (paused: boolean) => (
+      <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} isFacilitator
+        paused={paused} onQuickRound={onQuickRound} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />
+    );
+    const { rerender } = renderApp(queue(false));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
+    await userEvent.type(screen.getByLabelText("Story title"), "Draft");
+    rerender(queue(true));
+    const dialog = within(screen.getByRole("dialog"));
+    const add = dialog.getByRole("button", { name: "Add to queue" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    await userEvent.click(dialog.getByRole("button", { name: "Point something now" }));
+    expect(onQuickRound).not.toHaveBeenCalled();
+    expect(dialog.getByText(/Reconnecting/)).toBeTruthy();
+    rerender(queue(false));
+    expect(add.disabled).toBe(false);
+    expect(dialog.getByDisplayValue("Draft")).toBeTruthy();
+  });
+
   it("retains the story draft and explains a failed submission inside the composer", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: "network unavailable" }), { status: 500 }));
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     await userEvent.type(screen.getByLabelText("Story title"), "Keep this story");
     await userEvent.type(screen.getByLabelText("Notes or link"), "Keep these notes");
     await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
@@ -41,14 +63,14 @@ describe("StoryQueue add flow", () => {
   });
   it("offers one way in, not an ad-hoc button and a ticket button", () => {
     renderQueue();
-    expect(screen.getByRole("button", { name: "+ Add story" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add story" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "+ Ad hoc" })).toBeNull();
     expect(screen.queryByRole("button", { name: "+ Ticket" })).toBeNull();
   });
 
   it("labels every field in the dialog, not only by placeholder", async () => {
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     const ticket = screen.getByLabelText("Ticket ID (optional)") as HTMLInputElement;
     expect(ticket.placeholder.length).toBeLessThanOrEqual(12);
     expect(screen.getByLabelText("Story title")).toBeTruthy();
@@ -61,11 +83,64 @@ describe("StoryQueue add flow", () => {
       <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} isFacilitator
         onQuickRound={onQuickRound} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     await userEvent.click(screen.getByRole("button", { name: "Point something now" }));
     expect(onQuickRound).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+});
+
+describe("StoryQueue deal primary", () => {
+  it("leads with the next story to deal when nothing is on the table", () => {
+    renderQueue();
+    const deals = [...document.querySelectorAll("[data-queue-deal]")];
+    expect(deals.map((b) => [b.getAttribute("aria-label"), b.classList.contains("tt-btn-piece")])).toEqual([
+      ["Deal Set up CI", true],
+      ["Deal Ship the deck", false],
+    ]);
+  });
+
+  it("leaves every Deal quiet while a story is on the table", () => {
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={stories} currentStoryId="s1" isFacilitator
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(document.querySelectorAll("[data-queue-deal].tt-btn-piece")).toHaveLength(0);
+  });
+});
+
+it("sets a split's label words in Geist and only its ticket ref in mono", () => {
+  const split = [
+    { id: "p", title: "Checkout redesign", ref: "PAR-150", position: 1, estimate: null, planningRole: "planning" },
+    { id: "a", title: "Cart API", ref: "", position: 2, estimate: null, parentId: "p", planningRole: "planning" },
+  ] as unknown as Story[];
+  renderApp(
+    <StoryQueue sessionId="sess-1" stories={split} allStories={split} currentStoryId={null} isFacilitator
+      onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+  );
+  const label = screen.getByText(/· splitting/);
+  expect(label.closest(".font-mono")).toBeNull();
+  expect(within(label).getByText("PAR-150").className).toContain("font-mono");
+});
+
+it("marks the current story in ink, never marigold, in the list and in a split", () => {
+  const list = [
+    { id: "p", title: "Checkout redesign", ref: "PAR-150", position: 1, estimate: null, planningRole: "planning" },
+    { id: "a", title: "Cart API", ref: "", position: 2, estimate: null, parentId: "p", planningRole: "planning" },
+    { id: "s1", title: "Set up CI", ref: "P-1", position: 3, estimate: null },
+    { id: "s3", title: "Retire the cron", ref: "P-3", position: 4, estimate: "5" },
+  ] as unknown as Story[];
+  for (const current of ["a", "s1"]) {
+    const { unmount } = renderApp(
+      <StoryQueue sessionId="sess-1" stories={list} allStories={list} currentStoryId={current} isFacilitator
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    const html = document.body.innerHTML;
+    expect(html).not.toContain("--tt-signal");
+    // The agreed estimate is ink on a card, not the old Maritime purple.
+    expect(html).not.toMatch(/\b(border|text)-settled\b/);
+    unmount();
+  }
 });
 
 describe("StoryQueue progress", () => {
@@ -74,14 +149,14 @@ describe("StoryQueue progress", () => {
     expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points so far");
   });
 
-  it("drops \"so far\" and says never dealt once the room has ended", () => {
+  it("drops \"so far\" and still says to go once the room has ended", () => {
     renderApp(
       <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} ended isFacilitator={false}
         onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
     expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 3 estimated5 points");
-    expect(screen.getByRole("img", { name: "1 estimated, 2 not dealt" })).toBeTruthy();
-    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNot dealt");
+    expect(screen.getByRole("img", { name: "1 estimated, 2 to go" })).toBeTruthy();
+    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedTo go");
   });
 
   it("leaves points out when an estimate is not a number", () => {
@@ -90,6 +165,19 @@ describe("StoryQueue progress", () => {
         currentStoryId={null} isFacilitator onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
     expect(document.querySelector("[data-queue-meta] p")!.textContent).toBe("1 of 2 estimated");
+  });
+
+  it("shows zero points for a settled story when other estimates are excluded", () => {
+    const list: Story[] = [
+      { ...stories[0], estimate: "0" },
+      { ...stories[1], estimate: "5", planningRole: "proposed" },
+      { ...stories[2], estimate: "8", estimateNeedsReview: true },
+    ];
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={list} currentStoryId={null} isFacilitator={false}
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(document.querySelector("[data-queue-meta] p")?.textContent).toBe("1 of 2 estimated0 points so far");
   });
 
   it("marks a story that was dealt and left, but not one never dealt or the current one", () => {
@@ -102,11 +190,14 @@ describe("StoryQueue progress", () => {
       <StoryQueue sessionId="sess-1" stories={list} currentStoryId="s4" isFacilitator
         onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
-    expect(within(screen.getByText("Set up CI").closest("li")!).getByText("Unestimated")).toBeTruthy();
-    expect(within(screen.getByTitle("On the table").closest("li")!).queryByText("Unestimated")).toBeNull();
+    expect(within(screen.getByText("Set up CI").closest("li")!).getByText("Not estimated")).toBeTruthy();
+    expect(within(screen.getByTitle("On the table").closest("li")!).queryByText("Not estimated")).toBeNull();
     // A row that has had its turn is not reordered (prototype `movable`).
     expect(screen.queryByRole("button", { name: "Reorder Set up CI" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Reorder On the table" })).toBeTruthy();
+    // An icon with a name and a tip, not the word on every row.
+    const reorder = screen.getByRole("button", { name: "Reorder On the table" });
+    expect(reorder.textContent).toBe("");
+    expect(reorder.getAttribute("data-tip")).toBe("Reorder");
   });
 
   it("offers no reorder on an estimated story", () => {
@@ -204,7 +295,7 @@ describe("StoryQueue", () => {
 
   it("enables the composer submit when only the ticket ref is filled in", async () => {
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     const submit = screen.getByRole("button", { name: "Add to queue" }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     await userEvent.type(screen.getByLabelText("Ticket ID (optional)"), "PAR-142");
@@ -219,7 +310,7 @@ describe("StoryQueue", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(null, { status: 204 }));
     renderQueue();
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     await userEvent.type(screen.getByLabelText("Ticket ID (optional)"), "PAR-142");
     await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
 
@@ -303,7 +394,7 @@ describe("StoryQueue", () => {
         onDismiss={vi.fn()}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "+ Add story" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add story" }));
     await userEvent.type(screen.getByLabelText("Ticket ID (optional)"), "PAR-142");
     await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
 
@@ -316,10 +407,10 @@ describe("StoryQueue", () => {
 
   it("keeps brass off the agreed-estimate chip", () => {
     // Brass means authority — the facilitator, and only the facilitator. An
-    // agreed estimate is `settled`, a decision at rest.
+    // agreed estimate is a decision at rest: ink on a card.
     renderQueue();
     const chip = screen.getByRole("img", { name: /Agreed estimate/ });
-    expect(chip.className).toContain("border-settled");
+    expect(chip.className).toContain("border-(color:--tt-ink)");
     expect(chip.className).not.toContain("brass");
   });
 
@@ -349,6 +440,40 @@ describe("StoryQueue", () => {
       );
       return { onContinueSplit, onDeal };
     }
+
+    it("does nothing at all while paused, by click or by key, on every write control", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+      const onContinueSplit = vi.fn();
+      const other = { id: "o", title: "Ship the deck", ref: "", position: 5, estimate: null };
+      renderApp(
+        <StoryQueue
+          sessionId="sess-1"
+          stories={[parkedParent, other] as unknown as Story[]}
+          allStories={[...everyStory, other] as unknown as Story[]}
+          currentStoryId={null}
+          isFacilitator
+          paused
+          onQuickRound={vi.fn()}
+          onContinueSplit={onContinueSplit}
+          fail={null}
+          onFail={vi.fn()}
+          onDismiss={vi.fn()}
+        />,
+      );
+      const queue = screen.getByRole("complementary", { name: /Story queue/ });
+      const names = ["Add story", "Deal Checkout redesign", "Deal Ship the deck", "Reorder Ship the deck", "Continue splitting Checkout redesign, 2 draft stories"];
+      for (const name of names) {
+        const b = within(queue).getByRole("button", { name });
+        expect(`${name}:${b.getAttribute("aria-disabled")}`).toBe(`${name}:true`);
+        await userEvent.click(b);
+        b.focus();
+        await userEvent.keyboard("{Enter}");
+        await userEvent.keyboard(" ");
+      }
+      expect(onContinueSplit.mock.calls.length).toBe(0);
+      expect(fetchSpy.mock.calls.length).toBe(0);
+      expect(screen.queryByRole("dialog") === null).toBe(true);
+    });
 
     it("reads as an ordinary story with a quiet way back to its drafts for the facilitator", async () => {
       const { onContinueSplit, onDeal } = renderParked(true);
@@ -412,7 +537,7 @@ describe("StoryQueue", () => {
           onDismiss={vi.fn()}
         />,
       );
-      expect(screen.getByText(/PAR-150 · splitting/)).toBeTruthy();
+      expect(screen.getByText(/· splitting/).textContent).toBe("PAR-150 · splitting");
       expect(screen.getByText("2 drafted · not counted until the split")).toBeTruthy();
     });
 
@@ -465,7 +590,7 @@ describe("StoryQueue", () => {
           onDismiss={vi.fn()}
         />,
       );
-      expect(screen.getByText("1 estimated, 1 not estimated, 1 to review")).toBeTruthy();
+      expect(screen.getByText("1 estimated, 1 without an estimate, 1 needs review")).toBeTruthy();
     });
   });
 });
@@ -484,7 +609,7 @@ describe("a committed ticket in the queue", () => {
     return screen.getByRole("complementary", { name: /Story queue/ });
   }
   it("shows the ticket's own estimate with where it came from", () => {
-    expect(within(renderCommitted(null)).getByText((_, node) => node?.textContent === "Ticket: 13 · Story total")).toBeTruthy();
+    expect(within(renderCommitted(null)).getByText((_, node) => node?.textContent === "Ticket: 13 · Sum of parts")).toBeTruthy();
   });
   it("says so when the total is out of date", () => {
     expect(within(renderCommitted(null, { estimateNeedsReview: true })).getByText((_, node) => node?.textContent === "Ticket: Needs review · previous 13")).toBeTruthy();
@@ -509,20 +634,20 @@ describe("StoryQueue progress", () => {
     expect(heading.className).not.toContain("font-mono");
     expect(heading.className).not.toContain("uppercase");
     expect(screen.getByText("3.5")).toBeTruthy();
-    expect(screen.getByRole("img", { name: "2 estimated, 1 left unestimated, 1 to go" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 estimated, 1 not estimated, 1 to go" })).toBeTruthy();
   });
 
   it("calls a revised split child's estimate needs review, as the summary does, never not dealt", () => {
     const stale = { ...base, id: "e", ref: "", title: "Revised", position: 5, estimate: "5", status: "estimated" as const, estimateNeedsReview: true };
     renderApp(<StoryQueue sessionId="s" stories={[...four, stale]} currentStoryId={null} ended isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
-    expect(screen.getByRole("img", { name: "2 estimated, 1 needs review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
-    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNeeds reviewUnestimatedNot dealt");
+    expect(screen.getByRole("img", { name: "2 estimated, 1 needs review, 1 not estimated, 1 to go" })).toBeTruthy();
+    expect(document.querySelector("[data-seg-legend]")!.textContent).toBe("EstimatedNeeds reviewNot estimatedTo go");
   });
 
   it("says need, not needs, when two estimates need review", () => {
     const stale = (id: string, position: number) => ({ ...base, id, ref: "", title: "Revised " + id, position, estimate: "5", status: "estimated" as const, estimateNeedsReview: true });
     renderApp(<StoryQueue sessionId="s" stories={[...four, stale("e", 5), stale("f", 6)]} currentStoryId={null} ended isFacilitator={false} onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />);
-    expect(screen.getByRole("img", { name: "2 estimated, 2 need review, 1 left unestimated, 1 not dealt" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "2 estimated, 2 need review, 1 not estimated, 1 to go" })).toBeTruthy();
   });
 });
 
@@ -574,5 +699,53 @@ describe("StoryQueue ended crossfade", () => {
     } finally {
       delete proto.animate;
     }
+  });
+});
+
+describe("StoryQueue relationship work", () => {
+  it("keeps order, nested rows and the facilitator's first Deal in a mixed queue", async () => {
+    const story = (id: string, overrides: Partial<Story> = {}): Story => ({
+      ...stories[0], id, title: id, ref: "", ...overrides,
+    });
+    const ticket = story("Ticket");
+    const draft = story("Draft", { parentId: ticket.id, planningRole: "proposed" });
+    const nested = story("Nested row", { parentId: draft.id });
+    const current = story("Current row");
+    const removed = story("Removed", { parentId: current.id, removedAt: "2026-12-12" });
+    const props = {
+      sessionId: "sess-1", stories: [current, nested, ticket], allStories: [current, ticket, draft, nested, removed],
+      onQuickRound: vi.fn(), onDeal: vi.fn(), onShowSplit: vi.fn(), fail: null, onFail: vi.fn(), onDismiss: vi.fn(),
+    };
+    const { rerender } = renderApp(<StoryQueue {...props} currentStoryId={current.id} isFacilitator={false} />);
+    expect(screen.getAllByRole("listitem").map((row) => row.getAttribute("data-queue-story"))).toEqual([null, current.id, nested.id]);
+    expect(screen.getByText("1 drafted · not counted until the split")).toBeTruthy();
+    expect(screen.getByText("· current")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Deal / })).toBeNull();
+
+    rerender(<StoryQueue {...props} currentStoryId={null} isFacilitator leadDeal />);
+    expect(screen.getByRole("button", { name: "Show the removed story of Current row" })).toBeTruthy();
+    const deal = screen.getByRole("button", { name: "Deal Ticket" });
+    expect(deal.hasAttribute("data-lead")).toBe(true);
+    deal.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(props.onDeal).toHaveBeenCalledWith(ticket);
+    expect(document.activeElement).toBe(deal);
+  });
+
+  it.each([100, 500])("visits parent IDs linearly for %i member rows", (size) => {
+    let reads = 0;
+    const flat: Story[] = Array.from({ length: size }, (_, index) => ({
+      ...stories[0], id: `flat-${index}`, title: `Story ${index}`, position: index,
+      get parentId() {
+        reads += 1;
+        return null;
+      },
+    }));
+    renderApp(
+      <StoryQueue sessionId="sess-1" stories={flat} currentStoryId={flat[0].id} isFacilitator={false}
+        onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(screen.getAllByRole("listitem")).toHaveLength(size);
+    expect(reads).toBeLessThanOrEqual(20 * size);
   });
 });

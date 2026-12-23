@@ -7,12 +7,16 @@ import type { Envelope } from "../lib/api";
 import { PresentPage } from "./PresentPage";
 import { useSession } from "../lib/useSession";
 import type { ConnectionStatus } from "../lib/socket";
+import type { ReceivedReaction } from "../lib/useSession";
 
 let mockEnv: Envelope | undefined;
 let mockIsLoading = false;
 let mockStatus: ConnectionStatus = "live";
+let mockReactions: ReceivedReaction[] = [];
+let mockCatchUp: Envelope | null = null;
 vi.mock("../lib/useSession", () => ({
-  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus })),
+  REACTION_TTL_MS: 3000,
+  useSession: vi.fn(() => ({ data: mockEnv, isLoading: mockIsLoading, status: mockStatus, reactions: mockReactions, catchUp: mockCatchUp })),
 }));
 
 let mockMe: () => Promise<unknown> = () => Promise.reject(new Error("signed out"));
@@ -23,6 +27,8 @@ vi.mock("../lib/api", async (orig) => ({
 
 beforeEach(() => {
   mockStatus = "live";
+  mockReactions = [];
+  mockCatchUp = null;
   mockMe = () => Promise.reject(new Error("signed out"));
 });
 
@@ -102,18 +108,24 @@ describe("PresentPage", () => {
 
   it("marks a finished session on the shared display", () => {
     show({ ...poker(true), endedAt: "2026-10-23T12:00:00Z" });
-    expect(screen.getByText("Session ended")).toBeTruthy();
+    expect(screen.getByText("Room ended")).toBeTruthy();
   });
 
   it("shows values and the summary once the round is revealed", async () => {
     const { container } = show(poker(true));
     expect(screen.getByRole("heading", { name: "PLAT-412 Rate-limit the join endpoint" })).toBeTruthy();
     expect(screen.getAllByText("13").length).toBeGreaterThanOrEqual(2);
-    // Labeled stats, never a prose result; Marcus played no card.
-    expect(screen.getByText("Median")).toBeTruthy();
+    // Labeled stats, never a prose result; one number played is Most alone; Marcus played no card.
+    expect(screen.getByText("Most")).toBeTruthy();
+    expect(screen.getByText("13 (1 of 1)")).toBeTruthy();
     expect(screen.getByText("no card from Marcus Okonjo")).toBeTruthy();
     expect(screen.getByText("no card")).toBeTruthy();
     await expectNoViolations(container);
+  });
+
+  it("tells a screen reader who played no card, as the room does", () => {
+    show(poker(true));
+    expect(document.querySelector(".tt-p-meta .sr-only")?.textContent).toBe("Most 13, 1 of 1 votes. no card from Marcus Okonjo.");
   });
 
   it("makes the answer the hero with the title second, rendered at once on a view opened after the reveal", () => {
@@ -134,6 +146,153 @@ describe("PresentPage", () => {
     expect(screen.getByRole("img", { name: "face-down card" })).toBeTruthy();
   });
 
+  it("shows a reveal missed during a disconnect at once, and still plays the next live one", () => {
+    const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+    const seatFaces = (f: string) => document.querySelectorAll(`.tt-p-seat [data-pcard="${f}"]`).length;
+    mockEnv = poker(false);
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    // The catch-up snapshot after the reconnect carries the reveal.
+    mockStatus = "live";
+    mockEnv = { ...poker(true), version: 2 };
+    mockCatchUp = mockEnv;
+    view.rerender(<PresentPage />);
+    expect(shown()).not.toBeNull();
+    expect(seatFaces("face")).toBe(1);
+    expect(seatFaces("back")).toBe(0);
+    // The count is simply gone, not falling through the felt.
+    expect(document.querySelector(".tt-p-leaving")).toBeNull();
+    // The next round is revealed live: the wave plays again.
+    mockEnv = { ...poker(false), version: 3, state: { ...poker(false).state, roundVersion: 2 } } as Envelope;
+    view.rerender(<PresentPage />);
+    mockEnv = { ...poker(true), version: 4, state: { ...poker(true).state, roundVersion: 2 } } as Envelope;
+    view.rerender(<PresentPage />);
+    expect(shown()).toBeNull();
+    expect(seatFaces("back")).toBe(1);
+  });
+
+  it.each([
+    ["Vote again", { roundVersion: 2 }],
+    ["a split child dealt", { currentStoryId: "story-2" }],
+  ])("plays the wave when a reconnect from a shown reveal catches %s voting, batched with its reveal", (_, next) => {
+    const at = (revealed: boolean, version: number) => {
+      const e = poker(revealed);
+      const st = e.state as unknown as { stories: { id: string }[] };
+      return { ...e, version, state: { ...e.state, ...next, stories: [...st.stories, { ...st.stories[0], id: "story-2" }] } } as Envelope;
+    };
+    mockEnv = { ...poker(true), state: { ...poker(true).state, stories: at(true, 1).state.stories } } as Envelope;
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    mockStatus = "live";
+    mockCatchUp = at(false, 2);
+    mockEnv = at(true, 3);
+    view.rerender(<PresentPage />);
+    expect(screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]")).toBeNull();
+    expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+  });
+
+  it.each([
+    ["Vote again", { roundVersion: 2 }],
+    ["a split child dealt", { currentStoryId: "story-2" }],
+  ])("turns every card from face down when %s is caught up after a played wave", (_, next) => {
+    vi.useFakeTimers();
+    try {
+      const at = (revealed: boolean, version: number, change = true) => {
+        const e = poker(revealed);
+        const st = e.state as unknown as { stories: { id: string }[] };
+        return { ...e, version, state: { ...e.state, ...(change ? next : {}), stories: [...st.stories, { ...st.stories[0], id: "story-2" }] } } as Envelope;
+      };
+      mockEnv = at(false, 1, false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = at(true, 2, false);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="face"]').length).toBe(1);
+      mockStatus = "reconnecting";
+      view.rerender(<PresentPage />);
+      mockStatus = "live";
+      mockCatchUp = at(false, 3);
+      mockEnv = at(true, 4);
+      view.rerender(<PresentPage />);
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not sink an earlier round's count when a caught-up round is revealed", () => {
+    mockEnv = poker(false);
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    mockStatus = "live";
+    mockCatchUp = { ...poker(false), version: 2, state: { ...poker(false).state, roundVersion: 2 } } as Envelope;
+    mockEnv = { ...poker(true), version: 3, state: { ...poker(true).state, roundVersion: 2 } } as Envelope;
+    view.rerender(<PresentPage />);
+    expect(document.querySelector(".tt-p-leaving")).toBeNull();
+  });
+
+  it("plays the wave for a live reveal batched with a voting catch-up into one render", () => {
+    mockEnv = poker(false);
+    const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+    mockStatus = "reconnecting";
+    view.rerender(<PresentPage />);
+    mockStatus = "live";
+    mockCatchUp = { ...poker(false), version: 2 };
+    mockEnv = { ...poker(true), version: 3 };
+    view.rerender(<PresentPage />);
+    expect(screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]")).toBeNull();
+    expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+  });
+
+  it("keeps a live reveal's wave and fallback when a reconnect repeats the same round mid-wave", () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = vi.fn(() => ({ cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), onfinish: null, playState: "running" }));
+    try {
+      const backs = () => document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length;
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      mockStatus = "reconnecting";
+      view.rerender(<PresentPage />);
+      mockStatus = "live";
+      mockEnv = { ...poker(true), version: 2 };
+      mockCatchUp = mockEnv;
+      view.rerender(<PresentPage />);
+      // Dana's turn is still running: her card has not jumped face up.
+      expect(backs()).toBe(1);
+      const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+      act(() => {
+        vi.advanceTimersByTime(3199);
+      });
+      expect(backs()).toBe(1);
+      // The fallback armed at the reveal still fires at 3300ms.
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(backs()).toBe(0);
+      act(() => {
+        vi.advanceTimersByTime(90);
+      });
+      expect(shown()).not.toBeNull();
+      view.unmount();
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
+  });
+
   it("names a split with labeled stats and counts votes before the reveal", () => {
     const split = poker(true);
     split.state.stories[0].votedUserIds = ["dana", "marcus"];
@@ -148,6 +307,19 @@ describe("PresentPage", () => {
     unmount();
     show(poker(false));
     expect(screen.getByText("1 of 2 voted")).toBeTruthy();
+  });
+
+  it("tallies every revealed ballot, not only the voters left on a guest's roster", () => {
+    // Dana and Marcus played 5, Derek 8; Derek left, so a guest's roster no longer names him.
+    const env = poker(true);
+    env.state.stories[0].votedUserIds = ["dana", "marcus", "derek"];
+    env.state.stories[0].votes = [{ userId: "dana", value: "5" }, { userId: "marcus", value: "5" }, { userId: "derek", value: "8" }];
+    show(env);
+    expect(document.querySelector(".tt-p-badge")?.textContent).toBe("No consensus");
+    const stats = Object.fromEntries([...document.querySelectorAll(".tt-p-stats > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
+    // Median of 5, 5, 8 is 5; mean 18 / 3 = 6.
+    expect(stats).toEqual({ Most: "5 (2 of 3)", Median: "5", Mean: "6", Min: "5", Max: "8" });
+    expect(screen.getByRole("img", { name: "Votes on the deck: 2 on 5 (Dana Whitfield and Marcus Okonjo); 1 on 8 (Someone)" })).toBeTruthy();
   });
 
   it("leaves an away seat out of the count and reads it as away", () => {
@@ -208,9 +380,35 @@ describe("PresentPage", () => {
     env.state.currentStoryId = null;
     show(env);
     expect(screen.getByRole("heading", { name: "2 of 3 estimated · 8 points" })).toBeTruthy();
-    expect(screen.getByText("1 not estimated")).toBeTruthy();
+    expect(screen.getByText("1 without a settled estimate")).toBeTruthy();
     const items = within(screen.getByRole("list", { name: "Estimated" })).getAllByRole("listitem");
     expect(items.map((li) => li.textContent)).toEqual(["First5", "Second3"]);
+  });
+
+  it.each([["M", "L"], ["5", "L"]])("counts %s and %s without a points total on the display", (first, second) => {
+    const env = poker(false);
+    env.endedAt = "2026-08-18T10:30:00.000Z";
+    const [story] = env.state.stories;
+    env.state.currentStoryId = null;
+    env.state.stories = [
+      { ...story, estimate: first, status: "estimated" },
+      { ...story, id: "second", estimate: second, status: "estimated" },
+    ];
+    show(env);
+    expect(screen.getByRole("heading", { name: "2 of 2 estimated" })).toBeTruthy();
+  });
+
+  it.each([
+    [["0"], "1 of 1 estimated · 0 points"],
+    [["0", "0.14", "0.14"], "3 of 3 estimated · 0.3 points"],
+  ])("totals the numeric estimates %j on the display", (estimates, heading) => {
+    const env = poker(false);
+    env.endedAt = "2026-08-18T10:30:00.000Z";
+    const [story] = env.state.stories;
+    env.state.currentStoryId = null;
+    env.state.stories = estimates.map((estimate, i) => ({ ...story, id: `n${i}`, estimate, status: "estimated" as const }));
+    show(env);
+    expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
   });
 
   it("shows the standup speaker and timer but no entry text", async () => {
@@ -295,12 +493,12 @@ describe("PresentPage", () => {
       mockEnv = turn("marcus", "2026-08-18T10:00:30.000Z");
       view.rerender(<PresentPage />);
       // Mid-flight: every cue still names Dana's turn.
-      expect(cues()).toEqual({ head: "Dana Whitfield is speaking", clock: "1:00", seat: "speaking", next: "Next: Marcus Okonjo · 1 of 2" });
+      expect(cues()).toEqual({ head: "Dana Whitfield is speaking", clock: "1:00", seat: "Speaking", next: "Next: Marcus Okonjo · 1 of 2" });
       // Landed: Marcus's 90s turn, 2s of it gone.
       act(() => {
         vi.advanceTimersByTime(2000);
       });
-      expect(cues()).toEqual({ head: "Marcus Okonjo is speaking", clock: "1:28", seat: "done", next: "Last turn · 2 of 2" });
+      expect(cues()).toEqual({ head: "Marcus Okonjo is speaking", clock: "1:28", seat: "Spoke", next: "Last turn · 2 of 2" });
     } finally {
       proto.animate = had;
       vi.useRealTimers();
@@ -311,7 +509,7 @@ describe("PresentPage", () => {
     const { container } = show(standupEnv("done", { entries: rows }));
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round complete" })).toBeTruthy();
-    expect(screen.getByText("0 skipped · 2 reported blockers")).toBeTruthy();
+    expect(screen.getByText("0 skipped · 2 blockers")).toBeTruthy();
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("2 of 2");
   });
 
@@ -321,7 +519,7 @@ describe("PresentPage", () => {
     show(env);
     expect(screen.getByText((_, n) => n?.className === "tt-p-sub" && n.textContent === "still writing: Marcus Okonjo")).toBeTruthy();
     expect(screen.getByText("ready to start · away: Rafael Diaz")).toBeTruthy();
-    expect(document.querySelector('[data-seat-user="rafael"] [data-seat-state]')?.textContent).toBe("away");
+    expect(document.querySelector('[data-seat-user="rafael"] [data-seat-state]')?.textContent).toBe("Not here yet");
   });
 
   it("shows only counts for an ended standup, never entry text", () => {
@@ -331,7 +529,7 @@ describe("PresentPage", () => {
     const { container } = show(env);
     expect(container.textContent).not.toContain("SECRET");
     expect(screen.getByRole("heading", { name: "Round ended early" })).toBeTruthy();
-    expect(screen.getByText("1 skipped · 1 reported a blocker")).toBeTruthy();
+    expect(screen.getByText("1 skipped · 1 blocker")).toBeTruthy();
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("1 of 2");
     expect(container.textContent).not.toMatch(/Each turn is/);
   });
@@ -348,7 +546,7 @@ describe("PresentPage", () => {
   it("counts a round where everyone skipped as no updates", () => {
     show(standupEnv("done", { entries: rows.map((e) => ({ ...e, skipped: true })) }));
     expect(document.querySelector(".tt-p-center .tt-p-big")?.textContent).toBe("0 of 2");
-    expect(screen.getByText("2 skipped · 0 reported blockers")).toBeTruthy();
+    expect(screen.getByText("2 skipped · no blockers")).toBeTruthy();
   });
 
   it("shows updates on file when the standup ends before the first turn", () => {
@@ -612,11 +810,18 @@ describe("PresentPage shared screen", () => {
   });
 
   it("closes the tab on Escape", () => {
+    // Fake timers for the same reason as Exit above.
+    vi.useFakeTimers();
     const close = vi.spyOn(window, "close").mockImplementation(() => {});
-    show(poker(false));
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(close).toHaveBeenCalledTimes(1);
-    close.mockRestore();
+    try {
+      show(poker(false));
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      close.mockRestore();
+    }
   });
 
   it("shows where to join from the room's space", () => {
@@ -639,18 +844,36 @@ describe("PresentPage shared screen", () => {
     }
   });
 
-  it("holds the result until the last face has turned, then shows it exactly then", () => {
+  it("holds the result until the last flip has finished, not for a predicted time", async () => {
     vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    // A seat card's turn ends only when the test says so, as in a background tab.
+    const turns: (() => void)[] = [];
+    proto.animate = vi.fn(function (this: Element) {
+      let end = () => {};
+      const finished = new Promise<void>((res) => (end = res));
+      if (this.closest(".tt-p-seat")) turns.push(end);
+      else end();
+      return { cancel() {}, finish() {}, pause() {}, play() {}, finished, onfinish: null, playState: "running" };
+    });
     try {
       mockEnv = poker(false);
       const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
       mockEnv = poker(true);
       view.rerender(<PresentPage />);
-      // Dana (the facilitator) is the only card: she turns first, at 0, for
-      // 300ms; the result follows the 90ms beat, at 390ms.
       const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+      // Far past the nominal 390ms (a 300ms turn and a 90ms beat), short of
+      // the 3300ms fallback: Dana's card is still turning.
       act(() => {
-        vi.advanceTimersByTime(389);
+        vi.advanceTimersByTime(3000);
+      });
+      expect(turns.length).toBeGreaterThan(0);
+      expect(shown()).toBeNull();
+      // The turn in ends, the face swaps edge-on, and the turn out ends.
+      while (turns.length) await act(async () => turns.shift()!());
+      act(() => {
+        vi.advanceTimersByTime(89);
       });
       expect(shown()).toBeNull();
       act(() => {
@@ -658,11 +881,125 @@ describe("PresentPage shared screen", () => {
       });
       expect(shown()).not.toBeNull();
       view.unmount();
-      // Every landing and squash timer goes with the result.
-      expect(vi.getTimerCount()).toBe(0);
     } finally {
+      proto.animate = had;
       vi.useRealTimers();
     }
+  });
+
+  it("at the fallback sets every card face up before the result, from the wave planned at the reveal", () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = vi.fn(() => ({ cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), onfinish: null, playState: "running" }));
+    try {
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      // Mid-wave the chair passes to Marcus: Dana's planned 0ms start and 300ms turn stand.
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      mockEnv = { ...poker(true), facilitatorId: "marcus" };
+      view.rerender(<PresentPage />);
+      const shown = () => screen.getByText("13", { selector: "[data-present-answer]" }).closest("[data-shown]");
+      // 300ms turn + 3000ms fallback forces the faces at 3300ms; the result follows the 90ms beat.
+      act(() => {
+        vi.advanceTimersByTime(3199);
+      });
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(1);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(document.querySelectorAll('.tt-p-seat [data-pcard="back"]').length).toBe(0);
+      act(() => {
+        vi.advanceTimersByTime(89);
+      });
+      expect(shown()).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(shown()).not.toBeNull();
+      view.unmount();
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a replacement round's result at once when the same voter plays again", async () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    proto.animate = vi.fn(() => ({ cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), onfinish: null, playState: "running" }));
+    try {
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      // Round 2, already revealed: Dana again, now 8.
+      const next = poker(true);
+      next.version = 2;
+      next.state.roundVersion = 2;
+      next.state.stories[0].votes = [{ userId: "dana", value: "8" }];
+      mockEnv = next;
+      view.rerender(<PresentPage />);
+      await act(async () => {
+        vi.advanceTimersByTime(90);
+      });
+      expect(screen.getByText("8", { selector: "[data-present-answer]" }).closest("[data-shown]")).not.toBeNull();
+      view.unmount();
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a replacement round's result when an earlier round's turn is still pending", async () => {
+    vi.useFakeTimers();
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const had = proto.animate;
+    // Dana's round-1 turn never ends.
+    proto.animate = vi.fn(() => ({ cancel() {}, finish() {}, pause() {}, play() {}, finished: new Promise(() => {}), onfinish: null, playState: "running" }));
+    try {
+      mockEnv = poker(false);
+      const view = renderApp(<PresentPage />, { route: "/session/sess-1/present", path: "/session/:id/present" });
+      mockEnv = poker(true);
+      view.rerender(<PresentPage />);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      // A newer round, already revealed, arrives with no reset between: only Marcus voted 8.
+      const next = poker(true);
+      next.version = 2;
+      next.state.roundVersion = 2;
+      next.state.stories[0].votedUserIds = ["marcus"];
+      next.state.stories[0].votes = [{ userId: "marcus", value: "8" }];
+      mockEnv = next;
+      view.rerender(<PresentPage />);
+      await act(async () => {
+        vi.advanceTimersByTime(90);
+      });
+      expect(screen.getByText("8", { selector: "[data-present-answer]" }).closest("[data-shown]")).not.toBeNull();
+      view.unmount();
+    } finally {
+      proto.animate = had;
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives an ordinal deck Most and its range, never a median or mean", () => {
+    const env = poker(true);
+    env.state.deck = { name: "custom", values: ["8", "0"], ordinal: true };
+    env.state.stories[0].votedUserIds = ["dana", "marcus"];
+    env.state.stories[0].votes = [{ userId: "dana", value: "8" }, { userId: "marcus", value: "0" }];
+    show(env);
+    const stats = Object.fromEntries([...document.querySelectorAll(".tt-p-stats > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
+    expect(stats).toEqual({ Most: "No repeats", Min: "8", Max: "0" });
   });
 
   it("shows at most three slots in a histogram column, so faces never cover each other", () => {
@@ -795,8 +1132,94 @@ describe("PresentPage shared screen", () => {
     } as unknown as Envelope;
     renderApp(<PresentPage id="sess-1" />);
     const state = (id: string) => document.querySelector(`[data-seat-user="${id}"] [data-seat-state]`)?.textContent;
-    expect([state("dana"), state("marcus"), state("levi")]).toEqual(["done", "speaking", "up next"]);
+    expect([state("dana"), state("marcus"), state("levi")]).toEqual(["Spoke", "Speaking", "Up next"]);
     expect(document.querySelector('[data-seat-user="marcus"]')?.hasAttribute("data-now")).toBe(true);
     expect(document.querySelector('[data-seat-user="dana"]')?.hasAttribute("data-now")).toBe(false);
+  });
+});
+
+describe("throws on the shared screen", () => {
+  // Stamped when delivered, as useSession does: never stale on a slow run.
+  const heart = (over: Partial<ReceivedReaction> = {}): ReceivedReaction => ({ id: "r1", from: "marcus", to: "dana", emote: "heart", at: Date.now(), ...over });
+  const showThrow = (throwsEnabled?: boolean) => {
+    mockEnv = { ...poker(false), throwsEnabled };
+    const view = renderApp(<PresentPage id="sess-1" />);
+    // As the server stamps the frame: accepted while the room's switch was off.
+    mockReactions = [heart({ throwsOn: throwsEnabled !== false })];
+    view.rerender(<PresentPage id="sess-1" />);
+    return view.container;
+  };
+  beforeEach(() => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const x = { dana: 300, marcus: 700 }[this.dataset.throwAnchor ?? ""];
+      return (x ? { left: x - 40, top: 300, width: 80, height: 80, right: x + 40, bottom: 380, x: x - 40, y: 300 } : { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0 }) as DOMRect;
+    });
+    return () => vi.restoreAllMocks();
+  });
+
+  it("draws a throw from the sender's seat to the target's on the room's engine, with no seat menu", () => {
+    const container = showThrow();
+    const disc = container.querySelector<HTMLElement>('[data-reaction="r1"]');
+    expect(disc).not.toBeNull();
+    // Painted at the sender's head, about to fly: the room's engine, not a still.
+    expect(disc!.dataset.still).toBeUndefined();
+    expect(disc!.style.transform).toMatch(/translate\(/);
+    expect(container.querySelector('[data-throw-anchor="dana"]')).not.toBeNull();
+    // A display, not a seat: nothing on it opens a menu or announces.
+    expect(container.querySelector("[aria-haspopup=menu]")).toBeNull();
+    expect(screen.queryByTestId("throw-announcer")).toBeNull();
+  });
+
+  it("lets a disc in flight finish when throws go off, and never plays what arrived while off", () => {
+    let frames: FrameRequestCallback[] = [];
+    let now = 1000;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const tick = () => act(() => { now += 16; const run = frames.splice(0); for (const cb of run) cb(now); });
+    mockEnv = { ...poker(false), throwsEnabled: true };
+    const view = renderApp(<PresentPage id="sess-1" />);
+    mockReactions = [heart()];
+    view.rerender(<PresentPage id="sess-1" />);
+    tick();
+    // Off with the heart in the air: it keeps moving on its own physics.
+    mockEnv = { ...poker(false), throwsEnabled: false };
+    view.rerender(<PresentPage id="sess-1" />);
+    const disc = view.container.querySelector<HTMLElement>('[data-reaction="r1"]')!;
+    const before = disc.style.transform;
+    tick();
+    expect(disc.isConnected).toBe(true);
+    expect(disc.style.opacity).toBe("1");
+    expect(disc.style.transform).not.toBe(before);
+    // A throw received while off, delivered in the same batch as the frame that turns throws back on: never drawn.
+    act(() => {
+      mockReactions = [heart(), heart({ id: "r2", throwsOn: false })];
+      mockEnv = { ...poker(false), throwsEnabled: true };
+      view.rerender(<PresentPage id="sess-1" />);
+    });
+    tick();
+    view.rerender(<PresentPage id="sess-1" />);
+    tick();
+    expect(view.container.querySelector('[data-reaction="r2"]')).toBeNull();
+    frames = [];
+  });
+
+  it("follows the frame, not the room's envelope, when the switch frame is late either way", () => {
+    // The off frame has not arrived yet: the envelope still says on, the reaction says off.
+    mockEnv = { ...poker(false), throwsEnabled: true };
+    const view = renderApp(<PresentPage id="sess-1" />);
+    mockReactions = [heart({ id: "late-off", throwsOn: false })];
+    view.rerender(<PresentPage id="sess-1" />);
+    expect(view.container.querySelector('[data-reaction="late-off"]')).toBeNull();
+    // The on frame has not arrived yet: the envelope still says off, the reaction says on.
+    mockEnv = { ...poker(false), throwsEnabled: false };
+    mockReactions = [heart({ id: "late-off", throwsOn: false }), heart({ id: "late-on", throwsOn: true })];
+    view.rerender(<PresentPage id="sess-1" />);
+    expect(view.container.querySelector('[data-reaction="late-on"]')).not.toBeNull();
+  });
+
+  it("draws nothing when the facilitator has turned throws off", () => {
+    const container = showThrow(false);
+    expect(container.querySelector("[data-reaction]")).toBeNull();
   });
 });

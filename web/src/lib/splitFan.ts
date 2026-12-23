@@ -48,13 +48,29 @@ export function splitFanOf(state: PokerState, parentId: string | null | undefine
   };
 }
 
-export function splitParents(state: PokerState): Story[] {
-  return state.stories.filter(
-    (story) =>
-      !story.parentId &&
-      !story.removedAt &&
-      state.stories.some((child) => child.parentId === story.id && !child.removedAt),
+type Children = { active: Story[]; removed: number; drafted: number };
+
+export function indexStoryRelationships(stories: Story[]) {
+  const childrenByParent = new Map<string, Children>();
+  for (const story of stories) {
+    const parentId = story.parentId;
+    if (parentId == null) continue;
+    let children = childrenByParent.get(parentId);
+    if (!children) {
+      children = { active: [], removed: 0, drafted: 0 };
+      childrenByParent.set(parentId, children);
+    }
+    if (story.removedAt) {
+      children.removed += 1;
+    } else {
+      children.active.push(story);
+      if (story.planningRole === "proposed") children.drafted += 1;
+    }
+  }
+  const parents = stories.filter(
+    (story) => !story.parentId && !story.removedAt && childrenByParent.get(story.id)?.active.length,
   );
+  return { childrenByParent, parents };
 }
 
 export function hasParkedDrafts(story: Story | undefined): boolean {
@@ -102,8 +118,12 @@ export function canBeSplit(story: Story | undefined): story is Story {
   return Boolean(story && !story.parentId && !story.removedAt);
 }
 
-export function focusedParentId(state: PokerState, pinnedParentId: string | null): string | null {
-  const parents = splitParents(state).filter((parent) => !hasParkedDrafts(parent));
+export function focusedParentId(
+  state: PokerState,
+  pinnedParentId: string | null,
+  relationships = indexStoryRelationships(state.stories),
+): string | null {
+  const parents = relationships.parents.filter((parent) => !hasParkedDrafts(parent));
   const isKnownRoot = (id: string) => state.stories.some((story) => story.id === id && !story.parentId && !story.removedAt);
   if (pinnedParentId && isKnownRoot(pinnedParentId)) return pinnedParentId;
   const current = state.stories.find((story) => story.id === state.currentStoryId);
@@ -112,8 +132,8 @@ export function focusedParentId(state: PokerState, pinnedParentId: string | null
     return parents.some((parent) => parent.id === familyId) ? familyId : null;
   }
   const unfinished = parents.find((parent) =>
-    state.stories.some(
-      (child) => child.parentId === parent.id && !child.removedAt && (child.estimate == null || child.estimateNeedsReview),
+    relationships.childrenByParent.get(parent.id)?.active.some(
+      (child) => child.estimate == null || child.estimateNeedsReview,
     ),
   );
   return (unfinished ?? parents[parents.length - 1])?.id ?? null;
@@ -265,14 +285,15 @@ export function canDealWithoutReview(story: Story): boolean {
   return story.votedUserIds.length === 0;
 }
 
+// Plain words. A team vote is the ordinary case, so it says nothing ("").
 const PROVENANCE_TEXT: Record<string, string> = {
-  "facilitator-set": "Facilitator-set",
-  poker: "Poker",
-  "story-total": "Story total",
+  "facilitator-set": "Set by the facilitator",
+  poker: "",
+  "story-total": "Sum of parts",
 };
 
 export function provenanceText(provenance: Story["estimateProvenance"]): string {
-  return PROVENANCE_TEXT[provenance ?? ""] ?? "Historical";
+  return PROVENANCE_TEXT[provenance ?? ""] ?? "Earlier estimate";
 }
 
 export function hasCurrentEstimate(story: Story): boolean {
@@ -361,8 +382,8 @@ export function splitCounts(fan: SplitFan) {
 const storiesWord = (count: number) => (count === 1 ? "1 story" : `${count} stories`);
 
 export function estimateCountsText(counts: ReturnType<typeof estimateCounts>): string {
-  const review = counts.needsReview > 0 ? `, ${counts.needsReview} to review` : "";
-  return `${counts.estimated} estimated, ${counts.notEstimated} not estimated${review}`;
+  const review = counts.needsReview > 0 ? `, ${counts.needsReview} ${counts.needsReview === 1 ? "needs" : "need"} review` : "";
+  return `${counts.estimated} estimated, ${counts.notEstimated} without an estimate${review}`;
 }
 
 export function countSentence(fan: SplitFan): string {
@@ -442,4 +463,39 @@ export function publicationSentence(fan: SplitFan, receipts: CreationReceipt[]):
   const unknown = states.filter((state) => state === "unknown").length;
   const tail = [failed > 0 ? `${failed} not created` : "", unknown > 0 ? `${unknown} unknown` : ""].filter(Boolean);
   return [`${created} of ${fan.planning.length} created`, ...tail].join(" · ");
+}
+
+/** The queue's rows: split parents with live children, then everything else. */
+/** The stories the queue draws a Deal for, in order: split parents to estimate, then standalone stories without a settled estimate. */
+export function queueDealIds({ groups, standalone }: QueueParts, currentStoryId: string | null | undefined) {
+  return [
+    ...groups.filter((p) => p.planningRole !== "context" && p.id !== currentStoryId).map((p) => p.id),
+    ...standalone.filter((s) => (!s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0) && s.id !== currentStoryId).map((s) => s.id),
+  ];
+}
+
+export function queueParts(stories: Story[], relationships: ReturnType<typeof indexStoryRelationships>) {
+  const groups = relationships.parents.filter((parent) => !hasParkedDrafts(parent));
+  const groupIds = new Set(groups.map((parent) => parent.id));
+  const positionById = new Map<string, number>();
+  const standalone = stories.filter((story, index) => {
+    const { id, parentId } = story;
+    if (!positionById.has(id)) positionById.set(id, index);
+    return (!parentId || !groupIds.has(parentId)) && !groupIds.has(id);
+  });
+  return { groups, standalone, childrenByParent: relationships.childrenByParent, positionById };
+}
+
+export type QueueParts = ReturnType<typeof queueParts>;
+
+/**
+ * Nothing on the table: the first story the queue offers to deal, in the
+ * queue's own order. It is the view's one primary (#1183).
+ */
+export function nextDeal({ groups, standalone }: QueueParts, currentStoryId: string | null | undefined): Story | undefined {
+  if (currentStoryId != null) return undefined;
+  return (
+    groups.find((p) => p.planningRole !== "context") ??
+    standalone.find((s) => !s.estimate || s.estimateNeedsReview || (s.splitRevision ?? 0) > 0)
+  );
 }

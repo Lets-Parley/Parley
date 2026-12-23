@@ -73,7 +73,7 @@ func TestUninstallRemovesTheInstall(t *testing.T) {
 	ctx := context.Background()
 	in := install(t, store, Grant{Capability: CapabilityLog})
 
-	if err := store.InOrg(testOrgID).Uninstall(ctx, in.ID, nil); err != nil {
+	if err := store.InOrg(testOrgID, asHost).Uninstall(ctx, in.ID, nil); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
 	if _, err := store.State(ctx, in.ID); err == nil {
@@ -111,7 +111,7 @@ func TestUninstallIsRefusedWhileASessionOfAProvidedKindExists(t *testing.T) {
 
 	seedSession(t, pool, kind)
 
-	err = store.InOrg(testOrgID).Uninstall(ctx, in.ID, nil)
+	err = store.InOrg(testOrgID, asHost).Uninstall(ctx, in.ID, nil)
 	var blocked *BlockedError
 	if !errors.As(err, &blocked) {
 		t.Fatalf("uninstall = %v, want a BlockedError while a session of a provided kind exists", err)
@@ -151,7 +151,7 @@ func TestAnEndedSessionStillBlocksAnUninstall(t *testing.T) {
 	}
 
 	var blocked *BlockedError
-	if err := store.InOrg(testOrgID).Uninstall(ctx, in.ID, nil); !errors.As(err, &blocked) {
+	if err := store.InOrg(testOrgID, asHost).Uninstall(ctx, in.ID, nil); !errors.As(err, &blocked) {
 		t.Fatalf("uninstall = %v, want a BlockedError: an ended room still names the kind", err)
 	}
 }
@@ -222,7 +222,7 @@ func TestUninstallRetiresTheKindsThePluginProvided(t *testing.T) {
 		_, _ = pool.Exec(context.Background(), `delete from session_kinds where kind = $1`, kind)
 	})
 
-	if err := store.InOrg(testOrgID).Uninstall(ctx, in.ID, nil); err != nil {
+	if err := store.InOrg(testOrgID, asHost).Uninstall(ctx, in.ID, nil); err != nil {
 		t.Fatalf("uninstalling a plugin with no rooms of its kind: %v", err)
 	}
 
@@ -258,7 +258,7 @@ func TestARefusedUninstallLeavesTheKindOfferable(t *testing.T) {
 	seedSession(t, pool, kind)
 
 	var blocked *BlockedError
-	if err := store.InOrg(testOrgID).Uninstall(ctx, in.ID, nil); !errors.As(err, &blocked) {
+	if err := store.InOrg(testOrgID, asHost).Uninstall(ctx, in.ID, nil); !errors.As(err, &blocked) {
 		t.Fatalf("uninstall = %v, want a BlockedError", err)
 	}
 	var retired *time.Time
@@ -281,7 +281,7 @@ func TestAFailingHookRollsTheUninstallBack(t *testing.T) {
 	in := shortInstall(t, store, "hook")
 
 	boom := errors.New("the audit row could not be written")
-	err := store.InOrg(testOrgID).Uninstall(ctx, in.ID, func(context.Context, pgx.Tx) error { return boom })
+	err := store.InOrg(testOrgID, asHost).Uninstall(ctx, in.ID, func(context.Context, pgx.Tx) error { return boom })
 	if !errors.Is(err, boom) {
 		t.Fatalf("uninstall = %v, want the hook's own error", err)
 	}
@@ -306,7 +306,7 @@ func TestAnInstallOfAnotherOrgIsNotFound(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `delete from orgs where id = $1`, otherOrg) })
 
-	other := store.InOrg(otherOrg)
+	other := store.InOrg(otherOrg, asHost)
 	if _, err := other.State(ctx, in.ID); !errors.Is(err, ErrNoSuchInstall) {
 		t.Fatalf("reading another org's install = %v, want ErrNoSuchInstall", err)
 	}

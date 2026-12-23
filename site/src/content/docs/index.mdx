@@ -1,6 +1,6 @@
 ---
 title: Self-hosted planning poker and standups
-description: Self-hosted planning poker, daily standups, kudos and a retrospective plugin. Join with a link, or sign in through OIDC. One Go binary and Postgres.
+description: Self-hosted planning poker, daily standups, kudos and retrospectives. Join with a link, or sign in through OIDC. One Go binary and Postgres.
 template: splash
 hero:
   title: Self-hosted planning poker and standups
@@ -13,12 +13,19 @@ hero:
     light: ../../assets/poker.png
     dark: ../../assets/poker-dark.png
   actions:
-    - text: Deploy in three commands
+    - text: Deploy with Docker Compose
       link: /quickstart/
       icon: right-arrow
     - text: View on GitHub
       link: https://github.com/lets-parley/parley
       variant: minimal
+head:
+  - tag: title
+    content: "Self-hosted planning poker and daily standups | Parley"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Self-hosted planning poker and daily standups"
 ---
 
 import { CardGrid, Card, LinkCard, Tabs, TabItem } from "@astrojs/starlight/components";
@@ -43,39 +50,28 @@ import landingDark from "../../assets/landing-dark.png";
 
 ## Most tools want an account. Parley wants a link.
 
-Same link for planning poker and standup. Three commands and a `.env` file, no
-platform team required:
+Choose a way to deploy.
 
 <Tabs>
   <TabItem label="Compose">
-    ```sh
-    git clone https://github.com/lets-parley/parley && cd parley
-    cp .env.example .env        # set POSTGRES_PASSWORD to anything
-    docker compose up -d
-    ```
-    That is the whole install, and it is on `:8080`. Compose binds to localhost
-    until you say otherwise. `docker compose ps` reports `healthy` once Parley can
-    reach Postgres.
+    Install Docker Engine with the Compose plugin (`docker compose`),
+    `curl`, `jq`, `shasum` and `openssl`. Follow the
+    [tagged Compose quickstart](/quickstart/#on-your-own-machine). It checks
+    the release digest and waits for Parley at http://localhost:8080.
   </TabItem>
   <TabItem label="One server">
+    Prerequisites are Docker Engine, the Compose plugin, and a public domain.
     Compose, a domain, and a reverse proxy in front — one box your whole team
-    points at, no cluster. Parley is one process and a database, so this is the
-    shape it is built for, and a small cloud instance carries a team of a few
-    dozen. Check it through the proxy your team will use:
+    points at, no cluster. Parley is one process and a Postgres database.
+    Check it through the proxy your team will use:
     `curl -fsS https://parley.example.com/readyz`.
     [One server](/operations/single-server/)
   </TabItem>
   <TabItem label="Prebuilt image">
-    ```sh
-    docker run -d --name parley -p 8080:8080 \
-      -e DATABASE_URL='postgres://parley:secret@db:5432/parley?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca.pem' \
-      -e BASE_URL='https://parley.example.com' \
-      ghcr.io/lets-parley/parley:%VERSION%
-    ```
-    Multi-arch, amd64 and arm64. Bring your own Postgres. v%VERSION% is the current
-    release, and v0.2.2 is the security floor: every earlier release can be
-    crashed remotely by a disconnecting client, and v0.1.0 additionally has a
-    room-code throttle bypass. None were retagged onto fixed code.
+    Use Docker Engine and `curl` to run the
+    [two-container local example](/quickstart/#try-docker-run-locally). For an
+    existing database, see the
+    [Postgres template](/quickstart/#template-for-your-own-postgres).
 
     `curl -fsS http://localhost:8080/readyz` answers `ok` when it is ready. A 503
     says which half is unhappy: `database unreachable`, or
@@ -83,17 +79,18 @@ platform team required:
     stopped hearing the others.
   </TabItem>
   <TabItem label="Kubernetes">
+    You need a Kubernetes cluster, `kubectl` and Postgres.
     The Helm chart, or the plain manifests in `deploy/k8s/` — a Deployment,
     a Service, and a commented Ingress carrying the ingress-nginx read-timeout
     annotations WebSockets need — other controllers ignore those and need their
     own setting. (No PodDisruptionBudget there; the chart adds one.) One
-    replica by default; scale up with `--set replicaCount=2` on chart 0.4.1 or
-    newer — earlier charts refuse more than one replica at render time. The
-    readiness probe is `/readyz`, so a pod only goes Ready once it can reach
+    replica by default. The readiness probe is `/readyz`, so a pod only goes
+    Ready once it can reach
     Postgres and hear the other replicas: `kubectl rollout status deploy/parley`.
     [Deploying to Kubernetes](/operations/kubernetes/)
   </TabItem>
   <TabItem label="Helm">
+    You need Helm, a Kubernetes cluster, `kubectl` and Postgres.
     ```sh
     kubectl create secret generic parley \
       --from-literal=database-url='postgres://parley:secret@host:5432/parley'
@@ -102,7 +99,8 @@ platform team required:
       --set database.existingSecret=parley \
       --set baseURL=https://parley.example.com
     ```
-    Pin `--version`. The chart refuses to render a release that cannot work —
+    Pin `--version`. Scale up with `--set replicaCount=2`.
+    The chart refuses to render a release that cannot work —
     a moving image tag, a fractional replica count, a missing database secret.
     Watch it come up with `kubectl rollout status deploy/parley`.
     [The chart](/operations/kubernetes/)
@@ -124,7 +122,7 @@ you are in it; everyone else follows the link you paste into chat.
 <Screenshot
   light={landingLight}
   dark={landingDark}
-  alt="The Parley landing page: the heading 'Name a table. Share the link. Start the round.' above a join code field and a Start a space button, beside a planning poker round as Carrie sees it, settling on 5 with Most 3 of 5, Median 5, Mean 5.2, Min 3 and Max 8, and a three-step From a link to a seat strip below."
+  alt="The Parley landing page: the heading 'Name a space. Share the link. Start the round.' above a join code field and a Name your space field with a Create a space button, beside a planning poker round as Carrie sees it, settling on 5 with Most 3 of 5, Median 5, Mean 5.2, Min 3 and Max 8, and a three-step From a link to a seat strip below."
   caption="A round resolving, and one field. The cards deal and turn over once when the page loads, then rest on the number the room agreed — the product doing the thing the page is describing."
 />
 
@@ -137,8 +135,8 @@ link and type a name.
 <Screenshot
   light={hiddenLight}
   dark={hiddenDark}
-  alt="Four face-down cards at the table and one seat still to vote, with the line '4 / 5 voted' above them and the viewer's own 5 raised in their hand."
-  caption="Mid-round: the count reads 4 of 5. Everyone else's values are not merely hidden in your browser — the server leaves them out of what it sends you, so the only value on your machine is your own."
+  alt="Four face-down cards at the table and two seats still to vote, with the line '4 / 6 voted' and the two names the table is waiting on between them, and the viewer's own 5 raised in their hand."
+  caption="Mid-round: the count reads 4 of 6. Everyone else's values are not merely hidden in your browser — the server leaves them out of what it sends you, so the only value on your machine is your own."
 />
 
 <Screenshot
@@ -169,7 +167,7 @@ link and type a name.
     <Screenshot
       light={standupLight}
       dark={standupDark}
-      alt="A standup in progress: a countdown running down, a rail of six speakers with one marked Skipped, and the current speaker's yesterday, today and blockers fields."
+      alt="A standup in progress: a countdown running down, a rail of seven speakers with one marked Skipped, and the current speaker's yesterday, today and blockers fields."
     />
     [What it does](/features/daily-standup/)
   </Card>
@@ -180,7 +178,7 @@ link and type a name.
     <Screenshot
       light={spaceLight}
       dark={spaceDark}
-      alt="A space page for Platform Team: a sidebar of rooms and six members with presence dots, one live room with five people sitting at it, a Standup rhythm chart of weekly participation, and the Logbook of ended rooms with their story counts below."
+      alt="A space page for Platform Team: a sidebar of rooms and seven members with presence dots, one live room with five people sitting at it, a Standup rhythm chart of weekly participation, and the Logbook of ended rooms below."
     />
     [What it does](/features/spaces-and-passcodes/)
   </Card>
@@ -200,9 +198,9 @@ link and type a name.
     characters, onto the space's wall. No counts, no leaderboard.
     [What it does](/features/kudos/)
   </Card>
-  <Card title="Retrospective (plugin)">
-    Columns, cards with authorship hidden until reveal, grouping, dot voting
-    and action items — a sandboxed WebAssembly plugin an operator installs.
+  <Card title="Retrospective">
+    Columns, cards with authorship hidden until reveal, grouping, voting
+    and action items that carry forward to the next meeting.
     [What it does](/features/retrospective/)
   </Card>
   <Card title="In the meeting">
@@ -211,19 +209,24 @@ link and type a name.
     facilitator can put the room on the main stage.
     [Presenting](/features/presenting-a-room/) · [Google Meet](/operations/google-meet/)
   </Card>
+  <Card title="Plugin marketplace">
+    Preview optional rooms like Lean Coffee and review their permissions.
+    [Browse plugins](/plugins/)
+  </Card>
 </CardGrid>
 
 ## What Parley doesn't do
 
-- **No metrics, tracing or access log.** JSON logs to stdout are all it emits;
-  probe `/readyz` and take request metrics from your reverse proxy.
+- **Metrics are opt-in** ([`METRICS_ENABLED`](/operations/observability/), off by
+  default). The `/metrics` endpoint is unauthenticated; keep it off public
+  ingress. No tracing, no access log. JSON logs to stdout; probe `/readyz`.
   `LOG_LEVEL=debug` adds one line per request with the resolved client address
   and forwarding chain, for diagnosing a proxy — it is not an access log and is
   not retained. Releases *do* ship an SPDX SBOM and digest-bound build
   provenance; see [Supply chain](/security/supply-chain/).
 - **No roles beyond owner, member, and facilitator.** The owner role gates
-  only member management — any member can still rotate the room code or open
-  the space. Keep membership deliberate, or put an SSO proxy in front of it.
+  member management and the room code: members can read and share the code,
+  and only owners can rotate, remove, or add it. Keep membership deliberate, or put an SSO proxy in front of it.
 - **Turning on OIDC signs everyone out.** Anonymous accounts are not linked to
   federated ones. Switch on an instance whose history you are willing to leave
   behind.

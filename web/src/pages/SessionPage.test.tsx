@@ -12,7 +12,7 @@ import { useSession } from "../lib/useSession";
 import * as kinds from "../lib/kinds";
 import { notificationAudio } from "../lib/notificationAudio";
 
-const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40 };
+const me: Me = { id: "marcus", name: "Marcus Okonjo", avatarHue: 40, announceThrows: false };
 
 const envelope: Envelope = {
   id: "sess-1",
@@ -61,8 +61,9 @@ vi.mock("../lib/api", async () => {
   const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
-    api: vi.fn(async (_method: string, path: string) => {
+    api: vi.fn(async (_method: string, path: string, body?: unknown) => {
       if (path === "/api/me") return apiMeResponse;
+      if (path === "/api/me/settings") return (apiMeResponse = { ...apiMeResponse, ...(body as Partial<Me>) });
       if (path === "/api/auth") return { mode: "open" };
       if (path.startsWith("/api/orgs/acme/spaces/"))
         return { name: "Platform Team", members: mockSpaceMembers, sessions: [], ...mockSpaceExtra };
@@ -129,8 +130,10 @@ let mockData: Envelope | null = null;
 let mockSessionError = false;
 let mockSessionHasData = true;
 let mockStatus = "stale";
+const retryConnection = vi.fn();
 
 vi.mock("../lib/useSession", () => ({
+  REACTION_TTL_MS: 3000,
   useSession: vi.fn(() => ({
     data: !mockSessionHasData
       ? undefined
@@ -145,7 +148,9 @@ vi.mock("../lib/useSession", () => ({
     isLoading: false,
     isError: mockSessionError,
     status: mockStatus,
+    retryConnection,
     refetch: () => {},
+    reactions: [],
   })),
 }));
 
@@ -160,6 +165,7 @@ beforeEach(() => {
   mockSessionError = false;
   mockSessionHasData = true;
   mockStatus = "stale";
+  retryConnection.mockClear();
   apiMeResponse = me;
   localStorage.clear();
   sessionStorage.clear();
@@ -168,8 +174,9 @@ beforeEach(() => {
   vi.mocked(notificationAudio.play).mockClear();
   // The expired-session case swaps api's implementation; put the default back
   // so later cases are not stranded behind a closed-over signedIn=false.
-  vi.mocked(api).mockImplementation(async (_method: string, path: string) => {
+  vi.mocked(api).mockImplementation(async (_method: string, path: string, body?: unknown) => {
     if (path === "/api/me") return apiMeResponse;
+    if (path === "/api/me/settings") return (apiMeResponse = { ...apiMeResponse, ...(body as Partial<Me>) });
     if (path === "/api/auth") return { mode: "open" };
     if (path.startsWith("/api/orgs/acme/spaces/"))
       return { name: "Platform Team", members: mockSpaceMembers, sessions: [], ...mockSpaceExtra };
@@ -252,13 +259,32 @@ describe("Standup summary link", () => {
 });
 
 describe("SessionPage wiring", () => {
-  it("hands a member the space invite link from inside the room", async () => {
+  it("saves the announce-others setting from your own seat and keeps it on", async () => {
+    mockStatus = "live";
+    mockData = {
+      ...envelope,
+      presence: ["marcus", "dana"],
+      participants: [...envelope.participants, { userId: "marcus", name: "Marcus Okonjo", avatarHue: 40, spectator: false }],
+      state: { ...envelope.state, entries: [...(envelope.state as unknown as { entries: unknown[] }).entries, { userId: "marcus", yesterday: "", today: "", blockers: "", position: 2, skipped: false }] },
+    } as Envelope;
+    renderApp(<SessionPage />);
+    const seat = async () => (await screen.findAllByRole("button", { name: /^Marcus Okonjo, you/ }))[0];
+    await userEvent.click(await seat());
+    const item = screen.getByRole("menuitemcheckbox", { name: /Announce others' throws/ });
+    expect(item.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(item);
+    expect(api).toHaveBeenCalledWith("PATCH", "/api/me/settings", expect.objectContaining({ announceThrows: true }));
+    await userEvent.click(await seat());
+    await waitFor(() => expect(screen.getByRole("menuitemcheckbox", { name: /Announce others' throws/ }).getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("hands a member the room's invite link, which lands on this room", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     renderApp(<SessionPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
     await userEvent.click(await screen.findByRole("button", { name: "Copy invite link for teammates" }));
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team?room=sess-1`);
   });
 
   it("announces a room that is still loading its component", async () => {
@@ -276,6 +302,12 @@ describe("SessionPage wiring", () => {
     } finally {
       lookup.mockRestore();
     }
+  });
+
+  it("starts a connection retry when the room is stale", async () => {
+    renderApp(<SessionPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry now" }));
+    expect(retryConnection).toHaveBeenCalledOnce();
   });
 
   it("plays classified transitions while the tab is hidden", async () => {
@@ -319,9 +351,9 @@ describe("SessionPage wiring", () => {
     expect(button.getAttribute("aria-pressed")).toBe("false");
     await userEvent.click(button);
     await waitFor(() =>
-      expect(vi.mocked(api)).toHaveBeenCalledWith("PATCH", "/api/me/settings", {
+      expect(vi.mocked(api)).toHaveBeenCalledWith("PATCH", "/api/me/settings", expect.objectContaining({
         notificationSounds: true,
-      }),
+      })),
     );
   });
 
@@ -366,7 +398,7 @@ describe("SessionPage wiring", () => {
   it("says so when a member envelope carries no org", async () => {
     mockOrgSlug = "";
     renderApp(<SessionPage />);
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
     // A dead end is a page, with a way out for someone who has an account.
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
@@ -411,9 +443,9 @@ describe("SessionPage wiring", () => {
     await userEvent.click(nav().getByRole("button", { name: /^Dana Whitfield/ }));
 
     const card = within(screen.getByRole("dialog", { name: "Dana Whitfield" }));
-    expect(card.getByText("at this table now")).toBeTruthy();
+    expect(card.getByText("in this room now")).toBeTruthy();
     // And the offer to travel says so too: there is nowhere else to go.
-    expect(card.getByText("Already at this table")).toBeTruthy();
+    expect(card.getByText("Already in this room")).toBeTruthy();
   });
 
   // A seated member who is not present in *this* room but is present in
@@ -446,7 +478,7 @@ describe("SessionPage wiring", () => {
 
     const card = within(screen.getByRole("dialog", { name: "Priya Rao" }));
     expect(card.getAllByText(/Sprint Planning/).length).toBeGreaterThan(0);
-    expect(card.getByRole("button", { name: /Go to/ })).toBeTruthy();
+    expect(card.getByRole("button", { name: /^Join / })).toBeTruthy();
   });
 
   it("passes the live connection status through to the room, so a stale link stays silent", async () => {
@@ -471,6 +503,25 @@ describe("SessionPage wiring", () => {
     renderApp(<SessionPage />);
     await waitFor(() => expect(screen.getAllByText("Ended").length).toBeGreaterThan(0));
     expect(screen.queryByText("Live")).toBeNull();
+  });
+
+  // The space list is cached and may not have heard: the room's own word wins.
+  it("files an ended room under History in the nav, even while the space list still calls it open", async () => {
+    mockStatus = "live";
+    mockData = { ...envelope, phase: "done", endedAt: "2026-08-18T10:30:00.000Z" } as Envelope;
+    mockSpaceExtra = {
+      sessions: [
+        { id: "sess-1", kind: "standup", title: "Daily", endedAt: null, here: 2 },
+        { id: "sess-9", kind: "poker", title: "Sprint 34 planning", endedAt: null, here: 0 },
+      ],
+    };
+    renderApp(<SessionPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Rooms and people" }));
+    const nav = within(document.getElementById("space-nav")!);
+    await waitFor(() => expect(nav.getByRole("link", { name: /^Sprint 34 planning/ })).toBeTruthy());
+    expect(nav.queryByRole("link", { name: /^Daily/ })).toBeNull();
+    expect(nav.queryByText("Live now")).toBeNull();
+    expect(nav.getAllByRole("link", { current: "page" }).map((a) => a.textContent)).toEqual(["History1"]);
   });
 
   it("renders no room at all for a kind it does not know", async () => {
@@ -554,7 +605,7 @@ describe("SessionPage wiring", () => {
       expect(await screen.findByText("Could not end the room. Try again.")).toBeTruthy();
       fail = false;
       await end();
-      expect(await screen.findByText(/Session closed — members can still open the results/)).toBeTruthy();
+      expect(await screen.findByText(/Room ended — members can still open the results/)).toBeTruthy();
       expect(screen.queryByText("Could not end the room. Try again.")).toBeNull();
     });
 
@@ -581,7 +632,7 @@ describe("SessionPage wiring", () => {
       );
       mockData = pluginRoom("dana", { endedAt: "2026-08-18T11:00:00.000Z" });
       const { unmount } = renderApp(<SessionPage />);
-      expect(await screen.findByText("This session has ended")).toBeTruthy();
+      expect(await screen.findByText("This room has ended")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Reopen it" })).toBeNull();
       unmount();
       mockData = pluginRoom("marcus", { endedAt: "2026-08-18T11:00:00.000Z" });
@@ -625,10 +676,10 @@ describe("SessionPage wiring", () => {
     const posted = vi.spyOn(MessagePort.prototype, "postMessage");
     renderApp(<SessionPage />);
     const frame = await screen.findByTitle("retro plugin panel");
-    expect(frame.getAttribute("src")).toBe("/plugin-ui/retro/1.0.0");
+    expect(frame.getAttribute("src")).toBe("/plugin-ui/retro/1.0.0?slot=room");
     expect(frame.className.split(/\s+/)).not.toContain("h-64");
     expect(frame.className.split(/\s+/)).toContain("h-full");
-    expect(screen.getByLabelText(/retro room/i).className).toContain("h-[calc(100dvh-3.5rem)]");
+    expect(screen.getByLabelText(/retro room/i).dataset.pluginSlot).toBe("room");
     expect(screen.queryByText(/doesn't know how to open/i)).toBeNull();
     expect(screen.queryByTestId("kind-unavailable")).toBeNull();
 
@@ -788,7 +839,7 @@ describe.each([
     renderApp(routed, { route: "/session/sess-1" });
     expect((await screen.findByTestId("link-guest-banner")).textContent).toMatch(/guest link/i);
     // The redacted envelope must not be mistaken for a failed session read.
-    expect(screen.queryByText(/no seat at this table/i)).toBe(null);
+    expect(screen.queryByText(/no seat in this room/i)).toBe(null);
   });
 
   // The room renders in the Tabletop frame, and a link guest's frame is one
@@ -875,7 +926,7 @@ describe.each([
     );
     // A dead link, not a seat — and the cached identity goes with it, so a
     // reload cannot paint the room back from session storage.
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
     expect(screen.getByRole("main")).toBeTruthy();
     // A guest has no spaces to go back to; the way onward is the sentence.
     expect(screen.queryByRole("link")).toBe(null);
@@ -1067,7 +1118,7 @@ describe("SessionPage for a link guest whose storage was cleared", () => {
     // Still a link principal, just for another room: the dead end must not
     // send them to a landing page that is for accounts, nor tell them to ask
     // for a space link.
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
     expect(screen.queryByRole("link")).toBe(null);
     expect(screen.queryByText(/ask a teammate/i)).toBe(null);
     expect(screen.getByText(/ask whoever shared it/i)).toBeTruthy();
@@ -1113,7 +1164,7 @@ describe("SessionPage for a link guest whose storage was cleared", () => {
     );
     // A dead link, not a seat — and the cached identity goes with it, so a
     // reload cannot paint the room back from session storage.
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
     expect(screen.queryByTestId("link-guest-banner")).toBe(null);
     expect(sessionStorage.getItem("parley.link-guest")).toBe(null);
   });
@@ -1141,7 +1192,7 @@ describe("SessionPage guest-link panel", () => {
     expect(screen.getByRole("button", { name: "Copy invite link for teammates" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Guest links for outsiders/ })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Copy invite link for teammates" }));
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team#c=TEAM49`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/s/platform-team?room=sess-1#c=TEAM49`);
 
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.click(screen.getByRole("button", { name: /Guest links for outsiders/ }));
@@ -1200,6 +1251,7 @@ describe("SessionPage phone actions", () => {
     mockSpaceExtra = { protected: true, passcode: "TEAM49" };
     renderApp(routed, { route: "/session/sess-1" });
     const invite = await screen.findByRole("button", { name: "Invite" });
+    expect(invite.classList.contains("tt-room-invite")).toBe(true);
     expect(screen.queryByRole("button", { name: "More room actions" })).toBeNull();
     expect(document.querySelector("[data-room-actions]")!.contains(invite)).toBe(true);
     const options = screen.getByRole("button", { name: "Room options" });
@@ -1381,7 +1433,7 @@ describe("SessionPage transient session refetch failure", () => {
     const { rerender } = renderApp(routed, { route: "/session/sess-1" });
 
     expect(await screen.findByText("Daily")).toBeTruthy();
-    expect(screen.queryByText(/no seat at this table/i)).toBe(null);
+    expect(screen.queryByText(/no seat in this room/i)).toBe(null);
 
     // Your own turn reads as prose until you choose to edit it.
     const editButton = screen.queryByRole("button", { name: "Edit my update" });
@@ -1394,7 +1446,7 @@ describe("SessionPage transient session refetch failure", () => {
     rerender(routed);
 
     expect(screen.getByText("Daily")).toBeTruthy();
-    expect(screen.queryByText(/no seat at this table/i)).toBe(null);
+    expect(screen.queryByText(/no seat in this room/i)).toBe(null);
     const yesterdayAfter = screen.getAllByRole("textbox")[0] as HTMLTextAreaElement;
     expect(yesterdayAfter.value).toBe("half-typed blocker notes");
   });
@@ -1416,6 +1468,6 @@ describe("SessionPage transient session refetch failure", () => {
     mockSessionError = true;
     mockSessionHasData = false;
     renderApp(routed, { route: "/session/sess-1" });
-    expect(await screen.findByText(/no seat at this table/i)).toBeTruthy();
+    expect(await screen.findByText(/no seat in this room/i)).toBeTruthy();
   });
 });

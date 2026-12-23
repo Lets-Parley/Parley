@@ -1,6 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { dialogLeads } from "../test/oneEdge";
 
 const tabletop: Decorator = (Story) => (
   <div data-world="tabletop" style={{ background: "var(--tt-ground)", minHeight: "100dvh" }}>
@@ -83,3 +84,8 @@ export const Blocked: Story = {
   },
 };
 export const BlockedDark: Story = { ...Blocked, ...dark };
+
+/** Blocked (a pending retention deletion, a refused sole-owner revoke), the action waits on the sunken fill and keeps the dialog's one edge. */
+const [blockedPhone, blockedWide] = dialogLeads(/^Remove owner$/);
+export const LeadBlockedPhone: Story = { ...Blocked, ...blockedPhone };
+export const LeadBlockedWide: Story = { ...Blocked, ...blockedWide };

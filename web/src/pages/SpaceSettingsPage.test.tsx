@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router-dom";
+import { onlineManager } from "@tanstack/react-query";
+import { Route, Routes, useNavigate } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { expectNoViolations } from "../test/axe";
 import { api, type Deck, type Me, type SpaceView } from "../lib/api";
 import { SpacePage } from "./SpacePage";
 import { SpaceSettingsPage } from "./SpaceSettingsPage";
+import { devVersion, noOrgMemberships, noPluginPanels } from "../test/queryFixtures";
+import { guardUndefinedQueries } from "../test/queryDiagnostics";
+
+guardUndefinedQueries();
 
 const me: Me = { id: "ada", name: "Ada", avatarHue: 40 };
 
@@ -31,7 +36,7 @@ let links: Record<string, unknown[]> = {};
 let refuseLinks = false;
 // "open" is an instance without accounts, where the server refuses a listing.
 let authMode: "open" | "oidc" = "oidc";
-let myOrgs: unknown[] = [];
+let myOrgs = noOrgMemberships;
 let refuseRename = "";
 let refusePasscode = "";
 // When set, a link POST waits on this promise before answering.
@@ -41,6 +46,20 @@ let schedule: unknown = null;
 // When set, the next schedule PUT is refused with this 400 message.
 let refuseSchedule = "";
 const scheduleUrl = "/api/orgs/acme/spaces/platform-team/standup-schedule";
+// The space's standup webhook as the server holds it; null is "none set".
+let webhook: string | null = null;
+// "off" answers every verb 503, as an instance without PLUGIN_SECRET_KEY does.
+let webhookOff = false;
+// When set, the next webhook PUT is refused with this 400 message.
+let refuseWebhook = "";
+// Webhook GETs to fail before answering again, and a GET held on a promise.
+let failHookGets = 0;
+let holdHookGet: Promise<void> | null = null;
+const webhookUrl = "/api/orgs/acme/spaces/platform-team/standup-webhook";
+// The Jira estimate field as GET answers it; null is Jira off (404).
+let jiraField: { cloudId: string | null; fieldId: string | null; siteId: string; savedSiteName?: string; jiraError?: "" | "reconnect"; fields: { id: string; name: string }[] } | null = null;
+let refuseJiraField = "";
+const jiraFieldUrl = "/api/orgs/acme/spaces/platform-team/jira-estimate-field";
 
 vi.mock("../lib/api", async () => {
   const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
@@ -54,6 +73,8 @@ vi.mock("../lib/api", async () => {
       }
       if (path === "/api/auth") return { mode: authMode };
       if (path === "/api/orgs") return myOrgs;
+      if (method === "GET" && path === "/version") return devVersion;
+      if (method === "GET" && path === "/api/orgs/acme/plugins/panels") return noPluginPanels;
       if (method === "GET" && path.endsWith("/decks")) return decks;
       // Answered before the catch-all below, which would otherwise hand the
       // space view back as a "schedule" and make every assertion vacuous.
@@ -63,6 +84,33 @@ vi.mock("../lib/api", async () => {
         if (refuseSchedule) throw new actual.ApiError(400, refuseSchedule);
         schedule = body;
         return { schedule: body };
+      }
+      if (path === jiraFieldUrl) {
+        if (!jiraField) throw new actual.ApiError(404, "not found");
+        if (method === "GET") return jiraField;
+        calls.push([method, path, body]);
+        if (refuseJiraField) throw new actual.ApiError(400, refuseJiraField);
+        const fieldId = (body as { fieldId: string }).fieldId;
+        return fieldId ? { cloudId: "site-1", fieldId } : { cloudId: null, fieldId: null };
+      }
+      if (path.endsWith("/standup-webhook")) {
+        calls.push([method, path, body]);
+        if (webhookOff) throw new actual.ApiError(503, "standup webhooks need PLUGIN_SECRET_KEY set on this instance, so the signing secret can be stored encrypted");
+        // A held read answers with what the server had when it was asked.
+        const asked = webhook;
+        if (method === "GET" && holdHookGet) {
+          await holdHookGet;
+          return { url: asked };
+        }
+        if (method === "GET" && failHookGets > 0) {
+          failHookGets--;
+          throw new actual.ApiError(500, "could not load the standup webhook");
+        }
+        if (method === "GET") return { url: webhook };
+        if (method === "DELETE") return (webhook = null, undefined);
+        if (refuseWebhook) throw new actual.ApiError(400, refuseWebhook);
+        webhook = (body as { url: string }).url;
+        return { url: webhook, secret: "s3cr3t-once" };
       }
       // The space page's kudos wall reads two lists, the wall and the letters
       // waiting for the viewer; answering either with the space view crashes
@@ -80,6 +128,11 @@ vi.mock("../lib/api", async () => {
         }
         if (method === "POST") return { id: "l9", token: "tok123", expiresAt: "2026-12-10T15:00:00.000Z" };
         return undefined;
+      }
+      // A second space for navigation tests: the same view under another slug.
+      if (method === "GET" && path.startsWith("/api/orgs/acme/spaces/other")) {
+        if (path.endsWith("/standup-schedule")) return { schedule: null };
+        return { ...view, slug: "other", name: "Other Team" };
       }
       if (method === "GET" && path.startsWith("/api/orgs/acme/spaces/")) return view;
       if (method === "POST" && path.endsWith("/passcode") && refusePasscode) {
@@ -115,12 +168,19 @@ beforeEach(() => {
   links = {};
   refuseLinks = false;
   authMode = "oidc";
-  myOrgs = [];
+  myOrgs = noOrgMemberships;
   refuseRename = "";
   refusePasscode = "";
   holdMint = null;
   schedule = null;
   refuseSchedule = "";
+  webhook = null;
+  webhookOff = false;
+  refuseWebhook = "";
+  failHookGets = 0;
+  holdHookGet = null;
+  jiraField = null;
+  refuseJiraField = "";
 });
 
 afterEach(() => {
@@ -164,9 +224,12 @@ describe("SpaceSettingsPage", () => {
     const card = await screen.findByRole("group", { name: "Who can find it" });
     expect(card.textContent).toMatch("Hidden from the directory.");
     expect(card.textContent).toMatch(/a space with a join code still asks for it/i);
+    // An instant row says so, unlike the schedule beside it that waits for Save.
+    expect(card.textContent).toMatch("Saves instantly.");
     expect(within(card).getByRole("button", { name: "Unlisted" }).getAttribute("aria-pressed")).toBe("true");
 
     await userEvent.click(within(card).getByRole("button", { name: "Listed" }));
+    expect(await screen.findByText("Listed. Everyone in your org can find this space")).toBeTruthy();
     expect(writes()).toEqual([
       ["PATCH", "/api/orgs/acme/spaces/platform-team/visibility", { visibility: "org" }],
     ]);
@@ -200,7 +263,7 @@ describe("SpaceSettingsPage", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText(/Only an owner can manage this space/)).toBe(null);
-    expect(screen.getByText("Finding the table…")).toBeTruthy();
+    expect(screen.getByText("Finding the space…")).toBeTruthy();
   });
 
   it("locks out the page rather than spinning forever when identity fails to load", async () => {
@@ -236,6 +299,8 @@ describe("SpaceSettingsPage", () => {
     expect(writes()).toEqual([]);
     const dialog = screen.getByRole("dialog", { name: "Make a new join code?" });
     expect(dialog.textContent).toMatch(/the old code stops working at once/i);
+    // Not a loss, so not the stop wash that deleting the space wears.
+    expect(dialog.querySelector("[data-impact] li")!.hasAttribute("data-tone")).toBe(false);
     // The safe choice takes focus, so a stray Enter backs out.
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "New join code" }));
@@ -288,21 +353,26 @@ describe("SpaceSettingsPage", () => {
     const nav = within(await screen.findByRole("navigation", { name: "Space" }));
     await screen.findByRole("heading", { name: "Danger zone" });
     expect(nav.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("#")).map((a) => a.getAttribute("href"))).toEqual([
-      "#access", "#people", "#rooms", "#danger",
+      "#access", "#guests", "#people", "#rooms", "#integrations", "#danger",
     ]);
+    // Guest links are per room, so they sit in their own band, outside the Access card.
+    const guests = document.getElementById("guests")!;
+    expect(within(guests).getByRole("heading", { level: 2, name: "Guest links" })).toBeTruthy();
+    expect(within(guests).getByRole("button", { name: "Create link" })).toBeTruthy();
+    expect(within(document.getElementById("access")!).queryByRole("button", { name: "Create link" })).toBeNull();
     // The index replaces the rooms list, and drops the footer link to the page
     // you are already on.
     expect(nav.queryByRole("button", { name: "New room" })).toBeNull();
     expect(nav.queryByRole("link", { name: "Space settings" })).toBeNull();
-    for (const id of ["access", "people", "rooms", "danger"]) {
+    for (const id of ["access", "guests", "people", "rooms", "integrations", "danger"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
     const main = within(screen.getByRole("main"));
     expect(main.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Access", "People", "Rooms", "Danger zone",
+      "Access", "Guest links", "People", "Rooms", "Integrations", "Danger zone",
     ]);
     expect(main.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Behind a join code, and unlisted", "Who can find it", "Guest links", "Decks", "Standup schedule", "Delete this space",
+      "Behind a join code, and unlisted", "Who can find it", "Decks", "Standup schedule", "Standup webhook", "Delete this space",
     ]);
   });
 
@@ -358,6 +428,22 @@ describe("SpaceSettingsPage", () => {
     expect(calls).toContainEqual(["DELETE", "/api/orgs/acme/spaces/platform-team", undefined]);
   });
 
+  // Changing the join code is an owner's (#1343); the server answers a member 403.
+  it("offers a member of an open space no way to add a join code", async () => {
+    view = {
+      ...base,
+      passcode: "",
+      members: [
+        { userId: "ada", name: "Ada", avatarHue: 1, spectator: false, role: "member" },
+        { userId: "bob", name: "Bob", avatarHue: 2, spectator: false, role: "owner" },
+      ],
+    } as unknown as SpaceView;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+
+    expect(await screen.findByText(/Only an owner can manage this space/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a join code" })).toBe(null);
+  });
+
   it("shows a non-owner nothing it could act on", async () => {
     view = {
       ...base,
@@ -392,7 +478,7 @@ describe("SpaceSettingsPage", () => {
     view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
 
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Danger zone" })).toBe(null);
   });
 
@@ -506,7 +592,8 @@ describe("SpaceSettingsPage guest links", () => {
   const rooms = [
     { id: "s1", title: "Sprint 34 planning", endedAt: null },
     { id: "s2", title: "Daily standup", endedAt: null },
-    { id: "s3", title: "Sprint 33 planning", endedAt: "2026-12-01T10:00:00.000Z" },
+    { id: "s3", title: "Sprint 33 planning", endedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() },
+    { id: "s4", title: "Sprint 32 planning", endedAt: "2026-12-01T10:00:00.000Z" },
   ];
   const live = { id: "l1", sessionId: "s1", createdBy: "ada", expiresAt: "2099-01-01T00:00:00.000Z", revokedAt: null, redemptions: 3, createdAt: "2026-12-09T10:00:00.000Z" };
 
@@ -516,6 +603,25 @@ describe("SpaceSettingsPage guest links", () => {
     const select = await screen.findByRole("combobox", { name: "Room" });
     expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Sprint 34 planning", "Daily standup"]);
     expect(await screen.findByText("No guest links yet")).toBeTruthy();
+  });
+
+  it("keeps a live link to an ended room listed and revocable, out of the picker", async () => {
+    view = { ...base, sessions: rooms } as unknown as SpaceView;
+    links = { s3: [{ ...live, id: "l7", sessionId: "s3" }] };
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const select = await screen.findByRole("combobox", { name: "Room" });
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Sprint 34 planning", "Daily standup"]);
+    await userEvent.click(await screen.findByRole("button", { name: "Revoke the Sprint 33 planning guest link" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke link" }));
+    expect(writes()).toEqual([["DELETE", "/api/sessions/s3/links/l7", undefined]]);
+  });
+
+  it("skips rooms that ended longer ago than a link can live", async () => {
+    view = { ...base, sessions: rooms } as unknown as SpaceView;
+    links = { s3: [{ ...live, id: "l7", sessionId: "s3" }], s4: [{ ...live, id: "l8", sessionId: "s4" }] };
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    expect(await screen.findByRole("button", { name: "Revoke the Sprint 33 planning guest link" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Revoke the Sprint 32 planning guest link" })).toBeNull();
   });
 
   it("creates a link for the chosen room and shows it once", async () => {
@@ -704,10 +810,15 @@ describe("SpaceSettingsPage standup schedule", () => {
     expect(p.getByText("Not saved")).toBeTruthy();
     expect(on(enabled)).toBe(false);
     expect(save.disabled).toBe(true);
+    expect(p.queryByText("Unsaved changes")).toBeNull();
     await userEvent.click(enabled);
     expect(save.disabled).toBe(false);
+    // The badge names the saved state; the draft says it is unsaved beside Save.
+    expect(p.getByText("Not saved")).toBeTruthy();
+    expect(p.getByText("Unsaved changes")).toBeTruthy();
     await userEvent.click(save);
-    expect(await p.findByText("Active")).toBeTruthy();
+    expect(await p.findByText("Saved: Active")).toBeTruthy();
+    expect(p.queryByText("Unsaved changes")).toBeNull();
     expect(save.disabled).toBe(true);
     expect(puts()).toHaveLength(1);
   });
@@ -719,7 +830,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     const save = await p.findByRole("button", { name: "Save schedule" }) as HTMLButtonElement;
     const key = ["standup-schedule", "acme", "platform-team"];
     queryClient.setQueryData(key, { schedule: { ...saved, enabled: false } });
-    await p.findByText("Paused");
+    await p.findByText("Saved: Paused");
     expect(on(checkbox(p, "Start an async standup on schedule"))).toBe(false);
     expect(save.disabled).toBe(true);
 
@@ -915,8 +1026,8 @@ describe("SpaceSettingsPage standup schedule", () => {
     const p = await panel();
 
     expect(await p.findByText("Mon, Wed, Fri")).toBeTruthy();
-    expect(p.getByText(/09:30/)).toBeTruthy();
-    expect(p.getByText(/Europe\/Berlin/)).toBeTruthy();
+    // The same clock the owner's form uses for Closes at.
+    expect(p.getByText("9:30 AM Europe/Berlin")).toBeTruthy();
     expect(p.getByText(/120 minutes/)).toBeTruthy();
     expect(p.queryByRole("button", { name: "Save schedule" })).toBe(null);
     expect(p.queryAllByRole("switch")).toEqual([]);
@@ -938,7 +1049,7 @@ describe("SpaceSettingsPage standup schedule", () => {
     vi.mocked(api).mockClear();
     view = { slug: "platform-team", name: "Platform Team", protected: true } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
-    expect(await screen.findByLabelText("Room code")).toBeTruthy();
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Standup schedule" })).toBe(null);
     expect(vi.mocked(api).mock.calls.some(([, path]) => path === scheduleUrl)).toBe(false);
   });
@@ -991,7 +1102,7 @@ describe("SpaceSettingsPage polish", () => {
 });
 
 describe("SpaceSettingsPage door, listing and member view", () => {
-  const acme = { slug: "acme", name: "Acme", role: "member" };
+  const acme = { slug: "acme", name: "Acme", role: "member" } as const;
   const doorOf = async () => (await screen.findByRole("heading", { level: 3, name: /join code|walk in|Open, and/ })).closest("[role=group]")!;
 
   it.each([
@@ -1026,13 +1137,13 @@ describe("SpaceSettingsPage door, listing and member view", () => {
     const listedBtn = within(card).getByRole("button", { name: "Listed" }) as HTMLButtonElement;
     await waitFor(() => expect(listedBtn.disabled).toBe(true));
     expect(document.getElementById(listedBtn.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-      "Listing needs sign-in. This instance has no accounts, so every visitor would count as the org.",
+      "Listing needs sign-in. This server has no accounts, so every visitor would count as the org.",
     );
     expect((within(card).getByRole("button", { name: "Unlisted" }) as HTMLButtonElement).disabled).toBe(false);
     expect(writes()).toEqual([]);
   });
 
-  it("titles a member's page for what it holds, with no index, and names at most two owners", async () => {
+  it("titles a member's page for what it holds, with no index, and names its owners", async () => {
     view = {
       ...base,
       members: [
@@ -1046,7 +1157,7 @@ describe("SpaceSettingsPage door, listing and member view", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect(await screen.findByRole("heading", { level: 1, name: "Decks and schedule" })).toBeTruthy();
     expect(screen.getByText(/Only an owner can manage this space/).parentElement!.textContent).toBe(
-      "Only an owner can manage this space. Ask Bob, Cy and 2 more. You can see the decks and the standup schedule here.",
+      "Only an owner can manage this space. Ask Bob, Cy, Di, and Ed. You can see the decks and the standup schedule here.",
     );
     expect(screen.queryByRole("navigation", { name: "Space" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Rooms and people" })).toBeNull();
@@ -1096,7 +1207,7 @@ describe("SpaceSettingsPage round 2", () => {
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     const door = await screen.findByRole("group", { name: "Anyone who visits can walk in" });
     expect(door.querySelector("p")?.textContent).toBe(
-      "This instance has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.",
+      "This server has no sign-in, so every visitor can find it and join, with no code asked. Unlist it or add a join code.",
     );
     expect(screen.queryByText(/Anyone in/)).toBeNull();
   });
@@ -1108,11 +1219,11 @@ describe("SpaceSettingsPage round 2", () => {
     expect(within(table).getAllByRole("row").slice(1).map((r) => r.querySelector(".tt-nm")?.firstChild?.textContent)).toEqual(["Ada", "Cy", "Bob", "Di"]);
   });
 
-  it("names two owners and counts the third", async () => {
-    view = { ...base, members: [person("ada", "Ada", "member"), person("bob", "Bob", "owner"), person("cy", "Cy", "owner"), person("di", "Di", "owner")] } as unknown as SpaceView;
+  it("names five owners and counts the rest", async () => {
+    view = { ...base, members: [person("ada", "Ada", "member"), ...["Bob", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"].map((n) => person(n.toLowerCase(), n, "owner"))] } as unknown as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     expect((await screen.findByText(/Only an owner can manage this space/)).parentElement!.textContent).toBe(
-      "Only an owner can manage this space. Ask Bob, Cy and 1 more. You can see the decks and the standup schedule here.",
+      "Only an owner can manage this space. Ask Bob, Cy, Di, Ed, Flo, and 2 more. You can see the decks and the standup schedule here.",
     );
   });
 
@@ -1162,8 +1273,8 @@ describe("SpaceSettingsPage round 3", () => {
     view = { ...base, visibility: "org" } as SpaceView;
     renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
     await screen.findByRole("group", { name: "Behind a join code, and listed" });
-    await waitFor(() => expect(screen.getByText(/Every visitor to this instance can find it/)).toBeTruthy());
-    expect(await removeCodeText()).toBe("Every visitor to this instance can find it and join without a code. You can add one again any time.");
+    await waitFor(() => expect(screen.getByText(/Every visitor to this server can find it/)).toBeTruthy());
+    expect(await removeCodeText()).toBe("Every visitor to this server can find it and join without a code. You can add one again any time.");
   });
 
   it("shows a guest link minted on the default room when the rooms arrive after mount", async () => {
@@ -1190,5 +1301,268 @@ describe("SpaceSettingsPage round 3", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("textbox", { name: /Guest link for/ })).toBeNull();
     expect(screen.queryByDisplayValue(/stale1/)).toBeNull();
+  });
+});
+
+describe("SpaceSettingsPage standup webhook", () => {
+  const open = () => renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+  const hookWrites = () => calls.filter(([m, p]) => p === webhookUrl && m !== "GET");
+
+  it("sets a webhook and shows the secret once, gone after copying", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
+    open();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/a");
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    expect(hookWrites()).toEqual([["PUT", webhookUrl, { url: "https://hooks.example.com/a" }]]);
+    expect((await screen.findByRole("textbox", { name: "Signing secret" }) as HTMLInputElement).value).toBe("s3cr3t-once");
+    await userEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+    expect(writeText).toHaveBeenCalledWith("s3cr3t-once");
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Signing secret" })).toBeNull());
+    expect(screen.queryByText("s3cr3t-once")).toBeNull();
+  });
+
+  it("rotates the secret only after the dialog is confirmed", async () => {
+    webhook = "https://hooks.example.com/a";
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Save, new secret…" }));
+    expect(hookWrites()).toEqual([]);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Make a new signing secret?" })).getByRole("button", { name: "Save, new secret" }));
+    await waitFor(() => expect(hookWrites()).toEqual([["PUT", webhookUrl, { url: "https://hooks.example.com/a" }]]));
+    expect((await screen.findByRole("textbox", { name: "Signing secret" }) as HTMLInputElement).value).toBe("s3cr3t-once");
+  });
+
+  it("removes the webhook only after the dialog is confirmed", async () => {
+    webhook = "https://hooks.example.com/a";
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Remove…" }));
+    expect(hookWrites()).toEqual([]);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Remove the standup webhook?" })).getByRole("button", { name: "Remove webhook" }));
+    await waitFor(() => expect(hookWrites()).toEqual([["DELETE", webhookUrl, undefined]]));
+    expect((await screen.findByRole("textbox", { name: "Webhook URL" }) as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "Set webhook" })).toBeTruthy();
+  });
+
+  it("says webhooks are off when the instance is not configured, with no form", async () => {
+    webhookOff = true;
+    open();
+    expect(await screen.findByText(/Webhooks are off on this server/)).toBeTruthy();
+    // The server's sentence says "this instance"; the page says one word for it.
+    expect(screen.getByText(/PLUGIN_SECRET_KEY/).textContent).toBe("Webhooks are off on this server. standup webhooks need PLUGIN_SECRET_KEY set on this server, so the signing secret can be stored encrypted");
+    expect(screen.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
+  });
+
+  it("shows the allowlist refusal inline and no secret", async () => {
+    refuseWebhook = "that host is not on this instance's webhook allowlist; the operator sets STANDUP_WEBHOOK_HOSTS";
+    open();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://evil.example.net/x");
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("STANDUP_WEBHOOK_HOSTS");
+    expect(screen.queryByRole("textbox", { name: "Signing secret" })).toBeNull();
+  });
+
+  it("hides the row from a non-owner and never asks the owner-only API", async () => {
+    view = {
+      ...base,
+      members: [
+        { userId: "ada", name: "Ada", avatarHue: 1, spectator: false, role: "member" },
+        { userId: "bob", name: "Bob", avatarHue: 2, spectator: false, role: "owner" },
+      ],
+    } as unknown as SpaceView;
+    open();
+    expect(await screen.findByText(/Only an owner can manage this space/)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Standup webhook" })).toBeNull();
+    expect(calls.some(([, p]) => p === webhookUrl)).toBe(false);
+  });
+});
+
+describe("SpaceSettingsPage standup webhook, round 2", () => {
+  const hookWrites = () => calls.filter(([m, p]) => p.endsWith("/standup-webhook") && m !== "GET");
+
+  function Go() {
+    const go = useNavigate();
+    return (
+      <>
+        <button type="button" onClick={() => void go("/o/acme/s/other/settings")}>to other</button>
+        <button type="button" onClick={() => void go("/o/acme/s/platform-team/settings")}>to platform</button>
+      </>
+    );
+  }
+
+  it("leaves no secret, draft or dialog behind when the owner moves to another space", async () => {
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: vi.fn(async () => {}) }, configurable: true });
+    renderApp(<>{routed}<Go /></>, { route: "/o/acme/s/platform-team/settings" });
+    // Visit both once, so neither shows a loading screen on the way back.
+    await screen.findByRole("textbox", { name: "Webhook URL" });
+    await userEvent.click(screen.getByRole("button", { name: "to other" }));
+    await screen.findByRole("heading", { name: "Other Team" });
+    await userEvent.click(screen.getByRole("button", { name: "to platform" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/a");
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    await screen.findByRole("textbox", { name: "Signing secret" });
+    // Saved, so the field is clean; type a draft and open the rotate dialog too.
+    const field = screen.getByRole("textbox", { name: "Webhook URL" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "https://hooks.example.com/draft");
+    await userEvent.click(screen.getByRole("button", { name: "Save, new secret…" }));
+    // Not a loss, so the neutral Impact row (A8).
+    expect(screen.getByRole("dialog", { name: "Make a new signing secret?" }).querySelector("[data-impact] li")!.hasAttribute("data-tone")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "to other" }));
+    await screen.findByRole("heading", { name: "Other Team" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("textbox", { name: "Signing secret" })).toBeNull();
+    expect(screen.queryByText("s3cr3t-once")).toBeNull();
+    expect(screen.queryByDisplayValue("https://hooks.example.com/draft")).toBeNull();
+  });
+
+  it("routes a set through the rotate confirm when the server already has a webhook", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/mine");
+    // Another owner set one since the page loaded; the cache still says none.
+    webhook = "https://hooks.example.com/theirs";
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    expect(await screen.findByRole("dialog", { name: "Make a new signing secret?" })).toBeTruthy();
+    expect(hookWrites()).toEqual([]);
+  });
+});
+
+describe("SpaceSettingsPage standup webhook, round 3", () => {
+  const puts = () => calls.filter(([m, p]) => p.endsWith("/standup-webhook") && m === "PUT");
+
+  it("keeps the form and draft when the freshness check fails, and retries it", async () => {
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const field = await screen.findByRole("textbox", { name: "Webhook URL" });
+    await userEvent.type(field, "https://hooks.example.com/mine");
+    failHookGets = 1;
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("could not load the standup webhook");
+    expect(puts()).toEqual([]);
+    expect((screen.getByRole("textbox", { name: "Webhook URL" }) as HTMLInputElement).value).toBe("https://hooks.example.com/mine");
+    expect((screen.getByRole("button", { name: "Set webhook" }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect((screen.getByRole("textbox", { name: "Webhook URL" }) as HTMLInputElement).value).toBe("https://hooks.example.com/mine");
+    await userEvent.click(screen.getByRole("button", { name: "Set webhook" }));
+    await waitFor(() => expect(puts()).toEqual([["PUT", webhookUrl, { url: "https://hooks.example.com/mine" }]]));
+  });
+
+  it("blocks Set webhook while a background read is in flight", async () => {
+    const { queryClient } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/mine");
+    let release!: () => void;
+    holdHookGet = new Promise<void>((done) => { release = done; });
+    void queryClient.invalidateQueries({ queryKey: ["standup-webhook"] });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Set webhook" }) as HTMLButtonElement).disabled).toBe(true));
+    holdHookGet = null;
+    release();
+    await waitFor(() => expect((screen.getByRole("button", { name: "Set webhook" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+});
+
+describe("SpaceSettingsPage standup webhook, round 4", () => {
+  const setBtn = () => screen.getByRole("button", { name: "Set webhook" }) as HTMLButtonElement;
+
+  it("does not let a read started before a remove land after it", async () => {
+    webhook = "https://hooks.example.com/old";
+    const { queryClient } = renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    await userEvent.click(await screen.findByRole("button", { name: "Remove…" }));
+    let release!: () => void;
+    holdHookGet = new Promise<void>((done) => { release = done; });
+    void queryClient.invalidateQueries({ queryKey: ["standup-webhook"] });
+    holdHookGet = null;
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Remove the standup webhook?" })).getByRole("button", { name: "Remove webhook" }));
+    await screen.findByRole("button", { name: "Set webhook" });
+    release();
+    await new Promise((done) => setTimeout(done, 50));
+    expect((screen.getByRole("textbox", { name: "Webhook URL" }) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("button", { name: "Save, new secret…" })).toBeNull();
+  });
+
+  it("keeps Set disabled through an offline retry after a failed first load, then rotates once the read lands", async () => {
+    failHookGets = 1;
+    renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+    const alert = await screen.findByRole("alert");
+    await userEvent.type(screen.getByRole("textbox", { name: "Webhook URL" }), "https://hooks.example.com/mine");
+    expect(setBtn().disabled).toBe(true);
+    // Another owner already has a webhook set; the first read never saw it.
+    webhook = "https://hooks.example.com/theirs";
+    onlineManager.setOnline(false);
+    try {
+      await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      await new Promise((done) => setTimeout(done, 50));
+      expect(setBtn().disabled).toBe(true);
+      expect(calls.filter(([m, p]) => p === webhookUrl && m === "PUT")).toEqual([]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    await userEvent.click(await screen.findByRole("button", { name: "Save, new secret…" }));
+    expect(screen.getByRole("dialog", { name: "Make a new signing secret?" })).toBeTruthy();
+    expect(calls.filter(([m, p]) => p === webhookUrl && m === "PUT")).toEqual([]);
+  });
+});
+
+describe("SpaceSettingsPage Jira estimate field", () => {
+  const open = () => renderApp(routed, { route: "/o/acme/s/platform-team/settings" });
+
+  it("lets the owner pick a number field by name and id, and saves it", async () => {
+    jiraField = { cloudId: null, fieldId: null, siteId: "site-1", fields: [{ id: "customfield_10016", name: "Story point estimate" }, { id: "customfield_10026", name: "Story Points" }] };
+    open();
+    expect(await screen.findByText(/Saving this field only sets the destination.*facilitator chooses Write to Jira/)).toBeTruthy();
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Number field" }), "Story Points (customfield_10026)");
+    await userEvent.click(screen.getByRole("button", { name: "Save field" }));
+    await waitFor(() => expect(calls.filter(([, p]) => p === jiraFieldUrl)).toEqual([["PUT", jiraFieldUrl, { fieldId: "customfield_10026" }]]));
+  });
+
+  it("says to connect Jira when the owner has no connection", async () => {
+    jiraField = { cloudId: null, fieldId: null, siteId: "", fields: [] };
+    open();
+    expect(await screen.findByText(/Connect Jira from your profile/)).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Number field" })).toBeNull();
+  });
+
+  const fields = [{ id: "customfield_10016", name: "Story point estimate" }];
+  const jiraWrites = () => calls.filter(([, p]) => p === jiraFieldUrl);
+
+  it("shows the saved field by name and id, on its site, with no warning", async () => {
+    jiraField = { cloudId: "site-1", fieldId: "customfield_10016", siteId: "site-1", savedSiteName: "acme", fields };
+    open();
+    expect((await screen.findByText("Story point estimate (customfield_10016)", { selector: "b" })).closest("p")?.textContent).toContain("on site acme");
+    expect(screen.queryByText(/saved for another Jira site/)).toBeNull();
+  });
+
+  it("warns when the saved field belongs to another site", async () => {
+    jiraField = { cloudId: "site-2", fieldId: "customfield_99", siteId: "site-1", fields };
+    open();
+    expect(await screen.findByText(/saved for another Jira site/)).toBeTruthy();
+    expect(screen.getByText("customfield_99", { selector: "b" }).closest("p")?.textContent).toContain("on site site-2");
+  });
+
+  it("shows a saved field with no connection, warns, and clears it", async () => {
+    jiraField = { cloudId: "site-2", fieldId: "customfield_99", siteId: "", fields: [] };
+    open();
+    expect(await screen.findByText(/no longer connected/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(jiraWrites()).toEqual([["PUT", jiraFieldUrl, { fieldId: "" }]]));
+    await waitFor(() => expect(screen.queryByText("customfield_99", { selector: "b" })).toBeNull());
+  });
+
+  it("says why a save was refused", async () => {
+    jiraField = { cloudId: null, fieldId: null, siteId: "site-1", fields };
+    refuseJiraField = "not a number field on your Jira site";
+    open();
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Number field" }), "Story point estimate (customfield_10016)");
+    await userEvent.click(screen.getByRole("button", { name: "Save field" }));
+    expect(await screen.findByText("not a number field on your Jira site")).toBeTruthy();
+  });
+
+  it("keeps the saved field and Clear when Jira asks to reconnect", async () => {
+    jiraField = { cloudId: "site-1", fieldId: "customfield_10016", siteId: "site-1", jiraError: "reconnect", fields: [] };
+    open();
+    expect(await screen.findByText(/Reconnect Jira from your profile/)).toBeTruthy();
+    expect(screen.getByText("customfield_10016", { selector: "b" })).toBeTruthy();
+    expect(screen.queryByText(/Connect Jira from your profile, and choose/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(jiraWrites()).toEqual([["PUT", jiraFieldUrl, { fieldId: "" }]]));
   });
 });

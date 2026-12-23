@@ -106,3 +106,24 @@ it("identifies directed blockers and explicit removal in mixed saved receipts",a
  expect(within(removal).getByText(/Failed — check access and mapping/)).toBeTruthy();
  await expectNoViolations(container);
 });
+it("shows a refused review as an error row with Try again and keeps Close quiet",async()=>{
+ mocked();const original=vi.mocked(api).getMockImplementation()!;let refuse=true;
+ vi.mocked(api).mockImplementation(async(method,path,...rest)=>{if(path.endsWith("/preview")&&refuse)throw new ApiError(500,"the upstream check timed out");return original(method,path,...rest)});
+ const user=userEvent.setup();renderApp(<SplitPublication env={env} />);
+ await user.click(screen.getByRole("button",{name:"Publish splits to GitHub"}));
+ await user.click(await screen.findByRole("button",{name:"Review publication for Project"}));
+ const alert=await screen.findByRole("alert");
+ expect(alert.textContent).toContain("the upstream check timed out");
+ expect(screen.getByRole("button",{name:"Close publication review"}).hasAttribute("data-lead")).toBe(false);
+ refuse=false;
+ await user.click(within(alert).getByRole("button",{name:"Try again"}));
+ expect(await screen.findByText(/Reviewed refinement/)).toBeTruthy();
+});
+it("never leaves a waiting Checking button behind after a refused connection is dismissed",async()=>{
+ vi.mocked(api).mockImplementation(async(_m,path)=>{if(path.endsWith("/connection"))throw new ApiError(500,"connection check failed");return [];});
+ const user=userEvent.setup();renderApp(<SplitPublication env={env} />);
+ await user.click(screen.getByRole("button",{name:"Publish splits to GitHub"}));
+ const alert=await screen.findByRole("alert");
+ await user.click(within(alert).getByRole("button",{name:"Dismiss error"}));
+ expect(screen.queryByRole("button",{name:"Checking the connection…"})===null).toBe(true);
+});

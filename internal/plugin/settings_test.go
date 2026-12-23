@@ -199,3 +199,10 @@ func TestSettingsGetIsARegisteredHostFunction(t *testing.T) {
 		t.Fatalf("call = %v, refusals %v", err, report.HostErrors)
 	}
 }
+
+func TestSettingsPatternByteLimit(t *testing.T) {
+	raw := `{"type":"object","properties":{"a":{"type":"string","pattern":"` + strings.Repeat("é", 129) + `"}}}`
+	if _, err := ParseSettingsSchema(json.RawMessage(raw)); err == nil || !strings.Contains(err.Error(), "256 bytes") {
+		t.Fatalf("expected a 256-byte pattern limit, got %v", err)
+	}
+}

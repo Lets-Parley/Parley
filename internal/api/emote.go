@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -138,7 +139,7 @@ const notInRoom = `{"error":"not in this room"}`
 // handleEmote shows a reaction over the caller's seat, or throws it at
 // another person in the room. Nothing is written: it is sent to this
 // replica's sockets and, through emoteChannel, to the others'. A throw costs
-// two reads: the thrower's seat, then the target's presence and opt-out together.
+// one read: the thrower's seat and the target's presence and opt-out together.
 func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	p, _ := PrincipalFrom(r.Context())
@@ -158,24 +159,22 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	if to == p.UserID {
 		to = ""
 	}
+	if to != "" && !sess.ThrowsEnabled {
+		http.Error(w, throwsOff, http.StatusForbidden)
+		return
+	}
 	if to != "" {
 		// A throw comes from a live seat: someone with no seat here (absent,
 		// spectating) cannot aim at anyone, and learns nothing about the target.
 		// Self emotes keep their access.
-		seated, _, err := a.presence.ThrowTarget(r.Context(), sess.ID, p.UserID)
+		seated, present, accepts, err := a.presence.ThrowTarget(r.Context(), sess.ID, p.UserID, to)
 		if err != nil {
-			slog.Error("could not read a thrower's seat", "session", sess.ID, "error", err)
+			slog.Error("could not read a throw", "session", sess.ID, "error", err)
 			http.Error(w, `{"error":"could not throw"}`, http.StatusInternalServerError)
 			return
 		}
 		if !seated {
 			http.Error(w, `{"error":"take a seat to throw"}`, http.StatusForbidden)
-			return
-		}
-		present, accepts, err := a.presence.ThrowTarget(r.Context(), sess.ID, to)
-		if err != nil {
-			slog.Error("could not read a throw target", "session", sess.ID, "error", err)
-			http.Error(w, `{"error":"could not throw"}`, http.StatusInternalServerError)
 			return
 		}
 		if !present {
@@ -197,24 +196,45 @@ func (a *app) handleEmote(w http.ResponseWriter, r *http.Request) {
 	var raw [8]byte
 	_, _ = rand.Read(raw[:])
 	id := hex.EncodeToString(raw[:])
-	a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id)
-	a.notifyEmote(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
+	// The flag above is the middleware's snapshot. Every emote is accepted
+	// only under a share lock on the room's row, re-reading the switch, and
+	// its replica notice is sent in that transaction, so delivery happens at
+	// commit. The toggle's UPDATE waits for the lock: a throw accepted before
+	// the toggle commits may still be delivered, and none is accepted after
+	// it. A self emote is accepted either way and carries the switch it read.
+	on, ended, err := a.acceptEmote(r.Context(), sess.ID, p.UserID, body.Emote, to, id)
+	switch {
+	case err != nil:
+		slog.Error("could not accept an emote", "session", sess.ID, "error", err)
+		http.Error(w, `{"error":"could not throw"}`, http.StatusInternalServerError)
+		return
+	case ended:
+		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
+		return
+	case to != "" && !on:
+		http.Error(w, throwsOff, http.StatusForbidden)
+		return
+	}
+	a.broadcastEmote(sess.ID, p.UserID, body.Emote, to, id, on)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // broadcastEmote sends the emote event to this replica's sockets in the room.
 // Guests get the same frame: user ids, an event id and a name from the fixed
-// set. `to` is omitted for a self emote.
-func (a *app) broadcastEmote(sessionID, userID, emote, to, id string) {
+// set. `to` is omitted for a self emote. throwsOn is the room's switch as the
+// server read it when it accepted the emote (under the share lock for a
+// throw), so a shared screen can decide from the frame alone.
+func (a *app) broadcastEmote(sessionID, userID, emote, to, id string, throwsOn bool) {
 	type frame struct {
-		ID     string `json:"id"`
-		UserID string `json:"userId"`
-		Emote  string `json:"emote"`
-		To     string `json:"to,omitempty"`
+		ID       string `json:"id"`
+		UserID   string `json:"userId"`
+		Emote    string `json:"emote"`
+		To       string `json:"to,omitempty"`
+		ThrowsOn bool   `json:"throwsOn"`
 	}
 	msg, err := json.Marshal(struct {
 		Emote frame `json:"emote"`
-	}{frame{id, userID, emote, to}})
+	}{frame{id, userID, emote, to, throwsOn}})
 	if err != nil {
 		slog.Error("could not encode an emote frame", "session", sessionID, "error", err)
 		return
@@ -222,16 +242,38 @@ func (a *app) broadcastEmote(sessionID, userID, emote, to, id string) {
 	a.hub.Broadcast(sessionID, msg)
 }
 
-// notifyEmote is best-effort like notify: a lost emote costs nothing. The id
-// is minted once, at the origin; receivers carry it and never mint one.
-func (a *app) notifyEmote(ctx context.Context, sessionID, userID, emote, to, id string) {
-	if to == "" {
-		to = "-"
+const throwsOff = `{"error":"throws are off in this room"}`
+
+// acceptEmote re-reads the room's switch and whether it has ended under a
+// share lock and, if the emote may go ahead, sends the replica notice in the
+// same transaction. ended, or a throw (to set) while off, is a refusal and
+// sends nothing; a self emote goes ahead and reports the switch it read.
+func (a *app) acceptEmote(ctx context.Context, sessionID, userID, emote, to, id string) (on, ended bool, err error) {
+	tx, err := a.pool.Begin(ctx)
+	if err != nil {
+		return false, false, err
 	}
-	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + to + " " + id
-	if _, err := a.pool.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
-		slog.Error("could not notify other replicas of an emote", "session", sessionID, "error", err)
+	defer tx.Rollback(ctx)
+	if err := tx.QueryRow(ctx,
+		"select throws_enabled, ended_at is not null from sessions where id = $1 for share", sessionID,
+	).Scan(&on, &ended); err != nil {
+		return false, false, err
 	}
+	if ended || (to != "" && !on) {
+		return on, ended, nil
+	}
+	target, state := to, "off"
+	if target == "" {
+		target = "-"
+	}
+	if on {
+		state = "on"
+	}
+	payload := a.instanceID + " " + sessionID + " " + userID + " " + emote + " " + target + " " + id + " " + state
+	if _, err := tx.Exec(ctx, "select pg_notify($1, $2)", emoteChannel, payload); err != nil {
+		return false, false, err
+	}
+	return on, false, tx.Commit(ctx)
 }
 
 var errNotSeated = errors.New("not seated in this session")
@@ -274,6 +316,53 @@ func (a *app) handleThrowPref(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"join the room first"}`, http.StatusConflict)
 		return
 	case err != nil:
+		http.Error(w, `{"error":"could not update throws"}`, http.StatusInternalServerError)
+		return
+	}
+	a.broadcastState(r.Context(), sess.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleThrowsEnabled is the facilitator's switch for throws in the whole
+// room. Self emotes are unaffected; the emote route refuses throws while off.
+// Authority and the room's state are re-checked under the row lock, so a
+// request authorized before a transfer or a close commits writes nothing.
+func (a *app) handleThrowsEnabled(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	p, _ := PrincipalFrom(r.Context())
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
+		httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+		return
+	}
+	if body.Enabled == nil {
+		http.Error(w, `{"error":"enabled is required"}`, http.StatusBadRequest)
+		return
+	}
+	err := a.sessions.WithActiveSession(r.Context(), sess.ID, p.UserID, true,
+		func(tx pgx.Tx, locked store.Session) error {
+			tag, err := tx.Exec(r.Context(),
+				"update sessions set throws_enabled = $2, version = version + 1 where id = $1",
+				locked.ID, *body.Enabled)
+			if err == nil && tag.RowsAffected() != 1 {
+				return fmt.Errorf("throws switch updated %d rows", tag.RowsAffected())
+			}
+			return err
+		})
+	switch {
+	case errors.Is(err, store.ErrNotFacilitator):
+		http.Error(w, `{"error":"only the facilitator can do that"}`, http.StatusForbidden)
+		return
+	case errors.Is(err, store.ErrSessionEnded):
+		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
+		return
+	case errors.Is(err, store.ErrNoSession):
+		http.Error(w, `{"error":"no such session"}`, http.StatusNotFound)
+		return
+	case err != nil:
+		slog.Error("could not set throws", "session", sess.ID, "error", err)
 		http.Error(w, `{"error":"could not update throws"}`, http.StatusInternalServerError)
 		return
 	}
