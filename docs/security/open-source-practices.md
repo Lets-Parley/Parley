@@ -13,6 +13,23 @@ Reviewed December 12, 2026 against [Parley source at `55f09a6`](https://github.c
 | Dependency response | 2026-12-12. [Dependabot configuration](../../.github/dependabot.yml) covers repository dependency updates. The Scorecard scan reported three known dependency vulnerabilities. | Maintainer | Review affected builds and track remediation, including the documentation build advisories in [#1260](https://github.com/Lets-Parley/Parley/issues/1260). |
 | Private vulnerability reporting | 2026-12-12. [Security policy](../../SECURITY.md) lists private channels and response targets. | Project lead | Verify privately whether actual initial responses met the upstream 14-day criterion in the last six months, or document why the criterion is inapplicable. Keep submissions and personal information private. |
 
+## Temporary site SVG override
+
+`site/package.json` overrides SVGO's `css-select` and `css-what` so the docs build
+resolves no version affected by the three advisories in
+[#1260](https://github.com/Lets-Parley/Parley/issues/1260). The override stays until a
+released SVGO accepts `css-what` 8.1.0 or later
+([upstream change](https://github.com/svg/svgo/pull/2357)). On December 23, 2026 that
+change was still open and the latest release was SVGO 4.1.0.
+
+The maintainer responsible for dependency response rechecks by **January 18, 2027**. If
+the override is still needed then, record the next date here.
+
+To remove it, delete the `svgo` entry under `overrides`, regenerate the lockfile and run a
+clean `npm ci` in `site`. `npm ls css-what --all` must show 8.1.0 or later on every path,
+`npm audit` must report none of the three advisories, and `npm run build` must pass with
+SVG styling intact.
+
 ## Scorecard snapshot
 
 The [Scorecard result for `55f09a6`](https://api.securityscorecards.dev/projects/github.com/Lets-Parley/Parley?commit=55f09a6c82a1035bca244726e4912df3f00462b9) at **2026-12-12 05:27:55 UTC** was **7.3/10**. Confirm the payload reports commit `55f09a6c82a1035bca244726e4912df3f00462b9` and compare it with the commit on each Actions run before interpreting the result. `CI-Tests` and `SAST` were unavailable (`-1`) because the scanner reported a GitHub API access error. The same-revision Actions evidence is linked in the table. The `Fuzzing` and `CII-Best-Practices` checks scored zero. The `Code-Review` check counted 0/30 approved changesets under its own method. The `Signed-Releases` check sampled five releases and detected signed artifacts. Use the per-release inventory for deployment decisions.
