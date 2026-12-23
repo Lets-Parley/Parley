@@ -58,6 +58,7 @@ export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: fa
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
 export const Empty: Story = {
   args: { seats: [] },
+  parameters: { focusCheck: "no-controls" },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).queryByRole("button", { name: "Next" })).toBeNull();
   },
