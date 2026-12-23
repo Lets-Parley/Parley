@@ -91,30 +91,30 @@ func (a *app) handleJiraConnect(w http.ResponseWriter, r *http.Request) {
 }
 
 // readJiraFlow opens the flow cookie for the signed-in user, returning the
-// org it was started for. Anything forged, foreign or expired is refused.
-func (a *app) readJiraFlow(r *http.Request, userID string) (string, bool) {
+// org and consent tier. Anything forged, foreign or expired is refused.
+func (a *app) readJiraFlow(r *http.Request, userID string) (orgID, tier string, ok bool) {
 	c, err := r.Cookie(jiraFlowCookie)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 	parts := strings.Split(c.Value, ".")
 	if len(parts) != 4 {
-		return "", false
+		return "", "", false
 	}
 	nonce, err1 := base64.RawURLEncoding.DecodeString(parts[1])
 	sealed, err2 := base64.RawURLEncoding.DecodeString(parts[2])
 	if err1 != nil || err2 != nil {
-		return "", false
+		return "", "", false
 	}
 	plain, err := a.jira.Secrets.Cipher.OpenBound(parts[3], jiraStateAAD(userID, parts[0]), nonce, sealed)
 	var flow jiraFlow
 	if err != nil || json.Unmarshal([]byte(plain), &flow) != nil || a.now().Unix() > flow.Expires {
-		return "", false
+		return "", "", false
 	}
 	if subtle.ConstantTimeCompare([]byte(flow.State), []byte(r.URL.Query().Get("state"))) != 1 {
-		return "", false
+		return "", "", false
 	}
-	return parts[0], true
+	return parts[0], flow.Tier, true
 }
 
 func (a *app) handleJiraCallback(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +126,7 @@ func (a *app) handleJiraCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Sign in to Parley, then connect Jira again from your profile.", http.StatusUnauthorized)
 		return
 	}
-	orgID, ok := a.readJiraFlow(r, p.UserID)
+	orgID, tier, ok := a.readJiraFlow(r, p.UserID)
 	if !ok {
 		http.Error(w, "That Jira connection did not match the one you started. Start again from your profile.", http.StatusBadRequest)
 		return
@@ -141,7 +141,7 @@ func (a *app) handleJiraCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// The code and Atlassian's bodies are never logged; Connect's errors
 	// carry only a status.
-	if err := a.jira.Connect(r.Context(), orgID, p.UserID, r.URL.Query().Get("code")); err != nil {
+	if err := a.jira.Connect(r.Context(), orgID, p.UserID, r.URL.Query().Get("code"), tier); err != nil {
 		slog.Warn("jira connect failed", "user_id", p.UserID, "org_id", orgID, "reason", err.Error())
 		http.Error(w, "Jira did not connect. Try again from your profile.", http.StatusBadGateway)
 		return

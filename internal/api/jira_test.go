@@ -37,8 +37,13 @@ func fakeAtlassian(calls *int, mu *sync.Mutex) jira.Fetch {
 		*calls++
 		mu.Unlock()
 		if strings.HasSuffix(r.URL, "/oauth/token") {
+			form, _ := url.ParseQuery(string(r.Body))
+			scope := ""
+			if granted, ok := strings.CutPrefix(form.Get("code"), "scope:"); ok {
+				scope = granted
+			}
 			return &plugin.FetchResponse{Status: 200, Headers: map[string]string{"Content-Type": "application/json"},
-				Body: []byte(`{"access_token":"at","refresh_token":"rt","expires_in":3600,"token_type":"Bearer"}`)}, nil
+				Body: fmt.Appendf(nil, `{"access_token":"at","refresh_token":"rt","expires_in":3600,"token_type":"Bearer","scope":%q}`, scope)}, nil
 		}
 		if strings.HasSuffix(r.URL, "/ex/jira/"+jiraSite+"/rest/api/3/field") {
 			if s := fieldListStatus.Load(); s != 0 {
@@ -767,41 +772,59 @@ func TestJiraSkipOnlyImportDoesNotBroadcast(t *testing.T) {
 // and the status reports a write-capable grant from the stored scopes.
 func TestJiraConnectWriteTierAndCanWrite(t *testing.T) {
 	e := newJiraEnv(t)
-	session, userID := e.member(t, "ada")
+	session, _, id := e.jiraRoom(t)
 	base := "/api/orgs/" + store.DefaultOrgSlug + "/jira/connect"
-	resp, body := doJSON(t, e.srv, "POST", base+"?tier=write", "", session)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("write tier: %d %v", resp.StatusCode, body)
-	}
-	u, _ := url.Parse(body["url"].(string))
-	if got := u.Query().Get("scope"); got != "read:jira-work write:issue:jira offline_access" {
-		t.Fatalf("write tier scope = %q", got)
-	}
 	for _, bad := range []string{"admin", "WRITE", "write%20delete"} {
 		if resp, _ := doJSON(t, e.srv, "POST", base+"?tier="+bad, "", session); resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("tier %q: %d", bad, resp.StatusCode)
 		}
 	}
 
-	flow, state := e.start(t, session)
-	e.callback(t, "code=c&state="+url.QueryEscape(state), session, flow)
-	if st := e.status(t, session); st["canWrite"] != false {
-		t.Fatalf("read grant canWrite = %v", st["canWrite"])
-	}
+	const writeScopes = "read:jira-work write:issue:jira offline_access"
 	for _, c := range []struct {
-		scopes []string
-		want   bool
+		name, tier, scopes string
+		want               bool
 	}{
-		{[]string{"read:jira-work", "write:issue:jira", "offline_access"}, true},
-		{[]string{"read:jira-work", "write:issue:jira", "write:jira-work"}, false},
-		{[]string{"write:issue:jira"}, false},
+		{"classic write", "write", writeScopes + " write:jira-work", false},
+		{"delete", "write", writeScopes + " delete:issue:jira", false},
+		{"missing read", "write", "write:issue:jira", false},
+		{"granular write", "write", writeScopes, true},
+		{"read with extra scope", "", writeScopes, false},
 	} {
-		if _, err := e.pool.Exec(context.Background(), `update jira_user_connections set scopes = $1 where user_id = $2`, c.scopes, userID); err != nil {
-			t.Fatal(err)
-		}
-		if st := e.status(t, session); st["canWrite"] != c.want {
-			t.Fatalf("scopes %v: canWrite = %v", c.scopes, st["canWrite"])
-		}
+		t.Run(c.name, func(t *testing.T) {
+			var flow *http.Cookie
+			var state string
+			if c.tier == "" {
+				flow, state = e.start(t, session)
+			} else {
+				resp, body := doJSON(t, e.srv, "POST", base+"?tier="+c.tier, "", session)
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("write tier: %d %v", resp.StatusCode, body)
+				}
+				u, _ := url.Parse(body["url"].(string))
+				state = u.Query().Get("state")
+				if got := u.Query().Get("scope"); got != writeScopes {
+					t.Fatalf("write tier scope = %q", got)
+				}
+				for _, cookie := range resp.Cookies() {
+					if cookie.Name == jiraFlowCookie {
+						flow = cookie
+					}
+				}
+			}
+			query := url.Values{"code": {"scope:" + c.scopes}, "state": {state}, "tier": {"write"}}
+			if resp := e.callback(t, query.Encode(), session, flow); resp.StatusCode != http.StatusFound {
+				t.Fatalf("callback: %d", resp.StatusCode)
+			}
+			if st := e.status(t, session); st["connected"] != true || st["canWrite"] != c.want {
+				t.Fatalf("connection status: %v", st)
+			}
+		})
+	}
+	binding := e.searchBinding(t, id, session)
+	resp, body := doJSON(t, e.srv, "POST", "/api/sessions/"+id+"/jira/import", boundImport(`{"keys":["ABC-1"]}`, binding), session)
+	if resp.StatusCode != http.StatusOK || body["imported"] != float64(1) {
+		t.Fatalf("read-tier import: %d %v", resp.StatusCode, body)
 	}
 }
 

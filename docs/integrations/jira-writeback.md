@@ -10,7 +10,10 @@ Write a saved poker estimate back to Jira with the facilitator's own
 per-user OAuth 2.0 (3LO) connection from #1187, asking for the granular scope
 `write:issue:jira` on top of `read:jira-work offline_access`. The profile offers
 **Allow writing estimates** separately from the initial read grant. The
-sealed flow cookie records the requested tier.
+callback reads the requested tier from the sealed flow cookie. A provider
+response cannot promote a read request to write. The stored scope list
+describes what Parley can use, so it cannot serve as evidence of the exact
+scope string Atlassian returned.
 
 ## Scope evidence
 
@@ -55,13 +58,11 @@ validated before anything is sent. A grant that also holds `write:jira-work`
 or any `delete:` scope is not write-capable (`jira.WriteCapable`), because it
 is broader than asked for.
 
-## Side effect: watcher email
+## Watcher notifications
 
-`PUT /issue/{key}` takes `notifyUsers`, default `true`: "Whether a notification
-email about the issue update is sent to all watchers. To disable the
-notification, administer Jira or administer project permissions are required."
-Parley does not send it, so every write emails the issue's watchers as the
-facilitator. The operations and security pages say so.
+Parley leaves `notifyUsers` unset on the
+[issue edit](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-put).
+Jira may notify watchers according to the site's configuration.
 
 ## Why per-user first
 
@@ -81,12 +82,20 @@ facilitator explicitly submits a saved estimate. There is no background queue.
 
 `generation` rotates on every refresh, so it cannot name a grant.
 `grant_generation` changes only on connect or reconnect; a disconnect deletes
-the row. Stored scopes are a hint read from token responses (a refresh that
-omits `scope` keeps them); Atlassian enforces the real grant on every call, so
-Parley treats a 403 as authoritative over `WriteCapable`. Revoking upstream
+the row. A refresh that omits `scope` preserves the effective scopes.
+An explicit empty or non-string scope removes write access. Restoring
+write access requires explicit consent.
+Drain Jira traffic before upgrading. An old replica handling a callback or
+refresh during an import can still persist write access for a read connection.
+Existing eligible connections keep their access. Earlier versions did not
+persist the requested tier, so operators who need fresh proof of consent
+should have users disconnect and reconnect after upgrading every replica.
+Atlassian enforces the grant on every call, so Parley treats a 403 as
+authoritative over `WriteCapable`. Revoking upstream
 is seen at the next refresh: an access token already
-fetched stays usable until it expires, up to about an hour. A 401 forces one
-refresh and one retry; only `invalid_grant` marks the connection for reconnect.
+fetched stays usable until it expires, up to about an hour. A 401 can trigger one refresh. A reviewed
+successor requires a fresh review before resubmission. Only `invalid_grant`
+marks the connection for reconnect.
 
 ## Parked
 
@@ -95,11 +104,14 @@ compare-and-set (#769), editmeta pre-checks, display-name receipts, Data Center.
 
 ## Pending manual check (maintainer)
 
+The maintainer reported mixed read and write consent on v0.30.0.
 The v0.31.0 check in [#766](https://github.com/Lets-Parley/Parley/issues/766)
 covered field selection, confirmation of a legacy story in an ended room,
 and the resulting value in Jira. Retain the redacted scope string and scratch
 issue readback as evidence. The extent of bulk-delete access remains
-unverified. Keep #766 open pending that check.
+unverified. Keep #766 open pending that check. The
+[acceptance matrix](jira-pilot.md) distinguishes local evidence from
+observations that require a real team and an authorized Jira test project.
 
 ## Manual write contract
 

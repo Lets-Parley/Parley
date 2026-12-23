@@ -55,6 +55,18 @@ export const Saved: Story = {
   },
 };
 
+export const LongFieldAndSiteNames: Story = {
+  parameters: {
+    view: {
+      cloudId: site,
+      fieldId: fields[0].id,
+      siteId: site,
+      savedSiteName: "acme-platform-engineering-portfolio-production.atlassian.net",
+      fields: [{ ...fields[0], name: "PlatformEngineeringPortfolioTeamStoryPointEstimate" }],
+    },
+  },
+};
+
 /** Saved for a site other than the one the owner's connection uses now. */
 export const OtherSite: Story = {
   parameters: { view: { cloudId: "22222222-2222-4222-8222-222222222222", fieldId: "customfield_10099", siteId: site, fields } },

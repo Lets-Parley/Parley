@@ -28,11 +28,12 @@ func grant(t *testing.T, s *Store, orgID, userID string) (gen, grantGen string, 
 }
 
 // A refresh rotates generation but keeps grant_generation; a reconnect
-// replaces it. Scopes follow the latest token response.
+// replaces it. A refresh can retain or narrow estimate write access.
 func TestGrantGenerationOnlyMovesOnConnect(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	fake.Scope = "read:jira-work write:issue:jira offline_access"
+	if err := s.Connect(ctx, orgID, userID, "c", TierWrite); err != nil {
 		t.Fatal(err)
 	}
 	gen1, grant1, scopes, _ := grant(t, s, orgID, userID)
@@ -61,11 +62,10 @@ func TestGrantGenerationOnlyMovesOnConnect(t *testing.T) {
 		return response.ConnectionRevision
 	}
 	revision1 := connectionRevision(grant1)
-	if !slices.Equal(scopes, []string{"read:jira-work", "offline_access"}) {
+	if !slices.Equal(scopes, []string{"read:jira-work", "write:issue:jira", "offline_access"}) {
 		t.Fatalf("scopes = %v", scopes)
 	}
 	expire(t, s, orgID, userID)
-	fake.Scope = "read:jira-work write:issue:jira offline_access"
 	if _, _, err := s.AccessToken(ctx, orgID, userID); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestGrantGenerationOnlyMovesOnConnect(t *testing.T) {
 	}
 	// Atlassian may omit scope on a refresh: the stored scopes stay.
 	expire(t, s, orgID, userID)
-	fake.Scope = ""
+	fake.Scope = nil
 	if _, _, err := s.AccessToken(ctx, orgID, userID); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestGrantGenerationOnlyMovesOnConnect(t *testing.T) {
 	if _, grant2b, scopes, _ := grant(t, s, orgID, userID); WriteCapable(scopes) || grant2b != grant1 {
 		t.Fatalf("narrowed refresh: %v %s", scopes, grant2b)
 	}
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	_, grant3, _, _ := grant(t, s, orgID, userID)
@@ -106,6 +106,70 @@ func TestGrantGenerationOnlyMovesOnConnect(t *testing.T) {
 	}
 	if connectionRevision(grant3) == revision1 {
 		t.Fatal("reconnect kept connection revision")
+	}
+}
+
+func TestRefreshCannotEnableEstimateWrite(t *testing.T) {
+	s, fake, orgID, userID := fixture(t)
+	ctx := context.Background()
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
+		t.Fatal(err)
+	}
+	refresh := func(scope any) bool {
+		t.Helper()
+		fake.Scope = scope
+		expire(t, s, orgID, userID)
+		if _, _, err := s.AccessToken(ctx, orgID, userID); err != nil {
+			t.Fatal(err)
+		}
+		st, err := s.Status(ctx, orgID, userID)
+		if err != nil || !st.Connected || st.NeedsReconnect {
+			t.Fatalf("status after refresh: %+v, %v", st, err)
+		}
+		return st.CanWrite
+	}
+	const writeScopes = "read:jira-work write:issue:jira offline_access"
+	if refresh(writeScopes) {
+		t.Error("refresh enabled estimate writes on the read grant")
+	}
+	if err := s.Connect(ctx, orgID, userID, "c", TierWrite); err != nil {
+		t.Fatal(err)
+	}
+	if !refresh(nil) {
+		t.Fatal("refresh without scopes lost estimate write access")
+	}
+	if refresh("read:jira-work offline_access") {
+		t.Error("refresh retained estimate write access that Jira withdrew")
+	}
+	if refresh(writeScopes) {
+		t.Error("refresh restored estimate write access after it was withdrawn")
+	}
+}
+
+func TestRefreshWithUnusableScopesDropsEstimateWrite(t *testing.T) {
+	for name, scope := range map[string]any{"empty": "", "whitespace": " \t ", "number": 12, "null": json.RawMessage("null")} {
+		t.Run(name, func(t *testing.T) {
+			s, fake, orgID, userID := fixture(t)
+			ctx := context.Background()
+			fake.Scope = "read:jira-work write:issue:jira offline_access"
+			if err := s.Connect(ctx, orgID, userID, "c", TierWrite); err != nil {
+				t.Fatal(err)
+			}
+			fake.Scope = scope
+			expire(t, s, orgID, userID)
+			if token, _, err := s.AccessToken(ctx, orgID, userID); err != nil || token != "access-2" {
+				t.Fatalf("refresh: token = %q, err = %v", token, err)
+			}
+			st, err := s.Status(ctx, orgID, userID)
+			if err != nil || !st.Connected || st.CanWrite || st.NeedsReconnect {
+				t.Errorf("status after unusable scopes: %+v, %v", st, err)
+			}
+			fake.Scope = nil
+			expire(t, s, orgID, userID)
+			if token, _, err := s.AccessToken(ctx, orgID, userID); err != nil || token != "access-3" {
+				t.Fatalf("refresh with rotated token: token = %q, err = %v", token, err)
+			}
+		})
 	}
 }
 
@@ -148,14 +212,14 @@ func TestReconsentKeepsChosenSite(t *testing.T) {
 	fake.Resources = `[{"id":"` + site1 + `","name":"A","url":"u","scopes":["read:jira-work"]},
 		{"id":"` + site2 + `","name":"B","url":"u","scopes":["read:jira-work"]}]`
 	fake.Jira = func(_ plugin.FetchRequest, w *httptest.ResponseRecorder) { _, _ = w.WriteString(`{"issues":[]}`) }
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ChooseSite(ctx, orgID, userID, site2); err != nil {
 		t.Fatal(err)
 	}
 	fake.Scope = "read:jira-work write:issue:jira offline_access"
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierWrite); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, scopes, cloudID := grant(t, s, orgID, userID); cloudID == nil || *cloudID != site2 || !WriteCapable(scopes) {
@@ -167,7 +231,7 @@ func TestReconsentKeepsChosenSite(t *testing.T) {
 	// The chosen site gone from the new grant: back to choosing.
 	fake.Resources = `[{"id":"` + site1 + `","name":"A","url":"u","scopes":["read:jira-work"]},
 		{"id":"44444444-4444-4444-8444-444444444444","name":"C","url":"u","scopes":["read:jira-work"]}]`
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierWrite); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, cloudID := grant(t, s, orgID, userID); cloudID != nil {
@@ -181,7 +245,7 @@ func allowTestWrite() bool { return true }
 func TestWriteNumberWire(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	var got []plugin.FetchRequest
@@ -214,7 +278,7 @@ func TestWriteNumberWire(t *testing.T) {
 func TestWriteNumberRefusesBadInput(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	n := len(fake.Requests)
@@ -258,7 +322,7 @@ func TestWriteNumberRefusesBadInput(t *testing.T) {
 func TestWriteNumberRefreshesOnce(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	var auths []string
@@ -295,7 +359,7 @@ func TestWriteNumberRefreshesOnce(t *testing.T) {
 func TestWriteNumberStatuses(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	for status, want := range map[int]error{http.StatusForbidden: ErrAccessChanged, http.StatusBadRequest: ErrFieldRejected, http.StatusNotFound: ErrIssueNotFound, http.StatusInternalServerError: ErrUpstream} {
@@ -324,7 +388,7 @@ func TestWriteNumberStatuses(t *testing.T) {
 func TestReadNumber(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"key":"AB-1","fields":{"customfield_7":8}}`
@@ -350,7 +414,7 @@ func TestReadNumber(t *testing.T) {
 func TestNumberFields(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	var got plugin.FetchRequest
@@ -381,7 +445,7 @@ func TestNumberFields(t *testing.T) {
 func TestMalformedCloudIDSendsNothing(t *testing.T) {
 	s, fake, orgID, userID := fixture(t)
 	ctx := context.Background()
-	if err := s.Connect(ctx, orgID, userID, "c"); err != nil {
+	if err := s.Connect(ctx, orgID, userID, "c", TierRead); err != nil {
 		t.Fatal(err)
 	}
 	expire(t, s, orgID, userID)
