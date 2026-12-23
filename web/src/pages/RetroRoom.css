@@ -118,7 +118,10 @@
   --tt-focus-ring: 0 0 0 2px var(--tt-card-face), 0 0 0 4px var(--tt-card-ink);
   color-scheme: light;
 }
-.retro-queued { padding-bottom: var(--tt-s3); opacity: .86; }
+.retro-queued { opacity: .86; }
+/* As tall as the row of tools that replaces it, so the note keeps its height. */
+.retro-queued > small { display: flex; align-items: center; min-height: 36px; }
+.retro-queued > .retro-row { padding-bottom: var(--tt-s2); }
 .retro-paper[data-selected] { box-shadow: var(--tt-shadow-card-play), inset 0 0 0 2px var(--tt-card-ink); }
 .retro-paper[data-turning] .retro-by { visibility: hidden; }
 
@@ -275,9 +278,11 @@
 @media (max-width: 760px) {
   [data-world="tabletop"] .retro :is(.retro-tool, .retro-pick, .retro-vote, .retro-act, .retro-stages > .tt-btn, .retro-tabs > .tt-btn, .retro-chips .tt-btn, .retro-owner, [data-btn-group] > button) { min-width: var(--tt-tap); height: var(--tt-tap); }
   [data-world="tabletop"] .retro :is(.tt-input, textarea) { min-height: var(--tt-tap); font-size: 1rem; }
+  .retro-queued > small { min-height: var(--tt-tap); }
   [data-world="tabletop"] .retro .retro-stages > li.tt-btn { min-height: 32px; height: 32px; }
 }
 @media (pointer: coarse) {
   [data-world="tabletop"] .retro :is(.retro-tool, .retro-pick, .retro-vote, .retro-act) { min-width: var(--tt-tap); height: var(--tt-tap); }
   [data-world="tabletop"] .retro :is(button.tt-btn, .tt-input) { min-height: var(--tt-tap); }
+  .retro-queued > small { min-height: var(--tt-tap); }
 }

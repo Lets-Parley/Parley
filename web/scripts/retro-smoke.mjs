@@ -23,6 +23,22 @@ async function start(page, space, title) {
   return new URL(page.url()).pathname;
 }
 
+// A note keeps its height when the board confirms it.
+async function postSlowly(page, text) {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/add-card", async route => { await held; await route.continue(); });
+  await composer(page).fill(text);
+  await composer(page).press("Enter");
+  const saving = page.locator("[data-queued]").filter({ hasText: text });
+  await saving.getByText("Saving…").waitFor();
+  const before = await saving.evaluate(e => e.offsetHeight);
+  release();
+  await note(page, text).waitFor();
+  assert.equal(await note(page, text).evaluate(e => e.offsetHeight), before);
+  await page.unroute("**/add-card");
+}
+
 async function menu(page, name) {
   await button(page, "Room options").click();
   await page.getByRole("menuitem", { name, exact: true }).click();
@@ -75,11 +91,9 @@ try {
 
   const topic = "=release";
   await composer(guest).tap();
-  await composer(guest).fill(topic);
-  await composer(guest).press("Enter");
+  await postSlowly(guest, topic);
   await note(lead, topic).waitFor();
-  await composer(member).fill("Pairing");
-  await composer(member).press("Enter");
+  await postSlowly(member, "Pairing");
   await note(guest, "Pairing").waitFor();
   await button(note(guest, topic), "Move note").press("Alt+ArrowRight");
   await note(lead.getByRole("region", { name: "To improve" }), topic).waitFor();
