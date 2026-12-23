@@ -1773,7 +1773,7 @@ describe("Landing, first-run and onboarding polish", () => {
     const { container } = renderApp(<Landing />);
 
     const line = await within(container.querySelector("main")!).findByText(
-      "Planning poker, daily standups and kudos for your team, at your table.",
+      "Planning poker, daily standups, retrospectives and kudos for your team, at your table.",
     );
     expect(line.className).not.toMatch(/hidden/);
     expect(within(container.querySelector("main")!).queryByText("Planning poker and standups for your team.")).toBeNull();
