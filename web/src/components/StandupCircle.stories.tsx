@@ -19,7 +19,7 @@ function Round({ seats = team }: { seats?: CircleSeat[] }) {
   return (
     <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s4)", minHeight: "100vh" }}>
       <StandupCircle seats={seats} holder={seats[i]?.id ?? null} footer={seats.length > 0 && <span>Next: {seats[(i + 1) % seats.length]?.name}</span>}>
-        <button type="button" className="tt-btn" onClick={() => setI((n) => (n + 1) % seats.length)}>Next</button>
+        {seats.length > 0 && <button type="button" className="tt-btn" onClick={() => setI((n) => (n + 1) % seats.length)}>Next</button>}
       </StandupCircle>
     </div>
   );
@@ -56,4 +56,10 @@ export const Passing: Story = {
 export const Dark: Story = { globals: { theme: "dark" } };
 export const Wide: Story = { globals: { viewport: { value: "wide", isRotated: false } } };
 export const Phone: Story = { globals: { viewport: { value: "phone", isRotated: false } } };
-export const Empty: Story = { args: { seats: [] } };
+export const Empty: Story = {
+  args: { seats: [] },
+  parameters: { focusCheck: "no-controls" },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole("button", { name: "Next" })).toBeNull();
+  },
+};
