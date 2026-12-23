@@ -625,9 +625,11 @@ migration seeding its `session_kinds` row, and an entry in
 
 ## Roadmap
 
-Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) has the
-direction — Now, Next, Later, and what is still only being explored — and the
-[project board](https://github.com/orgs/Lets-Parley/projects/1) has the detail.
+Nothing is promised, and the order will change. [ROADMAP.md](ROADMAP.md) is the
+maintained roadmap, and the
+[site roadmap](https://www.letsparley.io/project/roadmap/) is generated from it.
+See the [project board](https://github.com/orgs/Lets-Parley/projects/1) and
+linked issues for live status.
 
 ## Contributing
 
