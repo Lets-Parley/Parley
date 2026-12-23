@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lets-parley/parley/internal/retro"
 	"github.com/lets-parley/parley/internal/session"
@@ -135,6 +136,80 @@ func TestRetroRefusesConfidentialNoteAfterReveal(t *testing.T) {
 	}
 	if strings.Contains(after, "in confidence") {
 		t.Errorf("saved the refused note: %s", after)
+	}
+}
+
+// The note must be judged by the locked session row. A reveal already under way
+// when the note arrives decides its fate once that reveal commits.
+func TestRetroNoteWaitsForConcurrentReveal(t *testing.T) {
+	pool := testPool(t)
+	srv := testServerWith(t, pool, Options{AllowedOrigin: testOrigin})
+	fac, id, guest := mintAndRedeemKind(t, srv, "Retro race", retro.Name)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Frees the request before the server cleanup waits for it.
+	defer tx.Rollback(context.Background())
+	var holder int
+	if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "update sessions set revealed = true, version = version + 1 where id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+
+	type answer struct {
+		status int
+		code   string
+		err    error
+	}
+	answers := make(chan answer, 1)
+	go func() {
+		req, err := http.NewRequestWithContext(ctx, "POST", srv.URL+"/api/sessions/"+id+"/actions/add-card",
+			strings.NewReader(`{"columnId":"puzzles","text":"in confidence","authorsHidden":true}`))
+		if err != nil {
+			answers <- answer{err: err}
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(guest)
+		res, err := srv.Client().Do(req)
+		if err != nil {
+			answers <- answer{err: err}
+			return
+		}
+		defer res.Body.Close()
+		var body struct{ Code string }
+		_ = json.NewDecoder(res.Body).Decode(&body) // a 204 has no body
+		answers <- answer{status: res.StatusCode, code: body.Code}
+	}()
+
+	for waiting := false; !waiting; {
+		if err := pool.QueryRow(ctx,
+			"select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))", holder).Scan(&waiting); err != nil {
+			t.Fatalf("waiting for the note to block on the reveal: %v", err)
+		}
+		select {
+		case got := <-answers:
+			t.Fatalf("the note did not wait for the reveal: %+v", got)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-answers; got.err != nil || got.status != 409 || got.code != "authors_revealed" {
+		t.Errorf("note after the reveal committed: %+v, want 409 authors_revealed", got)
+	}
+	res, out := doJSON(t, srv, "GET", "/api/sessions/"+id, "", fac)
+	st, _ := out["state"].(map[string]any)
+	cards, ok := st["cards"].([]any)
+	if res.StatusCode != 200 || !ok || len(cards) != 0 || st["revealed"] != true {
+		t.Errorf("board after the refusal: %d %v, want revealed with no cards", res.StatusCode, out["state"])
 	}
 }
 
