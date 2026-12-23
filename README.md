@@ -61,6 +61,7 @@ sit at.
   created. A saved deck is a template — a session copies the cards, so editing
   or deleting a deck never changes a room that is already dealing them.
 - **Hidden votes.** Nobody sees a value until the facilitator hits **Reveal**.
+  Votes stay on the server until the round is revealed, not just hidden in the browser.
   Teams that prefer the last vote to open the round turn on **auto-reveal**.
 - **Open voting** for a team that is not all in the room at once: the round
   waits for everyone who has been in *this* room rather than only whoever is
