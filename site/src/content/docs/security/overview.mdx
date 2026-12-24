@@ -1,58 +1,60 @@
 ---
-title: What a room code protects
-description: What a room code protects, what it does not, and what a database dump discloses.
+title: What a join code protects
+description: What a join code protects, what it does not, and what a database dump discloses.
 ---
 
 ## No accounts, by default
 
-In `open` mode a space is guarded by a shared room code, not by identity.
+In `open` mode a space is guarded by a shared join code, not by identity.
 Anyone holding the code can join, see the roster, vote, and write their own
 standup entry. Members can read and share the code; only owners can rotate,
 remove, or add it. Story mutations and meeting controls are
 facilitator-only. Joins are broadcast to the room, so lurking is visible.
 
 Open mode is trusted-network-only. For public reachability, keep spaces
-protected by a room code or require an external SSO/authentication proxy before Parley,
+protected by a join code or require an external SSO/authentication proxy before Parley,
 and add request and connection abuse controls at the ingress. Built-in OIDC
 identifies participants but does not by itself restrict who reaches the instance
 or which space they may join. The [reverse proxy](/operations/reverse-proxy/)
 guide shows where those controls sit.
 
-## Room codes
+<a id="room-codes"></a>
+
+## Join codes
 
 New and rotated codes are 8 characters from a 25-character alphabet (25^8, about
 152 billion combinations); existing 6-character codes keep working at the space
 door. Wrong guesses are throttled per client address.
 
-They are stored **readable** in the database on purpose. A room code is meant to
+They are stored **readable** in the database on purpose. A join code is meant to
 be read off the space page by any member and passed on, the way a Meet or Zoom
 code is, so hashing it would only mean nobody could ever see it again.
 
-**Copy invite link** builds a link carrying the room code in the URL fragment
+**Copy invite link** builds a link carrying the join code in the URL fragment
 (`/o/acme/s/team#c=V4KW7J`), so one click both opens the space and presents the code.
 A fragment is never sent to the server and never appears in a `Referer` header,
 which keeps it out of access logs, proxy history, and the analytics of any site
 clicked through to afterwards; the app wipes it from the address bar on arrival
 so it does not persist in history or a bookmark. None of that makes the link
-less sensitive than the room code it contains — anywhere you would not paste the
+less sensitive than the join code it contains — anywhere you would not paste the
 code, do not paste the link.
 
 Under an identity provider there is one extra hop: taking a seat from an invite
 link is a full-page trip to the provider and back, and a URL fragment does not
-survive that. So the room code is traded for an invite handle, held in
+survive that. So the join code is traded for an invite handle, held in
 `sessionStorage` for the trip — never the code itself, scoped to the one space,
 dropped when a join presents it, expired after five minutes, and gone when the
 tab closes.
 
-CodeQL flags that write as `js/clear-text-storage-of-sensitive-data`, and the
-alert is dismissed deliberately rather than silently. A space room code is a
+CodeQL raised `js/clear-text-storage-of-sensitive-data` on this path when the
+page stored the join code itself, and that alert is dismissed. What is stored
+now is the invite handle: it stands in for the code at one space, for at most
+five minutes, and the first join that presents it spends it. The join code is a
 shared door code: it is printed on the space page for every member to read and
-is meant to be pasted into a chat. It is not a per-person credential, and any
-same-origin script able to read it out of storage could equally read it off the
-page. The finding is real about the mechanism and immaterial about the asset —
-which is the same reason the room code is stored readable in the database.
+is meant to be pasted into a chat. It is not a per-person credential, which is
+why it is stored readable in the database.
 
-Treat a database dump as disclosing the room codes of every space — but not any
+Treat a database dump as disclosing the join codes of every space — but not any
 member's identity. Session cookies are opaque random tokens stored hashed, so a
 backup contains no credentials that impersonate a person.
 

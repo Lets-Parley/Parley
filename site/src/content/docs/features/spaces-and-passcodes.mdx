@@ -1,6 +1,6 @@
 ---
-title: Spaces and passcodes
-description: A memorable link, an eight-character passcode, and a roster that shows who is where.
+title: Spaces and join codes
+description: A memorable link, an eight-character join code, and a roster that shows who is where.
 ---
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
@@ -33,7 +33,7 @@ top.
 Below it, your spaces are grouped by org, most recently active first. Each org's
 panel carries its own **Browse** link to the directory and, for an org
 administrator, **Plugins**. A padlock beside a space indicates that it requires
-a passcode. A row with a room open in it right now
+a join code. A row with a room open in it right now
 shows a small face-down card when somebody is at the table, or a dashed empty
 seat when nobody is. In more than one org, a row of buttons narrows the page to
 one of them; past six spaces a **Find a space** box filters by name, and Enter
@@ -51,7 +51,7 @@ address can be created only once.
 
 When joining another space, the entry screen distinguishes a display name in
 open mode from the team account required by an OIDC instance. Until authentication
-mode is known, the entry screen makes no account-free promise. Passcode errors
+mode is known, the entry screen makes no account-free promise. Join code errors
 appear beside the field and are announced to assistive technology. In space
 settings, the last owner's disabled removal and demotion controls are explained
 with visible guidance to promote another member first.
@@ -80,25 +80,26 @@ the rest. An org that has been running for a year has more rooms than anybody
 wants sent at once, and this is the first page a new member opens.
 
 Being listed is **discovery, not entry**. Org visibility decides who can *find*
-a space; the passcode still decides who gets *in*. A space that is both listed
-and protected shows a badge indicating it needs a passcode. Opening it puts
+a space; the join code still decides who gets *in*. A space that is both listed
+and protected shows a badge indicating it needs a join code. Opening it puts
 you in front of the same gate anyone with the link would meet. Only a space
-with no passcode is open-on-click, and then only to members of its org.
+with no join code is open-on-click, and then only to members of its org.
 
 On an instance with no sign-in configured, org visibility is refused outright:
 every visitor there is handed an anonymous identity and enrolled in the only
-org, so a listed, passcode-free space would be a room the whole internet could
-walk into. Such instances get private spaces, and the passcode stays the door.
+org, so a listed space with no join code would be a room the whole internet could
+walk into. Such instances get private spaces, and the join code stays the door.
 Turn on [OIDC](/security/authentication/) if you want a directory.
 
-## Passcodes
+<a id="passcodes"></a>
 
-New spaces are **protected by default**. Joining one needs an eight-character passcode,
-also called the **join code**,
+## Join codes
+
+New spaces are **protected by default**. Joining one needs an eight-character join code,
 drawn from a 25-character alphabet with the confusable letters removed — no `O`
-against `0`, no `I` against `1` — because the passcode gets read aloud in a meeting.
+against `0`, no `I` against `1` — because the join code gets read aloud in a meeting.
 
-Passcodes are matched case-insensitively and compared in constant time. Wrong guesses
+Join codes are matched case-insensitively and compared in constant time. Wrong guesses
 are throttled per client address: eight attempts per minute, per space. Spaces
 created before join codes grew to eight characters keep their six-character code
 until it is rotated. Every join code is unique on the instance, so a code alone
@@ -109,10 +110,10 @@ can name its space ([join-code lookup](/security/authorization/#join-code-lookup
 Someone who has been told a join code but not the space's address can type it
 into **Have a join code?** on the landing page. The code finds its space and is
 spent at that space's door exactly as an invite link would be, so it never
-reaches the URL. Members who already know the address use the passcode at the
+reaches the URL. Members who already know the address use the join code at the
 door as before. Guests do not use join codes; they come in through a
 [guest link](/features/guest-links/) to one room. The box only resolves
-8-character codes; anything else is a miss, so a shorter passcode still works at
+8-character codes; anything else is a miss, so a shorter join code still works at
 its space's door but cannot be looked up here. An open space has no code, so
 there is nothing to find. Because one guess there is a guess against every
 protected space at once, the box has its own budget of 20 lookups per hour per
@@ -123,25 +124,25 @@ Any member can share the way in: **Invite** in the space page's header copies
 the link with the code built in, and shows the code too. Owners also find the
 code and the invite controls under **Access** on
 [the settings page](#space-settings).
-Send the link or share the passcode with someone who already has the address.
-Minting a new passcode immediately retires the old one and drops everyone still holding
-it back to the gate. To mint a new passcode or open the space, use **Access**
+Send the link or share the join code with someone who already has the address.
+Minting a new join code immediately retires the old one and drops everyone still holding
+it back to the gate. To mint a new join code or open the space, use **Access**
 on [the settings page](#space-settings), which is owner-only. The server refuses
 a member with `403`, and records every change an owner makes in the org's audit
 log.
 
 **Copy invite link** puts one link on the clipboard, built from the address you are
-already on, with the passcode carried in the URL fragment:
+already on, with the join code carried in the URL fragment:
 `https://parley.example/o/acme/s/platform-team#c=V4KW7J`. Opening it is the whole
-join, with no passcode to retype.
+join, with no join code to retype.
 
-The passcode goes in the **fragment** rather than a query string on purpose. A
+The join code goes in the **fragment** rather than a query string on purpose. A
 fragment is never sent to the server and never appears in a `Referer` header,
-so a link pasted into a chat does not scatter the passcode through access logs,
+so a link pasted into a chat does not scatter the join code through access logs,
 proxy history, or the analytics of whatever site someone clicks through to
 next. Parley reads it once on arrival and wipes it from the address bar, so it
 does not survive into a bookmark, the back button, or a screenshot. The link is
-still a secret in transit — treat it exactly as you would the passcode itself.
+still a secret in transit — treat it exactly as you would the join code itself.
 
 **Copy invite link** inside a room adds the room to the same link:
 `https://parley.example/o/acme/s/platform-team?room=…#c=V4KW7J`. Whoever opens
@@ -161,19 +162,19 @@ the org without a space, an org admin can make an
 
 **Copy join code**, on the strip and beside the Access controls in settings, takes just the
 characters, for when you are reading it out or the link is already pinned
-somewhere. An open space has no passcode, so the invite is only the link, and
+somewhere. An open space has no join code, so the invite is only the link, and
 the strip says so in the same one line rather than showing an empty panel.
 
 An open space is appropriate only on a trusted network. For public reachability,
-keep the passcode or put an external SSO/authentication proxy in front and add
+keep the join code or put an external SSO/authentication proxy in front and add
 ingress abuse controls.
 
-:::note[Passcodes are stored readable, on purpose]
-A passcode is meant to be read off the space page and passed to somebody, the way a
+:::note[Join codes are stored readable, on purpose]
+A join code is meant to be read off the space page and passed to somebody, the way a
 Meet or Zoom code is. Hashing it would mean no member could ever look it up
-again. The consequence — a database dump discloses every space's passcode — is
+again. The consequence — a database dump discloses every space's join code — is
 stated plainly in the [security model](/security/overview/), and it is the reason
-a passcode is a door, not an identity.
+a join code is a door, not an identity.
 :::
 
 ## The session list
@@ -270,7 +271,7 @@ There, an owner gets two controls beside each member: **Make owner** /
 **Make member** to change their standing, and **Remove** to take their seat
 away. Removal takes
 effect on that person's very next request: they drop straight back to the
-passcode gate. It is not a ban — a current passcode lets them rejoin as a
+join code gate. It is not a ban — a current join code lets them rejoin as a
 plain member.
 
 A space always needs somebody who can manage it, so the last remaining owner
@@ -325,8 +326,8 @@ has the whole of that argument, and what guests can and cannot do with one.
 ## What is not here
 
 <Capability rows={[
-  { name: "Per-user or per-team access", status: "not-built", detail: "Put an SSO proxy in front, or turn on <a href='/security/authentication/'>OIDC</a> and keep spaces open only on a trusted network. Owners manage membership, but a passcode is still the only door." },
+  { name: "Per-user or per-team access", status: "not-built", detail: "Put an SSO proxy in front, or turn on <a href='/security/authentication/'>OIDC</a> and keep spaces open only on a trusted network. Owners manage membership, but a join code is still the only door." },
   { name: "Filtering history by date", status: "not-built", detail: "The list is newest first; scroll, and search matches titles." },
-  { name: "Roles beyond owner and member", status: "not-built", detail: "Ownership governs membership and the space itself: renaming and deleting the space and its sessions, and changing its passcode. Members can read and share the passcode but cannot change it. There is no finer role between owner and member, so treat membership as trust, and see the <a href='/security/threat-model/'>threat model</a>." },
-  { name: "Knock-to-join", status: "not-built", detail: "Share the passcode. Requesting entry from the door is on the roadmap." },
+  { name: "Roles beyond owner and member", status: "not-built", detail: "Ownership governs membership and the space itself: renaming and deleting the space and its sessions, and changing its join code. Members can read and share the join code but cannot change it. There is no finer role between owner and member, so treat membership as trust, and see the <a href='/security/threat-model/'>threat model</a>." },
+  { name: "Knock-to-join", status: "not-built", detail: "Share the join code. Requesting entry from the door is on the roadmap." },
 ]} />

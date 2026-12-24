@@ -166,7 +166,7 @@ Set it to `true` **if and only if** a proxy you control sets the header itself.
 It is wrong in both directions:
 
 - A client-reachable network is trusted — callers can forge their address and
-  defeat address-based room-code and identity-creation throttles.
+  defeat address-based join-code and identity-creation throttles.
 - Behind a proxy and `false` — every request appears to come from the proxy, so
   the whole internet shares one throttle bucket and eight bad guesses lock
   everyone out of a space.
@@ -200,7 +200,7 @@ addresses breaks on the controller's next restart. That leaves the pod CIDR
 (`10.42.0.0/16` on k3s, `10.244.0.0/16` on kubeadm with flannel, whatever your
 CNI hands out) — a network every workload in the cluster can reach. Any pod can
 open a connection straight to Parley's Service, present its own
-`X-Forwarded-For`, and choose its client address: that is the room code
+`X-Forwarded-For`, and choose its client address: that is the join code
 throttle and the open-mode identity-creation quota, both bypassed.
 
 So on Kubernetes this setting is only safe alongside something that stops other
@@ -547,7 +547,7 @@ immediately.
 `open` for no accounts, `oidc` to require sign-in through an identity provider.
 Anything else stops the process. Fixed at boot.
 
-Open mode is trusted-network-only. A public deployment needs a room code or an
+Open mode is trusted-network-only. A public deployment needs a join code or an
 external SSO/authentication proxy plus ingress abuse controls.
 
 See [Authentication](/security/authentication/) before switching a running
@@ -646,7 +646,7 @@ Worth stating, because they are natural guesses:
 
 - **`ALLOWED_ORIGIN`** — there isn't one. The allowed origin is derived from
   `BASE_URL`.
-- **Pool size, statement timeout, room-code throttle tuning** — fixed. See
+- **Pool size, statement timeout, join-code throttle tuning** — fixed. See
   [Limits and defaults](/reference/limits-and-defaults/). Session lifetime is
   *not* on this list: see `SESSION_IDLE_TTL` and `SESSION_MAX_TTL` above.
 - **TLS certificate paths** — Parley never terminates TLS. Use a

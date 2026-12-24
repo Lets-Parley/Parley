@@ -40,7 +40,7 @@ identify the trusted hops. Keep client networks outside the allowlist.
 
 Match `BASE_URL` to the browser's full origin, including scheme, hostname,
 and port, so the WebSocket origin check passes. Enabling proxy trust lets
-room-code and identity-creation throttles count individual clients. Parley
+join-code and identity-creation throttles count individual clients. Parley
 ignores forwarded headers from any immediate peer outside the allowlist.
 See [Configuration](/reference/configuration/).
 
@@ -161,7 +161,7 @@ away.** This is the step that is easy to read as optional hardening and is not.
 Traefik does not forward an incoming `X-Forwarded-For` unless the peer that sent
 it is listed in `forwardedHeaders.trustedIPs` — an untrusted peer's forwarded
 headers are dropped and replaced. So omitting it does not merely widen trust; it
-truncates the chain, Parley sees only the controller, and the room-code throttle
+truncates the chain, Parley sees only the controller, and the join-code throttle
 collapses to a single bucket for the whole internet. Set it:
 
 ```yaml
@@ -201,7 +201,7 @@ with all three configured the address it resolves is the real client's.
 
 TLS and correct proxy addresses are necessary but are not access control.
 `AUTH_MODE=open` is trusted-network-only. Before exposing Parley publicly,
-require a space room code or put an external SSO/authentication proxy in front,
+require a space join code or put an external SSO/authentication proxy in front,
 and configure request, connection, and bandwidth limits at this layer.
 
 `/version` needs no auth to answer and is handy for a health check, but it also
