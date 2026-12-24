@@ -49,11 +49,12 @@ export default defineConfig({
             "identity provider; a guest link admits whoever opens it to one room only, up to 25 redemptions, for 24 hours, never as facilitator. Organizations are flat: no nested " +
             "or parent/child orgs. The Google Meet add-on is deployed by the operator in their own Workspace and needs https.",
           promote: ["index*", "quickstart*", "features/**", "plugins/**", "known-limitations*"],
-          // llms-small.txt is the product overview: what Parley does, how to
-          // run it, and its limits. The long reference, security and project
-          // pages stay in llms-full.txt and in the per-topic sets below, so an
-          // assistant can fetch one topic instead of the whole site.
-          exclude: ["reference/**", "security/**", "project/**", "operations/!(deployment|single-server)"],
+          // llms-small.txt is the short product overview: homepage, quickstart,
+          // comparison, features overview and known limitations. "features/*"
+          // drops the feature pages but keeps the overview, whose id is
+          // "features". Everything else stays in llms-full.txt and in the
+          // per-topic sets below. check-llms.mjs holds it to 150,000 bytes.
+          exclude: ["features/*", "plugins/**", "operations/**", "security/**", "reference/**", "project/**"],
           customSets: [
             { label: "Features", paths: ["index", "quickstart", "compare", "known-limitations", "features/**", "plugins/**"], description: "what Parley does, how it compares, and what it does not do" },
             { label: "Operations", paths: ["operations/**"], description: "deploying, configuring, scaling, backing up and upgrading a self-hosted instance" },
