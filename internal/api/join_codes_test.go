@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -126,6 +127,73 @@ func TestJoinCodeLookupThrottle(t *testing.T) {
 	// The door keeps its own budget.
 	if !(&attemptLimiter{pool: pool, limit: passcodeAttemptLimit, window: passcodeAttemptWindow}).take(context.Background(), "127.0.0.1|door") {
 		t.Fatal("the lookup budget spilled into the door's")
+	}
+}
+
+// Off and a miss answer an anonymous caller alike in status, headers and body.
+func TestJoinCodeLookupOffLooksLikeAMissInFull(t *testing.T) {
+	pool := testPool(t)
+	answer := func(off bool) string {
+		srv := testServerWith(t, pool, Options{AllowedOrigin: "http://example.test", DisableJoinCodeLookup: off})
+		resp, err := srv.Client().Post(srv.URL+"/api/join-codes/lookup", "application/json", strings.NewReader(`{"code":"ACDEFGHJ"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		resp.Header.Del("Date")
+		resp.Header.Del("X-Request-Id")
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Sprint(resp.StatusCode, resp.Header, string(body))
+	}
+	if miss, off := answer(false), answer(true); miss != off || !strings.HasPrefix(off, "404") {
+		t.Errorf("a miss answers %q, a switched-off lookup %q; want the same 404", miss, off)
+	}
+}
+
+// An account learns whether lookup is on. A caller with no session, a link
+// guest and an embedded session do not.
+func TestMeSaysWhetherJoinCodeLookupIsOn(t *testing.T) {
+	pool := testPool(t)
+	for _, off := range []bool{false, true} {
+		opts := Options{AllowedOrigin: testOrigin, EmbedProviders: []EmbedProvider{testMeet}}
+		opts.DisableJoinCodeLookup = off
+		srv := testServerWith(t, pool, opts)
+		ada := signup(t, srv, "Ada")
+		for _, c := range []struct{ method, path, body string }{
+			{"GET", "/api/me", ""},
+			{"PATCH", "/api/me/avatar", `{"icon":"ada"}`},
+		} {
+			if _, me := doJSON(t, srv, c.method, c.path, c.body, ada); me["joinCodeLookup"] != !off {
+				t.Errorf("off=%v: %s %s joinCodeLookup = %v, want %v", off, c.method, c.path, me["joinCodeLookup"], !off)
+			}
+		}
+		_, _, guest := mintAndRedeem(t, srv, fmt.Sprintf("Guest Room %v", off))
+		without := map[string]map[string]any{}
+		_, without["no session"] = doJSON(t, srv, "GET", "/api/me", "", nil)
+		_, without["new identity"] = doJSON(t, srv, "POST", "/api/me", `{"name":"New"}`, nil)
+		_, without["link guest"] = doJSON(t, srv, "GET", "/api/me", "", guest)
+		_, without["link guest avatar"] = doJSON(t, srv, "PATCH", "/api/me/avatar", `{"icon":"ada"}`, guest)
+		req, _ := http.NewRequest("GET", srv.URL+"/api/me", nil)
+		req.Header.Set("Authorization", "Bearer "+embedToken(t, srv, ada))
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var embedded map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&embedded)
+		resp.Body.Close()
+		if embedded["id"] == nil {
+			t.Fatalf("embedded GET /api/me = %d %v, want the account", resp.StatusCode, embedded)
+		}
+		without["embedded session"] = embedded
+		for who, me := range without {
+			if v, ok := me["joinCodeLookup"]; ok || len(me) == 0 {
+				t.Errorf("off=%v: %s got joinCodeLookup = %v in %v, want it left out", off, who, v, me)
+			}
+		}
+		if _, me := doJSON(t, srv, "POST", "/api/me", `{"name":"Ada L"}`, ada); me["joinCodeLookup"] != !off {
+			t.Errorf("off=%v: rename joinCodeLookup = %v, want %v", off, me["joinCodeLookup"], !off)
+		}
 	}
 }
 

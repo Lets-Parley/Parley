@@ -217,6 +217,8 @@ export type Me = {
    */
   linkSessionId?: string;
   linkExpiresAt?: string;
+  /** False when the server has join-code lookup off; absent (older servers, guests) means unknown. */
+  joinCodeLookup?: boolean;
 };
 /** Where a member currently has a socket open, within this space only. */
 export type SeatRef = { sessionId: string; title: string };

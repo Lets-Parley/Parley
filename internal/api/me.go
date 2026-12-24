@@ -36,6 +36,9 @@ type meResponse struct {
 	// client it is holding a link identity.
 	LinkSessionID string `json:"linkSessionId,omitempty"`
 	LinkExpiresAt string `json:"linkExpiresAt,omitempty"`
+	// JoinCodeLookup says whether POST /api/join-codes/lookup is on, so a
+	// client can leave its join-code box out. Set by accountSeesJoinCodeLookup.
+	JoinCodeLookup *bool `json:"joinCodeLookup,omitempty"`
 }
 
 // avatarID is the only thing the server knows about an icon id. It
@@ -56,6 +59,17 @@ func toMeResponse(u store.User) meResponse {
 		AvatarIcon: u.AvatarIcon, NotificationSounds: u.NotificationSounds,
 		AnnounceThrows: &u.AnnounceThrows,
 	}
+}
+
+// accountSeesJoinCodeLookup adds the lookup switch for a signed-in account. A
+// link guest and an embedded session have no join-code box, so they are not
+// told, and neither is a caller that had no session.
+func (a *app) accountSeesJoinCodeLookup(me *meResponse, p Principal) {
+	if p.IsLinkGuest() || p.Embedded {
+		return
+	}
+	on := !a.joinCodeLookupOff
+	me.JoinCodeLookup = &on
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -123,6 +137,7 @@ func (a *app) handleGetMe(w http.ResponseWriter, r *http.Request) {
 	} else {
 		me.SettingsVersion = &p.SettingsVersion
 	}
+	a.accountSeesJoinCodeLookup(&me, p)
 	writeJSON(w, http.StatusOK, me)
 }
 
@@ -223,6 +238,7 @@ func (a *app) handlePatchMeAvatar(w http.ResponseWriter, r *http.Request) {
 		// The settings here were read with the principal, so they carry that read's version.
 		me.SettingsVersion = &p.SettingsVersion
 	}
+	a.accountSeesJoinCodeLookup(&me, p)
 	writeJSON(w, http.StatusOK, me)
 }
 
@@ -278,6 +294,7 @@ func (a *app) handlePostMe(w http.ResponseWriter, r *http.Request) {
 		a.setSessionCookie(w, plain)
 		me := toMeResponse(u)
 		me.SettingsVersion = &u.SettingsVersion
+		a.accountSeesJoinCodeLookup(&me, p)
 		writeJSON(w, http.StatusOK, me)
 		return
 	}

@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -553,6 +554,41 @@ func TestMainsOptionsHonorJoinCodeLookupOff(t *testing.T) {
 	t.Setenv("JOIN_CODE_LOOKUP", "yes")
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("a non-boolean JOIN_CODE_LOOKUP was accepted")
+	}
+}
+
+// JOIN_CODE_LOOKUP also reaches the account answer Home reads.
+func TestMainsOptionsTellAccountsWhetherLookupIsOn(t *testing.T) {
+	pool := migratedPool(t)
+	baseConfigEnv(t)
+	for _, on := range []bool{true, false} {
+		t.Setenv("JOIN_CODE_LOOKUP", strconv.FormatBool(on))
+		cfg, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler := api.Router(pool, apiOptions(t.Context(), cfg, false, nil, nil, nil))
+		srv := httptest.NewServer(handler)
+		t.Cleanup(func() { handler.Shutdown(); srv.Close() })
+		created, err := srv.Client().Post(srv.URL+"/api/me", "application/json", strings.NewReader(`{"name":"Ada"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		created.Body.Close()
+		req, _ := http.NewRequest("GET", srv.URL+"/api/me", nil)
+		for _, c := range created.Cookies() {
+			req.AddCookie(c)
+		}
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var me struct{ JoinCodeLookup *bool }
+		err = json.NewDecoder(resp.Body).Decode(&me)
+		resp.Body.Close()
+		if err != nil || me.JoinCodeLookup == nil || *me.JoinCodeLookup != on {
+			t.Errorf("JOIN_CODE_LOOKUP=%v: GET /api/me = %d, joinCodeLookup %v (%v)", on, resp.StatusCode, me.JoinCodeLookup, err)
+		}
 	}
 }
 

@@ -1117,7 +1117,7 @@ export function Landing() {
                 )}
 
                 {/* A code from a teammate works for someone with spaces too. */}
-                {!settling && wide && !arrivedFrom && (
+                {!settling && wide && !arrivedFrom && me.data?.joinCodeLookup !== false && (
                   <div className="tt-card w-full p-5">
                     <JoinCodeBox bare />
                   </div>

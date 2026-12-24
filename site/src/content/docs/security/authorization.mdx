@@ -522,7 +522,9 @@ entry then goes through the normal join route.
   the capability, exactly as with an invite link, so org tenancy does not
   apply. Embedded (meeting-client) sessions are refused.
 - `JOIN_CODE_LOOKUP=false` turns the lookup off. Invite links and the door keep
-  working.
+  working. A signed-in account is told so by `joinCodeLookup` on `/api/me`, and
+  Home hides the box. Anonymous callers, signed-link guests and embedded
+  sessions are not told.
 - A lookup handle never enrolls anyone into an org. The code arrived without
   its org or space, so it was not handed out as an invite to that one. Only
   the space's own invite route, given an eight-character code, mints a handle

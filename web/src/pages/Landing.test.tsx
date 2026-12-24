@@ -2062,6 +2062,21 @@ describe("Landing, a returning member with a join code", () => {
     expect([parked.handle, parked.org, parked.slug]).toEqual(["h-9", "globex", "platform-team"]);
   });
 
+  it("hides the box only when the server says lookup is off", async () => {
+    for (const [joinCodeLookup, shown] of [[false, false], [true, true]] as const) {
+      const original = vi.mocked(api).getMockImplementation()!;
+      vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
+        path === "/api/me" ? { ...me, joinCodeLookup } : original(method, path, body)) as typeof api);
+      try {
+        const { unmount } = renderApp(<Landing />);
+        await screen.findAllByRole("link", { name: /Design Guild/ });
+        expect(screen.queryByRole("heading", { name: "Have a join code?" }) !== null).toBe(shown);
+        unmount();
+      } finally {
+        vi.mocked(api).mockImplementation(original);
+      }
+    }
+  });
 });
 
 describe("Landing, a stranger deciding", () => {
