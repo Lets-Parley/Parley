@@ -699,6 +699,7 @@ export function StandupRoom({
   const spectating = env.participants.find((p) => p.userId === me.id)?.spectator ?? false;
   const claim = claimState(env, isFacilitator || guest);
   const claimable = useCountdown(claim.graceLeft) === 0 && claim.showClaim;
+  const claimFacilitator = () => run(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`), { where: "chrome" });
   // Ending never moves the phase, so a room ended mid-round would keep its
   // turn controls and clock while the server refuses every one of them.
   const ended = Boolean(env.endedAt);
@@ -1594,12 +1595,14 @@ export function StandupRoom({
             </Link>
           </EndedBanner>
         )}
-        <FacilitatorClaim
-          env={env}
-          isFacilitator={isFacilitator}
-          guest={guest}
-          onClaim={() => run(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`), { where: "chrome" })}
-        />
+        {!isAsync && (
+          <FacilitatorClaim
+            env={env}
+            isFacilitator={isFacilitator}
+            guest={guest}
+            onClaim={claimFacilitator}
+          />
+        )}
 
         {/* The room's one status region: who is speaking, your turn, over
             time — each said once. The countdown itself is never spoken. */}
@@ -1781,6 +1784,14 @@ export function StandupRoom({
               </section>
             )}
           </AsyncDigest>
+          {/* An offline facilitator is normal here, so there is no card or
+              countdown. Shown only when the server would accept the claim: it
+              refuses an embedded session, and a dropped socket cannot know. */}
+          {claimable && status === "live" && !getBearer() && (
+            <button type="button" className={buttonQuiet + " tt-btn-ghost touch-hit self-start"} onClick={() => void claimFacilitator()}>
+              Claim facilitator
+            </button>
+          )}
           </div>
         )}
 
