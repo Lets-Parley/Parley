@@ -163,3 +163,10 @@ it("in the room header, the theme switch cycles system, light and dark", async (
   expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
   slot.remove();
 });
+
+it.each([undefined, false])("keeps End room with or without Hand off: canHandOff %s", async (canHandOff) => {
+  render(<RoomToolbar kind="poker" presentHref="/present" canManage canHandOff={canHandOff} onAction={vi.fn()} />);
+  await openMenu();
+  expect(screen.queryAllByRole("menuitem", { name: /Hand off the room/ })).toHaveLength(canHandOff === false ? 0 : 1);
+  expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
+});

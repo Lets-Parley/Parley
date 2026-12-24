@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StoryQueue } from "./StoryQueue";
 import { renderApp } from "../test/render";
@@ -748,4 +748,21 @@ describe("StoryQueue relationship work", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(size);
     expect(reads).toBeLessThanOrEqual(20 * size);
   });
+});
+
+it.each([undefined, false])("offers Add story and Import only where the queue can grow: canAdd %s", async (canAdd) => {
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ connected: true }));
+  const { queryClient } = renderApp(
+    <StoryQueue sessionId="sess-1" stories={stories} currentStoryId={null} isFacilitator orgSlug="acme" canAdd={canAdd}
+      onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
+  );
+  const count = canAdd === false ? 0 : 1;
+  // Import waits for the Jira answer, so its absence means nothing until that has arrived.
+  await waitFor(() => expect(queryClient.getQueryData(["jira", "acme"])).toEqual({ connected: true }));
+  await act(async () => {});
+  expect(screen.queryAllByRole("button", { name: "Import from Jira" })).toHaveLength(count);
+  expect(screen.queryAllByRole("button", { name: "Add story" })).toHaveLength(count);
+  expect(screen.getByRole("button", { name: "Deal Set up CI" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Reorder Set up CI" })).toBeTruthy();
+  fetchSpy.mockRestore();
 });

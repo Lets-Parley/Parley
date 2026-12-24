@@ -60,6 +60,7 @@ export function RoomToolbar({
   onToggleTheme,
   isDark = false,
   canExport = true,
+  canHandOff = true,
   menuLabel,
   settings,
   menuFooter,
@@ -76,6 +77,8 @@ export function RoomToolbar({
   isDark?: boolean;
   /** False for a viewer the server refuses the export, such as a link guest. */
   canExport?: boolean;
+  /** False where the room cannot change hands, such as the demo. End room stays. */
+  canHandOff?: boolean;
   /** Visible text on the options trigger, when another menu sits beside it. */
   menuLabel?: string;
   /** More on/off rows for the room, listed with Celebration animations. */
@@ -177,10 +180,12 @@ export function RoomToolbar({
             {canManage && (
               <>
                 <MenuDivider />
-                <button type="button" className={menuItem} onClick={() => (close(), onAction("handoff"))}>
-                  <Icon d={paths.baton} />
-                  Hand off the room…
-                </button>
+                {canHandOff && (
+                  <button type="button" className={menuItem} onClick={() => (close(), onAction("handoff"))}>
+                    <Icon d={paths.baton} />
+                    Hand off the room…
+                  </button>
+                )}
                 <button type="button" className={menuItem + " tt-menu-item-danger"} onClick={() => (close(), onAction("end"))}>
                   <Icon d={paths.flag} />
                   End room
