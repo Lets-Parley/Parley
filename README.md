@@ -167,6 +167,48 @@ Existing plugin rooms remain separate. See the
 
 ## Quickstart
 
+### The short way
+
+With Docker Engine, the Compose plugin (`docker compose`), `curl` and `openssl`
+installed, this starts Parley and Postgres in a new `parley` folder:
+
+```sh
+(
+  umask 077
+  volumes=$(docker volume ls -q) || exit 1
+  if echo "$volumes" | grep -qx parley_parley-data; then
+    echo 'Parley already has a database here: parley_parley-data' >&2
+    exit 1
+  fi
+  mkdir parley && cd parley &&
+  curl -fsSLo docker-compose.yml https://github.com/Lets-Parley/Parley/releases/download/v0.37.0/parley-v0.37.0-compose.yml &&
+  password=$(openssl rand -hex 24) &&
+  echo "POSTGRES_PASSWORD=$password" > .env &&
+  docker compose up -d --wait --wait-timeout 120
+)
+```
+
+Open http://localhost:8080 and name a space. Run later `docker compose` commands
+from the `parley` folder.
+
+If the download or the password step fails, delete that folder and try again. If
+Parley doesn't start after that, keep the folder, because `.env` has the only
+copy of the database password. Fix the cause, then run
+`docker compose up -d --wait` there. To start over instead, run
+`docker compose down -v` there, which deletes all Parley data, and then delete
+the folder.
+
+If it says that Parley already has a database, go back to the folder you
+installed from and run `docker compose up -d --wait` there.
+
+`.env` holds only the generated database password, and Parley needs nothing else
+to start. To change a setting, see
+[App settings in Compose](https://www.letsparley.io/operations/deployment/#app-settings-in-compose).
+
+These commands trust the download. To check the release manifest and the app
+image against the published release first, use the next section instead of this
+one, not after it.
+
 ### On your own machine
 
 Install Docker Engine with the Compose plugin (`docker compose`), plus
@@ -561,9 +603,9 @@ an existing volume.
 
 ## Troubleshooting
 
-- **`docker compose up` fails with `set POSTGRES_PASSWORD in .env`.** Copy
-  `.env.example` to `.env` and set a password. There is no default database
-  password, on purpose.
+- **`docker compose up` fails with `set POSTGRES_PASSWORD in .env`.** Add
+  a `POSTGRES_PASSWORD=` line to `.env`, or copy `.env.example` to `.env` and
+  set it there. There is no default database password, on purpose.
 - **Permanent "reconnecting" banner.** The WebSocket origin check is rejecting
   your browser. Set `BASE_URL` to the exact address in your address bar (scheme,
   host, and port) and restart. Behind nginx, also confirm the Upgrade/Connection

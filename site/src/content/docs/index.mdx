@@ -54,10 +54,11 @@ Pick how you want to run it.
 
 <Tabs>
   <TabItem label="Compose">
-    Install Docker Engine with the Compose plugin (`docker compose`),
-    `curl`, `jq`, `shasum` and `openssl`. Follow the
-    [tagged Compose quickstart](/quickstart/#on-your-own-machine). It checks
-    the release digest and waits for Parley at http://localhost:8080.
+    With Docker Engine, the Compose plugin (`docker compose`), `curl` and
+    `openssl`, [the short way](/quickstart/#the-short-way) starts Parley at
+    http://localhost:8080. The
+    [tagged Compose quickstart](/quickstart/#on-your-own-machine) also checks
+    the release digest, and needs `jq` and `shasum` as well.
   </TabItem>
   <TabItem label="One server">
     Prerequisites are Docker Engine, the Compose plugin, and a public domain.

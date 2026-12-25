@@ -38,6 +38,8 @@ extract() {
 }
 
 quickstart=site/src/content/docs/quickstart.mdx
+extract README.md '### The short way' > "$work/short.sh"
+extract "$quickstart" '## The short way' > "$work/site-short.sh"
 extract README.md '### On your own machine' > "$work/install.sh"
 extract "$quickstart" '## On your own machine' > "$work/site-install.sh"
 extract README.md '### Against a Postgres you already run' > "$work/template.sh"
@@ -49,8 +51,10 @@ for snippet in "$work/"*.sh; do
   sed -i "s/%VERSION%/$version/g" "$snippet"
   sh -n "$snippet"
 done
+cmp "$work/short.sh" "$work/site-short.sh"
 cmp "$work/install.sh" "$work/site-install.sh"
 cmp "$work/template.sh" "$work/site-template.sh"
+grep -Fq "/releases/download/v$version/parley-v$version-compose.yml" "$work/short.sh"
 grep -Fxq "  tag=v$version" "$work/install.sh"
 grep -Fq "ghcr.io/lets-parley/parley:$version" "$work/local.sh"
 grep -Fq "ghcr.io/lets-parley/parley:$version" "$work/template.sh"
@@ -73,7 +77,8 @@ if [[ "${1:-}" == --live ]]; then
   fi
   sed -i -e "s/^  tag=v.*$/  tag=$published/" \
     -e "s|ghcr.io/lets-parley/parley:[0-9.]*|ghcr.io/lets-parley/parley:${published#v}|" \
-    "$work/install.sh" "$work/local.sh"
+    -e "s|/v[0-9.]*/parley-v[0-9.]*-compose.yml|/$published/parley-$published-compose.yml|" \
+    "$work/install.sh" "$work/local.sh" "$work/short.sh"
   export COMPOSE_PROJECT_NAME=parley-ci-quickstart
   unset PARLEY_PREPARE_ONLY
   trap 'clean_live' EXIT
@@ -86,6 +91,11 @@ if [[ "${1:-}" == --live ]]; then
   sh install.sh
   printf '\nClean Compose install healthy after %ss\n' "$((SECONDS - start))"
   (cd parley && docker compose config --format json | jq -er .services.app.image)
+  docker compose --project-directory "$work/parley" down -v
+  rm -rf parley
+  sh -e short.sh
+  curl -fsS http://localhost:8080/readyz
+  printf '\nShort install reached readiness\n'
   docker compose --project-directory "$work/parley" down -v
   sh -e local.sh
   printf '\nLocal Docker run example reached readiness\n'
@@ -131,6 +141,12 @@ if [ "$2" = 'http://localhost:8080/readyz' ]; then
   printf 'ok\n'
   exit 0
 fi
+if [ "$1 $2" = '-fsSLo docker-compose.yml' ]; then
+  test "$3" = "https://github.com/Lets-Parley/Parley/releases/download/v$TEST_VERSION/parley-v$TEST_VERSION-compose.yml"
+  if [ "$CASE" = transient ]; then exit 22; fi
+  cp "$FIXTURES/manifest.yml" "$2"
+  exit 0
+fi
 # The fake transport checks that a transient failure reaches bounded retries.
 test "$2 $3" = '--retry 3'
 test "$4 $5 $6 $7" = '--connect-timeout 10 --max-time 60'
@@ -157,6 +173,11 @@ cat > "$work/bin/docker" <<'DOCKER'
 set -eu
 case "$*" in
   'compose up -d --wait --wait-timeout 120') touch "$PWD/started" ;;
+  'volume ls -q')
+    case "$CASE" in
+      no-daemon) exit 1 ;;
+      existing-volume) printf 'other\nparley_parley-data\n' ;;
+    esac ;;
   'compose config --format json'|'compose --project-directory '*)
     exec "$REAL_DOCKER" "$@" ;;
   *) printf 'unexpected Docker command %s\n' "$*" >&2; exit 2 ;;
@@ -184,6 +205,51 @@ grep -Fq 'Missing published image digest' "$work/corrupt-receipt.log"
 grep -Fq 'Expected image' "$work/mismatch.log"
 run_install transient success
 test -f "$work/transient/parley/started"
+
+run_short() {
+  (cd "$work/short" && CASE="$1" sh "$work/short.sh")
+}
+mkdir "$work/short"
+# An existing database keeps its old password, so a new one would lock Parley out.
+for failure in no-daemon existing-volume; do
+  if run_short "$failure" 2>"$work/$failure.log"; then
+    echo "short install carried on with $failure" >&2
+    exit 1
+  fi
+  test ! -e "$work/short/parley"
+done
+grep -Fq 'already has a database' "$work/existing-volume.log"
+# Without a generated password there is nothing to start.
+printf '#!/bin/sh\nexit 1\n' > "$work/bin/openssl"
+chmod +x "$work/bin/openssl"
+if run_short success; then
+  echo 'short install carried on without a password' >&2
+  exit 1
+fi
+test ! -e "$work/short/parley/.env"
+rm "$work/bin/openssl"
+rm -r "$work/short/parley"
+if run_short transient; then
+  echo 'short install carried on after a failed download' >&2
+  exit 1
+fi
+test ! -e "$work/short/parley/started"
+rm -r "$work/short/parley"
+run_short success
+test -f "$work/short/parley/started"
+grep -Exq 'POSTGRES_PASSWORD=[0-9a-f]{48}' "$work/short/parley/.env"
+test "$(stat -c %a "$work/short/parley/.env")" = 600
+# Pasted again into the same shell, it must stop at the existing folder. A
+# nested second install would reuse the volume with a new database password.
+if cat "$work/short.sh" "$work/short.sh" | (cd "$work/short" && CASE=success sh) 2>/dev/null; then
+  echo 'short install ran again over an existing folder' >&2
+  exit 1
+fi
+rm -r "$work/short/parley"
+cat "$work/short.sh" "$work/short.sh" | (cd "$work/short" && CASE=success sh) 2>/dev/null || true
+test -f "$work/short/parley/started"
+test ! -e "$work/short/parley/parley"
+test "$(ls -A "$work/short")" = parley
 
 PARLEY_PREPARE_ONLY=1 run_install staged success
 verified="$work/staged/parley/docker-compose.yml"

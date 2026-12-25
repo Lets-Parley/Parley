@@ -34,6 +34,8 @@ add_release_pin() {
   RELEASE_PIN_TEMPLATES+=("$2")
 }
 
+add_release_pin "README.md" "/releases/download/v@V@/"
+add_release_pin "README.md" "/parley-v@V@-compose.yml"
 add_release_pin "README.md" "tag=v@V@"
 add_release_pin "README.md" "ghcr.io/lets-parley/parley:@V@"
 add_release_pin "README.md" "— @V@ is the current release."
