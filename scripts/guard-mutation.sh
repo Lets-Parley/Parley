@@ -830,7 +830,7 @@ mutate "link guests never receiving org nav plugin chrome" \
 		}'
 
 # A plugin frame's action reaches only the plugin's own rooms: the consent
-# screen promises a plugin cannot touch a poker or standup room. The check is
+# screen promises a plugin cannot touch a built-in room. The check is
 # also what vouches for the plugin name the audit writes, so the foreign-org
 # and never-installed cases ride on it.
 mutate "a plugin frame's action outside its own rooms" \
@@ -933,8 +933,8 @@ mutate "a plugin move named by its direction" \
     'src/pages/PluginsPage.test.tsx::labels a newer entry in the history as an upgrade, not a rollback' \
     lib/plugins.ts 'return x[i] > y[i] ? "upgrade" : "rollback";' 'return x[i] > y[i] ? "rollback" : "upgrade";'
 
-# session:read "cannot read a planning poker or standup room, or any other
-# plugin's rooms" (internal/plugin/describe.go). A frame is built a view only of
+# session:read "cannot read a built-in room (poker, standup or retrospective),
+# or any other plugin's rooms" (internal/plugin/describe.go). A frame is built a view only of
 # a room whose ceremony its own install provides; loosening that one comparison
 # hands a standup room's entries to every framed plugin in its chrome.
 mutate "the own-ceremony check on state crossing the bridge" \
