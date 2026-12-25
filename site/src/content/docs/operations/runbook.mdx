@@ -9,8 +9,8 @@ import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
 ## `docker compose up` fails with `set POSTGRES_PASSWORD in .env`
 
-Copy `.env.example` to `.env` and set a password. This is required on purpose;
-there is no default database password.
+Add a `POSTGRES_PASSWORD=` line to `.env`, or copy `.env.example` to `.env` and
+set it there. This is required on purpose; there is no default database password.
 
 ## The room stays on "Connection lost"
 
