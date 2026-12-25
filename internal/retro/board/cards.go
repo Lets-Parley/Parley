@@ -51,10 +51,14 @@ func (b *Board) changeCard(i int, action, user string, f fields) error {
 		if err != nil {
 			return err
 		}
-		if c.Text != text {
-			c.Text = text
-			c.Edited = true
+		if c.Text == text {
+			return nil
 		}
+		if f.AuthorsHidden && b.Revealed {
+			return ErrRevealed
+		}
+		c.Text = text
+		c.Edited = true
 	case "delete-card", "moderate-card":
 		if action == "delete-card" && c.AuthorID != user {
 			return ErrForbidden

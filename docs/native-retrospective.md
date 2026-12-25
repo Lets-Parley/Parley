@@ -25,7 +25,7 @@ They remain useful after removal of the bundled plugin.
 | Behavior to retain | Native implementation |
 | --- | --- |
 | Write, group, vote and decide in any order | The React room offers movement, local sorting, shared ranking, stickers, linked actions and a server timer. The server checks authorship, sticker ownership and facilitator privileges. |
-| Hide authors until reveal, then allow concealment | Project only displayable fields. Withhold voter and sticker owner identities throughout. Narrow revealed authors to the guest roster and exclude history for guests. Refuse a note sent as `authorsHidden` once authors are revealed. The check uses the locked session row, so a reveal cannot land between it and the save. |
+| Hide authors until reveal, then allow concealment | Project only displayable fields. Withhold voter and sticker owner identities throughout. Narrow revealed authors to the guest roster and exclude history for guests. Refuse a new note or an edit sent as `authorsHidden` once authors are revealed. The check uses the locked session row, so a reveal cannot land between it and the save. |
 | Carry work across meetings | Claim the latest ended native room in the same space during creation. A unique claim prevents duplicate successors even after successor deletion. Save decisions in the new room. |
 | Persist through reconnect, close and reopen | Serialize edits on the active session row. Commit the board, reveal flag and session version together before broadcasting. Keep ended rooms read-only. |
 
