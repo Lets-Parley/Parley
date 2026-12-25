@@ -28,7 +28,7 @@ The plugin UI frame's header carve-out is a chi route group, never a path check.
 
 ## A plugin frame receives only what `redactSession` builds
 
-Nothing reaches a plugin frame that `redactSession` did not build. It is a projection, not a filter: it builds a view only for a room the framed install itself provides (`providesRoom`) and returns null for every other room, so a poker, standup, or other plugin's room has no path into the frame. That is the promise `internal/plugin/describe.go` makes at consent ([#consent](#consent)). Do not rewrite it as "copy the envelope, then delete what is hidden." A field the projection never writes cannot be forgotten, and a field a filter does not know about is shipped.
+Nothing reaches a plugin frame that `redactSession` did not build. It is a projection, not a filter: it builds a view only for a room the framed install itself provides (`providesRoom`) and returns null for every other room, so a built-in room (poker, standup or retrospective) or another plugin's room has no path into the frame. That is the promise `internal/plugin/describe.go` makes at consent ([#consent](#consent)). Do not rewrite it as "copy the envelope, then delete what is hidden." A field the projection never writes cannot be forgotten, and a field a filter does not know about is shipped.
 
 <a id="grants"></a>
 

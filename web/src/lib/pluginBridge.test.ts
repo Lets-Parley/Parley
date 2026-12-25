@@ -137,8 +137,8 @@ describe("redactSession", () => {
     expect(redactSession(pluginKindEnvelope(), [], RETRO)).toBeNull();
   });
 
-  // The consent screen promises session:read "cannot read a planning poker or
-  // standup room, or any other plugin's rooms" (internal/plugin/describe.go).
+  // The consent screen promises session:read "cannot read a built-in room
+  // (poker, standup or retrospective), or any other plugin's rooms" (internal/plugin/describe.go).
   // A frame in chrome on such a room is told nothing about it — not its state,
   // not who is seated, not its title.
   it("hands a plugin nothing about a poker room, revealed or not", () => {

@@ -48,7 +48,7 @@ func (w *statusRecorder) Write(b []byte) (int, error) {
 //
 // Before any of that, an action a plugin proposed is refused unless the room
 // runs a ceremony that install provides: the consent screen promises a plugin
-// cannot touch a poker or standup room, or another plugin's. The header is
+// cannot touch a built-in room, or another plugin's. The header is
 // the only thing that tells a frame's action apart from the user's own, so
 // the check keys on it; dropping the header is not a way past it, because the
 // frame never holds the request.

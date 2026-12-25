@@ -120,8 +120,7 @@ func TestAPluginCannotReadOrRevealAPokerRoomItDoesNotProvide(t *testing.T) {
 
 // The built-in retrospective is closed the same way, and what is at stake is who
 // wrote each note: the reveal flag a patch would set is the one that names the
-// authors. The install's own ceremony is also called "Retrospective", because a
-// shared display name must not open the built-in room.
+// authors.
 func TestAPluginCannotReadOrRevealTheBuiltInRetro(t *testing.T) {
 	srv, pool, plugins, host := hostServer(t)
 	ctx := context.Background()
@@ -138,6 +137,15 @@ func TestAPluginCannotReadOrRevealTheBuiltInRetro(t *testing.T) {
 	if resp, out := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/add-card",
 		`{"columnId":"puzzles","text":"in confidence","authorsHidden":true}`, fac); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("adding a note: %d %v", resp.StatusCode, out)
+	}
+	// Same org, so the refusals below are about the room's kind: a room in
+	// another org gets the same answer.
+	sess, err := (&store.Sessions{Pool: pool}).ByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if org, err := (&store.Orgs{Pool: pool}).BySpaceID(ctx, sess.SpaceID); err != nil || org.ID != in.OrgID {
+		t.Fatalf("the room and the install should share an org: %q, %q, %v", org.ID, in.OrgID, err)
 	}
 
 	for _, patch := range []string{`{"revealed":true}`, `{"phase":"mine"}`} {
