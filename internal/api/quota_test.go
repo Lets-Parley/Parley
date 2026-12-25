@@ -147,7 +147,7 @@ func TestStoryQuotaIsAtomicInsideActiveSessionTransaction(t *testing.T) {
 func TestLimitsWithDefaults(t *testing.T) {
 	got := Limits{}.withDefaults()
 	want := Limits{
-		IdentityIPHourly:       10,
+		IdentityIPHourly:       50,
 		IdentityGlobalHourly:   500,
 		LinkRedemptionIPHourly: 50,
 		SpacesPerIdentity:      50,

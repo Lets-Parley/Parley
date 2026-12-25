@@ -66,7 +66,7 @@ func TestLoadConfigUsesFiniteAbuseLimitDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := abuseLimits{
-		IdentityIPHourly:       10,
+		IdentityIPHourly:       50,
 		IdentityGlobalHourly:   500,
 		LinkRedemptionIPHourly: 50,
 		SpacesPerIdentity:      50,
