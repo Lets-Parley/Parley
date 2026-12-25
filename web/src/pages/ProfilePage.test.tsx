@@ -328,6 +328,23 @@ describe("/profile", () => {
     expect(srv.icon).toBe(WREN);
   });
 
+  it("asks about a link clicked during a save when the choice was changed back meanwhile", async () => {
+    let release!: () => void;
+    const srv: Server = { icon: BO, name: "Carrie Whitfield", calls: [], hold: new Promise((r) => (release = r)) };
+    open(srv);
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Bo" }));
+    expect(screen.queryByText("the front door")).toBeNull();
+    // The bar still holds the page: a second click waits too.
+    await userEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+    expect(screen.queryByText("the front door")).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeTruthy();
+    expect(srv.icon).toBe(WREN);
+  });
+
   it("asks about a link clicked during a save that then fails", async () => {
     let release!: () => void;
     open({ icon: BO, name: "Carrie Whitfield", calls: [], failFace: 1, hold: new Promise((r) => (release = r)) });

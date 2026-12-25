@@ -103,8 +103,10 @@ function LeaveGuard({ dirty, saving, lead }: { dirty: boolean; saving: boolean; 
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [to, setTo] = useState<string>();
+  // Mid-save, `dirty` still compares with what was stored before it.
+  const holding = dirty || saving;
   useEffect(() => {
-    if (!dirty) return;
+    if (!holding) return;
     const hold = (e: BeforeUnloadEvent) => e.preventDefault();
     // In the capture phase, so the router's link sees the click as handled.
     const ask = (e: MouseEvent) => {
@@ -120,10 +122,10 @@ function LeaveGuard({ dirty, saving, lead }: { dirty: boolean; saving: boolean; 
       window.removeEventListener("beforeunload", hold);
       window.removeEventListener("click", ask, true);
     };
-  }, [dirty, pathname]);
+  }, [holding, pathname]);
   useEffect(() => {
-    if (to && !dirty) void navigate(to);
-  }, [to, dirty, navigate]);
+    if (to && !holding) void navigate(to);
+  }, [to, holding, navigate]);
   if (!to || !dirty || saving) return null;
   const stay = () => {
     setTo(undefined);
