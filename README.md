@@ -39,8 +39,9 @@ Postgres. No account needed in open mode; sign in through OIDC when you want one
 
 ## Why
 
-Most planning-poker tools want an account, a workspace, a seat count, and a
-credit card before anyone can vote on a story. Parley wants a link.
+Parley planning poker starts from an invite link. By default, someone opens it,
+types a name and takes a seat, with no account, seat count, or credit card. The
+tickets, votes, and standup notes are stored in a Postgres database you run.
 
 One Go binary and a Postgres database. The frontend is compiled into the binary,
 so there is no second service, no Node runtime in production, and nothing to
@@ -78,10 +79,10 @@ sit at.
 
 ### Daily standup
 
-- **Round-robin order** with a 90-second-per-person timer, so the quiet people
-  get their turn and the talkative ones can see the clock. The room shows whose
-  turn it is and how long is left; the length is a session setting no UI edits
-  yet.
+- **Round-robin order** with a timer for each person, so the quiet people get
+  their turn and the talkative ones can see the clock. The room shows whose turn
+  it is and how long is left. A turn is 90 seconds unless you pick another
+  length, from 30 seconds to 10 minutes, when you create the room.
 - **Skip / absent** without losing anyone's place in the rotation.
 - **Yesterday writes itself.** Whatever you put in "today" last standup is
   waiting in "yesterday" at the next one.

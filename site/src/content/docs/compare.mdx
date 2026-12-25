@@ -17,18 +17,19 @@ what each one does, as honestly as we can, including where the others are
 ahead.
 
 The claims about other projects were checked against their own sites and
-repositories on **2026-12-23**, and each one links to its source. Projects
-move; if something here is out of date, open a pull request. Claims about
-Parley come from this documentation and the source; everything Parley does
-not do is in [Known limitations](/known-limitations/). Geekbot is an async
-standup bot for Slack and Microsoft Teams, so it is compared on standups only.
+repositories on **2026-12-23**, and Thunderdome's stand-ups again on
+**2026-12-25**. Each one links to its source. Projects move; if something here
+is out of date, open a pull request. Claims about Parley come from this
+documentation and the source; everything Parley does not do is in
+[Known limitations](/known-limitations/). Geekbot is an async standup bot for
+Slack and Microsoft Teams, so it is compared on standups only.
 
 ## At a glance
 
 | | Parley | Thunderdome | Parabol | Skrüm | PlanITpoker | Pointing Poker | Geekbot |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Planning poker | Built in | Built in | Built in ("Sprint Poker") | Built in | Built in | Built in | No |
-| Standups | Built in, live round-robin or async | Async check-ins | Check-ins and async "Team Prompt" standups | Not stated | Not stated | Not stated | Async standups in Slack and Teams |
+| Standups | Built in, live round-robin or async | Built in, async check-ins with an optional guided live stand-up | Check-ins and async "Team Prompt" standups | Not stated | Not stated | Not stated | Async standups in Slack and Teams |
 | Retrospectives | Built in | Built in | Built in, with several templates | Built in, 52 built-in templates | Not stated | Built in | No |
 | Story mapping | No | Yes | No | Not stated | Not stated | Not stated | No |
 | Hosted option | No | Yes, thunderdome.dev | Yes, parabol.co | Not stated | Yes, planitpoker.com | Yes, pointingpoker.com | Yes, geekbot.com |
@@ -64,7 +65,9 @@ feature.
   facilitator.
 - **Integrations:** a [Jira Cloud connection](/operations/jira/) (OIDC
   mode only) lets facilitators import issues and separately authorize writing
-  saved estimates. Parley also supports a signed standup webhook per space
+  saved estimates. A facilitator can also
+  [publish an approved ticket split to GitHub issues](/features/planning-poker/#optional-github-publication).
+  Parley also supports a signed standup webhook per space
   and CSV export of a session. See [Known limitations](/known-limitations/).
 - **Google Meet:** an [add-on](/operations/google-meet/) the operator deploys
   themselves; it needs Parley served over `https`.
@@ -77,6 +80,10 @@ planning poker, sprint retrospectives, story mapping and team check-ins,
 described as asynchronous stand-ups with kudos for teammates, alongside
 projects with boards and backlogs, roadmaps and a wiki
 ([README](https://github.com/StevenWeathers/thunderdome-planning-poker)).
+For a team that meets live, its
+[user guide](https://github.com/StevenWeathers/thunderdome-planning-poker/blob/main/docs/GUIDE.md#guided-stand-up)
+describes a guided stand-up that goes through the day's check-ins one person at
+a time, with a countdown if you choose a time per person.
 Its README describes it as "a single Go binary that needs only PostgreSQL"
 and points to an
 [installation guide](https://github.com/StevenWeathers/thunderdome-planning-poker/blob/main/docs/INSTALLATION.md).

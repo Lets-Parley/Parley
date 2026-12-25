@@ -6,7 +6,7 @@ description: Everything Parley does not do, in one place, with the workaround wh
 import VerifiedStamp from "../../components/VerifiedStamp.astro";
 import Capability from "../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/db/db.go", "cmd/parley/main.go", "ROADMAP.md", "internal/retro/state.go", "web/src/pages/PluginsPage.tsx", "internal/api/catalog.go", "internal/plugin/pin.go", "internal/api", "internal/api/metrics.go", "internal/hub/hub.go", "internal/poker/routes.go", ".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/dependabot.yml", "web/src/lib/kinds.ts", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts", "internal/api/standup_webhook.go", "web/src/pages/SpaceSettingsPage.tsx", "internal/api/spaces.go", "internal/store/spaces.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/db.go", "cmd/parley/main.go", "ROADMAP.md", "internal/retro/state.go", "web/src/pages/PluginsPage.tsx", "internal/api/catalog.go", "internal/plugin/pin.go", "internal/api", "internal/api/metrics.go", "internal/hub/hub.go", "internal/poker/routes.go", ".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/dependabot.yml", "web/src/lib/kinds.ts", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts", "internal/api/standup_webhook.go", "internal/api/jira.go", "internal/jira/write.go", "internal/poker/publication/github.go", "docs/benchmarks/vote-delivery.md", "web/src/pages/SpaceSettingsPage.tsx", "internal/api/spaces.go", "internal/store/spaces.go"]} />
 
 Every gap in the product, collected, so that the rest of this documentation is
 worth believing. Read it before you deploy, not after.
@@ -32,7 +32,7 @@ accepted and actionable.
   { name: "Multiple replicas", status: "built", detail: "Fanout runs over Postgres <code>LISTEN</code>/<code>NOTIFY</code>, presence and the join-code throttle are rows in Postgres, and simultaneous boots serialize their migrations behind an advisory lock. The socket hub is still per pod, but nothing depends on one pod seeing every socket. Not yet exercised on a real multi-node cluster." },
   { name: "Zero-downtime deploys", status: "built", detail: "The chart rolls with <code>maxSurge: 1</code> / <code>maxUnavailable: 0</code> above one replica. During the rollout old pods serve against the newer schema the new pod migrated to; migrations are additive, so that is fine, and it resolves as the rollout replaces them. At <code>replicaCount: 1</code> there is still a reconnect." },
   { name: "Connection migration during deploy", status: "not-built", detail: "Shutdown closes a pod's WebSockets rather than handing them over; clients reconnect and land on a surviving replica. The reconnect is visible, the state is not lost." },
-  { name: "Published performance numbers", status: "not-built", detail: "There is no benchmark, and inventing one would be dishonest. Watch Postgres first — that is where the pressure lands." },
+  { name: "Performance numbers for a real deployment", status: "not-built", detail: "The repository has a repeatable <a href='https://github.com/Lets-Parley/Parley/blob/main/docs/benchmarks/vote-delivery.md'>vote-delivery benchmark</a> you can run on your own hardware. It measures one room with 12 clients on one machine, so it says nothing about browsers, networks or many busy rooms. A sustained deployment benchmark is tracked in <a href='https://github.com/Lets-Parley/Parley/issues/1264'>#1264</a>. Until then, watch Postgres first — that is where the pressure lands." },
 ]} />
 
 ## Operations
@@ -40,6 +40,7 @@ accepted and actionable.
 <Capability rows={[
   { name: "Metrics", status: "built", detail: "<code>/metrics</code> is off by default. <code>METRICS_ENABLED=true</code> mounts an unauthenticated Prometheus exposition on the same port as the app. Keep it off a public ingress; scrape from the cluster network. See <a href='/operations/observability/'>Observability</a>." },
   { name: "Tracing and HTTP access log", status: "not-built", detail: "There is no tracing and no HTTP access log. Blackbox-probe <code>/readyz</code>, and take request metrics and access logs from your reverse proxy. Every response does echo <code>X-Request-Id</code> — see <a href='/operations/observability/'>Observability</a>. <code>LOG_LEVEL=debug</code> adds one per-request line naming the socket peer, the <code>X-Forwarded-For</code> chain and the resolved client address — a proxy-diagnosis aid, not an access log: it records no method, path, status or user, and is not retained." },
+  { name: "Running without Postgres", status: "not-built", detail: "Postgres is the only supported database, and the <a href='/quickstart/'>Compose file</a> runs one for you. An optional single-file database is accepted on the <a href='/project/roadmap/#postgres-becomes-optional'>roadmap</a>, with no date." },
   { name: "Backups", status: "not-built", detail: "Nothing backs itself up. Schedule <code>pg_dump</code>." },
   { name: "Data retention or cleanup", status: "not-built", detail: "Application records are never deleted automatically. Expired <code>session_tokens</code> rows are the exception: an hourly pass deletes them." },
   { name: "Down-migrations or rollback", status: "not-built", detail: "Migrations are forward-only and the binary refuses to start against a newer schema. Roll back by restoring a backup taken before the upgrade." },
@@ -86,7 +87,9 @@ accepted and actionable.
   { name: "Filtering session history by date", status: "not-built", detail: "Search by title and filter by kind; the list is newest first." },
   { name: "Export formats beyond CSV", status: "not-built", detail: "Parse the CSV or read the API." },
   { name: "Standup webhook", status: "built", detail: "A space owner points the space at one HTTPS webhook from Integrations on the space's settings page, or through the API; Parley posts each standup's events to it, signed. See Daily standup." },
-  { name: "Other integrations and external notifications", status: "not-built", detail: "Beyond the standup webhook and local in-browser session cues, nothing is pushed to another service or device. Copy the blockers roundup by hand, or poll the API." },
+  { name: "Jira", status: "built", detail: "Jira Cloud only, and only with <code>AUTH_MODE=oidc</code>. The operator registers an Atlassian app and sets its client ID and secret and <code>PLUGIN_SECRET_KEY</code>, then each facilitator connects their own account to import issues and, with separate consent, write a saved estimate to the number field a space owner chose. It is not a sync: nothing else on the issue is written, and later changes in Jira do not come back. Jira Server and Data Center are unsupported. See <a href='/operations/jira/'>Jira connection</a>." },
+  { name: "Publishing splits to GitHub", status: "built", detail: "A facilitator can create GitHub issues from an approved ticket split under one parent issue, add them to a Project, and write blocker links and numeric estimates, using their own token, once the operator sets <code>PLUGIN_SECRET_KEY</code>. GitHub.com only, and it is not a sync: later changes in GitHub do not come back to the queue. See <a href='/features/planning-poker/#optional-github-publication'>Optional GitHub publication</a>." },
+  { name: "Slack, Teams, email and other notifications", status: "not-built", detail: "Beyond the standup webhook and local in-browser session cues, Parley itself sends no notifications. Copy the blockers roundup by hand, or poll the API." },
 ]} />
 
 ## Deliberately not planned
@@ -94,6 +97,5 @@ accepted and actionable.
 <Capability rows={[
   { name: "Telemetry or analytics", status: "out-of-scope", detail: "Parley phones nobody, and that will not change." },
   { name: "A hosted multi-tenant SaaS in this codebase", status: "out-of-scope", detail: "The join-code model and the space-per-team shape are built for self-hosting." },
-  { name: "Non-Postgres databases", status: "out-of-scope", detail: "Postgres only, deliberately — one driver, one dialect, one set of behaviors to reason about." },
   { name: "In-app video or chat", status: "out-of-scope", detail: "Use the call you are already on." },
 ]} />

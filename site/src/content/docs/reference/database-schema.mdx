@@ -8,8 +8,8 @@ import SpecTable from "../../../components/SpecTable.astro";
 
 <VerifiedStamp version="unreleased" source={["internal/db/migrations", "internal/store/sessions.go", "internal/db/migrate.go", "internal/store/presence.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/api/custody/store.go", "internal/plugin", "internal/api/plugins.go", "internal/store/users.go", "internal/standup/schedule.go", "internal/standup/webhook.go", "internal/standup/ics.go", "internal/standup/commitments.go", "internal/standup/mentions.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go", "internal/store/embed.go", "internal/store/spaces.go", "internal/store/kudos.go"]} />
 
-Migrations are embedded in the binary and applied at boot. Postgres only —
-there is no second driver and no plan for one.
+Migrations are embedded in the binary and applied at boot. Postgres is the only
+supported database today.
 
 ## Migrations
 
