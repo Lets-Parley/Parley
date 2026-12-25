@@ -116,7 +116,9 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
         }
         return true;
       } catch (err) {
-        report(err instanceof ApiError && refusal(name, err.status, err.message) || errorText(err));
+        const { cardId } = body as { cardId?: string };
+        if (errorCode(err) === "authors_revealed") edit(now => now?.cardId === cardId ? { ...now!, exposed: true } : now);
+        else report(err instanceof ApiError && refusal(name, err.status, err.message) || errorText(err));
         return false;
       }
     };
@@ -210,6 +212,7 @@ function BoardView({ env, me, guest, status = "live", seats, catchUp = false }: 
   const [seen, setSeen] = useState(state);
   if (seen !== state) {
     setSeen(state);
+    if (draft?.exposed && !state.revealed) edit({ ...draft, exposed: false });
     const claimed: Record<string, number> = {};
     for (const card of state.cards) {
       if (seen.cards.some(c => c.id === card.id)) continue;

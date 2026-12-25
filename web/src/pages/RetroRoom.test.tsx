@@ -835,6 +835,54 @@ it("sends a refused note again once the room changes and authors are still hidde
   await waitFor(() => expect(sent(fetch)).toEqual([note, note]));
 });
 
+it("asks before saving an edit that authors were revealed during", async () => {
+  const fetch = accept();
+  fetch.mockImplementation(async (_url, init) => JSON.parse(init.body).authorsHidden
+    ? Response.json({ error: "authors are visible now", code: "authors_revealed" }, { status: 409 }) : Response.json({}));
+  const { container, rerender } = render(room());
+  choose("Note options", "Edit if it’s yours");
+  fireEvent.change(screen.getByLabelText("Edit note"), { target: { value: "Said in confidence" } });
+  press("Save");
+  const warning = "Not saved. Authors are visible now, so it would show your name.";
+  await screen.findByText(warning);
+  rerender(room({ revealed: true }));
+  expect(screen.getByText(warning)).toBeTruthy();
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Edit note").value).toBe("Said in confidence");
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  await expectNoViolations(container);
+  press("Save with my name");
+  await waitFor(() => expect(screen.queryByLabelText("Edit note")).toBeNull());
+  expect(sent(fetch)).toEqual([
+    ["edit-card", { cardId: "c1", text: "Said in confidence", authorsHidden: true }],
+    ["edit-card", { cardId: "c1", text: "Said in confidence", authorsHidden: false }],
+  ]);
+});
+
+it("stops asking about an edit once authors are hidden again", async () => {
+  const fetch = accept();
+  fetch.mockImplementationOnce(async () => Response.json({ error: "authors are visible now", code: "authors_revealed" }, { status: 409 }));
+  const { rerender } = render(room());
+  choose("Note options", "Edit if it’s yours");
+  fireEvent.change(screen.getByLabelText("Edit note"), { target: { value: "Said in confidence" } });
+  press("Save");
+  await screen.findByText("Save with my name");
+  rerender(room({ revealed: true }));
+  rerender(room());
+  expect(screen.queryByText(/Authors are visible now/)).toBeNull();
+  press("Save");
+  await waitFor(() => expect(sent(fetch).at(-1)).toEqual(["edit-card", { cardId: "c1", text: "Said in confidence", authorsHidden: true }]));
+  expect(sent(fetch)).toHaveLength(2);
+});
+
+it("saves an edit made while authors are visible without asking", async () => {
+  const fetch = accept();
+  render(room({ revealed: true, cards: [{ ...card, authorId: "me", authorName: "Chris" }] }));
+  choose("Note options", "Edit note");
+  fireEvent.change(screen.getByLabelText("Edit note"), { target: { value: "Out in the open" } });
+  press("Save");
+  await waitFor(() => expect(sent(fetch)).toEqual([["edit-card", { cardId: "c1", text: "Out in the open", authorsHidden: false }]]));
+});
+
 it("still says the board is full for any other conflict", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "the board cannot accept that change" }, { status: 409 })));
   render(room());

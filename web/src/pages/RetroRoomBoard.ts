@@ -2,7 +2,11 @@ import { createContext, useContext, type PointerEvent } from "react";
 import type { Move, Piece, RetroState } from "./RetroRoomModel";
 
 export type Vote = "up" | "down" | "none";
-export type Draft = { cardId: string; text: string; columnId: string };
+export type Draft = {
+  cardId: string; text: string; columnId: string;
+  /** Authors were revealed while it was being saved, so the room asks first. */
+  exposed?: boolean;
+};
 export type Question = { title: string; label: string; text: string; danger?: boolean; run: () => void };
 
 /** What the room can do. One object for the room's life, so a vote redraws one note and not all of them. */

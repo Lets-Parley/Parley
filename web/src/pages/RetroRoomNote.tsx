@@ -119,14 +119,15 @@ export const Note = memo(function Note({ card, order, stamps, mine, vote, draft,
     aria-labelledby={textId} className="retro-paper" onPointerDown={grab}>
     {draft && open ? <form onSubmit={e => {
       e.preventDefault();
-      void board.send("edit-card", { cardId, text: draft.text.trim() }).then(ok => {
+      void board.send("edit-card", { cardId, text: draft.text.trim(), authorsHidden: !revealed && !draft.exposed }).then(ok => {
         if (ok) board.edit(now => now === draft ? null : now);
       });
     }} onKeyDown={e => { if (e.key === "Escape") board.edit(null); }}>
       <textarea ref={editor} id={textId} className="tt-input" data-retro-focus={`edit-${cardId}`} aria-label="Edit note" maxLength={500} value={draft.text}
         onChange={e => board.edit({ ...draft, text: e.target.value })} />
+      {draft.exposed && <small role="alert">Not saved. Authors are visible now, so it would show your name.</small>}
       <div className="retro-row">
-        <button className={buttonPrimary} disabled={!live || !draft.text.trim()}>Save</button>
+        <button className={buttonPrimary} disabled={!live || !draft.text.trim()}>{draft.exposed ? "Save with my name" : "Save"}</button>
         <button type="button" className={buttonQuiet} onClick={() => board.edit(null)}>Cancel</button>
       </div>
     </form> : <p id={textId} dir="auto">{card.text}</p>}

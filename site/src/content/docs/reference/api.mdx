@@ -492,7 +492,8 @@ All 23 [board actions](/features/retrospective/#actions-and-limits) use
 `POST /api/sessions/{id}/actions/{action}`. For example, send
 `{"columnId":"went-well","text":"Shipped early"}` to `add-card`. Add
 `"authorsHidden":true` to have the note refused with **409** and
-`{"code":"authors_revealed"}` if authors have been revealed.
+`{"code":"authors_revealed"}` if authors have been revealed. `edit-card` takes
+the same field.
 A successful action returns **204**. Use the room state to read the result.
 Signed-link guests cannot use `set-follow-up` or facilitator actions.
 

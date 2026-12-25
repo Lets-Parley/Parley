@@ -124,12 +124,24 @@ func TestRetroRefusesConfidentialNoteAfterReveal(t *testing.T) {
 	if v, after := room(); v != version || after != before {
 		t.Fatalf("refused note changed version %v to %v and state\n%s\nto\n%s", version, v, before, after)
 	}
+	out = act(guest, "edit-card", `{"cardId":"c1","text":"reworded in confidence","authorsHidden":true}`, 409)
+	if out["code"] != "authors_revealed" {
+		t.Fatalf("edit refusal = %v, want code authors_revealed", out)
+	}
+	if v, after := room(); v != version || after != before {
+		t.Fatalf("refused edit changed version %v to %v and state\n%s\nto\n%s", version, v, before, after)
+	}
+	act(fac, "edit-card", `{"cardId":"c1","text":"not mine","authorsHidden":true}`, 403)
+	act(guest, "edit-card", `{"cardId":"c1","text":"before","authorsHidden":true}`, 204)
+	act(guest, "edit-card", `{"cardId":"c1","text":"edit confirmed","authorsHidden":false}`, 204)
+	act(guest, "edit-card", `{"cardId":"c1","text":"edit without flag"}`, 204)
 	act(guest, "add-card", `{"columnId":"puzzles","text":"confirmed","authorsHidden":false}`, 204)
 	act(guest, "add-card", `{"columnId":"puzzles","text":"no flag"}`, 204)
 	act(fac, "conceal", "{}", 204)
 	act(guest, "add-card", `{"columnId":"puzzles","text":"hidden again","authorsHidden":true}`, 204)
+	act(guest, "edit-card", `{"cardId":"c1","text":"edit hidden again","authorsHidden":true}`, 204)
 	_, after := room()
-	for _, text := range []string{"before", "confirmed", "no flag", "hidden again"} {
+	for _, text := range []string{"edit hidden again", "confirmed", "no flag", "hidden again"} {
 		if !strings.Contains(after, `"text":"`+text+`"`) {
 			t.Errorf("missing %q in %s", text, after)
 		}
