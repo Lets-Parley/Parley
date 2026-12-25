@@ -35,6 +35,7 @@ See [Contributor architecture](/project/architecture/) for the request flow and 
 | `internal/store` | Postgres queries |
 | `internal/db/migrations` | numbered SQL, applied at boot |
 | `web` | Vite + React frontend, embedded into the binary |
+| `web/src/demo` | a poker room simulated in the browser; `internal/api` replays its `transcript.json` on the real handlers |
 | `plugins` | Ceremony plugins that must not change the host |
 | `sdk` | `@parley/plugin-sdk`, `@parley/plugin-ui`, and the frozen ABI |
 | `site` | this documentation site |

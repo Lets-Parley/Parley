@@ -1,0 +1,412 @@
+{
+  "about": "Played on the demo's room by web/src/demo/room.test.ts and on the real handlers by internal/api/demo_transcript_test.go.",
+  "people": {"$you": "You", "$kyle": "Kyle", "$yolanda": "Yolanda", "$derek": "Derek", "$meghan": "Meghan"},
+  "stories": [
+    {"id": "$retry", "ref": "PLAT-412", "title": "Retry failed webhook deliveries", "notes": ""},
+    {"id": "$rotate", "ref": "PLAT-418", "title": "Rotate signing keys without downtime", "notes": ""}
+  ],
+  "always": {
+    "state": {"dependencies": [], "dependencyNotice": "Planning dependency · Completion not checked", "deck": {"name": "fibonacci", "values": ["1", "2", "3", "5", "8", "13", "21", "34", "?", "coffee"], "ordinal": false}, "autoReveal": false, "openVoting": false, "antics": false},
+    "story": {"estimate": null, "scopeRevision": 0, "acceptedScopeRevision": null, "acceptedRoundVersion": null, "estimateProvenance": null, "estimateNeedsReview": false, "parentId": null, "planningRole": "planning", "dependencyRevision": 0, "splitRevision": 0, "creationOperation": null, "removedAt": null, "isRemainder": false, "coverage": null, "draftsParked": false, "parentEstimateAnsweredRevision": null, "votedUserIds": []}
+  },
+  "start": {"version": 0, "revealed": false, "ended": false, "state": {"roundVersion": 1, "currentStoryId": "$retry", "stories": [
+    {"id": "$retry", "position": 1, "status": "voting", "contentRevision": 0},
+    {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+  ]}},
+  "steps": [
+    {
+      "name": "the facilitator plays, and only that they played shows",
+      "actor": "$you", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "8", "expectedRoundVersion": 1},
+      "status": 204,
+      "room": {"version": 1, "revealed": false, "ended": false, "state": {"roundVersion": 1, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "status": "voting", "contentRevision": 0, "votedUserIds": ["$you"]},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a teammate plays",
+      "actor": "$kyle", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "5", "expectedRoundVersion": 1},
+      "status": 204,
+      "room": {"version": 2, "revealed": false, "ended": false, "state": {"roundVersion": 1, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "status": "voting", "contentRevision": 0, "votedUserIds": ["$kyle", "$you"]},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "another teammate plays",
+      "actor": "$derek", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "8", "expectedRoundVersion": 1},
+      "status": 204,
+      "room": {"version": 3, "revealed": false, "ended": false, "state": {"roundVersion": 1, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle", "$you"]},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a changed vote replaces the first",
+      "actor": "$derek", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "3", "expectedRoundVersion": 1},
+      "status": 204,
+      "room": {"version": 4, "revealed": false, "ended": false, "state": {"roundVersion": 1, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle", "$you"]},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a card from another deck is refused",
+      "actor": "$yolanda", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "4", "expectedRoundVersion": 1},
+      "status": 409, "error": "that vote is not in this session's deck"
+    },
+    {
+      "name": "a teammate plays high",
+      "actor": "$yolanda", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "13", "expectedRoundVersion": 1},
+      "status": 204,
+      "room": {"version": 5, "revealed": false, "ended": false, "state": {"roundVersion": 1, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle", "$yolanda", "$you"]},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a vote for a round that has passed is refused",
+      "actor": "$you", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "3", "expectedRoundVersion": 0},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "a vote on a story that is not on the table is refused",
+      "actor": "$you", "method": "POST", "action": "vote", "body": {"storyId": "$rotate", "value": "3"},
+      "status": 409, "error": "voting is not open on this story"
+    },
+    {
+      "name": "a vote on a story nobody added is refused",
+      "actor": "$you", "method": "POST", "action": "vote", "body": {"storyId": "$missing", "value": "3"},
+      "status": 404, "error": "no such story"
+    },
+    {
+      "name": "nothing can be saved from a round still in play",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "5", "acceptanceMode": "poker", "expectedRevision": 0, "expectedScopeRevision": 0, "expectedRoundVersion": 1},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "a stale reveal is refused",
+      "actor": "$you", "method": "POST", "action": "reveal", "body": {"storyId": "$retry", "expectedRoundVersion": 0},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "the reveal shows the cards and the result",
+      "actor": "$you", "method": "POST", "action": "reveal", "body": {"storyId": "$retry", "expectedRoundVersion": 1},
+      "status": 204,
+      "room": {"version": 6, "revealed": true, "ended": false, "state": {"roundVersion": 1, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle", "$yolanda", "$you"], "votes": [{"userId": "$derek", "value": "3"}, {"userId": "$kyle", "value": "5"}, {"userId": "$yolanda", "value": "13"}, {"userId": "$you", "value": "8"}], "results": {"histogram": [{"value": "3", "count": 1}, {"value": "5", "count": 1}, {"value": "8", "count": 1}, {"value": "13", "count": 1}], "average": 7.25, "median": 6.5, "consensus": false}},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a late vote is refused",
+      "actor": "$meghan", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "5", "expectedRoundVersion": 1},
+      "status": 409, "error": "votes are revealed — wait for the next round"
+    },
+    {
+      "name": "an estimate for a story that has changed is refused",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "5", "acceptanceMode": "poker", "expectedRevision": 1, "expectedScopeRevision": 0, "expectedRoundVersion": 1},
+      "status": 409, "error": "story or split changed; review latest and your input before saving"
+    },
+    {
+      "name": "an estimate from a round that has passed is refused",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "5", "acceptanceMode": "poker", "expectedRevision": 0, "expectedScopeRevision": 0, "expectedRoundVersion": 0},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "a question mark is not an estimate",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "?", "acceptanceMode": "poker", "expectedRevision": 0, "expectedScopeRevision": 0, "expectedRoundVersion": 1},
+      "status": 400, "error": "an estimate has to be a card from this session's deck"
+    },
+    {
+      "name": "the round's estimate is saved",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "5", "acceptanceMode": "poker", "expectedRevision": 0, "expectedScopeRevision": 0, "expectedRoundVersion": 1},
+      "status": 204,
+      "room": {"version": 7, "revealed": true, "ended": false, "state": {"roundVersion": 1, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 1, "estimateProvenance": "poker", "contentRevision": 1, "votedUserIds": ["$derek", "$kyle", "$yolanda", "$you"], "votes": [{"userId": "$derek", "value": "3"}, {"userId": "$kyle", "value": "5"}, {"userId": "$yolanda", "value": "13"}, {"userId": "$you", "value": "8"}], "results": {"histogram": [{"value": "3", "count": 1}, {"value": "5", "count": 1}, {"value": "8", "count": 1}, {"value": "13", "count": 1}], "average": 7.25, "median": 6.5, "consensus": false}},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a stale reset is refused",
+      "actor": "$you", "method": "POST", "action": "reset", "body": {"storyId": "$retry", "expectedRoundVersion": 0},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "a reset clears the cards and keeps the estimate",
+      "actor": "$you", "method": "POST", "action": "reset", "body": {"storyId": "$retry", "expectedRoundVersion": 1},
+      "status": 204,
+      "room": {"version": 8, "revealed": false, "ended": false, "state": {"roundVersion": 2, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 1, "estimateProvenance": "poker", "contentRevision": 1},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a teammate plays again",
+      "actor": "$kyle", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "8", "expectedRoundVersion": 2},
+      "status": 204,
+      "room": {"version": 9, "revealed": false, "ended": false, "state": {"roundVersion": 2, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 1, "estimateProvenance": "poker", "contentRevision": 1, "votedUserIds": ["$kyle"]},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "another teammate agrees",
+      "actor": "$yolanda", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "8", "expectedRoundVersion": 2},
+      "status": 204,
+      "room": {"version": 10, "revealed": false, "ended": false, "state": {"roundVersion": 2, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 1, "estimateProvenance": "poker", "contentRevision": 1, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "pending", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a deal from a round that has passed is refused",
+      "actor": "$you", "method": "POST", "action": "select", "body": {"storyId": "$rotate", "expectedCurrentStoryId": "$retry", "expectedRoundVersion": 1},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "a deal that names the wrong story on the table is refused",
+      "actor": "$you", "method": "POST", "action": "select", "body": {"storyId": "$rotate", "expectedCurrentStoryId": "$rotate", "expectedRoundVersion": 2},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "a story nobody added cannot be dealt",
+      "actor": "$you", "method": "POST", "action": "select", "body": {"storyId": "$missing"},
+      "status": 400, "error": "that story is not in this session"
+    },
+    {
+      "name": "the second story is dealt",
+      "actor": "$you", "method": "POST", "action": "select", "body": {"storyId": "$rotate", "expectedCurrentStoryId": "$retry", "expectedRoundVersion": 2},
+      "status": 204,
+      "room": {"version": 11, "revealed": false, "ended": false, "state": {"roundVersion": 3, "currentStoryId": "$rotate", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 1, "estimateProvenance": "poker", "contentRevision": 1, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a teammate plays on the second story",
+      "actor": "$kyle", "method": "POST", "action": "vote", "body": {"storyId": "$rotate", "value": "3", "expectedRoundVersion": 3},
+      "status": 204,
+      "room": {"version": 12, "revealed": false, "ended": false, "state": {"roundVersion": 3, "currentStoryId": "$rotate", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 1, "estimateProvenance": "poker", "contentRevision": 1, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0, "votedUserIds": ["$kyle"]}
+      ]}}
+    },
+    {
+      "name": "a teammate is unsure",
+      "actor": "$derek", "method": "POST", "action": "vote", "body": {"storyId": "$rotate", "value": "?", "expectedRoundVersion": 3},
+      "status": 204,
+      "room": {"version": 13, "revealed": false, "ended": false, "state": {"roundVersion": 3, "currentStoryId": "$rotate", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 1, "estimateProvenance": "poker", "contentRevision": 1, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle"]}
+      ]}}
+    },
+    {
+      "name": "the first story is dealt again with the cards it had",
+      "actor": "$you", "method": "POST", "action": "select", "body": {"storyId": "$retry", "expectedCurrentStoryId": "$rotate", "expectedRoundVersion": 3},
+      "status": 204,
+      "room": {"version": 14, "revealed": false, "ended": false, "state": {"roundVersion": 4, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 1, "estimateProvenance": "poker", "contentRevision": 1, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle"]}
+      ]}}
+    },
+    {
+      "name": "matching cards are a consensus",
+      "actor": "$you", "method": "POST", "action": "reveal", "body": {"storyId": "$retry", "expectedRoundVersion": 4},
+      "status": 204,
+      "room": {"version": 15, "revealed": true, "ended": false, "state": {"roundVersion": 4, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 1, "estimateProvenance": "poker", "contentRevision": 1, "votedUserIds": ["$kyle", "$yolanda"], "votes": [{"userId": "$kyle", "value": "8"}, {"userId": "$yolanda", "value": "8"}], "results": {"histogram": [{"value": "8", "count": 2}], "average": 8, "median": 8, "consensus": true}},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle"]}
+      ]}}
+    },
+    {
+      "name": "a hand-set estimate for a scope that has changed is refused",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "8", "acceptanceMode": "facilitator-set", "expectedRevision": 1, "expectedScopeRevision": 1},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "the facilitator sets an estimate over a revealed round",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "8", "acceptanceMode": "facilitator-set", "expectedRevision": 1, "expectedScopeRevision": 0},
+      "status": 204,
+      "room": {"version": 16, "revealed": true, "ended": false, "state": {"roundVersion": 4, "currentStoryId": "$retry", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "8", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 4, "estimateProvenance": "facilitator-set", "contentRevision": 2, "votedUserIds": ["$kyle", "$yolanda"], "votes": [{"userId": "$kyle", "value": "8"}, {"userId": "$yolanda", "value": "8"}], "results": {"histogram": [{"value": "8", "count": 2}], "average": 8, "median": 8, "consensus": true}},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle"]}
+      ]}}
+    },
+    {
+      "name": "the second story is dealt again, still hidden",
+      "actor": "$you", "method": "POST", "action": "select", "body": {"storyId": "$rotate", "expectedCurrentStoryId": "$retry", "expectedRoundVersion": 4},
+      "status": 204,
+      "room": {"version": 17, "revealed": false, "ended": false, "state": {"roundVersion": 5, "currentStoryId": "$rotate", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "8", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 4, "estimateProvenance": "facilitator-set", "contentRevision": 2, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle"]}
+      ]}}
+    },
+    {
+      "name": "a teammate calls for a break",
+      "actor": "$yolanda", "method": "POST", "action": "vote", "body": {"storyId": "$rotate", "value": "coffee", "expectedRoundVersion": 5},
+      "status": 204,
+      "room": {"version": 18, "revealed": false, "ended": false, "state": {"roundVersion": 5, "currentStoryId": "$rotate", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "8", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 4, "estimateProvenance": "facilitator-set", "contentRevision": 2, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle", "$yolanda"]}
+      ]}}
+    },
+    {
+      "name": "the unsure card and the break stay out of the numbers",
+      "actor": "$you", "method": "POST", "action": "reveal", "body": {"storyId": "$rotate", "expectedRoundVersion": 5},
+      "status": 204,
+      "room": {"version": 19, "revealed": true, "ended": false, "state": {"roundVersion": 5, "currentStoryId": "$rotate", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "8", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 4, "estimateProvenance": "facilitator-set", "contentRevision": 2, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0, "votedUserIds": ["$derek", "$kyle", "$yolanda"], "votes": [{"userId": "$derek", "value": "?"}, {"userId": "$kyle", "value": "3"}, {"userId": "$yolanda", "value": "coffee"}], "results": {"histogram": [{"value": "3", "count": 1}, {"value": "?", "count": 1}, {"value": "coffee", "count": 1}], "average": 3, "median": 3, "consensus": false}}
+      ]}}
+    },
+    {
+      "name": "a new round opens on the second story",
+      "actor": "$you", "method": "POST", "action": "reset", "body": {"storyId": "$rotate", "expectedRoundVersion": 5},
+      "status": 204,
+      "room": {"version": 20, "revealed": false, "ended": false, "state": {"roundVersion": 6, "currentStoryId": "$rotate", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "8", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 4, "estimateProvenance": "facilitator-set", "contentRevision": 2, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0}
+      ]}}
+    },
+    {
+      "name": "a teammate plays into the new round",
+      "actor": "$meghan", "method": "POST", "action": "vote", "body": {"storyId": "$rotate", "value": "3", "expectedRoundVersion": 6},
+      "status": 204,
+      "room": {"version": 21, "revealed": false, "ended": false, "state": {"roundVersion": 6, "currentStoryId": "$rotate", "stories": [
+        {"id": "$retry", "position": 1, "estimate": "8", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 4, "estimateProvenance": "facilitator-set", "contentRevision": 2, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "status": "voting", "contentRevision": 0, "votedUserIds": ["$meghan"]}
+      ]}}
+    },
+    {
+      "name": "a hand-set estimate cannot quietly end a round",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$rotate", "estimate": "3", "acceptanceMode": "facilitator-set", "expectedRevision": 0, "expectedScopeRevision": 0},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "a hand-set estimate cannot end a round it has not seen",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$rotate", "estimate": "3", "acceptanceMode": "facilitator-set", "expectedRevision": 0, "expectedScopeRevision": 0, "endRound": true, "expectedCurrentStoryId": "$rotate", "expectedRoundVersion": 5},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "a hand-set estimate ends the round when it says so",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$rotate", "estimate": "3", "acceptanceMode": "facilitator-set", "expectedRevision": 0, "expectedScopeRevision": 0, "endRound": true, "expectedCurrentStoryId": "$rotate", "expectedRoundVersion": 6},
+      "status": 204,
+      "room": {"version": 22, "revealed": false, "ended": false, "state": {"roundVersion": 7, "currentStoryId": null, "stories": [
+        {"id": "$retry", "position": 1, "estimate": "8", "status": "estimated", "acceptedScopeRevision": 0, "acceptedRoundVersion": 4, "estimateProvenance": "facilitator-set", "contentRevision": 2, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 1}
+      ]}}
+    },
+    {
+      "name": "nobody can play with no story on the table",
+      "actor": "$kyle", "method": "POST", "action": "vote", "body": {"storyId": "$rotate", "value": "3"},
+      "status": 409, "error": "voting is not open on this story"
+    },
+    {
+      "name": "an estimate can be set on a story that is not on the table",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "13", "acceptanceMode": "facilitator-set", "expectedRevision": 2, "expectedScopeRevision": 0},
+      "status": 204,
+      "room": {"version": 23, "revealed": false, "ended": false, "state": {"roundVersion": 7, "currentStoryId": null, "stories": [
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3, "votedUserIds": ["$kyle", "$yolanda"]},
+        {"id": "$rotate", "position": 2, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 1}
+      ]}}
+    },
+    {
+      "name": "a story moves up the queue",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$rotate", "position": 0.5, "expectedRevision": 1},
+      "status": 204,
+      "room": {"version": 24, "revealed": false, "ended": false, "state": {"roundVersion": 7, "currentStoryId": null, "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 2},
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3, "votedUserIds": ["$kyle", "$yolanda"]}
+      ]}}
+    },
+    {
+      "name": "a stale move is refused",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$rotate", "position": 3, "expectedRevision": 1},
+      "status": 409, "error": "story or split changed; review latest and your input before saving"
+    },
+    {
+      "name": "the first story is dealt once more",
+      "actor": "$you", "method": "POST", "action": "select", "body": {"storyId": "$retry", "expectedCurrentStoryId": "", "expectedRoundVersion": 7},
+      "status": 204,
+      "room": {"version": 25, "revealed": false, "ended": false, "state": {"roundVersion": 8, "currentStoryId": "$retry", "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 2},
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3, "votedUserIds": ["$kyle", "$yolanda"]}
+      ]}}
+    },
+    {
+      "name": "a reset empties the table",
+      "actor": "$you", "method": "POST", "action": "reset", "body": {"storyId": "$retry", "expectedRoundVersion": 8},
+      "status": 204,
+      "room": {"version": 26, "revealed": false, "ended": false, "state": {"roundVersion": 9, "currentStoryId": "$retry", "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 2},
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3}
+      ]}}
+    },
+    {
+      "name": "a round nobody played can be revealed",
+      "actor": "$you", "method": "POST", "action": "reveal", "body": {"storyId": "$retry", "expectedRoundVersion": 9},
+      "status": 204,
+      "room": {"version": 27, "revealed": true, "ended": false, "state": {"roundVersion": 9, "currentStoryId": "$retry", "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 2},
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3, "results": {"histogram": [], "consensus": false}}
+      ]}}
+    },
+    {
+      "name": "nothing can be saved from a round nobody played",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "8", "acceptanceMode": "poker", "expectedRevision": 3, "expectedScopeRevision": 0, "expectedRoundVersion": 9},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "one more round opens",
+      "actor": "$you", "method": "POST", "action": "reset", "body": {"storyId": "$retry", "expectedRoundVersion": 9},
+      "status": 204,
+      "room": {"version": 28, "revealed": false, "ended": false, "state": {"roundVersion": 10, "currentStoryId": "$retry", "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 2},
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3}
+      ]}}
+    },
+    {
+      "name": "one person plays",
+      "actor": "$kyle", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "8", "expectedRoundVersion": 10},
+      "status": 204,
+      "room": {"version": 29, "revealed": false, "ended": false, "state": {"roundVersion": 10, "currentStoryId": "$retry", "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 2},
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3, "votedUserIds": ["$kyle"]}
+      ]}}
+    },
+    {
+      "name": "one card is not a consensus",
+      "actor": "$you", "method": "POST", "action": "reveal", "body": {"storyId": "$retry", "expectedRoundVersion": 10},
+      "status": 204,
+      "room": {"version": 30, "revealed": true, "ended": false, "state": {"roundVersion": 10, "currentStoryId": "$retry", "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 2},
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3, "votedUserIds": ["$kyle"], "votes": [{"userId": "$kyle", "value": "8"}], "results": {"histogram": [{"value": "8", "count": 1}], "average": 8, "median": 8, "consensus": false}}
+      ]}}
+    },
+    {
+      "name": "the room ends",
+      "actor": "$you", "method": "DELETE", "action": "",
+      "status": 204,
+      "room": {"version": 31, "revealed": true, "ended": true, "state": {"roundVersion": 10, "currentStoryId": "$retry", "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 2},
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3, "votedUserIds": ["$kyle"], "votes": [{"userId": "$kyle", "value": "8"}], "results": {"histogram": [{"value": "8", "count": 1}], "average": 8, "median": 8, "consensus": false}}
+      ]}}
+    },
+    {
+      "name": "ending twice changes nothing",
+      "actor": "$you", "method": "DELETE", "action": "",
+      "status": 204
+    },
+    {
+      "name": "nobody can play in a room that has ended",
+      "actor": "$kyle", "method": "POST", "action": "vote", "body": {"storyId": "$retry", "value": "8", "expectedRoundVersion": 8},
+      "status": 409, "error": "this session has ended"
+    },
+    {
+      "name": "nothing can be saved in a room that has ended",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "8", "acceptanceMode": "facilitator-set", "expectedRevision": 3, "expectedScopeRevision": 0},
+      "status": 409, "error": "this session has ended"
+    }
+  ]
+}
