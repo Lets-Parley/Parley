@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, userEvent, within } from "storybook/test";
 import { contrastOf, edgedControls, edgesAfterDismiss, oneEdge, probe } from "../test/oneEdge";
 import { useState } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { JIRA_RETURN_KEY, JiraConnection, type JiraStatus } from "./JiraConnection";
 import { SaveBar, type SaveState } from "./SaveBar";
 
@@ -41,7 +42,9 @@ const providers: Decorator = (Story, { globals, parameters }) => {
         <div data-profile-page="">
           <Story />
           {/* The profile's real save bar: a pending change's Save leads. */}
-          <ProfileSave save={parameters.save} editable={parameters.editable} />
+          <MemoryRouter>
+            <ProfileSave save={parameters.save} editable={parameters.editable} />
+          </MemoryRouter>
         </div>
       </div>
     </QueryClientProvider>

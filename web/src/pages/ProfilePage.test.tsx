@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
 import { ProfilePage } from "./ProfilePage";
 import { waitingSaves } from "../lib/notificationSettings";
 
-type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[]; bodies?: unknown[]; hold?: Promise<void>; authHold?: Promise<void>; authFail?: boolean; sounds?: boolean };
+type Server = { icon: string; name: string; failFace?: number; failName?: number; mode?: "open" | "oidc"; link?: string; calls: string[]; bodies?: unknown[]; hold?: Promise<void>; authHold?: Promise<void>; authFail?: boolean; sounds?: boolean; orgs?: unknown[] };
 
 /** A stub server: keeps what the writes store, fails the next N writes on request. */
 function serve(srv: Server) {
@@ -24,7 +24,7 @@ function serve(srv: Server) {
       if (srv.authHold) await srv.authHold;
       return srv.authFail ? json({ error: "down" }, 500) : json({ mode: srv.mode ?? "open" });
     }
-    if (path === "/api/orgs") return json([]);
+    if (path === "/api/orgs") return json(srv.orgs ?? []);
     if (path === "/api/me/avatar") {
       if (srv.failFace && srv.failFace-- > 0) return json({ error: "boom" }, 500);
       srv.icon = JSON.parse(init!.body as string).icon;
@@ -50,6 +50,7 @@ function open(srv: Server) {
     <Routes>
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/session/:id" element={<p>the room</p>} />
+      <Route path="/" element={<p>the front door</p>} />
     </Routes>,
     { route: "/profile" },
   );
@@ -288,6 +289,89 @@ describe("/profile", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(bar()).toBe("Profile saved"));
     expect(leave()).toBe(false);
+  });
+
+  it("asks before a link drops an unsaved name or face", async () => {
+    const homeLink = () => screen.getByRole("link", { name: "Back to Home" });
+    open({ icon: BO, name: "Carrie Whitfield", calls: [] });
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    await userEvent.click(homeLink());
+    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("radio", { name: "Wren" }).getAttribute("aria-checked")).toBe("true");
+    expect(bar()).toBe("Name and face not saved yet");
+    await userEvent.click(homeLink());
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Discard and leave" }));
+    expect(await screen.findByText("the front door")).toBeTruthy();
+  });
+
+  it("lets a link go at once when nothing is unsaved", async () => {
+    open({ icon: BO, name: "Carrie Whitfield", calls: [] });
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await userEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+    expect(await screen.findByText("the front door")).toBeTruthy();
+  });
+
+  it("follows a link clicked during a save once the save lands, without asking", async () => {
+    let release!: () => void;
+    const srv: Server = { icon: BO, name: "Carrie Whitfield", calls: [], hold: new Promise((r) => (release = r)) };
+    open(srv);
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("the front door")).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByText("the front door")).toBeTruthy();
+    expect(srv.icon).toBe(WREN);
+  });
+
+  it("asks about a link clicked during a save when the choice was changed back meanwhile", async () => {
+    let release!: () => void;
+    const srv: Server = { icon: BO, name: "Carrie Whitfield", calls: [], hold: new Promise((r) => (release = r)) };
+    open(srv);
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Bo" }));
+    expect(screen.queryByText("the front door")).toBeNull();
+    // The bar still holds the page: a second click waits too.
+    await userEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+    expect(screen.queryByText("the front door")).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeTruthy();
+    expect(srv.icon).toBe(WREN);
+  });
+
+  it("asks about a link clicked during a save that then fails", async () => {
+    let release!: () => void;
+    open({ icon: BO, name: "Carrie Whitfield", calls: [], failFace: 1, hold: new Promise((r) => (release = r)) });
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+    await act(async () => release());
+    expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeTruthy();
+    expect(bar()).toBe("Your face did not save. Your choice is still here.");
+    expect(screen.queryByText("the front door")).toBeNull();
+  });
+
+  it("puts focus on Save when you stay and the menu that held the link has closed", async () => {
+    open({ icon: BO, name: "Carrie Whitfield", calls: [], orgs: [{ slug: "acme", name: "Acme", role: "admin" }] });
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: "Carrie Whitfield — account menu" }));
+    await userEvent.click(await screen.findByRole("link", { name: "Plugins" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Stay" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save" })));
+  });
+
+  it("leaves a click that opens another tab alone", async () => {
+    open({ icon: BO, name: "Carrie Whitfield", calls: [] });
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    fireEvent.click(screen.getByRole("link", { name: "Back to Home" }), { ctrlKey: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bar()).toBe("Name and face not saved yet");
   });
 
   it("keeps a legacy portrait in its own Current face cell", async () => {

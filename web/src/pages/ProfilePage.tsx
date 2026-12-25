@@ -86,14 +86,6 @@ function ProfileEditor({ me }: { me: Me }) {
     };
   }, []);
 
-  // A full-page leave (reload, close, a typed URL) asks first while edits are unsaved.
-  useEffect(() => {
-    if (!dirty) return;
-    const hold = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", hold);
-    return () => window.removeEventListener("beforeunload", hold);
-  }, [dirty]);
-
   useEffect(() => {
     if (lastFace.current === face) return;
     lastFace.current = face;
