@@ -324,12 +324,12 @@ frame signs in by handoff, shaped like the OAuth device flow:
 1. The frame makes a random RFC 7636 verifier (43–128 characters) and sends
    only its SHA-256 challenge to `POST /api/embed/handoff`. The server opens a
    five-minute handoff, throttled per client address, and returns a short
-   display code for the frame to show. The throttle is keyed on the client
-   address, so people behind one NAT or proxy share its budget. A frame
-   should do this when its panel loads, not on click: a popup opened after an
-   `await` is blocked, so the Sign in click must do nothing but open
-   `/embed/signin?c=<challenge>`. That URL and the display code can also be
-   shown for opening by hand.
+   display code for the frame to show. The throttle allows 10 handoffs in five
+   minutes for each IPv4 address or IPv6 /64, so people behind one NAT or proxy
+   share its budget. A frame should do this when its panel loads, not on click:
+   a popup opened after an `await` is blocked, so the Sign in click must do
+   nothing but open `/embed/signin?c=<challenge>`. That URL and the display code
+   can also be shown for opening by hand.
 2. `/embed/signin` is an ordinary top-level Parley page (`X-Frame-Options:
    DENY`). It needs the person signed in to Parley in that browser, in either
    mode, and names the meeting client only from an enabled provider. It does

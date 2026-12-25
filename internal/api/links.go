@@ -131,7 +131,7 @@ func (a *app) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 
 	plain, tokenHash := store.NewToken()
 	u, err := a.users.CreateForLink(r.Context(), name, link.ID, tokenHash, link.ExpiresAt,
-		store.LinkRedemptionCap, clientKey(r), a.limits.LinkRedemptionIPHourly, a.limits.IdentityGlobalHourly)
+		store.LinkRedemptionCap, throttleKey(r), a.limits.LinkRedemptionIPHourly, a.limits.IdentityGlobalHourly)
 	var limited *store.IdentityRateLimitError
 	if errors.As(err, &limited) {
 		a.metrics.incIdentityThrottled()
@@ -161,7 +161,7 @@ func (a *app) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 // linkAttemptKey names the one budget of wrong link tokens an address has.
 // Preview and redeem both charge it, so asking at one door never buys extra
 // guesses at the other.
-func linkAttemptKey(r *http.Request) string { return clientKey(r) + "|link" }
+func linkAttemptKey(r *http.Request) string { return throttleKey(r) + "|link" }
 
 // handlePreviewLink tells the holder of a live link which room it opens, by
 // title and nothing else, before they spend a redemption on it. It mints no

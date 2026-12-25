@@ -76,7 +76,7 @@ JSON content-type check, not a CSRF token.
 | What | Algorithm | Where | Key material |
 | --- | --- | --- | --- |
 | Session tokens | SHA-256 of 32 random bytes | `internal/store/users.go:55-70` (`NewToken`, `HashToken`) | The 32 bytes are the cookie; only the hash is stored |
-| Identity-creation throttle | SHA-256 of the client address | `internal/store/users.go:100` | Not a key; a one-way digest so the address is not in the table |
+| Identity-creation throttle | SHA-256 of the client address, an IPv6 one cut to its /64 | `internal/store/users.go:100` | Not a key; a one-way digest so the address is not in the table |
 | Join code throttle | SHA-256 of the client+space key | `internal/api/passcode.go:92-95` | Same: equality only, not a secret |
 | Join code generation | `crypto/rand` rejection sampling | `internal/api/passcode.go:26-45` | None |
 | Join code compare | `crypto/subtle` constant-time | `internal/api/passcode.go:58-59` | The join code itself, stored plaintext |

@@ -241,9 +241,10 @@ func (l *attemptLimiter) blockedFor(ctx context.Context, key string) bool {
 	return attempts >= l.limit
 }
 
-// clientKey identifies the caller for throttling. RemoteAddr is the peer that
-// actually connected unless TRUST_PROXY_HEADERS put a forwarded address there;
-// the port changes per connection and is dropped.
+// clientKey is the caller's whole address, for the security log. A budget uses
+// throttleKey instead. RemoteAddr is the peer that actually connected unless
+// TRUST_PROXY_HEADERS put a forwarded address there; the port changes per
+// connection and is dropped.
 func clientKey(r *http.Request) string {
 	if addr, ok := parseClientAddress(r.RemoteAddr); ok {
 		return addr.String()

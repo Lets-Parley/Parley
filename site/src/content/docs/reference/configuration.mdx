@@ -489,11 +489,11 @@ Every value below must be a positive integer. Invalid or zero values stop the
 process.
 
 <EnvVar name="IDENTITY_IP_HOURLY_LIMIT" default="50" fatal>
-Open-mode identity creations allowed per verified client address per hour. An
-office usually reaches Parley from one address, so keep this above the size of
-your largest team. Earlier releases defaulted to 10, and a `.env` copied from
-their `.env.example` keeps 10 until you change that line. The instance-wide
-ceiling below still applies.
+Open-mode identity creations allowed per verified client address per hour. All
+the addresses in one IPv6 /64 count as one. An office usually reaches Parley
+from one address, so keep this above the size of your largest team. Earlier
+releases defaulted to 10, and a `.env` copied from their `.env.example` keeps 10
+until you change that line. The instance-wide ceiling below still applies.
 </EnvVar>
 
 <EnvVar name="IDENTITY_GLOBAL_HOURLY_LIMIT" default="500" fatal>
@@ -501,11 +501,12 @@ Open-mode identity creations allowed across the instance per hour.
 </EnvVar>
 
 <EnvVar name="LINK_REDEMPTION_IP_HOURLY_LIMIT" default="50" fatal>
-Signed-link redemptions allowed per verified client address per hour. Redemption
-is charged against its own bucket rather than the open-mode one above, so a team
-behind a single office address can reach a link's 25-redemption cap without
-being turned away. Keep it at or above 25. The instance-wide ceiling
-(`IDENTITY_GLOBAL_HOURLY_LIMIT`) still applies to every redemption.
+Signed-link redemptions allowed per verified client address per hour. All the
+addresses in one IPv6 /64 count as one. Redemption is charged against its own
+bucket rather than the open-mode one above, so a team behind a single office
+address can reach a link's 25-redemption cap without being turned away. Keep it
+at or above 25. The instance-wide ceiling (`IDENTITY_GLOBAL_HOURLY_LIMIT`) still
+applies to every redemption.
 </EnvVar>
 
 <EnvVar name="SPACE_LIMIT_PER_IDENTITY" default="50" fatal>

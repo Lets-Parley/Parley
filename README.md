@@ -316,14 +316,14 @@ client.
 | `TRUST_PROXY_HEADERS` | no | `false` | Trust canonical `X-Forwarded-For` only from allowlisted proxy hops — see below |
 | `TRUSTED_PROXY_CIDRS` | with proxy trust | — | Comma-separated CIDRs for every trusted immediate/intermediate proxy hop |
 | `POD_NAME` | no | random per process | Names this instance on the rows recording who is in a room, so a row that outlives the process it came from can be traced back to it. On Kubernetes the chart fills it from the pod name; nothing else needs to set it |
-| `IDENTITY_IP_HOURLY_LIMIT` | no | `50` | Open-mode identity creations per verified client address per hour |
+| `IDENTITY_IP_HOURLY_LIMIT` | no | `50` | Open-mode identity creations per verified client address (an IPv6 client is its /64) per hour |
 | `IDENTITY_GLOBAL_HOURLY_LIMIT` | no | `500` | Open-mode identity creations across the instance per hour |
 | `SPACE_LIMIT_PER_IDENTITY` | no | `50` | Spaces an identity may create |
 | `SESSION_LIMIT_PER_SPACE` | no | `500` | Sessions a space may contain |
 | `DECK_LIMIT_PER_SPACE` | no | `20` | Saved card decks a space may keep |
 | `STORY_LIMIT_PER_SESSION` | no | `500` | Stories a planning-poker session may contain |
 | `LINK_LIMIT_PER_SESSION` | no | `20` | Live signed links a room may hold at once |
-| `LINK_REDEMPTION_IP_HOURLY_LIMIT` | no | `50` | Signed-link redemptions per verified client address per hour, budgeted separately from open-mode identity creation |
+| `LINK_REDEMPTION_IP_HOURLY_LIMIT` | no | `50` | Signed-link redemptions per verified client address (an IPv6 client is its /64) per hour, budgeted separately from open-mode identity creation |
 | `AUTH_MODE` | no | `open` | `open` for no accounts, `oidc` to sign in through an identity provider |
 | `OIDC_ISSUER` | with `oidc` | — | Issuer base URL, the one serving `/.well-known/openid-configuration` |
 | `OIDC_CLIENT_ID` | with `oidc` | — | Client ID registered with the provider |
