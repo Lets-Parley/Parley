@@ -199,23 +199,34 @@ jobs:
           MAJOR_MINOR: ${{ needs.validate.outputs.major_minor }}
           VALIDATED_COMMIT: ${{ needs.validate.outputs.release_commit }}
           IMAGE: ${{ needs.validate.outputs.image }}
+          STAGING_IMAGE: ${{ needs.validate.outputs.image }}-staging
           STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -eu
+          scripts/check-staging-package.sh
           docker run --rm \
             --volume "$PWD/release:/release:ro" \
             --volume "$HOME/.docker/config.json:/auth.json:ro" \
             "$SKOPEO_IMAGE" copy --authfile /auth.json --preserve-digests --all \
-            oci-archive:/release/parley-image.tar "docker://$IMAGE:$STAGING_TAG"
+            oci-archive:/release/parley-image.tar "docker://$STAGING_IMAGE:$STAGING_TAG"
           expected=$(cat release/image-digest.txt)
           actual=$(docker run --rm \
             --volume "$HOME/.docker/config.json:/auth.json:ro" \
             "$SKOPEO_IMAGE" inspect --authfile /auth.json \
-            --format '{{.Digest}}' "docker://$IMAGE:$STAGING_TAG")
+            --format '{{.Digest}}' "docker://$STAGING_IMAGE:$STAGING_TAG")
           test "$actual" = "$expected"
           git fetch --force --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
           current_commit=$(git rev-parse "$TAG^{commit}")
           test "$current_commit" = "$VALIDATED_COMMIT"
+          # Copy the verified digest, still untagged, into the public package.
+          docker run --rm \
+            --volume "$HOME/.docker/config.json:/auth.json:ro" \
+            "$SKOPEO_IMAGE" copy --authfile /auth.json --preserve-digests --all \
+            "docker://$STAGING_IMAGE@$actual" "docker://$IMAGE@$actual"
+          # Then read every platform back with no credentials, so no final tag
+          # can point at content only the private package holds.
+          docker run --rm "$SKOPEO_IMAGE" copy --preserve-digests --all \
+            "docker://$IMAGE@$actual" dir:/tmp/public
           docker buildx imagetools create \
             --tag "$IMAGE:$VERSION" \
             --tag "$IMAGE:$MAJOR_MINOR" \
@@ -294,23 +305,34 @@ jobs:
           MAJOR_MINOR: ${{ needs.validate.outputs.major_minor }}
           VALIDATED_COMMIT: ${{ needs.validate.outputs.release_commit }}
           IMAGE: ${{ needs.validate.outputs.image }}
+          STAGING_IMAGE: ${{ needs.validate.outputs.image }}-staging
           STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}-fips
         run: |
           set -eu
+          scripts/check-staging-package.sh
           docker run --rm \
             --volume "$PWD/release:/release:ro" \
             --volume "$HOME/.docker/config.json:/auth.json:ro" \
             "$SKOPEO_IMAGE" copy --authfile /auth.json --preserve-digests --all \
-            oci-archive:/release/parley-image-fips.tar "docker://$IMAGE:$STAGING_TAG"
+            oci-archive:/release/parley-image-fips.tar "docker://$STAGING_IMAGE:$STAGING_TAG"
           expected=$(cat release/image-digest.txt)
           actual=$(docker run --rm \
             --volume "$HOME/.docker/config.json:/auth.json:ro" \
             "$SKOPEO_IMAGE" inspect --authfile /auth.json \
-            --format '{{.Digest}}' "docker://$IMAGE:$STAGING_TAG")
+            --format '{{.Digest}}' "docker://$STAGING_IMAGE:$STAGING_TAG")
           test "$actual" = "$expected"
           git fetch --force --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
           current_commit=$(git rev-parse "$TAG^{commit}")
           test "$current_commit" = "$VALIDATED_COMMIT"
+          # Copy the verified digest, still untagged, into the public package.
+          docker run --rm \
+            --volume "$HOME/.docker/config.json:/auth.json:ro" \
+            "$SKOPEO_IMAGE" copy --authfile /auth.json --preserve-digests --all \
+            "docker://$STAGING_IMAGE@$actual" "docker://$IMAGE@$actual"
+          # Then read every platform back with no credentials, so no final tag
+          # can point at content only the private package holds.
+          docker run --rm "$SKOPEO_IMAGE" copy --preserve-digests --all \
+            "docker://$IMAGE@$actual" dir:/tmp/public
           docker buildx imagetools create \
             --tag "$IMAGE:$VERSION-fips" \
             --tag "$IMAGE:$MAJOR_MINOR-fips" \

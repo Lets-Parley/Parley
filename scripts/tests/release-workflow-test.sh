@@ -74,7 +74,7 @@ tag_resolution_count=$(grep -Fc 'git rev-parse "$TAG^{commit}"' "$workflow")
 test "$tag_resolution_count" -eq 3
 grep -Fq 'STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}' "$workflow"
 grep -Fq -- '--preserve-digests --all' "$workflow"
-grep -Fq 'oci-archive:/release/parley-image.tar "docker://$IMAGE:$STAGING_TAG"' "$workflow"
+grep -Fq 'oci-archive:/release/parley-image.tar "docker://$STAGING_IMAGE:$STAGING_TAG"' "$workflow"
 if grep -F 'oci-archive:/release/parley-image.tar "docker://$IMAGE:$VERSION"' "$workflow"; then
   echo "OCI artifact is copied directly to the final version tag" >&2
   exit 1
@@ -358,7 +358,7 @@ grep -v '^[[:space:]]*#' "$workflow" | grep -F 'parley-%s.sigstore.json' >/dev/n
 grep -Fq -- '--tag "$IMAGE:$VERSION-fips"' "$workflow"
 grep -Fq -- '--tag "$IMAGE:latest-fips"' "$workflow"
 test "$(grep -Fc 'test "$actual" = "$expected"' "$workflow")" -eq 2
-grep -Fq 'oci-archive:/release/parley-image-fips.tar "docker://$IMAGE:$STAGING_TAG"' "$workflow"
+grep -Fq 'oci-archive:/release/parley-image-fips.tar "docker://$STAGING_IMAGE:$STAGING_TAG"' "$workflow"
 if grep -F 'oci-archive:/release/parley-image-fips.tar "docker://$IMAGE:$VERSION-fips"' "$workflow"; then
   echo "FIPS OCI artifact is copied directly to the final version tag" >&2
   exit 1
@@ -411,6 +411,85 @@ if run_validate v1.2.4; then
 fi
 grep -Fq 'cut before the pin bump' "$vwork/validate.log" \
   || { echo "validate refused v1.2.4 without naming the cause" >&2; cat "$vwork/validate.log" >&2; exit 1; }
+
+# Run both publish steps against a recording docker. Staging tags belong to the
+# private package, and nothing reaches the public one until the staged digest
+# and the tag's commit are checked. No final tag exists until an anonymous copy
+# proves the public package holds every platform.
+mkdir "$vwork/publish-bin"
+cat > "$vwork/publish-bin/docker" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+args=" $* "
+if [[ "$args" == *" inspect "* ]]; then
+  if test "$CASE" = bad-digest; then echo sha256:bad; else echo sha256:good; fi
+  exit
+fi
+case "$args" in
+  *" list-tags --authfile "*) echo "staging readable" ;;
+  *" list-tags "*) echo "staging anonymous"; test "$CASE" = public-staging ;;
+  *" copy "*" dir:/tmp/public "*)
+    case "$args" in *authfile*|*auth.json*) echo "read back with credentials" ;; *) echo "read back ${*: -2:1}" ;; esac
+    test "$CASE" != incomplete ;;
+  *" copy "*) echo "copy ${*: -2:1} ${*: -1}" ;;
+  *" buildx imagetools create "*) echo "tag ${*:4}" ;;
+  *) echo "unexpected docker $*"; exit 1 ;;
+esac >> "$DOCKER_LOG"
+EOF
+chmod +x "$vwork/publish-bin/docker"
+cp "$repo_root/scripts/check-staging-package.sh" "$vwork/clone/scripts/"
+mkdir "$vwork/clone/release"
+echo sha256:good > "$vwork/clone/release/image-digest.txt"
+git -C "$vwork/clone" push -q origin v1.2.3
+good_commit=$(git -C "$vwork/clone" rev-parse 'v1.2.3^{commit}')
+
+for variant in '' -fips; do
+  job="publish$variant"
+  job_block "$job" | grep -Fx '          STAGING_IMAGE: ${{ needs.validate.outputs.image }}-staging' >/dev/null \
+    || { echo "$job does not stage to the separate package" >&2; exit 1; }
+  publish_script=$(job_block "$job" | awk '
+    /^        id: publish$/ { in_step = 1; next }
+    in_step && /^        run: \|$/ { in_run = 1; next }
+    in_run && /^          / { sub(/^          /, ""); print; next }
+    in_run { exit }
+  ')
+  test -n "$publish_script"
+  run_publish() {
+    : >"$vwork/docker.log"
+    (cd "$vwork/clone" && PATH="$vwork/publish-bin:$PATH" DOCKER_LOG="$vwork/docker.log" \
+      CASE=$1 VALIDATED_COMMIT=$2 TAG=v1.2.3 VERSION=1.2.3 MAJOR_MINOR=1.2 IMAGE=pub \
+      STAGING_IMAGE=pub-staging STAGING_TAG=run SKOPEO_IMAGE=skopeo \
+      GITHUB_OUTPUT="$vwork/output" bash -c "$publish_script") >"$vwork/publish.log" 2>&1
+  }
+
+  run_publish ok "$good_commit" || { cat "$vwork/publish.log" >&2; exit 1; }
+  diff - "$vwork/docker.log" <<EOF
+staging readable
+staging anonymous
+copy oci-archive:/release/parley-image$variant.tar docker://pub-staging:run
+copy docker://pub-staging@sha256:good docker://pub@sha256:good
+read back docker://pub@sha256:good
+tag --tag pub:1.2.3$variant --tag pub:1.2$variant --tag pub:latest$variant pub@sha256:good
+EOF
+
+  for refused in public-staging bad-digest moved-tag incomplete; do
+    commit=$good_commit
+    test "$refused" != moved-tag || commit=moved
+    if run_publish "$refused" "$commit"; then
+      echo "$job published despite $refused" >&2
+      exit 1
+    fi
+    case "$refused" in
+      public-staging) unwanted='^(copy|tag) ' ;;
+      incomplete) unwanted='^tag ' ;;
+      *) unwanted='docker://pub@|^tag ' ;;
+    esac
+    if grep -E "$unwanted" "$vwork/docker.log" >&2; then
+      echo "$job went too far after $refused" >&2
+      exit 1
+    fi
+  done
+done
 
 mkdir "$vwork/bin"
 cat > "$vwork/bin/docker" <<'EOF'
