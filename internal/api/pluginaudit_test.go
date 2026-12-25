@@ -320,7 +320,7 @@ func TestThePluginRouteHeaderGrantsNothing(t *testing.T) {
 }
 
 // A plugin frame's action reaches only the plugin's own rooms. The consent
-// screen promises a plugin cannot touch a poker or standup room, and the
+// screen promises a plugin cannot touch a built-in room, and the
 // header is how the server knows a frame proposed the action, so a room the
 // named install does not provide refuses it before any kind action runs.
 func TestAPluginFramesActionIsRefusedOutsideItsOwnRooms(t *testing.T) {
@@ -336,10 +336,16 @@ func TestAPluginFramesActionIsRefusedOutsideItsOwnRooms(t *testing.T) {
 		t.Fatalf("create standup: got %d (%v)", resp.StatusCode, body)
 	}
 	standup := body["id"].(string)
+	resp, body = createSession(t, srv, "alpha-squad", "core.retro", "Board", dana)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create retro: got %d (%v)", resp.StatusCode, body)
+	}
+	retro := body["id"].(string)
 
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/api/sessions/" + poker + "/actions/reveal"},
 		{"POST", "/api/sessions/" + standup + "/actions/start"},
+		{"POST", "/api/sessions/" + retro + "/actions/reveal"},
 	} {
 		req, _ := http.NewRequest(c.method, srv.URL+c.path, strings.NewReader("{}"))
 		req.Header.Set("Content-Type", "application/json")

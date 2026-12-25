@@ -198,8 +198,8 @@ Session state is pushed from the react-query cache the room already keeps —
 there is no second websocket — and it is redacted first. A frame is sent a
 room only when that room runs a ceremony the frame's own install provides; the
 envelope names the providing install, and the bridge compares it with the
-install it framed. A planning poker room, a standup room and another plugin's
-room send the frame nothing at all — not the state, not who is seated, not the
+install it framed. A built-in room (poker, standup or retrospective) and
+another plugin's room send the frame nothing at all — not the state, not who is seated, not the
 title — so a plugin's toolbar, export-menu or nested panel in one of those
 rooms is shown the design tokens and no room data. That is what the consent
 screen promises for `session:read`, and it is the same line the session host
@@ -219,8 +219,8 @@ The outcome itself is room data: a refusal says the viewer is not the
 facilitator, a conflict that the room has ended, a 404 which actions its kind
 has. So a real outcome is reported under exactly the condition a view of the
 room is built: the install holds `session:read` and the room runs a ceremony
-it provides. One predicate decides both. In a planning poker room, a standup
-room, another plugin's room or no room, and for an install that holds
+it provides. One predicate decides both. In a built-in room (poker, standup or
+retrospective), another plugin's room or no room, and for an install that holds
 `session:act` without `session:read`, every result is `unknown`, whatever the
 server answered. Whether the action is performed is unchanged.
 
@@ -248,8 +248,8 @@ re-authorizes every call regardless of what was asked. `X-Parley-Plugin-Route`
 names the plugin so `org_audit_log` records which surface an action came from.
 It authorizes nothing, but it does restrict: the server refuses (403) an action
 carrying it unless the room's kind is provided by that install, so a frame's
-action never reaches a planning poker or standup room, or another plugin's
-room — the same rule that decides what the frame may read. The host page sets
+action never reaches a built-in room (poker, standup or retrospective), or
+another plugin's room — the same rule that decides what the frame may read. The host page sets
 the header on every action a frame proposes, and the frame cannot send a request
 of its own: it runs at an opaque origin, which the CSRF check refuses. The
 header is also checked against **this org's** installs before

@@ -118,6 +118,62 @@ func TestAPluginCannotReadOrRevealAPokerRoomItDoesNotProvide(t *testing.T) {
 	}
 }
 
+// The built-in retrospective is closed the same way, and what is at stake is who
+// wrote each note: the reveal flag a patch would set is the one that names the
+// authors. The install's own ceremony is also called "Retrospective", because a
+// shared display name must not open the built-in room.
+func TestAPluginCannotReadOrRevealTheBuiltInRetro(t *testing.T) {
+	srv, pool, plugins, host := hostServer(t)
+	ctx := context.Background()
+	kind := "retro" + randomKindSuffix(t)
+	in := installIn(t, plugins, defaultOrg(t, pool), plugin.KindDef{Kind: kind, Display: "Retrospective"})
+
+	fac := signup(t, srv, "Fay")
+	_, sp := createSpace(t, srv, "Plugin Eyes A Retro", fac)
+	resp, room := createSession(t, srv, sp["slug"].(string), "core.retro", "Board", fac)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("creating a retro: %d %v", resp.StatusCode, room)
+	}
+	id := room["id"].(string)
+	if resp, out := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/add-card",
+		`{"columnId":"puzzles","text":"in confidence","authorsHidden":true}`, fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("adding a note: %d %v", resp.StatusCode, out)
+	}
+
+	for _, patch := range []string{`{"revealed":true}`, `{"phase":"mine"}`} {
+		if err := host.Sessions.Patch(ctx, in.ID, id, []byte(patch)); !errors.Is(err, errForeignSession) {
+			t.Fatalf("a plugin patching a built-in retro with %s: got %v, want %v", patch, err, errForeignSession)
+		}
+	}
+	if _, err := host.Sessions.Read(ctx, in.ID, id); !errors.Is(err, errForeignSession) {
+		t.Fatalf("a plugin reading a built-in retro: got %v, want %v", err, errForeignSession)
+	}
+
+	// The consequence: the note is still there and still unsigned. The reveal
+	// afterward shows the author is what the refusals kept back.
+	state := func() string {
+		t.Helper()
+		resp, body := doJSON(t, srv, "GET", "/api/sessions/"+id, "", fac)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("reading the room back: %d", resp.StatusCode)
+		}
+		raw, err := json.Marshal(body["state"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if s := state(); !strings.Contains(s, `"text":"in confidence"`) || strings.Contains(s, `"authorName"`) {
+		t.Fatalf("after the refused reveal the note should be present without its author: %s", s)
+	}
+	if resp, out := doJSON(t, srv, "POST", "/api/sessions/"+id+"/actions/reveal", "{}", fac); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("the facilitator's own reveal: %d %v", resp.StatusCode, out)
+	}
+	if s := state(); !strings.Contains(s, `"authorName":"Fay"`) {
+		t.Fatalf("the facilitator's reveal did not name the author: %s", s)
+	}
+}
+
 // A plugin reads a room of its own ceremony through the same envelope a
 // browser is sent, built by the session registry. That is what makes the
 // surface a projection rather than a filter: whatever the kind's own State

@@ -23,10 +23,11 @@ import { PUBLIC_COLORS } from "./theme";
  *
  * `redactSession` builds the plugin's view field by field rather than deleting
  * fields out of the envelope, and it builds one only for a room running a
- * ceremony the framed plugin itself provides. A poker room, a standup room and
- * another plugin's room produce no view at all: the consent screen says a
- * session:read grant "cannot read a planning poker or standup room, or any
- * other plugin's rooms" (internal/plugin/describe.go), and the host functions
+ * ceremony the framed plugin itself provides. A built-in room (poker, standup
+ * or retrospective) and another plugin's room produce no view at all: the
+ * consent screen says a session:read grant "cannot read a built-in room (poker,
+ * standup or retrospective), or any other plugin's rooms"
+ * (internal/plugin/describe.go), and the host functions
  * hold the same line on the server (`ownsKind` in internal/api/pluginsessions.go).
  * A projection that is never built for a room cannot forget to leave a field
  * of it out.
@@ -156,7 +157,7 @@ export function seesRoom(env: Envelope, grants: readonly string[], plugin: strin
  * Returns null when the plugin holds no `session:read` grant — no grant means
  * no state, not a smaller state — and null for any room whose ceremony this
  * plugin does not provide. The second is the consent screen's promise, and it
- * is all or nothing: a frame in the chrome of a poker or standup room is told
+ * is all or nothing: a frame in the chrome of a built-in room is told
  * neither the room's state nor who is seated in it.
  */
 export function redactSession(
