@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Avatar } from "./Avatar";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -32,6 +32,7 @@ export function SaveBar({
   onDiscard: () => void;
   onSave: () => void;
 }) {
+  const lead = useRef<HTMLButtonElement>(null);
   if (!dirty && state === "idle") return null;
   const saving = state === "saving";
   let msg = (
@@ -60,7 +61,7 @@ export function SaveBar({
   }
   return (
     <>
-      {dirty && <LeaveGuard />}
+      <LeaveGuard dirty={dirty} saving={saving} lead={lead} />
       <div data-savebar="" data-err={state === "error" ? "" : undefined}>
         <span data-msg={tone ?? ""}>
           <span data-mini="">
@@ -74,6 +75,7 @@ export function SaveBar({
         </button>
         {/* Saving, it stays the lead and keeps its edge, pending (#1317): the page never drops to no edge. */}
         <button
+          ref={lead}
           type="button"
           className="tt-btn tt-btn-piece"
           data-lead={dirty || saving || undefined}
@@ -92,15 +94,17 @@ export function SaveBar({
 }
 
 /**
- * Asks before a link or a full-page leave drops the edits. The browser's own
- * Back and Forward are not held: only a data router can do that, and it would
- * add 17 KB to the first load of every page.
+ * Asks before a link or a full-page leave drops the edits. A link followed
+ * while they are being saved waits: it goes once they are stored, and asks if
+ * they were not. The browser's own Back and Forward are not held: only a data
+ * router can do that, and it would add 17 KB to the first load of every page.
  */
-function LeaveGuard() {
+function LeaveGuard({ dirty, saving, lead }: { dirty: boolean; saving: boolean; lead: RefObject<HTMLButtonElement | null> }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [to, setTo] = useState<string>();
   useEffect(() => {
+    if (!dirty) return;
     const hold = (e: BeforeUnloadEvent) => e.preventDefault();
     // In the capture phase, so the router's link sees the click as handled.
     const ask = (e: MouseEvent) => {
@@ -116,10 +120,20 @@ function LeaveGuard() {
       window.removeEventListener("beforeunload", hold);
       window.removeEventListener("click", ask, true);
     };
-  }, [pathname]);
-  if (!to) return null;
+  }, [dirty, pathname]);
+  useEffect(() => {
+    if (to && !dirty) void navigate(to);
+  }, [to, dirty, navigate]);
+  if (!to || !dirty || saving) return null;
+  const stay = () => {
+    setTo(undefined);
+    // A link in a menu is gone by now, so focus has nowhere to return to.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) lead.current?.focus();
+    });
+  };
   return (
-    <ConfirmDialog title="Leave without saving?" action="Discard and leave" cancel="Stay" onConfirm={() => void navigate(to)} onCancel={() => setTo(undefined)}>
+    <ConfirmDialog title="Leave without saving?" action="Discard and leave" cancel="Stay" onConfirm={() => void navigate(to)} onCancel={stay}>
       Your name and face changes are not saved yet.
     </ConfirmDialog>
   );
