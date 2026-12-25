@@ -488,8 +488,12 @@ outright when its plugin is disabled.
 Every value below must be a positive integer. Invalid or zero values stop the
 process.
 
-<EnvVar name="IDENTITY_IP_HOURLY_LIMIT" default="10" fatal>
-Open-mode identity creations allowed per verified client address per hour.
+<EnvVar name="IDENTITY_IP_HOURLY_LIMIT" default="50" fatal>
+Open-mode identity creations allowed per verified client address per hour. An
+office usually reaches Parley from one address, so keep this above the size of
+your largest team. Earlier releases defaulted to 10, and a `.env` copied from
+their `.env.example` keeps 10 until you change that line. The instance-wide
+ceiling below still applies.
 </EnvVar>
 
 <EnvVar name="IDENTITY_GLOBAL_HOURLY_LIMIT" default="500" fatal>

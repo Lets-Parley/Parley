@@ -273,7 +273,7 @@ client.
 | `TRUST_PROXY_HEADERS` | no | `false` | Trust canonical `X-Forwarded-For` only from allowlisted proxy hops — see below |
 | `TRUSTED_PROXY_CIDRS` | with proxy trust | — | Comma-separated CIDRs for every trusted immediate/intermediate proxy hop |
 | `POD_NAME` | no | random per process | Names this instance on the rows recording who is in a room, so a row that outlives the process it came from can be traced back to it. On Kubernetes the chart fills it from the pod name; nothing else needs to set it |
-| `IDENTITY_IP_HOURLY_LIMIT` | no | `10` | Open-mode identity creations per verified client address per hour |
+| `IDENTITY_IP_HOURLY_LIMIT` | no | `50` | Open-mode identity creations per verified client address per hour |
 | `IDENTITY_GLOBAL_HOURLY_LIMIT` | no | `500` | Open-mode identity creations across the instance per hour |
 | `SPACE_LIMIT_PER_IDENTITY` | no | `50` | Spaces an identity may create |
 | `SESSION_LIMIT_PER_SPACE` | no | `500` | Sessions a space may contain |

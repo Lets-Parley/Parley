@@ -202,6 +202,9 @@ type Options struct {
 }
 
 type Limits struct {
+	// IdentityIPHourly has to cover a whole team, because an office usually
+	// reaches Parley from one address, and so does everyone behind a reverse
+	// proxy that Parley does not trust.
 	IdentityIPHourly     int
 	IdentityGlobalHourly int
 	// LinkRedemptionIPHourly is redemption's own per-address budget. It has to
@@ -223,7 +226,7 @@ type Limits struct {
 
 func (l Limits) withDefaults() Limits {
 	if l.IdentityIPHourly == 0 {
-		l.IdentityIPHourly = 10
+		l.IdentityIPHourly = 50
 	}
 	if l.IdentityGlobalHourly == 0 {
 		l.IdentityGlobalHourly = 500

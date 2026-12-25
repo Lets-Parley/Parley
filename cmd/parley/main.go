@@ -214,7 +214,7 @@ func loadConfig() (config, error) {
 		fallback int
 		set      func(int)
 	}{
-		{"IDENTITY_IP_HOURLY_LIMIT", 10, func(v int) { cfg.Limits.IdentityIPHourly = v }},
+		{"IDENTITY_IP_HOURLY_LIMIT", 50, func(v int) { cfg.Limits.IdentityIPHourly = v }},
 		{"IDENTITY_GLOBAL_HOURLY_LIMIT", 500, func(v int) { cfg.Limits.IdentityGlobalHourly = v }},
 		{"LINK_REDEMPTION_IP_HOURLY_LIMIT", 50, func(v int) { cfg.Limits.LinkRedemptionIPHourly = v }},
 		{"SPACE_LIMIT_PER_IDENTITY", 50, func(v int) { cfg.Limits.SpacesPerIdentity = v }},
