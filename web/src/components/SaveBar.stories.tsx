@@ -1,11 +1,14 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { MemoryRouter } from "react-router-dom";
 import { fn } from "storybook/test";
 import { SaveBar } from "./SaveBar";
 
 const tabletop: Decorator = (Story) => (
-  <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)", maxWidth: 760 }}>
-    <Story />
-  </div>
+  <MemoryRouter>
+    <div data-world="tabletop" style={{ background: "var(--tt-ground)", padding: "var(--tt-s6)", maxWidth: 760 }}>
+      <Story />
+    </div>
+  </MemoryRouter>
 );
 
 const meta = {

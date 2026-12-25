@@ -459,7 +459,7 @@ Rail items are 56px wide with 12px labels; the current item has a sunken tile an
 - **Dialogs** (`Modal`): Raised fill, 16px radius, float shadow, a 45% scrim with no blur, Heading type for the title; anchors are center, top, or a side panel. It drops in 6px with no fade. `ConfirmDialog` is the single destructive confirm (optional typed word, one row per consequence); `ConsentDialog` is the single install and upgrade consent, two labeled lists with nothing in the error color.
 - **Toasts** (`ToastProvider`): ink fill, ground text, 10px radius, bottom center, one at a time for 3.4s, in an always-mounted polite live region.
 - **Tooltips** (`data-tip`): ink fill, ground text, 6px radius, Micro type, below the control.
-- **Save bar** (`SaveBar`): sticky; while changes are pending its Save is the lead, ahead of the band rule.
+- **Save bar** (`SaveBar`): sticky; while changes are pending its Save is the lead, ahead of the band rule. It asks before a link or a full-page leave drops the changes. The browser's Back and Forward are not held.
 
 ### Badges and tables
 Badges are 22px high, 6px radius, Micro type, sunken with Ink Soft text; variants are go, stop, outline, wrapping, and a 28px large. Data tables have 44px Micro headers in Ink Mute, hairline row rules, a half-sunken hover, and right-aligned tabular numerals. A revoked row is a stop badge in its Status cell, never a sunken row band. A destructive settings nav row is ink with a stop icon.

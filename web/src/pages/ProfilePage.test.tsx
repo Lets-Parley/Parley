@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "../test/render";
@@ -50,6 +50,7 @@ function open(srv: Server) {
     <Routes>
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/session/:id" element={<p>the room</p>} />
+      <Route path="/" element={<p>the front door</p>} />
     </Routes>,
     { route: "/profile" },
   );
@@ -288,6 +289,37 @@ describe("/profile", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(bar()).toBe("Profile saved"));
     expect(leave()).toBe(false);
+  });
+
+  it("asks before a link drops an unsaved name or face", async () => {
+    const homeLink = () => screen.getByRole("link", { name: "Back to Home" });
+    open({ icon: BO, name: "Carrie Whitfield", calls: [] });
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    await userEvent.click(homeLink());
+    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("radio", { name: "Wren" }).getAttribute("aria-checked")).toBe("true");
+    expect(bar()).toBe("Name and face not saved yet");
+    await userEvent.click(homeLink());
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Discard and leave" }));
+    expect(await screen.findByText("the front door")).toBeTruthy();
+  });
+
+  it("lets a link go at once when nothing is unsaved", async () => {
+    open({ icon: BO, name: "Carrie Whitfield", calls: [] });
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await userEvent.click(screen.getByRole("link", { name: "Back to Home" }));
+    expect(await screen.findByText("the front door")).toBeTruthy();
+  });
+
+  it("leaves a click that opens another tab alone", async () => {
+    open({ icon: BO, name: "Carrie Whitfield", calls: [] });
+    await userEvent.click(await screen.findByRole("radio", { name: "Wren" }));
+    fireEvent.click(screen.getByRole("link", { name: "Back to Home" }), { ctrlKey: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(bar()).toBe("Name and face not saved yet");
   });
 
   it("keeps a legacy portrait in its own Current face cell", async () => {
