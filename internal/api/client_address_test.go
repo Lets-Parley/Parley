@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -105,5 +107,90 @@ func TestTrustedProxyHeadersRejectsDuplicateFieldLines(t *testing.T) {
 
 	if got := rec.Header().Get("X-Test-Client-Key"); got != "10.0.0.8" {
 		t.Fatalf("client key = %q, want verified socket peer", got)
+	}
+}
+
+// Every budget counted by address uses throttleKey.
+func TestAddressBudgetsArePerIPv6SlashSixtyFour(t *testing.T) {
+	const form = "application/x-www-form-urlencoded"
+	for _, tc := range []struct {
+		name, path, contentType string
+		limit, allowed          int
+		// body prepares the server and returns each request's body.
+		body func(t *testing.T, srv *httptest.Server) (func() string, *http.Cookie)
+	}{
+		{"open signup", "/api/me", "application/json", 2, http.StatusCreated,
+			func(*testing.T, *httptest.Server) (func() string, *http.Cookie) {
+				return func() string { return `{"name":"Ada"}` }, nil
+			}},
+		{"link redemption", "/api/links/redeem", "application/json", 2, http.StatusCreated,
+			func(t *testing.T, srv *httptest.Server) (func() string, *http.Cookie) {
+				fac := signup(t, srv, "Fay")
+				_, sp := createSpace(t, srv, "Link Sixty Four", fac)
+				_, sess := createSession(t, srv, sp["slug"].(string), "poker", "Room", fac)
+				_, minted := mintLink(t, srv, sess["id"].(string), fac)
+				body := `{"name":"Gus","token":"` + minted["token"].(string) + `"}`
+				return func() string { return body }, nil
+			}},
+		{"wrong link token", "/api/links/preview", "application/json", passcodeAttemptLimit, http.StatusNotFound,
+			func(*testing.T, *httptest.Server) (func() string, *http.Cookie) {
+				_, token := newVerifier(t)
+				return func() string { return `{"token":"` + token + `"}` }, nil
+			}},
+		{"embed handoff", "/api/embed/handoff", "application/json", 10, http.StatusCreated,
+			func(t *testing.T, _ *httptest.Server) (func() string, *http.Cookie) {
+				return func() string {
+					_, challenge := newVerifier(t)
+					return `{"provider":"meet","challenge":"` + challenge + `"}`
+				}, nil
+			}},
+		{"embed code", "/embed/signin", form, passcodeAttemptLimit, http.StatusForbidden,
+			func(t *testing.T, srv *httptest.Server) (func() string, *http.Cookie) {
+				ada := signup(t, srv, "Ada")
+				_, challenge, _ := startHandoff(t, srv)
+				body := url.Values{"c": {challenge}, "code": {"ZZZ-ZZZ"}}.Encode()
+				return func() string { return body }, ada
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := testServerWith(t, testPool(t), Options{
+				AllowedOrigin:     testOrigin,
+				TrustProxyHeaders: true,
+				TrustedProxyCIDRs: prefixes("127.0.0.1/32", "::1/128"),
+				EmbedProviders:    []EmbedProvider{testMeet},
+				Limits:            Limits{IdentityIPHourly: 2, LinkRedemptionIPHourly: 2},
+			})
+			body, cookie := tc.body(t, srv)
+			post := func(from string) int {
+				t.Helper()
+				req, err := http.NewRequest("POST", srv.URL+tc.path, strings.NewReader(body()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Content-Type", tc.contentType)
+				req.Header.Set("Origin", testOrigin)
+				req.Header.Set("X-Forwarded-For", from)
+				if cookie != nil {
+					req.AddCookie(cookie)
+				}
+				resp, err := srv.Client().Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				return resp.StatusCode
+			}
+			for i := range tc.limit {
+				if got := post(sameSixtyFourA); got != tc.allowed {
+					t.Fatalf("request %d = %d, want %d", i+1, got, tc.allowed)
+				}
+			}
+			if got := post(sameSixtyFourB); got != http.StatusTooManyRequests {
+				t.Errorf("a second address in the same /64 = %d, want 429", got)
+			}
+			if got := post(nextSixtyFour); got != tc.allowed {
+				t.Errorf("a neighboring /64 = %d, want %d from its own budget", got, tc.allowed)
+			}
+		})
 	}
 }

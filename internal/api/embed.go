@@ -159,7 +159,7 @@ func (a *app) handleEmbedHandoff(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"challenge must be the base64url SHA-256 of a verifier"}`, http.StatusBadRequest)
 		return
 	}
-	h, err := a.embedHandoffs.Create(r.Context(), challenge, provider.Name, clientKey(r))
+	h, err := a.embedHandoffs.Create(r.Context(), challenge, provider.Name, throttleKey(r))
 	if errors.Is(err, store.ErrHandoffThrottled) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(store.EmbedHandoffTTL.Seconds())))
 		http.Error(w, `{"error":"too many sign-in requests — wait a few minutes"}`, http.StatusTooManyRequests)
@@ -488,7 +488,7 @@ func (a *app) handleEmbedSigninBind(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	key := clientKey(r) + "|embed"
+	key := throttleKey(r) + "|embed"
 	if !a.passcodeAttempts.take(r.Context(), key) {
 		logSecEvent(r, secEvent{Event: "embed.bind", Outcome: "throttled"})
 		w.Header().Set("Retry-After", strconv.Itoa(int(passcodeAttemptWindow.Seconds())))

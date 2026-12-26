@@ -128,8 +128,8 @@ timeout. Parley pings every 25 seconds, so the 75-second timeout in the
   { name: "API request body", value: "64 KiB", note: "Global cap on every /api request, including bodies an endpoint does not consume" },
   { name: "Optional-body endpoints", value: "4 KiB", note: "The join-code join and join-code rotation paths" },
   { name: "WebSocket frame read", value: "4096 bytes", note: "Clients send almost nothing over the socket" },
-  { name: "Join-code attempts", value: "8 per 60s", note: "Per client address, per space" },
-  { name: "Open identities", value: "50/address/hour; 500/instance/hour", note: "Configurable backstop for open mode" },
+  { name: "Join-code attempts", value: "8 per 60s", note: "Per client address (an IPv6 client is its /64), per space" },
+  { name: "Open identities", value: "50/address/hour; 500/instance/hour", note: "Configurable backstop for open mode; an IPv6 client is its /64" },
   { name: "Persistent resources", value: "50 spaces/identity; 500 sessions/space; 500 stories/session", note: "Configurable hard caps" },
 ]} />
 

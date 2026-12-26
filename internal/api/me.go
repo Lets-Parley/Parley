@@ -299,7 +299,7 @@ func (a *app) handlePostMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	u, err := a.users.CreateOpen(r.Context(), name, hash, clientKey(r), a.limits.IdentityIPHourly, a.limits.IdentityGlobalHourly)
+	u, err := a.users.CreateOpen(r.Context(), name, hash, throttleKey(r), a.limits.IdentityIPHourly, a.limits.IdentityGlobalHourly)
 	var limited *store.IdentityRateLimitError
 	if errors.As(err, &limited) {
 		a.metrics.incIdentityThrottled()
