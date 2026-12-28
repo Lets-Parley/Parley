@@ -15,14 +15,8 @@ function envelope(endedAt: string | null): Envelope {
 
 describe("endedAtText", () => {
   it("formats recent and older end times", () => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date("2026-12-13T10:00:00Z"));
-      expect(endedAtText("2026-12-13T09:59:00Z")).toContain("Dec");
-      expect(endedAtText("2026-11-13T09:59:00Z")).toContain("Nov");
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(endedAtText("2026-12-13T12:00:00Z")).toMatch(/Dec 13/);
+    expect(endedAtText("2026-11-13T12:00:00Z")).toMatch(/Nov 13/);
   });
 });
 
