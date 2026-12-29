@@ -36,6 +36,7 @@ directory, environment and Compose files. Alert on nonzero exit.
 ```bash
 # backup.sh
 set -euo pipefail
+unset CDPATH
 umask 077
 mkdir -p backups
 tmp=$(mktemp -d "backups/.partial.XXXXXXXX")
@@ -44,7 +45,7 @@ docker compose exec -T db pg_dump -U parley parley |
   age -r "${AGE_RECIPIENT:?set the public recipient}" > "$tmp/dump.sql.age"
 test -s "$tmp/dump.sql.age"
 (cd "$tmp" && sha256sum dump.sql.age > SHA256SUMS)
-dest="backups/$(date -u +%Y%m%dT%H%M%SZ)-${tmp##*.}"
+dest="backups/$(date -u +%Y-%m-%dT%H-%M-%SZ)-${tmp##*.}"
 mv -T "$tmp" "$dest"
 trap - EXIT
 echo "$dest"
@@ -108,6 +109,7 @@ space for the uncompressed SQL. Run `export TMPDIR=/path/to/encrypted/temp` with
 ```bash
 # restore.sh
 set -euo pipefail
+unset CDPATH
 umask 077
 backup=${1:?supply the backup directory}
 (cd "$backup" && sha256sum --check --strict SHA256SUMS)
@@ -121,6 +123,11 @@ if [ -n "$app" ]; then
   exit 1
 fi
 docker compose up -d --wait db
+# Older manifests can report healthy during socket-only initialization.
+docker compose exec -T db pg_isready -h 127.0.0.1 -U parley -d parley || {
+  echo 'Wait for Postgres initialization to finish, then retry the restore.' >&2
+  exit 1
+}
 empty=$(docker compose exec -T db psql -XAt -v ON_ERROR_STOP=1 -U parley -d parley -c "
   SELECT NOT EXISTS (SELECT FROM pg_catalog.pg_tables
     WHERE schemaname NOT IN ('pg_catalog', 'information_schema'));")

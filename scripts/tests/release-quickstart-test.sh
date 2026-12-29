@@ -63,8 +63,8 @@ clean_live() {
   if [[ -f "$work/parley/docker-compose.yml" && -f "$work/parley/.env" ]]; then
     docker compose -p "$live_project" --project-directory "$work/parley" down -v >/dev/null 2>&1 || true
   fi
-  docker rm -fv parley-local-app parley-local-db >/dev/null 2>&1 || true
-  docker network rm parley-local >/dev/null 2>&1 || true
+  docker rm -fv "$live_project-app" "$live_project-db" >/dev/null 2>&1 || true
+  docker network rm "$live_project" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 
@@ -79,7 +79,8 @@ if [[ "${1:-}" == --live ]]; then
     -e "s|ghcr.io/lets-parley/parley:[0-9.]*|ghcr.io/lets-parley/parley:${published#v}|" \
     -e "s|/v[0-9.]*/parley-v[0-9.]*-compose.yml|/$published/parley-$published-compose.yml|" \
     "$work/install.sh" "$work/local.sh" "$work/short.sh"
-  live_project="parley-ci-quickstart-$$"
+  live_project="parley-ci-quickstart-$(openssl rand -hex 6)"
+  sed -i "s/parley-local/$live_project/g" "$work/local.sh"
   sed -i -e "s/parley_parley-data/${live_project}_parley-data/g" \
     -e "s/docker compose /docker compose -p $live_project /g" "$work/install.sh" "$work/short.sh"
   unset COMPOSE_PROJECT_NAME PARLEY_PREPARE_ONLY
@@ -92,7 +93,7 @@ if [[ "${1:-}" == --live ]]; then
   start=$SECONDS
   sh install.sh
   printf '\nClean Compose install healthy after %ss\n' "$((SECONDS - start))"
-  (cd parley && docker compose -p "$live_project" config --format json | jq -er .services.app.image)
+  (cd ./parley && docker compose -p "$live_project" config --format json | jq -er .services.app.image)
   docker compose -p "$live_project" --project-directory "$work/parley" down -v
   rm -rf parley
   sh -e short.sh
@@ -195,7 +196,10 @@ run_install() {
   mkdir -p "$work/$1"
   (cd "$work/$1" && CASE="${2:-$1}" sh "$work/install.sh")
 }
-run_install success
+mkdir -p "$work/other/parley"
+echo keep > "$work/other/parley/.env"
+CDPATH="$work/other" run_install success
+grep -qx keep "$work/other/parley/.env"
 test -f "$work/success/parley/started"
 for failure in in-progress transient corrupt corrupt-receipt mismatch; do
   if run_install "$failure" >"$work/$failure.log" 2>&1; then
@@ -260,7 +264,8 @@ if run_short transient; then
 fi
 test ! -e "$work/short/parley/started"
 rm -r "$work/short/parley"
-run_short success
+CDPATH="$work/other" run_short success
+grep -qx keep "$work/other/parley/.env"
 test -f "$work/short/parley/started"
 grep -Exq 'POSTGRES_PASSWORD=[0-9a-f]{48}' "$work/short/parley/.env"
 test "$(stat -c %a "$work/short/parley/.env")" = 600

@@ -31,7 +31,7 @@ installed, this starts Parley and Postgres in a new `parley` folder:
     echo 'Parley already has a database here: parley_parley-data' >&2
     exit 1
   fi
-  mkdir parley && cd parley &&
+  mkdir parley && cd ./parley &&
   curl -fsSLo docker-compose.yml https://github.com/Lets-Parley/Parley/releases/download/v%VERSION%/parley-v%VERSION%-compose.yml &&
   password=$(openssl rand -hex 24) &&
   echo "POSTGRES_PASSWORD=$password" > .env &&
@@ -85,7 +85,7 @@ published release metadata, then waits for readiness.
     fi
   fi
   mkdir parley
-  cd parley
+  cd ./parley
   trap 'rm -f release.json docker-compose.yml .env.example .env; cd ..; rmdir parley' EXIT
 
   curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/$repo/releases/tags/$tag" -o release.json
