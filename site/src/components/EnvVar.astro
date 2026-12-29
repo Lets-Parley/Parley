@@ -1,8 +1,7 @@
 ---
-// One environment variable with the five things an operator needs.
 // `fatal` means the process refuses to start on a bad value — worth its own
 // row because most of Parley's config is fail-fast.
-const { name, default: def, required = false, fatal = false, badValue, derives } = Astro.props;
+const { name, compose, helm, default: def, required = false, fatal = false, badValue, derives } = Astro.props;
 const requiredText = typeof required === "string" ? required : required ? "Yes" : "No";
 ---
 <div class="env">
@@ -10,6 +9,10 @@ const requiredText = typeof required === "string" ? required : required ? "Yes" 
   <dl>
     <dt>Default</dt>
     <dd>{def ? <code>{def}</code> : <em>none</em>}</dd>
+    <dt>Compose</dt>
+    <dd><code>{compose}</code></dd>
+    <dt>Helm</dt>
+    <dd><code>{helm}</code></dd>
     <dt>Required</dt>
     <dd>{required ? <strong>{requiredText}</strong> : "No"}</dd>
     <dt>Bad value</dt>
@@ -37,7 +40,7 @@ const requiredText = typeof required === "string" ? required : required ? "Yes" 
     font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em;
     color: var(--parley-muted); font-weight: 600; padding-top: 0.15rem;
   }
-  .env dd { margin: 0; }
+  .env dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .env-body :global(p:last-child) { margin-bottom: 0; }
   @media (max-width: 30rem) { .env dl { grid-template-columns: 1fr; gap: 0 } }
 </style>

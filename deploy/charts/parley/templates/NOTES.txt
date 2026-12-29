@@ -16,6 +16,10 @@ then open http://localhost:8080 — and set baseURL to that address, or the cook
 will not stick.
 {{ else }}Ingress: {{ if .Values.ingress.tls }}https{{ else }}http{{ end }}://{{ .Values.ingress.host }}{{ .Values.ingress.path }}
 
+{{ if ne (lower .Values.ingress.host) (lower (regexReplaceAll ":[0-9]+$" (urlParse .Values.baseURL).host "")) }}
+WARNING: ingress.host differs from baseURL. Check that the public browser origin
+matches baseURL and your proxy routes that hostname to this Ingress.
+{{ end }}
 Parley pings every 25s. The chart sets a 75s proxy read/send timeout for
 ingress-nginx; if you use a different controller, raise its WebSocket idle
 timeout above 25s or live boards will be cut mid-round.

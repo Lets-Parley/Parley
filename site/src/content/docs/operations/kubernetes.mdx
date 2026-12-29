@@ -5,24 +5,22 @@ description: The Helm chart, the guards it enforces, and a plain manifest for pe
 
 ## Before you install: the database
 
-Parley ships no Postgres for Kubernetes, and the chart will not create one. Have
-these five things true before you run `helm install`. Four of them fail loudly
-rather than subtly — Parley logs a line starting `FATAL:` and exits, so
-`kubectl logs` has the answer. The exception is the shared-database one, which
-is why it is spelled out at length below.
+Bring a dedicated PostgreSQL 13+ database with the `pgcrypto` extension
+available. Use a separate login without superuser rights or database
+ownership. Parley creates its tables on startup. Create the database and
+login first. For the default schema, run these grants as an administrator
+**connected to the Parley database**. Adjust the names for your deployment.
 
-- **PostgreSQL 13 or newer**, with no upper bound. 13 is the floor because the
-  first migration runs `create extension if not exists pgcrypto`. `pgcrypto` became a *trusted*
-  extension in PostgreSQL 13, so any role with `CREATE` on the target database
-  can install it there — no ownership and no superuser required. On 12 and
-  below, installing it still needs superuser, and migration `0001` fails:
-  `FATAL: database migration failed`. There is no ceiling — 14, 15, 16 and 17
-  are all fine. The compose file pins `postgres:16-alpine` because a compose
-  file has to pin something, not because 16 is the supported version.
-- **The database and the role already exist.** Parley creates its *schema*, not
-  the database and not the role. Create both yourself, and grant the role in
-  `DATABASE_URL` **`CREATE` on the database**, e.g.
-  `GRANT CREATE ON DATABASE parley TO parley;`. Ownership is not required.
+```sql
+GRANT CREATE ON DATABASE parley TO parley;
+GRANT USAGE, CREATE ON SCHEMA public TO parley;
+```
+
+Database CREATE lets the role install the trusted extension. Creating the
+migration table also requires rights in the target schema. For a dedicated
+schema, set the application's search path consistently and grant rights there.
+On upgrade retain ownership of existing application objects with the migration role.
+
 - **That database is Parley's alone.** Sharing a Postgres *server* with other
   tenants is fine and normal. Sharing a *database* is not, for two reasons that
   have nothing to do with table-name collisions:
@@ -47,26 +45,27 @@ is why it is spelled out at length below.
   `DATABASE_ALLOW_PLAINTEXT=true` — those modes can talk to Postgres in the clear.
   Use `?sslmode=verify-full&sslrootcert=/etc/parley/ca/ca.pem`. That
   path is inside the container; mount the CA there with the ConfigMap in
-  [Air-gapped](/operations/air-gapped/#install-the-mirrored-chart). `require` still boots
-  (it encrypts but never checks the server's certificate); `verify-ca` checks
-  the CA but not the hostname. A URI the server cannot complete a TLS
+  [the chart example](#install-the-helm-chart). `require` without a root CA
+  encrypts without authenticating the server. `verify-ca` omits hostname checks. A URI the server cannot complete a TLS
   handshake with still retries six times with doubling backoff — about a
   minute of `postgres not reachable yet, retrying` — before
   `FATAL: could not connect to Postgres` and a restart.
-- **A quick sanity check** from anywhere that can reach the database (set
-  `PGPASSWORD` in the environment rather than putting it on the command line):
 
-  ```sh
-  read -rs PGPASSWORD && export PGPASSWORD
-  # sslrootcert is the CA file on the machine running psql, not a container path
-  psql 'postgres://parley@host:5432/parley?sslmode=verify-full&sslrootcert=./ca.pem' \
-    -c "select has_database_privilege('parley', 'parley', 'CREATE')" \
-    -c 'select version()'
-  ```
+Check from a client using the application role, host and search path.
+This client uses a local CA file and prompts for the password.
 
-  A `t` result confirms the role can install `pgcrypto`. If that succeeds,
-  Parley will migrate. The URI you store in the secret uses the in-pod path
-  `/etc/parley/ca/ca.pem` after the ConfigMap mount below.
+```sh
+psql -X -W 'postgres://parley@host:5432/parley?sslmode=verify-full&sslrootcert=./ca.pem' -c "
+  SELECT current_user, current_schema(),
+         has_database_privilege(current_database(), 'CREATE') AS database_create,
+         has_schema_privilege(current_schema(), 'USAGE') AS schema_usage,
+         has_schema_privilege(current_schema(), 'CREATE') AS schema_create,
+         EXISTS (SELECT FROM pg_available_extensions WHERE name = 'pgcrypto') AS available;"
+```
+
+Expect the intended role and schema and four true values. A missing schema,
+false or null calls for a grant, search path or extension check. Confirm the
+provider allows the extension and test migrations on a disposable database.
 
 ### The secrets Parley reads, exactly
 
@@ -86,19 +85,21 @@ Entra do by default for an app of this shape — set `auth.oidc.publicClient=tru
 instead and create no second secret. PKCE ties the authorization code to the
 browser that started the sign-in, so the flow is complete without one.
 
-```sh
-kubectl create secret generic parley \
-  --from-literal=database-url='postgres://parley:secret@host:5432/parley?sslmode=verify-full&sslrootcert=/etc/parley/ca/ca.pem'
+Store this URI in a private file outside the checkout, replacing the hostname
+and percent-encoding the actual password. Omit the trailing newline. The CA
+path in the URI refers to the pod. Create both resources in the install namespace.
 
-# only with auth.mode=oidc
-kubectl create secret generic parley-oidc \
-  --from-literal=oidc-client-secret='...'
+```text
+postgres://parley:secret@host:5432/parley?sslmode=verify-full&sslrootcert=/etc/parley/ca/ca.pem
 ```
 
-`sslrootcert=/etc/parley/ca/ca.pem` is inside the container. The chart does
-not mount a CA by default — add the ConfigMap from
-[Air-gapped](/operations/air-gapped/#install-the-mirrored-chart). `require` still boots if
-you have not mounted one yet.
+```sh
+kubectl create configmap parley-ca --from-file=ca.pem=./ca.pem
+kubectl create secret generic parley --from-file=database-url=/secure/parley-db-url
+```
+
+For a confidential OIDC client also create `parley-oidc` with the
+`oidc-client-secret` key and set `auth.oidc.existingSecret=parley-oidc`.
 
 #### External secret operators
 
@@ -140,11 +141,26 @@ successful right up to the next pod restart.
 ## Install the Helm chart
 
 The chart is published to the same registry as the image. With the secret above
-in place:
+in place, save these CA mounts as `parley-ca.yaml`.
+
+```yaml
+extraVolumes:
+  - name: parley-ca
+    configMap:
+      name: parley-ca
+extraVolumeMounts:
+  - name: parley-ca
+    mountPath: /etc/parley/ca
+    readOnly: true
+```
+
+The default Service is internal (ClusterIP). Configure [ingress and TLS](#the-values-that-matter)
+or an existing proxy to reach it from a browser. Use your browser origin for `baseURL`. The chart checks the Secret name
+at render time. Kubernetes resolves the actual Secret and key at startup.
 
 ```sh
 helm install parley oci://ghcr.io/lets-parley/charts/parley --version %VERSION% \
-  --set database.existingSecret=parley \
+  -f parley-ca.yaml --set database.existingSecret=parley \
   --set baseURL=https://parley.example.com
 ```
 
@@ -244,11 +260,9 @@ without complaint. Pass real YAML booleans in a values file where you can.
 
 ### Setting variables the chart has no knob for
 
-Most of the [configuration reference](/reference/configuration/) is reachable
-from a named value — `baseURL`, `auth.mode`, `logLevel`, the proxy-trust pair.
-A few variables are not: `OIDC_SCOPES`, and the seven abuse and resource limits.
-Those go through **`extraEnv`**, a list of Kubernetes EnvVar entries appended
-verbatim to the container after the chart's own env block:
+Use the Helm row in the [configuration reference](/reference/configuration/)
+to choose a named value or `extraEnv`. Settings such as `OIDC_SCOPES`, Meet,
+plugins and room limits use Kubernetes EnvVar entries in `extraEnv`.
 
 ```yaml
 extraEnv:
@@ -440,22 +454,39 @@ because a DB blip must not restart the pod and drop every WebSocket.
 
 ### Bring your own Postgres
 
-Parley ships no database for Kubernetes. The
-[prerequisites above](#before-you-install-the-database) apply identically here —
-PostgreSQL 13 or newer, a database and owning role you created, a verifying
-`sslmode` on the URI (or `DATABASE_ALLOW_PLAINTEXT` if you have already
-accepted plaintext), and one secret key holding the whole URI:
+Complete the [database and Secret steps](#before-you-install-the-database)
+first. Put the release manifest in a separate directory as `deployment.yaml`
+and set its `BASE_URL` to your browser origin. Save the following beside it
+as `kustomization.yaml`. This adds the CA mount before the first rollout.
 
-```sh
-kubectl create secret generic parley \
-  --from-literal=database-url='postgres://parley:secret@host:5432/parley?sslmode=verify-full&sslrootcert=/etc/parley/ca/ca.pem'
-kubectl apply -f deploy/k8s/deployment.yaml
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: parley
+      spec:
+        template:
+          spec:
+            volumes:
+              - name: parley-ca
+                configMap:
+                  name: parley-ca
+            containers:
+              - name: parley
+                volumeMounts:
+                  - name: parley-ca
+                    mountPath: /etc/parley/ca
+                    readOnly: true
 ```
 
-`sslrootcert=/etc/parley/ca/ca.pem` is a path inside the container. The
-plain manifest mounts no CA; add the ConfigMap volume from
-[Air-gapped](/operations/air-gapped/#install-the-mirrored-chart) or the handshake fails.
-`require` is still a legal boot mode if you have not mounted a CA yet.
+Run `kubectl apply -k .` there and check `kubectl rollout status deployment/parley`.
+Use either this manifest or the Helm chart for a given deployment.
 
 ## Rollouts
 

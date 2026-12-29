@@ -44,9 +44,8 @@ services:
       - LINK_LIMIT_PER_SESSION=${LINK_LIMIT_PER_SESSION:-20}
       - LINK_REDEMPTION_IP_HOURLY_LIMIT=${LINK_REDEMPTION_IP_HOURLY_LIMIT:-50}
     ports:
-      # Bound to localhost by default. To reach it from other machines, change to
-      # "0.0.0.0:8080:8080" AND set BASE_URL to the address teammates will use.
-      - "127.0.0.1:8080:8080"
+      # Match BASE_URL to the browser origin, including any nonstandard port.
+      - "127.0.0.1:${PARLEY_HOST_PORT:-8080}:8080"
     depends_on:
       db:
         condition: service_healthy
@@ -97,7 +96,8 @@ services:
     volumes:
       - parley-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U parley -d parley"]
+      # The temporary initialization server accepts socket connections only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U parley -d parley"]
       interval: 5s
       timeout: 3s
       retries: 10

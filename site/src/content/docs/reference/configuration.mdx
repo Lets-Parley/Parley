@@ -9,8 +9,8 @@ import EnvVar from "../../../components/EnvVar.astro";
 <VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/main.go", "internal/api/orgs.go", "internal/api/router.go", "deploy/charts/parley/templates/deployment.yaml", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/plugin/host.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
 
 Configuration is environment variables, optionally backed by a file that fills
-the gaps (`PARLEY_CONFIG_FILE`, below). There is no command-line flag other than
-`-healthcheck`, which the container image uses for its own `HEALTHCHECK`.
+the gaps (`PARLEY_CONFIG_FILE`, below). Use `-version` to print the build version or
+`-healthcheck` to probe the running server as the container does.
 
 Parley is deliberately **fail-fast**: most variables stop the process on a bad
 value rather than falling back to a default, and every fatal exit prints a plain
@@ -19,11 +19,26 @@ than one running with configuration you did not intend.
 
 The boot log echoes what the process actually resolved — read it to confirm.
 
+## Where to set a value
+
+Each entry lists its Compose input and Helm value. The defaults below apply
+to the process. [Compose](/operations/deployment/#app-settings-in-compose)
+sets its own database URI and allows plaintext on the bundled local bridge.
+A project `.env` is an input to Compose. An override adds settings under
+`services.app.environment`. Helm `extraEnv` entries use Kubernetes EnvVar
+syntax and can reference Secrets. Use `docker compose config --quiet` or
+`helm template` to check the configuration, keeping rendered secrets private.
+Verify the boot log and exercise the affected feature after deployment.
+
+`PARLEY_HOST_PORT` is a Compose-only input for publishing a different host
+port (default 8080). Keep the container port at 8080. On older manifests
+check for the input in the file before using it.
+
 ## Core
 
-<EnvVar name="DATABASE_URL" required fatal>
+<EnvVar name="DATABASE_URL" compose="Built from POSTGRES_PASSWORD" helm="database.existingSecret" required fatal>
 The Postgres connection string, e.g.
-`postgres://parley:secret@db:5432/parley`. Always required, in both auth modes.
+`postgres://parley:secret@db:5432/parley?sslmode=verify-full&sslrootcert=/etc/parley/ca/ca.pem`. Always required, in both auth modes.
 Parley makes up to six connection attempts at startup with doubling backoff
 between them — roughly a minute — and then exits with
 `FATAL: could not connect to Postgres`, so racing a database container is fine
@@ -47,15 +62,11 @@ once.
 
 What Parley expects on the other end:
 
-- **PostgreSQL 13 or newer.** The first migration runs
-  `create extension if not exists pgcrypto`, and `pgcrypto` is only a *trusted*
-  extension from 13 onward — any role holding `CREATE` on the database can
-  install it there. Below PostgreSQL 13, installing it needs superuser, and
-  boot ends at `FATAL: database migration failed`.
-- **The database and the role must already exist.** Parley creates its schema,
-  never the database or the role, and the role named here needs `CREATE` on
-  the database (`GRANT CREATE ON DATABASE parley TO parley;`) — not ownership.
-  There is no bootstrap step and no `CREATE DATABASE` anywhere in Parley.
+- **PostgreSQL 13 or newer** with `pgcrypto` available for migration 0001.
+- **A dedicated database and separate login** created in advance. Grant
+  `CREATE` on the database for the trusted extension and `USAGE` and `CREATE`
+  on the target schema for tables. Follow the [grants and role checks](/operations/kubernetes/#before-you-install-the-database)
+  for external Postgres on any platform.
 
 On Kubernetes this whole string is the value of **one** secret key — default
 `database-url`, set by `database.secretKey`. A secret split into `username` /
@@ -63,7 +74,7 @@ On Kubernetes this whole string is the value of **one** secret key — default
 [Kubernetes](/operations/kubernetes/#the-secrets-parley-reads-exactly).
 </EnvVar>
 
-<EnvVar name="DATABASE_ALLOW_PLAINTEXT" default="false" fatal>
+<EnvVar name="DATABASE_ALLOW_PLAINTEXT" compose=".env" helm="extraEnv" default="false" fatal>
 Accept a `DATABASE_URL` whose `sslmode` is absent, `disable`, `allow` or
 `prefer` — that is, one that may talk to Postgres in the clear. Must parse as a
 boolean; anything else stops the process.
@@ -78,7 +89,7 @@ where the connection string says nothing, exactly as the driver honors them —
 so a `PGSSLMODE=verify-full` deployment is not falsely refused.
 </EnvVar>
 
-<EnvVar name="BASE_URL" default="http://localhost:8080" fatal derives="Cookie Secure flag · WebSocket and cross-site origin check · OIDC redirect URI">
+<EnvVar name="BASE_URL" compose=".env" helm="baseURL" default="http://localhost:8080" fatal derives="Cookie Secure flag · WebSocket and cross-site origin check · OIDC redirect URI">
 The address people actually use to reach Parley, with scheme and host. It must
 parse, or the process exits.
 
@@ -97,13 +108,13 @@ address with a picture. Left at the default, all of them are omitted rather than
 advertise `localhost`, and the preview is the text-only kind.
 </EnvVar>
 
-<EnvVar name="PORT" default="8080">
+<EnvVar name="PORT" compose="Use PARLEY_HOST_PORT" helm="Keep 8080" default="8080">
 The listening port. Combined with `BIND_ADDR` (empty by default) this is the
 listen address: `:8080` on every interface, or `127.0.0.1:8080` if you set
 `BIND_ADDR=127.0.0.1`.
 </EnvVar>
 
-<EnvVar name="BIND_ADDR" fatal>
+<EnvVar name="BIND_ADDR" compose="Leave unset" helm="Leave unset" fatal>
 A bare host or IP address to bind, with no port — the port is `PORT`. Empty
 (the default) listens on every interface. Set `127.0.0.1` to keep a bare-binary
 install on loopback. IPv6 literals are accepted (`BIND_ADDR=::1` listens on
@@ -117,12 +128,12 @@ This is not a Helm chart value. Kubernetes pods bind all interfaces;
 `localhost`; otherwise it probes `BIND_ADDR`.
 </EnvVar>
 
-<EnvVar name="LOG_LEVEL" default="info" fatal>
+<EnvVar name="LOG_LEVEL" compose=".env" helm="logLevel" default="info" fatal>
 One of `debug`, `info`, `warn`, `error`. Anything else stops the process rather
 than silently defaulting. Output is JSON on stdout.
 </EnvVar>
 
-<EnvVar name="METRICS_ENABLED" default="false" fatal>
+<EnvVar name="METRICS_ENABLED" compose=".env" helm="metrics.enabled" default="false" fatal>
 Whether to serve an unauthenticated Prometheus exposition at `/metrics`. Must
 parse as a boolean; anything else stops the process.
 
@@ -134,7 +145,7 @@ by path, so the rule admits those pods to port 8080 as a whole. See
 [Observability](/operations/observability/).
 </EnvVar>
 
-<EnvVar name="JOIN_CODE_LOOKUP" default="true" fatal>
+<EnvVar name="JOIN_CODE_LOOKUP" compose="App override" helm="extraEnv" default="true" fatal>
 Whether `POST /api/join-codes/lookup` resolves a join code typed on the
 landing page. Must parse as a boolean; anything else stops the process. Off,
 every lookup answers the same 404 as an unknown code; invite links and the
@@ -144,7 +155,7 @@ behind a proxy that cannot set `TRUST_PROXY_HEADERS`. See
 [Authorization](/security/authorization/#join-code-lookup).
 </EnvVar>
 
-<EnvVar name="EMBED_PROVIDERS" default="(empty)" fatal>
+<EnvVar name="EMBED_PROVIDERS" compose="App override" helm="extraEnv" default="(empty)" fatal>
 Comma-separated meeting clients Parley may run inside. The only one today is
 `meet` (Google Meet). Empty turns the embedded session off: every `/embed/*`
 and `/api/embed/*` route answers 404 and bearer tokens are never read. An
@@ -153,13 +164,13 @@ unknown name, a provider missing its own setting, or a `BASE_URL` that is not
 [Embedded sessions](/security/authentication/#embedded-sessions).
 </EnvVar>
 
-<EnvVar name="MEET_CLOUD_PROJECT_NUMBER" default="(empty)" fatal>
+<EnvVar name="MEET_CLOUD_PROJECT_NUMBER" compose="App override" helm="extraEnv" default="(empty)" fatal>
 The Google Cloud project number of your Meet add-on. Required, as digits, when
 `EMBED_PROVIDERS` includes `meet`; ignored otherwise. See
 [Google Meet add-on](/operations/google-meet/).
 </EnvVar>
 
-<EnvVar name="TRUST_PROXY_HEADERS" default="false" fatal>
+<EnvVar name="TRUST_PROXY_HEADERS" compose=".env" helm="trustProxyHeaders" default="false" fatal>
 Whether to derive a client address from `X-Forwarded-For`. Must parse as a
 boolean.
 
@@ -176,7 +187,7 @@ Both shipped manifests default it to `false`. `X-Real-IP` and
 `True-Client-IP` are never used.
 </EnvVar>
 
-<EnvVar name="TRUSTED_PROXY_CIDRS" required="When TRUST_PROXY_HEADERS=true" badValue="Ignored when proxy trust is false; otherwise refuses to start">
+<EnvVar name="TRUSTED_PROXY_CIDRS" compose=".env" helm="trustedProxyCIDRs" required="When TRUST_PROXY_HEADERS=true" badValue="Ignored when proxy trust is false; otherwise refuses to start">
 Required when `TRUST_PROXY_HEADERS=true`; otherwise ignored. A comma-separated
 allowlist of every immediate and intermediate proxy hop, such as
 `127.0.0.1/32,10.20.0.0/16`.
@@ -225,14 +236,14 @@ proxy's own forwarded-header trust as well — Traefik
 and arrives with the proxy's blessing.
 </EnvVar>
 
-<EnvVar name="POD_NAME">
+<EnvVar name="POD_NAME" compose="Omit" helm="Automatic">
 Optional, and only useful on Kubernetes. Stamped on the presence rows this
 process writes, so a row that outlives its pod can be traced back to the pod
 that wrote it. Unset, Parley uses a random per-process id instead and nothing
 else changes. The chart fills it in from `metadata.name`.
 </EnvVar>
 
-<EnvVar name="PARLEY_CONFIG_FILE" badValue="Refuses to start if the file is missing or a line is not KEY=value">
+<EnvVar name="PARLEY_CONFIG_FILE" compose=".env plus file mount" helm="extraEnv" badValue="Refuses to start if the file is missing or a line is not KEY=value">
 Path to an optional file of `KEY=value` lines. Nonempty environment variables
 take precedence. Parley reads the file at startup to fill empty or missing
 values.
@@ -247,7 +258,7 @@ For a read-only Compose mount, see
 [Compose sign-in and upgrades](/security/authentication/#compose-sign-in-and-upgrades).
 </EnvVar>
 
-<EnvVar name="SESSION_IDLE_TTL" default="2160h" badValue="Refuses to start if the value is not a positive Go duration">
+<EnvVar name="SESSION_IDLE_TTL" compose="App override" helm="session.idleTTL" default="2160h" badValue="Refuses to start if the value is not a positive Go duration">
 How long a session survives without activity. Any write or WebSocket connect
 renews the window; a `GET` never does, so a third-party page cannot keep a
 victim's session alive with an `<img src>`.
@@ -256,7 +267,7 @@ CUI and other hardened deployments usually want this in hours rather than days
 — `8h` ends a session left open overnight.
 </EnvVar>
 
-<EnvVar name="SESSION_MAX_TTL" default="2160h" badValue="Refuses to start if the value is not a positive Go duration">
+<EnvVar name="SESSION_MAX_TTL" compose="App override" helm="session.maxTTL" default="2160h" badValue="Refuses to start if the value is not a positive Go duration">
 The absolute lifetime of a session, measured from the moment its token was
 issued. No amount of activity extends it: a stolen token that keeps being used
 still stops working when this elapses, and the person has to sign in again.
@@ -271,7 +282,7 @@ lapsed credential hashes do not accumulate.
 
 ## Standup webhooks
 
-<EnvVar name="STANDUP_WEBHOOK_HOSTS" badValue="Refuses to start if an entry is not a hostname with at most one leading *. label">
+<EnvVar name="STANDUP_WEBHOOK_HOSTS" compose="App override" helm="extraEnv" badValue="Refuses to start if an entry is not a hostname with at most one leading *. label">
 The destination hosts a space owner's [standup webhook](/features/daily-standup/#standup-webhooks)
 may point at, comma-separated, for example
 `hooks.example.com,*.chat.example.org`. A `*.` entry matches subdomains and not
@@ -295,7 +306,7 @@ callback `{BASE_URL}/auth/jira/callback` and the scopes `read:jira-work` and
 `offline_access`. A connected facilitator can import Jira issues into a poker
 room's queue; nothing is written back to Jira.
 
-<EnvVar name="JIRA_OAUTH_CLIENT_ID" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_SECRET">
+<EnvVar name="JIRA_OAUTH_CLIENT_ID" compose="App override" helm="extraEnv" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_SECRET">
 The Atlassian app's client ID. Unset, the default, turns the Jira connection
 off and every Jira route answers 404. It works only with `AUTH_MODE=oidc`: in
 open mode the feature stays off, every Jira route answers 404, and startup logs
@@ -306,7 +317,7 @@ and never in plaintext; without the key, startup logs an error and the Jira
 routes answer 503.
 </EnvVar>
 
-<EnvVar name="JIRA_OAUTH_CLIENT_SECRET" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_ID">
+<EnvVar name="JIRA_OAUTH_CLIENT_SECRET" compose="App override" helm="extraEnv" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_ID">
 The Atlassian app's client secret. Set both keys or neither.
 </EnvVar>
 
@@ -321,7 +332,7 @@ cached module can also compile it on the first call.
 What a plugin can and cannot do, and the mechanism behind each claim, is in
 [Plugin sandbox](/security/plugin-sandbox/).
 
-<EnvVar name="PLUGIN_SECRET_KEY" badValue="Refuses to start if the value is not base64 that decodes to exactly 32 bytes">
+<EnvVar name="PLUGIN_SECRET_KEY" compose="App override" helm="extraEnv" badValue="Refuses to start if the value is not base64 that decodes to exactly 32 bytes">
 The key plugin secrets are encrypted with at rest, base64-encoded and exactly 32
 bytes when decoded. Generate one with `openssl rand -base64 32`.
 
@@ -350,7 +361,7 @@ runs the new version, run `parley secrets reseal` once (below). Boot never
 rewrites a secret; it logs how many are not yet under the current key.
 </EnvVar>
 
-<EnvVar name="PLUGIN_SECRET_KEY_PREVIOUS" badValue="Refuses to start if the value is not base64 that decodes to exactly 32 bytes, equals PLUGIN_SECRET_KEY, or is set without PLUGIN_SECRET_KEY">
+<EnvVar name="PLUGIN_SECRET_KEY_PREVIOUS" compose="App override" helm="extraEnv" badValue="Refuses to start if the value is not base64 that decodes to exactly 32 bytes, equals PLUGIN_SECRET_KEY, or is set without PLUGIN_SECRET_KEY">
 A second key, used only to decrypt, never to encrypt. It lets every replica
 read secrets under two keys while a rotation rolls out.
 
@@ -375,7 +386,7 @@ any replica encrypts with it:
    nothing and never logs that line; keep the previous key and run it again.
 </EnvVar>
 
-<EnvVar name="PLUGIN_EVENT_RETENTION" default="168h" badValue="Refuses to start if the value is not a positive Go duration">
+<EnvVar name="PLUGIN_EVENT_RETENTION" compose="App override" helm="extraEnv" default="168h" badValue="Refuses to start if the value is not a positive Go duration">
 How long a fully-delivered plugin event and its delivery rows are kept before a
 background pass prunes them. An outbox that never prunes is an unbounded table
 on a single-container deploy.
@@ -385,7 +396,7 @@ Deliveries that keep failing are dead-lettered after a bounded number of
 attempts, so a broken subscriber cannot pin the table open forever.
 </EnvVar>
 
-<EnvVar name="PLUGIN_DIR" badValue="A bundle that is missing or refused fails that plugin's calls, never the boot">
+<EnvVar name="PLUGIN_DIR" compose="App override" helm="extraEnv" badValue="A bundle that is missing or refused fails that plugin's calls, never the boot">
 A directory of plugin bundles. At boot every `*.parley` file in it is verified
 against `PLUGIN_TRUSTED_KEYS` and stored in the database with its original
 bytes; a refused file is logged and skipped. One publisher holds each name and
@@ -418,30 +429,30 @@ A name or version containing a path separator or `..` is refused rather than
 cleaned.
 </EnvVar>
 
-<EnvVar name="PLUGIN_TRUSTED_KEYS" badValue="Refuses to start if an entry is not base64 of a 32-byte Ed25519 public key">
+<EnvVar name="PLUGIN_TRUSTED_KEYS" compose="App override" helm="extraEnv" badValue="Refuses to start if an entry is not base64 of a 32-byte Ed25519 public key">
 Comma-separated Ed25519 public keys, in base64 — the contents of a `.pub` file
 from `parley plugin keygen`. A `.parley` bundle is imported only if one of
 these signed it, and a stored bundle stops being served as soon as its key is
 removed from this list. Unset trusts no key.
 </EnvVar>
 
-<EnvVar name="PLUGIN_ALLOW_UNSIGNED" default="false" badValue="Refuses to start unless the value is exactly true or false">
+<EnvVar name="PLUGIN_ALLOW_UNSIGNED" compose="App override" helm="extraEnv" default="false" badValue="Refuses to start unless the value is exactly true or false">
 Also accept unsigned `.parley` bundles, at import and when serving. Off by
 default; turning it off again stops unsigned bundles being served.
 </EnvVar>
 
-<EnvVar name="PLUGIN_CALL_TIMEOUT" default="2s" badValue="Refuses to start if the value is not a positive Go duration">
+<EnvVar name="PLUGIN_CALL_TIMEOUT" compose="App override" helm="extraEnv" default="2s" badValue="Refuses to start if the value is not a positive Go duration">
 How long one plugin call may run before it is stopped. Enforced twice — by the
 call's context and by the Extism manifest — because a hang on the path a room
 waits on is the failure that matters most.
 </EnvVar>
 
-<EnvVar name="PLUGIN_MEMORY_PAGES" default="256" badValue="Refuses to start if the value is not a positive integer">
+<EnvVar name="PLUGIN_MEMORY_PAGES" compose="App override" helm="extraEnv" default="256" badValue="Refuses to start if the value is not a positive integer">
 The memory cap for one plugin instance, in 64 KiB WebAssembly pages. The
 default is 16 MiB. Enforced both by the wazero runtime and by the manifest.
 </EnvVar>
 
-<EnvVar name="PLUGIN_MAX_CONCURRENT_CALLS" default="8" badValue="Refuses to start if the value is not a positive integer">
+<EnvVar name="PLUGIN_MAX_CONCURRENT_CALLS" compose="App override" helm="extraEnv" default="8" badValue="Refuses to start if the value is not a positive integer">
 How many plugin calls may be in flight across all installs at once. A room
 action or a state build past the cap waits, for up to twice
 `PLUGIN_CALL_TIMEOUT`; an event or a job past it is refused and retried.
@@ -456,7 +467,7 @@ plugin actions can hold on one replica. The pool has ten. Whatever this is set
 to, room actions leave the last two free and answer `503` past that.
 </EnvVar>
 
-<EnvVar name="PLUGIN_MAX_CALLS_PER_PLUGIN" default="2" badValue="Refuses to start if the value is not a positive integer">
+<EnvVar name="PLUGIN_MAX_CALLS_PER_PLUGIN" compose="App override" helm="extraEnv" default="2" badValue="Refuses to start if the value is not a positive integer">
 How many calls one install may have in flight, so one plugin cannot take the
 whole budget from the others. A room runs one action at a time, so this is
 also how many rooms of one plugin can be mid-action at once on a replica. An
@@ -477,7 +488,7 @@ room is busy` means one room's own actions queued for longer than twice the
 call timeout, which more slots do not fix: the plugin's actions are slow.
 </EnvVar>
 
-<EnvVar name="PLUGIN_MODULE_CACHE_SIZE" default="16" badValue="Refuses to start if the value is not a positive integer">
+<EnvVar name="PLUGIN_MODULE_CACHE_SIZE" compose="App override" helm="extraEnv" default="16" badValue="Refuses to start if the value is not a positive integer">
 How many compiled plugin modules stay resident. A module is compiled once when
 its plugin is enabled, evicted least-recently-used past this bound, and evicted
 outright when its plugin is disabled.
@@ -488,7 +499,7 @@ outright when its plugin is disabled.
 Every value below must be a positive integer. Invalid or zero values stop the
 process.
 
-<EnvVar name="IDENTITY_IP_HOURLY_LIMIT" default="50" fatal>
+<EnvVar name="IDENTITY_IP_HOURLY_LIMIT" compose=".env" helm="extraEnv" default="50" fatal>
 Open-mode identity creations allowed per verified client address per hour. All
 the addresses in one IPv6 /64 count as one. An office usually reaches Parley
 from one address, so keep this above the size of your largest team. Earlier
@@ -496,11 +507,11 @@ releases defaulted to 10, and a `.env` copied from their `.env.example` keeps 10
 until you change that line. The instance-wide ceiling below still applies.
 </EnvVar>
 
-<EnvVar name="IDENTITY_GLOBAL_HOURLY_LIMIT" default="500" fatal>
+<EnvVar name="IDENTITY_GLOBAL_HOURLY_LIMIT" compose=".env" helm="extraEnv" default="500" fatal>
 Open-mode identity creations allowed across the instance per hour.
 </EnvVar>
 
-<EnvVar name="LINK_REDEMPTION_IP_HOURLY_LIMIT" default="50" fatal>
+<EnvVar name="LINK_REDEMPTION_IP_HOURLY_LIMIT" compose=".env" helm="extraEnv" default="50" fatal>
 Signed-link redemptions allowed per verified client address per hour. All the
 addresses in one IPv6 /64 count as one. Redemption is charged against its own
 bucket rather than the open-mode one above, so a team behind a single office
@@ -509,37 +520,37 @@ at or above 25. The instance-wide ceiling (`IDENTITY_GLOBAL_HOURLY_LIMIT`) still
 applies to every redemption.
 </EnvVar>
 
-<EnvVar name="SPACE_LIMIT_PER_IDENTITY" default="50" fatal>
+<EnvVar name="SPACE_LIMIT_PER_IDENTITY" compose=".env" helm="extraEnv" default="50" fatal>
 Maximum spaces one identity may create.
 </EnvVar>
 
-<EnvVar name="SESSION_LIMIT_PER_SPACE" default="500" fatal>
+<EnvVar name="SESSION_LIMIT_PER_SPACE" compose=".env" helm="extraEnv" default="500" fatal>
 Maximum sessions retained in one space.
 </EnvVar>
 
-<EnvVar name="DECK_LIMIT_PER_SPACE" default="20" fatal>
+<EnvVar name="DECK_LIMIT_PER_SPACE" compose=".env" helm="extraEnv" default="20" fatal>
 Maximum saved card decks one space may keep. A deck is a template a session
 copies its cards from, so lowering this never affects a session already
 created.
 </EnvVar>
 
-<EnvVar name="KUDO_LIMIT_PER_SPACE" default="500" fatal>
+<EnvVar name="KUDO_LIMIT_PER_SPACE" compose=".env" helm="extraEnv" default="500" fatal>
 Maximum kudos one space may be given in any rolling 30 days (a fixed window).
 Over the cap a give is a 409; a kudo older than 30 days, or a member withdrawing
 one of their own, frees a slot. Storage is therefore bounded per 30 days, not
 for a space's whole life: about 6,000 short rows a year at the default.
 </EnvVar>
 
-<EnvVar name="STORY_LIMIT_PER_SESSION" default="500" fatal>
+<EnvVar name="STORY_LIMIT_PER_SESSION" compose=".env" helm="extraEnv" default="500" fatal>
 Maximum stories retained in one planning-poker session.
 </EnvVar>
 
-<EnvVar name="LINK_LIMIT_PER_SESSION" default="20" fatal>
+<EnvVar name="LINK_LIMIT_PER_SESSION" compose=".env" helm="extraEnv" default="20" fatal>
 Maximum live signed links one room may hold at once. Revoked and expired links
 are never deleted but stop counting, so revoking one frees a slot.
 </EnvVar>
 
-<EnvVar name="WS_MAX_PER_TOKEN" default="8" fatal>
+<EnvVar name="WS_MAX_PER_TOKEN" compose=".env" helm="extraEnv" default="8" fatal>
 Maximum live WebSocket connections one session token may hold on one replica.
 Several browser tabs are ordinary use; past the cap the upgrade is refused with
 a 429 before the socket is created. The count is per replica and per token, so
@@ -549,7 +560,7 @@ immediately.
 
 ## Sign-in
 
-<EnvVar name="AUTH_MODE" default="open" fatal>
+<EnvVar name="AUTH_MODE" compose=".env" helm="auth.mode" default="open" fatal>
 `open` for no accounts, `oidc` to require sign-in through an identity provider.
 Anything else stops the process. Fixed at boot.
 
@@ -561,17 +572,17 @@ instance. OIDC stops accepting ordinary anonymous sessions. Signed-link guests
 retain access to their assigned session.
 </EnvVar>
 
-<EnvVar name="OIDC_ISSUER" required="When AUTH_MODE=oidc" badValue="Ignored in open mode; otherwise refuses to start" derives="The discovery document at <issuer>/.well-known/openid-configuration">
+<EnvVar name="OIDC_ISSUER" compose=".env" helm="auth.oidc.issuer" required="When AUTH_MODE=oidc" badValue="Ignored in open mode; otherwise refuses to start" derives="The discovery document at <issuer>/.well-known/openid-configuration">
 Required when `AUTH_MODE=oidc`. Must be an `http` or `https` URL with a host.
 Parley reads the issuer's discovery document, so any conformant provider works
 and switching providers is a configuration change.
 </EnvVar>
 
-<EnvVar name="OIDC_CLIENT_ID" required="When AUTH_MODE=oidc" badValue="Ignored in open mode; otherwise refuses to start">
+<EnvVar name="OIDC_CLIENT_ID" compose=".env" helm="auth.oidc.clientID" required="When AUTH_MODE=oidc" badValue="Ignored in open mode; otherwise refuses to start">
 Required when `AUTH_MODE=oidc`.
 </EnvVar>
 
-<EnvVar name="OIDC_CLIENT_SECRET">
+<EnvVar name="OIDC_CLIENT_SECRET" compose=".env" helm="auth.oidc.existingSecret">
 Optional. Parley uses PKCE, so it works as a public client with no secret at all
 — which is the right choice if your provider offers it.
 
@@ -580,12 +591,12 @@ registration, or `auth.oidc.existingSecret` for a confidential one. It refuses
 to render if you set neither, or both.
 </EnvVar>
 
-<EnvVar name="OIDC_SCOPES" default="profile email">
+<EnvVar name="OIDC_SCOPES" compose=".env" helm="extraEnv" default="profile email">
 Space-separated. `openid` is always prepended, so you never list it. `email` is
 requested only to derive a display name; **no email address is stored**.
 </EnvVar>
 
-<EnvVar name="OIDC_ORG_CLAIM" default="groups">
+<EnvVar name="OIDC_ORG_CLAIM" compose=".env" helm="auth.oidc.orgClaim" default="groups">
 Read only in OIDC mode. The `id_token` claim that carries the caller's groups;
 [Organizations and claim mapping](/operations/organizations/) covers the setup
 end to end. At each sign-in its
@@ -610,13 +621,13 @@ maps to no org and needs membership granted another way; the sign-in is logged
 with a warning.
 </EnvVar>
 
-<EnvVar name="PARLEY_DEFAULT_ORG_CLAIM" badValue="Refuses to start if the default org is missing or the value is empty">
+<EnvVar name="PARLEY_DEFAULT_ORG_CLAIM" compose=".env" helm="auth.oidc.defaultOrgClaim" badValue="Refuses to start if the default org is missing or the value is empty">
 Points the built-in default org at one of your provider's groups, so a fresh
 instance has something for `OIDC_ORG_CLAIM` to match. Applied at boot, after
 migrations. Leave it unset once your orgs carry their own claim values.
 </EnvVar>
 
-<EnvVar name="PARLEY_BOOTSTRAP_ADMIN" badValue="Refuses to start unless it is an issuer|subject pair">
+<EnvVar name="PARLEY_BOOTSTRAP_ADMIN" compose=".env" helm="auth.oidc.bootstrapAdmin" badValue="Refuses to start unless it is an issuer|subject pair">
 Grants admin of the default org to one identity the first time it signs in,
 written as `issuer|subject` — for example
 `https://keycloak.example.com/realms/yourteam|8f2c…`.
@@ -639,7 +650,7 @@ on is a **revoked** membership, which stays revoked and logs a warning — undo
 the revocation first, then sign in again.
 </EnvVar>
 
-<EnvVar name="PARLEY_MAX_ORGS_PER_USER" default="3" badValue="Refuses to start unless it is a positive integer">
+<EnvVar name="PARLEY_MAX_ORGS_PER_USER" compose="App override" helm="auth.oidc.maxOrgsPerUser" default="3" badValue="Refuses to start unless it is a positive integer">
 How many orgs one signed-in person may create, counted over the orgs they
 created that still exist. Any OIDC user can create an org with no claim value
 from the app; this caps it. The instance operator is exempt. The count is taken

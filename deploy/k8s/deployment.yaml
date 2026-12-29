@@ -139,8 +139,10 @@ spec:
 # Parley ships no Postgres for Kubernetes — bring a managed database or an
 # operator, then hand the Deployment its connection string:
 #
+#   Use sslmode=verify-full and mount the matching CA as shown in
+#   https://www.letsparley.io/operations/kubernetes/
 #   kubectl create secret generic parley \
-#     --from-literal=database-url='postgres://parley:secret@host:5432/parley'
+#     --from-file=database-url=/secure/parley-db-url
 #
 # ---
 # apiVersion: networking.k8s.io/v1

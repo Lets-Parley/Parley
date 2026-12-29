@@ -61,10 +61,10 @@ grep -Fq "ghcr.io/lets-parley/parley:$version" "$work/template.sh"
 
 clean_live() {
   if [[ -f "$work/parley/docker-compose.yml" && -f "$work/parley/.env" ]]; then
-    docker compose --project-directory "$work/parley" down -v >/dev/null 2>&1 || true
+    docker compose -p "$live_project" --project-directory "$work/parley" down -v >/dev/null 2>&1 || true
   fi
-  docker rm -fv parley-local-app parley-local-db >/dev/null 2>&1 || true
-  docker network rm parley-local >/dev/null 2>&1 || true
+  docker rm -fv "$live_project-app" "$live_project-db" >/dev/null 2>&1 || true
+  docker network rm "$live_project" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 
@@ -79,8 +79,11 @@ if [[ "${1:-}" == --live ]]; then
     -e "s|ghcr.io/lets-parley/parley:[0-9.]*|ghcr.io/lets-parley/parley:${published#v}|" \
     -e "s|/v[0-9.]*/parley-v[0-9.]*-compose.yml|/$published/parley-$published-compose.yml|" \
     "$work/install.sh" "$work/local.sh" "$work/short.sh"
-  export COMPOSE_PROJECT_NAME=parley-ci-quickstart
-  unset PARLEY_PREPARE_ONLY
+  live_project="parley-ci-quickstart-$(openssl rand -hex 6)"
+  sed -i "s/parley-local/$live_project/g" "$work/local.sh"
+  sed -i -e "s/parley_parley-data/${live_project}_parley-data/g" \
+    -e "s/docker compose /docker compose -p $live_project /g" "$work/install.sh" "$work/short.sh"
+  unset COMPOSE_PROJECT_NAME PARLEY_PREPARE_ONLY
   trap 'clean_live' EXIT
   . /etc/os-release
   printf 'OS: %s. Release: %s\n' "$PRETTY_NAME" "$published"
@@ -90,18 +93,19 @@ if [[ "${1:-}" == --live ]]; then
   start=$SECONDS
   sh install.sh
   printf '\nClean Compose install healthy after %ss\n' "$((SECONDS - start))"
-  (cd parley && docker compose config --format json | jq -er .services.app.image)
-  docker compose --project-directory "$work/parley" down -v
+  (cd ./parley && docker compose -p "$live_project" config --format json | jq -er .services.app.image)
+  docker compose -p "$live_project" --project-directory "$work/parley" down -v
   rm -rf parley
   sh -e short.sh
   curl -fsS http://localhost:8080/readyz
   printf '\nShort install reached readiness\n'
-  docker compose --project-directory "$work/parley" down -v
+  docker compose -p "$live_project" --project-directory "$work/parley" down -v
   sh -e local.sh
   printf '\nLocal Docker run example reached readiness\n'
   exit 0
 fi
 
+unset POSTGRES_PASSWORD BASE_URL PARLEY_HOST_PORT COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE PARLEY_PREPARE_ONLY
 image=ghcr.io/lets-parley/parley
 digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 old_digest=sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
@@ -172,7 +176,9 @@ cat > "$work/bin/docker" <<'DOCKER'
 #!/bin/sh
 set -eu
 case "$*" in
-  'compose up -d --wait --wait-timeout 120') touch "$PWD/started" ;;
+  'compose -f docker-compose.yml '*'ps -q db') echo database-id ;;
+  'inspect --format '*' database-id') echo existing-parley_parley-data ;;
+  'compose up -d --wait --wait-timeout 120'|'compose -f docker-compose.yml '*'up -d --wait --wait-timeout 120') touch "$PWD/started" ;;
   'volume ls -q')
     case "$CASE" in
       no-daemon) exit 1 ;;
@@ -190,7 +196,10 @@ run_install() {
   mkdir -p "$work/$1"
   (cd "$work/$1" && CASE="${2:-$1}" sh "$work/install.sh")
 }
-run_install success
+mkdir -p "$work/other/parley"
+echo keep > "$work/other/parley/.env"
+CDPATH="$work/other" run_install success
+grep -qx keep "$work/other/parley/.env"
 test -f "$work/success/parley/started"
 for failure in in-progress transient corrupt corrupt-receipt mismatch; do
   if run_install "$failure" >"$work/$failure.log" 2>&1; then
@@ -210,6 +219,26 @@ run_short() {
   (cd "$work/short" && CASE="$1" sh "$work/short.sh")
 }
 mkdir "$work/short"
+for failure in existing-volume no-daemon; do
+  if run_install "verified-$failure" "$failure" >"$work/verified-$failure.log" 2>&1; then
+    echo "verified install carried on with $failure" >&2
+    exit 1
+  fi
+  test ! -e "$work/verified-$failure/parley"
+done
+for var in POSTGRES_PASSWORD BASE_URL PARLEY_HOST_PORT COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE; do
+  (
+    export "$var=other"
+    if run_short success 2>"$work/short-$var.log" || run_install "conflict-$var" success 2>"$work/conflict-$var.log"; then
+      echo "installer ignored inherited $var" >&2
+      exit 1
+    fi
+    test ! -e "$work/short/parley"
+    test ! -e "$work/conflict-$var/parley"
+    grep -q "$var" "$work/short-$var.log"
+    grep -q "$var" "$work/conflict-$var.log"
+  )
+done
 # An existing database keeps its old password, so a new one would lock Parley out.
 for failure in no-daemon existing-volume; do
   if run_short "$failure" 2>"$work/$failure.log"; then
@@ -235,7 +264,8 @@ if run_short transient; then
 fi
 test ! -e "$work/short/parley/started"
 rm -r "$work/short/parley"
-run_short success
+CDPATH="$work/other" run_short success
+grep -qx keep "$work/other/parley/.env"
 test -f "$work/short/parley/started"
 grep -Exq 'POSTGRES_PASSWORD=[0-9a-f]{48}' "$work/short/parley/.env"
 test "$(stat -c %a "$work/short/parley/.env")" = 600
@@ -251,7 +281,7 @@ test -f "$work/short/parley/started"
 test ! -e "$work/short/parley/parley"
 test "$(ls -A "$work/short")" = parley
 
-PARLEY_PREPARE_ONLY=1 run_install staged success
+PARLEY_PREPARE_ONLY=1 run_install staged no-daemon
 verified="$work/staged/parley/docker-compose.yml"
 test ! -e "$work/staged/parley/started"
 mkdir "$work/deployed"
@@ -272,6 +302,32 @@ sed "s|/absolute/path/to/staging/parley/docker-compose.yml|$verified|" "$work/up
     .services.app.environment.BASE_URL == "https://parley.example.com" and
     .volumes["parley-data"].name == "existing-parley_parley-data" and
     any(.services.db.volumes[]; .source == "parley-data" and .target == "/var/lib/postgresql/data")
+  ' >/dev/null
+)
+
+# A local overlay must survive upgrades, but cannot replace the verified image.
+(
+  cd "$work/deployed"
+  cp "$work/upgrade-staged.sh" upgrade.sh
+  sed "s/$digest/$old_digest/" "$verified" > docker-compose.yml
+  printf 'services:\n  app:\n    image: example.invalid/other:1\n' > docker-compose.override.yml
+  rm started
+  if sh upgrade.sh || test -e started; then
+    echo "upgrade accepted an image override" >&2
+    exit 1
+  fi
+  grep -q "$old_digest" docker-compose.yml
+  printf 'volumes:\n  parley-data:\n    name: unrelated\n' > docker-compose.override.yml
+  if sh upgrade.sh || test -e started; then
+    echo "upgrade accepted a different database volume" >&2
+    exit 1
+  fi
+  grep -q "$old_digest" docker-compose.yml
+  printf 'services:\n  app:\n    environment:\n      SESSION_IDLE_TTL: 24h\n' > docker-compose.override.yml
+  sh upgrade.sh
+  test -f started
+  docker compose config --format json | jq -e --arg image "$image@$digest" '
+    .services.app.image == $image and .services.app.environment.SESSION_IDLE_TTL == "24h"
   ' >/dev/null
 )
 echo 'release quickstart and upgrade checks passed'

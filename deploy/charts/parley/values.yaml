@@ -94,8 +94,10 @@ database:
   # DATABASE_URL — Parley ships no Postgres — bring a managed database or an operator. Create
   # the secret yourself and name it here:
   #
+  #   Use sslmode=verify-full and mount the matching CA as shown in
+  #   https://www.letsparley.io/operations/kubernetes/
   #   kubectl create secret generic parley \
-  #     --from-literal=database-url='postgres://parley:secret@host:5432/parley'
+  #     --from-file=database-url=/secure/parley-db-url
   #
   # There is deliberately no default and no bundled Postgres subchart: a
   # chart-managed database looks production-ready and is not.

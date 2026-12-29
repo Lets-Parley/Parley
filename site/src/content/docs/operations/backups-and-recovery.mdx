@@ -5,7 +5,7 @@ description: Dump it, encrypt it, restore it, and the one command that deletes e
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/db/migrations/0080_jira_write_attempts.sql", "internal/api/jira_write_attempt.go", "internal/db/migrate.go", "internal/plugin/secrets.go", "internal/poker/publication/connections.go", "internal/db/migrations/0057_publication_connections.sql", "internal/plugin/runtime.go", "internal/standup/webhook.go", "cmd/parley/main.go", "docs/security/README.md"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", "internal/db/migrations/0080_jira_write_attempts.sql", "internal/api/jira_write_attempt.go", "internal/db/migrate.go", "internal/plugin/secrets.go", "internal/poker/publication/connections.go", "internal/db/migrations/0057_publication_connections.sql", "internal/plugin/runtime.go", "internal/standup/webhook.go", "cmd/parley/main.go", "docs/security/README.md"]} />
 
 Nothing in Parley backs itself up. `pg_dump` is the whole story; there is no
 built-in scheduler, no retention policy, and no encryption unless you add one.
@@ -21,41 +21,42 @@ migration does something you didn't expect.
 
 ## Dump it
 
-```sh
-docker compose exec db pg_dump -U parley parley > parley-backup.sql
-```
+A dump contains meeting content and readable join codes. A restored token row
+can make a previously revoked credential valid again. Keep backups private,
+encrypted and off the database host. Preserve the decryption key separately.
 
 ## Encrypt the dump
 
-A dump contains meeting content and every space's join code in readable form.
-Session tokens are hashed rather than stored as reusable bearer values, but
-restoring their rows can make a previously revoked bearer value valid again.
-Plugin, webhook signing and GitHub publication credentials are ciphertext with a separate key
-dependency. Treat the dump as a secret from the moment it exists, both at rest
-and wherever it travels (object storage, a laptop, an offsite copy).
+For the bundled Compose database on Linux, install [age](https://github.com/FiloSottile/age)
+and use Bash and GNU coreutils. Save this as `backup.sh` beside the manifest.
+Set `AGE_RECIPIENT` to the backup recipient's public key. Run `bash backup.sh`
+from the project directory or schedule that command with the same working
+directory, environment and Compose files. Alert on nonzero exit.
 
-With [`age`](https://github.com/FiloSottile/age):
-
-```sh
-docker compose exec db pg_dump -U parley parley | age -r age1yourpublickeyhere > parley-backup.sql.age
-
-# restore
-age -d -i key.txt parley-backup.sql.age > parley-backup.sql
+```bash
+# backup.sh
+set -euo pipefail
+unset CDPATH
+umask 077
+mkdir -p backups
+tmp=$(mktemp -d "backups/.partial.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+docker compose exec -T db pg_dump -U parley parley |
+  age -r "${AGE_RECIPIENT:?set the public recipient}" > "$tmp/dump.sql.age"
+test -s "$tmp/dump.sql.age"
+(cd "$tmp" && sha256sum dump.sql.age > SHA256SUMS)
+dest="backups/$(date -u +%Y-%m-%dT%H-%M-%SZ)-${tmp##*.}"
+mv -T "$tmp" "$dest"
+trap - EXIT
+echo "$dest"
 ```
 
-With `gpg`, symmetric encryption uses a passphrase, which still needs protected
-recovery custody:
-
-```sh
-docker compose exec db pg_dump -U parley parley | gpg --symmetric --cipher-algo AES256 -o parley-backup.sql.gpg
-
-# restore
-gpg --decrypt parley-backup.sql.gpg > parley-backup.sql
-```
-
-Either way, keep the passphrase or private key off the machine that holds the
-dump — an encrypted backup sitting next to its own key protects against
-nothing.
+Copy the printed directory to protected off-host storage and keep a trusted
+copy of the checksum. Keep the previous good backup until a restore drill
+succeeds. A failed scheduled dump leaves the running service alone. An
+existing GPG workflow can use `gpg --symmetric --cipher-algo AES256` in
+place of age with corresponding changes to filenames and decryption.
+Protect its passphrase separately too.
 
 ## Preserve the recovery dependencies
 
@@ -93,10 +94,55 @@ queue and outbox workers. Network isolation alone cannot prevent queued plugin
 jobs from changing local state under restored grants or consuming delivery
 attempts.
 
-```sh
-docker compose up -d db
-cat parley-backup.sql | docker compose exec -T db psql -U parley parley
+On a separate recovery host, run the [verified installer](/quickstart/#on-your-own-machine)
+with `export PARLEY_PREPARE_ONLY=1` and the matching release tag. It prepares
+the files without starting either service or checking existing volumes.
+Run `unset PARLEY_PREPARE_ONLY`, enter the new directory and choose a unique
+`COMPOSE_PROJECT_NAME` in its `.env`. Check `docker volume ls` to confirm
+`<project>_parley-data` is unused. Keep the generated password for this fresh
+database and restore the required app configuration separately. Leave the app
+stopped. Verify the checksum file against your trusted copy. Save the following as `restore.sh`, set `AGE_KEY` to the private key
+file path and run `bash restore.sh /path/to/backup-directory` from the
+recovery project. Use an encrypted temporary filesystem with enough free
+space for the uncompressed SQL. Run `export TMPDIR=/path/to/encrypted/temp` with that location before restoring.
+
+```bash
+# restore.sh
+set -euo pipefail
+unset CDPATH
+umask 077
+backup=${1:?supply the backup directory}
+(cd "$backup" && sha256sum --check --strict SHA256SUMS)
+sql=$(mktemp "${TMPDIR:?export an encrypted temporary directory}/parley.XXXXXXXX")
+trap 'rm -f -- "$sql"' EXIT
+age -d -i "${AGE_KEY:?set the identity file}" "$backup/dump.sql.age" > "$sql"
+test -s "$sql"
+app=$(docker compose ps -q app)
+if [ -n "$app" ]; then
+  echo 'Parley is running. Use an isolated recovery project.' >&2
+  exit 1
+fi
+docker compose up -d --wait db
+# Older manifests can report healthy during socket-only initialization.
+docker compose exec -T db pg_isready -h 127.0.0.1 -U parley -d parley || {
+  echo 'Wait for Postgres initialization to finish, then retry the restore.' >&2
+  exit 1
+}
+empty=$(docker compose exec -T db psql -XAt -v ON_ERROR_STOP=1 -U parley -d parley -c "
+  SELECT NOT EXISTS (SELECT FROM pg_catalog.pg_tables
+    WHERE schemaname NOT IN ('pg_catalog', 'information_schema'));")
+if [ "$empty" != t ]; then
+  echo 'The target already contains tables. Use a fresh database.' >&2
+  exit 1
+fi
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U parley -d parley < "$sql"
 ```
+
+On failure keep all replicas stopped and retry with a fresh target. Earlier
+statements may already have committed. A successful exit cannot detect a
+dump that was incomplete before encryption. Compare the migration version,
+expected spaces, row counts and recent records against evidence from the
+backup before continuing. Keep every replica stopped through reconciliation.
 
 ## Reconcile access before reopening
 
@@ -130,7 +176,7 @@ After database reconciliation, start all replicas against the reconciled store
 with the network restrictions still in place:
 
 ```sh
-docker compose up -d
+docker compose up -d --wait
 ```
 
 Verify old HTTP and WebSocket credentials and revoked link redemptions are

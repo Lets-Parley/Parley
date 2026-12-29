@@ -17,7 +17,7 @@ const project = 'parley-auth-' + randomBytes(6).toString('hex')
 const base = 'http://127.0.0.1:8080'
 const sample = readFileSync('.env.example', 'utf8')
   .replace(/^POSTGRES_PASSWORD=.*$/m, 'POSTGRES_PASSWORD=smoke')
-  .replace(/^BASE_URL=.*$/m, 'BASE_URL=' + base)
+  .replace(/^#? *BASE_URL=.*$/m, 'BASE_URL=' + base)
 const secret = randomBytes(24).toString('hex')
 const file = '/run/secrets/parley.conf'
 const client = 'parley-test'
@@ -67,6 +67,7 @@ async function checkMapping(manifest) {
   env(settings)
   const render = ['config', '--format', 'json']
   const { app, db } = JSON.parse(await compose(manifest)(render)).services
+  assert.equal(app.environment.BASE_URL, base)
   for (const [key, value] of Object.entries(settings)) {
     assert.ok(app.environment[key] === value, 'wrong or missing ' + key)
     assert.ok(!(key in db.environment), 'db received ' + key)

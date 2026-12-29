@@ -6,7 +6,7 @@ description: "Deploy self-hosted Parley with Docker Compose or a bare binary, an
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["docker-compose.yml", "Dockerfile", "deploy/k8s/deployment.yaml", ".github/workflows/release.yml", "cmd/parley/main.go"]} />
+<VerifiedStamp version="unreleased" source={["docker-compose.yml", ".env.example", "cmd/parley/configfile.go", "Dockerfile", "deploy/k8s/deployment.yaml", ".github/workflows/release.yml", "cmd/parley/main.go"]} />
 
 Three supported shapes: Compose, [Kubernetes](/operations/kubernetes/), or the
 binary on its own. All three are the same process with the same configuration —
@@ -17,9 +17,10 @@ For a first run, start at the [Quickstart](/quickstart/).
 ## Docker Compose
 
 The shipped `docker-compose.yml` runs Parley plus a Postgres 16, with a named
-volume for the data.
+volume for the data. The database probe checks TCP on loopback so
+the temporary socket-only initialization server cannot report readiness.
 
-Three of its defaults are deliberate and worth knowing before you change them:
+Four of its defaults are deliberate and worth knowing before you change them:
 
 - **The password has no default.** `POSTGRES_PASSWORD` is written
   `${POSTGRES_PASSWORD:?...}`, so Compose refuses to start without one rather
@@ -40,17 +41,94 @@ Three of its defaults are deliberate and worth knowing before you change them:
 
 ### App settings in Compose
 
-Set `DECK_LIMIT_PER_SPACE`, `KUDO_LIMIT_PER_SPACE`, and `WS_MAX_PER_TOKEN` in
-`.env` to change the room limits. Their defaults are 20, 500, and 8. Set
-`METRICS_ENABLED=true` to enable Prometheus scraping and keep `/metrics` off the
-public ingress. It defaults to `false`. Run `docker compose up -d` to apply
-changes to the running service. Leave these four keys unset in the project
-`.env` and shell to use Parley's defaults or supply values through the app's
-service `env_file` or mounted `PARLEY_CONFIG_FILE`. Remove any sample values
-from an older `.env` if you supply these settings through one of those files.
+Keep the release manifest unchanged. Run Compose from its project directory.
+Look up a setting in the [configuration reference](/reference/configuration/)
+and use the **Compose** row to choose the file.
 
-For a setting such as `SESSION_IDLE_TTL`, add it to `services.app.environment`
-in a Compose override file and pass that file with `-f` after the main manifest.
+| Goal | What to change | Check |
+|---|---|---|
+| Use port 8181 locally | Set `PARLEY_HOST_PORT=8181` and `BASE_URL=http://localhost:8181` in `.env` | `curl -fsS http://localhost:8181/readyz` |
+| Set room limits | Add `DECK_LIMIT_PER_SPACE=25`, `KUDO_LIMIT_PER_SPACE=600` or `WS_MAX_PER_TOKEN=10` in `.env` | Inspect only those keys in the rendered app environment |
+| Collect metrics | Set `METRICS_ENABLED=true` in `.env` and block public access to `/metrics` | Check the internal endpoint for Prometheus text |
+| Change session lifetime | Use the override below | Check `session_idle_ttl` and `session_max_ttl` in the startup log |
+
+The host port input requires a manifest containing `PARLEY_HOST_PORT`. Check
+with `grep PARLEY_HOST_PORT docker-compose.yml` before using it on an older
+release. Keep the container port at 8080 and update any host proxy upstream.
+
+For an **App override**, create `docker-compose.override.yml` beside
+`docker-compose.yml`. This example expires inactive sessions after one day
+and caps their lifetime at seven days. Merge additional settings under the
+same `environment` block.
+
+```yaml
+services:
+  app:
+    environment:
+      SESSION_IDLE_TTL: 24h
+      SESSION_MAX_TTL: 168h
+```
+
+Compose loads this override automatically with the default filenames.
+If you use explicit `-f` flags, list both files in order on every command.
+After edits, validate and recreate affected containers.
+
+```sh
+docker compose config --quiet && docker compose up -d --wait
+docker compose logs --tail 30 app
+```
+
+Keep output private. Full `docker compose config` includes the database
+password. A simple restart reuses the old container environment.
+
+### Which value wins
+
+1. The shell takes priority over the project `.env` when Compose substitutes
+   a variable. Unset stale exports, including empty values.
+2. Service `environment` entries beat a service `env_file`. The stock app
+   always sets `BASE_URL` and builds `DATABASE_URL` from `POSTGRES_PASSWORD`.
+   A mounted config cannot change either of those values.
+3. The manifest forwards sign-in settings, metrics, deck, kudo and WebSocket
+   limits only when nonempty. Leave a setting out of the shell and `.env` if a
+   service `env_file` should supply it.
+4. At boot `PARLEY_CONFIG_FILE` fills missing or empty process values.
+   [Mount a protected sign-in file](/security/authentication/#compose-sign-in-and-upgrades)
+   for OIDC or other app secrets such as `PLUGIN_SECRET_KEY`. After changing
+   only a mounted file, recreate the app with
+   `docker compose up -d --force-recreate --wait app`.
+
+### File-backed database credentials
+
+For installations that cannot put a password in `.env`, prepare a private
+copy of the release manifest **before the first start**. An override alone
+cannot remove the base file's required interpolation. Keep the original
+outside the active project. In the copy make these changes together.
+
+- Under `services.db.environment` **replace** `POSTGRES_PASSWORD` with
+  `POSTGRES_PASSWORD_FILE: /run/secrets/db-password`. Add
+  `secrets: [db-password]` at the same indentation as `environment`.
+- Under `services.app.environment` remove the `DATABASE_URL=...` list item.
+  Set `PARLEY_CONFIG_FILE=/run/secrets/parley-config` in the project `.env`
+  and add `secrets: [parley-config]` to the app service.
+- Add the following at the top level. Use protected files outside the project.
+
+```yaml
+secrets:
+  db-password:
+    file: /etc/parley/db-password
+  parley-config:
+    file: /etc/parley/parley-config
+```
+
+Put one random hex password in `db-password` and one line in `parley-config`,
+`DATABASE_URL=postgres://parley:REPLACE_WITH_SAME_HEX@db:5432/parley`.
+Keep plaintext transport limited to this single host bridge. Ensure each
+file is readable by its container user, including UID 65532 for the app.
+Local Compose file secrets use host files. Restrict host access and back them
+up separately. Validate with `docker compose config --quiet` without a shell
+or project `POSTGRES_PASSWORD`. Reapply the changes to each new manifest
+and verify both mounts before upgrading. Changing the file alone does not
+rotate an initialized database password.
 
 ### Container hardening
 
@@ -127,8 +205,15 @@ v0.1.0 through v0.2.1 were not backfilled; see [Supply chain](/security/supply-c
 
 ## The bare binary
 
-`go build ./cmd/parley` produces a single file with the frontend inside it. Give
-it a `DATABASE_URL` and it runs.
+From a source checkout with Go, Node and npm installed, build the embedded
+frontend before compiling. Set a [verified database URI](/reference/configuration/#DATABASE_URL)
+and the browser origin in the process environment first.
+
+```sh
+(cd web && npm ci && npm run build) && go build -o parley ./cmd/parley
+./parley -version
+BIND_ADDR=127.0.0.1 ./parley
+```
 
 `PORT` sets the port. Set [`BIND_ADDR`](/reference/configuration/#BIND_ADDR) to
 a bare host or IP address (no port) when the bare binary should listen on one

@@ -3,72 +3,96 @@ title: One server
 description: Compose, a domain and a reverse proxy — the whole team on one box, without a cluster.
 ---
 
-Most teams running Parley need exactly this: one machine, one domain name, and
-everyone's laptop pointed at it. Parley is one process and a database, so one box is not a compromise — it is
-the shape the software is built for. It [also runs on several
-replicas](/operations/scaling-and-limits/) if you have a cluster, but nothing
-here needs one.
+import { Code } from "@astrojs/starlight/components";
+import proxyGuide from "./reverse-proxy.mdx?raw";
 
-This page stitches together three others. If you want the detail behind any
-step, follow the link rather than reading it twice here.
+Use one Linux host with Docker Engine, the Compose plugin, `curl`, `openssl`,
+`jq` and `shasum`. Point a domain at the host. Use Caddy on the host or an
+existing reverse proxy that handles HTTPS and WebSockets. For automatic public
+certificates allow the required validation traffic on ports 80 and 443.
 
-## What the box needs
+## 1. Choose who can connect
 
-See [Scaling and limits](/operations/scaling-and-limits/) for connection pool
-settings and timeouts. To follow this guide you need:
+Keep access restricted during setup. For a trusted team network or VPN,
+open mode lets participants choose a name. A space join code limits entry to
+that space. It does not restrict who can reach the instance or create an identity.
 
-- A domain name pointed at the machine
-- Ports 80 and 443 reachable, for TLS certificates and for your team
-- Docker and the Compose plugin installed
+For public addresses, control access at the proxy and limit request rates,
+connections and bandwidth before opening ingress. To require provider sign-in
+in Parley, [configure OIDC](/security/authentication/#compose-sign-in-and-upgrades)
+including the first administrator and group mapping. Register
+`https://parley.example.com/auth/callback` with your actual hostname.
 
-## 1. Bring up Parley
+## 2. Install the stack
 
-Follow the [tagged Compose quickstart](/quickstart/#on-your-own-machine).
-It verifies the published image and writes a generated Postgres password to
-`.env`. Keep the new `parley` directory on the server for subsequent Compose
-commands.
+Choose one credential source before running the [verified installer](/quickstart/#on-your-own-machine).
 
-Leave the loopback binding alone. Nothing should reach Parley except the proxy
-you are about to put in front of it. The rest of the Compose defaults, and why
-they are what they are, are covered in
-[Deployment](/operations/deployment/#docker-compose).
+- **Default** — Run the installer, enter the new `parley` directory and keep
+  the generated `.env`. Leave the port on loopback.
+- **File-backed database credentials** — Run the installer with
+  `export PARLEY_PREPARE_ONLY=1`. Then `unset PARLEY_PREPARE_ONLY` and enter
+  the new directory. Preparation skips the volume check. Confirm with
+  `docker volume ls` that `parley_parley-data` is unused. If it exists,
+  stop and locate the original deployment. Remove the unused generated
+  `POSTGRES_PASSWORD` line from the new `.env` and follow the
+  [file setup](/operations/deployment/#file-backed-database-credentials)
+  before starting either container.
 
-`.env` is plaintext on disk; if that is not acceptable for your host, use
-[Docker secrets](https://docs.docker.com/compose/how-tos/use-secrets/) for the
-Postgres image (`POSTGRES_PASSWORD_FILE`, which it reads natively) and mount
-Parley's own `DATABASE_URL` via a secrets-backed
-[`PARLEY_CONFIG_FILE`](/reference/configuration/) instead of the plain
-environment.
+## 3. Configure the proxy
 
-## 2. Put a proxy in front
+For host Caddy, replace the hostname in this site block and add it to your
+Caddyfile. Keep the app port private. Adjust the upstream if you changed
+the host port. Validate the file. Wait until the next step to reload it.
 
-Parley does not terminate TLS and does not want to. A proxy handles the
-certificate and forwards WebSockets — Caddy in one line, or nginx with the
-upgrade headers and a read timeout longer than a quiet standup speaker. Both
-configurations are on the [Reverse proxy](/operations/reverse-proxy/) page;
-copy them from there.
+<Code lang="text" code={proxyGuide.split("## Caddy")[1].split("```")[1].trim()} />
 
-## 3. Configure Parley for the proxy
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile
+```
 
-Follow the [proxy environment example](/operations/reverse-proxy/#configure-parley-for-the-proxy).
-Set the public URL and confirm the proxy's address from inside the app
-container. Parley requires `TRUSTED_PROXY_CIDRS` whenever
-`TRUST_PROXY_HEADERS=true`. Restart the service and check readiness through
-the proxy as shown in the example.
+For an existing proxy, route the hostname to the same upstream, preserve
+the host, set forwarded headers, allow WebSocket upgrades and keep the
+read timeout above 25 seconds. Keep `/metrics` private. A proxy in another
+container needs a shared private network and `app:8080` as the upstream.
+See the [nginx example](/operations/reverse-proxy/#nginx).
 
-## 4. Back up the database
+## 4. Set the browser origin
 
-Parley has no backup mechanism of its own; the whole state is in Postgres, so
-`pg_dump` on a schedule is the entire strategy. What a restore costs you, and
-the one thing it cannot recover, are on
-[Backups and recovery](/operations/backups-and-recovery/).
+Edit `.env` with your actual hostname. Only enable proxy trust when the proxy
+is the sole route and you have [confirmed the address Parley sees](/operations/reverse-proxy/#configure-parley-for-the-proxy).
+A host proxy can appear as the Docker gateway. Replace this example address
+with the verified proxy hop or leave trust off until confirmed.
 
-## Before you hand out the link
+<Code lang="text" code={proxyGuide.split("```env")[1].split("```")[0].trim()} />
 
-Run through the [hardening checklist](/security/hardening-checklist/) — it is
-short, and it is written for exactly this deployment. Upgrades are
-[migrations that run themselves at boot](/operations/upgrading/). On this
-single-container Compose setup that means a few seconds of downtime while the
-new process takes over, so deploy when nobody is mid-session. (On Kubernetes it
-does not: the chart rolls, and above one replica the rollout is seamless — see
-[Kubernetes](/operations/kubernetes/#rollouts).)
+```sh
+docker compose config --quiet && docker compose up -d --wait
+curl -fsS http://127.0.0.1:8080/api/auth
+```
+
+Check the local response for your selected mode, using your actual host port.
+Keep ingress restricted. If the mode is correct, run `sudo systemctl reload caddy`
+for host Caddy or activate your existing proxy. Replace the hostname below.
+
+```sh
+origin=https://parley.example.com
+curl -fsS "$origin/readyz"
+curl -fsS "$origin/version"
+curl -fsS "$origin/api/auth"
+```
+
+## 5. Verify the first round
+
+Expect readiness, the pinned version and your chosen authentication mode.
+With OIDC, sign in and verify the intended administrator. Readiness does
+not check your identity provider. Open a space and invite a second person
+using a separate browser profile. Vote, reveal and save an estimate. Both
+browsers should update without refreshing. Reload to confirm the session
+persists. If login or live updates fail, compare the exact browser origin
+with `BASE_URL` and check [proxy troubleshooting](/operations/runbook/).
+
+Before sharing broadly, schedule an [encrypted backup and restore drill](/operations/backups-and-recovery/)
+and check [hardening](/security/hardening-checklist/). Keep local customizations
+in `.env` and `docker-compose.override.yml` for [upgrades](/operations/upgrading/).
+A single app container reconnects during replacement. Schedule changes
+between sessions.
