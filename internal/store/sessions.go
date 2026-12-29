@@ -134,6 +134,11 @@ func (s *Sessions) Create(ctx context.Context, spaceID, kind, title string, conf
 			return Session{}, fmt.Errorf("claiming previous retrospective: %w", err)
 		}
 	}
+	if kind == "core.board" {
+		if _, err := tx.Exec(ctx, "insert into boards(session_id) values ($1)", sess.ID); err != nil {
+			return Session{}, fmt.Errorf("initializing whiteboard: %w", err)
+		}
+	}
 	if pluginOwned {
 		// The space row is still locked, so two creates cannot pick different
 		// winners for the same predecessor. The unique claim also survives a

@@ -155,6 +155,14 @@ behind a proxy that cannot set `TRUST_PROXY_HEADERS`. See
 [Authorization](/security/authorization/#join-code-lookup).
 </EnvVar>
 
+<EnvVar name="WHITEBOARD_ENABLED" compose="App override" helm="extraEnv" default="false" fatal>
+Whether whiteboard rooms can be created and changed. Must parse as a boolean;
+anything else stops the process. The whiteboard is still being built and has no
+room in the browser yet, so leave it off. Turning it off again keeps existing
+boards readable and refuses every change to them. See
+[the whiteboard limits](/reference/limits-and-defaults/#whiteboard).
+</EnvVar>
+
 <EnvVar name="EMBED_PROVIDERS" compose="App override" helm="extraEnv" default="(empty)" fatal>
 Comma-separated meeting clients Parley may run inside. The only one today is
 `meet` (Google Meet). Empty turns the embedded session off: every `/embed/*`

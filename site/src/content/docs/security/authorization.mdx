@@ -6,7 +6,7 @@ description: Membership, facilitator rights, and what the server checks on every
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["web/src/pages/SessionPage.tsx", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/store/org_invites.go", "internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/passcode.go", "internal/api/client_address.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx", "internal/api/spaces.go"]} />
+<VerifiedStamp version="unreleased" source={["web/src/pages/SessionPage.tsx", "internal/board/board.go", "internal/board/ops.go", "internal/board/routes.go", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/store/org_invites.go", "internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/passcode.go", "internal/api/client_address.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx", "internal/api/spaces.go"]} />
 
 Parley has five authorization concepts and no more: **you are a member of the
 org**, **you are a member of the space**, **you own the space**, **you are the
@@ -448,6 +448,12 @@ In a retrospective, signed-link guests participate in the current board.
 They cannot read or decide follow-ups. Revealed author names and IDs are
 limited to people visible on their guest roster. Vote and sticker ownership
 remain private even after reveal.
+
+On a [whiteboard](/reference/api/#whiteboard), signed-link guests create, move
+and reorder elements like members, and edit or delete only their own. Freezing
+is the facilitator's. Author IDs are limited to people visible on the guest's
+roster. Membership or a live link is checked again in the transaction that
+writes, before a retried batch is answered from its stored receipt.
 
 Standup entries and poker votes are
 keyed to the user, not to a membership, and the round each one belongs to is

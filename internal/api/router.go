@@ -20,6 +20,7 @@ import (
 
 	"github.com/lets-parley/parley/internal/api/custody"
 	"github.com/lets-parley/parley/internal/auth"
+	"github.com/lets-parley/parley/internal/board"
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/hub"
 	"github.com/lets-parley/parley/internal/jira"
@@ -172,6 +173,9 @@ type Options struct {
 	// DisableJoinCodeLookup turns POST /api/join-codes/lookup into a 404 for
 	// every code (JOIN_CODE_LOOKUP=false). Invite links keep working.
 	DisableJoinCodeLookup bool
+	// WhiteboardEnabled offers the whiteboard kind (WHITEBOARD_ENABLED). Off,
+	// existing boards can be read but not changed, and no new one is made.
+	WhiteboardEnabled bool
 	// EmbedProviders are the meeting clients Parley may run inside
 	// (EMBED_PROVIDERS). Empty turns the embedded session off entirely.
 	EmbedProviders []EmbedProvider
@@ -280,7 +284,8 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 	// only be a programming error — fail the process rather than serve a
 	// registry that is missing a kind.
 	kinds := session.NewRegistry()
-	for _, k := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind()} {
+	var boards boardLimiter
+	for _, k := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind(), board.Kind(opts.WhiteboardEnabled, boards.allow)} {
 		if err := kinds.Register(k); err != nil {
 			panic(fmt.Sprintf("wiring session kinds: %v", err))
 		}

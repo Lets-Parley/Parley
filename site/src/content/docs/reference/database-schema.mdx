@@ -55,6 +55,7 @@ supported database today.
   { name: "0076_native_retro", value: "retro_boards, retro_predecessors", note: "Seeds core.retro. One versioned document per room and one successor claim per predecessor. Deleting the successor preserves the claim. Existing plugin rooms stay separate." },
   { name: "0078_catalog_removal", value: "plugin_bundles.removed_at", note: "Removal clears the payload and replaces the digest with a tombstone. The name and version stay reserved." },
   { name: "0081_org_invites", value: "org_invites", note: "At most one invite link per org, stored as a sha256 digest. Deleted with the org; created_by goes null with the user" },
+  { name: "0082_boards", value: "boards, board_elements, board_batches", note: "Seeds core.board. A deleted element stays as a tombstone that no client is sent. Each applied batch keeps its request hash and receipt, so a retry is answered without applying twice. All three go with the session. New tables, so no backfill" },
 ]} />
 
 ### How the runner behaves

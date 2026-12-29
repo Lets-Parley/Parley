@@ -423,6 +423,7 @@ func TestEveryOptionMainCanSetIsActuallySet(t *testing.T) {
 		SessionMaxTTL:       time.Hour,
 		PluginDir:           t.TempDir(),
 		MetricsEnabled:      true,
+		WhiteboardEnabled:   true,
 		StandupWebhookHosts: []string{"hooks.example.test"},
 		EmbedProviders:      []api.EmbedProvider{{Name: "meet"}},
 		JiraClientID:        "cid",
@@ -554,6 +555,33 @@ func TestMainsOptionsHonorJoinCodeLookupOff(t *testing.T) {
 	t.Setenv("JOIN_CODE_LOOKUP", "yes")
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("a non-boolean JOIN_CODE_LOOKUP was accepted")
+	}
+}
+
+// WHITEBOARD_ENABLED from the environment to a room that can, or cannot, be made.
+func TestMainsOptionsWireTheWhiteboardSwitch(t *testing.T) {
+	pool := migratedPool(t)
+	baseConfigEnv(t)
+	for value, want := range map[string]int{"": http.StatusBadRequest, "true": http.StatusCreated} {
+		t.Setenv("WHITEBOARD_ENABLED", value)
+		cfg, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler := api.Router(pool, apiOptions(t.Context(), cfg, false, nil, nil, nil))
+		srv := httptest.NewServer(handler)
+		t.Cleanup(func() { handler.Shutdown(); srv.Close() })
+		client := srv.Client()
+		client.Jar, _ = cookiejar.New(nil)
+		postJSON(t, client, srv.URL+"/api/me", `{"name":"Wiring Tester"}`, http.StatusCreated)
+		space := postJSON(t, client, srv.URL+"/api/spaces",
+			fmt.Sprintf(`{"name":"Board %d on%s"}`, os.Getpid(), value), http.StatusCreated)
+		postJSON(t, client, srv.URL+"/api/orgs/default/spaces/"+space["slug"].(string)+"/sessions",
+			`{"kind":"core.board","title":"Wiring"}`, want)
+	}
+	t.Setenv("WHITEBOARD_ENABLED", "yes")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("a non-boolean WHITEBOARD_ENABLED was accepted")
 	}
 }
 
