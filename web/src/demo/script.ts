@@ -97,8 +97,8 @@ export function createDemo() {
     }
     if (endedAt) guide = hasRevealed ? GUIDE.ended : GUIDE.endedUnplayed;
     else if (storyId && revealed) guide = readCards(storyId);
-    // Another story starts over, and so does a round opened to hear from everyone.
-    else if (storyId && (storyId !== guidedStory || guide === GUIDE.early)) guide = GUIDE.start;
+    // Another story starts over, and so does a new round once its line is about cards no longer up.
+    else if (storyId && (storyId !== guidedStory || [GUIDE.early, GUIDE.moved, GUIDE.movedLast].includes(guide))) guide = GUIDE.start;
     // Yolanda's reason stays up while the others vote on it; the button has done its work.
     else if (guide.canVoteAgain) guide = { ...guide, canVoteAgain: false };
     if (storyId) guidedStory = storyId;

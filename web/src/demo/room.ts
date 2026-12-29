@@ -206,6 +206,8 @@ export function createRoom(setup: RoomSetup) {
     const change: Partial<StoredStory> = { contentRevision: story.contentRevision + 1 };
     if (req.position !== undefined) change.position = req.position;
     let isEndingRound = false;
+    // Clearing an estimate and any other way of accepting one are not played here.
+    if (req.estimate === "" || ![undefined, "poker", "facilitator-set"].includes(req.acceptanceMode)) return NOT_ANSWERED;
     if (req.estimate !== undefined) {
       if (!DECK.includes(req.estimate) || !Number.isFinite(cardNumber(req.estimate))) {
         return refuse(400, "an estimate has to be a card from this session's deck");

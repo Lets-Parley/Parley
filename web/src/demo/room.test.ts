@@ -46,6 +46,8 @@ function whole(room: Recorded) {
  * handlers, so the two rooms cannot come apart without a failure on one side.
  */
 it("answers the recorded requests as the server does", () => {
+  // Steps cut by mistake would otherwise leave this test passing on less.
+  expect(transcript.steps.length).toBeGreaterThanOrEqual(59);
   const room = recordedRoom();
   const since = room.snapshot().version;
   let want = whole(transcript.start);
@@ -77,6 +79,13 @@ it("gives nothing away about a card before the reveal", () => {
   expect(seen(low)).not.toEqual(seen(high));
 });
 
+it("seats everyone, with no Jira connection and nothing to throw", () => {
+  const { participants, presence, ...env } = createRoom(SETUP).snapshot();
+  expect(env).toMatchObject({ facilitatorId: "you", facilitatorConnected: true, orgSlug: "", throwsEnabled: false });
+  expect(participants.map((person) => person.spectator)).toEqual([false, false, false, false, false]);
+  expect(presence).toEqual(participants.map((person) => person.userId));
+});
+
 it("tells its readers only when something changes", () => {
   const room = createRoom(SETUP);
   const listener = vi.fn();
@@ -105,6 +114,8 @@ it.each([
   ["the room's settings", "PATCH", "/api/sessions/demo/actions/config", { autoReveal: true }],
   ["the wrong method", "PUT", "/api/sessions/demo/actions/vote", { storyId: "plat-412", value: "5" }],
   ["a new title", "PATCH", "/api/sessions/demo/actions/story", { storyId: "plat-412", title: "New" }],
+  ["clearing an estimate", "PATCH", "/api/sessions/demo/actions/story", { storyId: "plat-412", estimate: "" }],
+  ["another way to accept an estimate", "PATCH", "/api/sessions/demo/actions/story", { storyId: "plat-412", estimate: "5", acceptanceMode: "other" }],
   ["leaving a story unestimated", "POST", "/api/sessions/demo/actions/select", { storyId: "plat-412", leaveUnestimated: true }],
 ])("answers 404 to %s", (_, method, path, body) => {
   const room = createRoom(SETUP);

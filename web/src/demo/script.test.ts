@@ -166,6 +166,25 @@ describe("the guide", () => {
     expect(guide()).toBe(GUIDE.reason);
   });
 
+  it("does not offer to save a round that is over", () => {
+    const { room, guide } = startDemo();
+    for (let round = 0; round < 2; round++) {
+      offered(room, null);
+      send(room, "reset");
+    }
+    expect(guide()).toBe(GUIDE.start);
+  });
+
+  it("explains the unsure card and the break while they are on the table", () => {
+    const { room, guide } = startDemo();
+    send(room, "select", { storyId: SECOND_STORY });
+    offered(room, null);
+    expect(onTable(room).votes!.map((vote) => vote.value)).toEqual(expect.arrayContaining(["?", "coffee"]));
+    expect(guide()).toBe(GUIDE.unsure);
+    send(room, "reset");
+    expect(guide()).toBe(GUIDE.unsure);
+  });
+
   it("does not send the visitor to a next story that is not there", () => {
     const { room, guide } = startDemo();
     send(room, "select", { storyId: SECOND_STORY });
@@ -179,6 +198,8 @@ describe("the guide", () => {
     send(room, "reset");
     offered(room, null);
     expect(guide()).toBe(GUIDE.movedLast);
+    send(room, "reset");
+    expect(guide()).toBe(GUIDE.start);
   });
 
   it("claims no round when the room ends before a reveal", () => {

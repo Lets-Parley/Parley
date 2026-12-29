@@ -90,6 +90,11 @@
       "status": 409, "error": "review this round before switching, restarting or saving"
     },
     {
+      "name": "a reveal that names the wrong story is refused",
+      "actor": "$you", "method": "POST", "action": "reveal", "body": {"storyId": "$rotate", "expectedRoundVersion": 1},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
       "name": "the reveal shows the cards and the result",
       "actor": "$you", "method": "POST", "action": "reveal", "body": {"storyId": "$retry", "expectedRoundVersion": 1},
       "status": 204,
@@ -114,6 +119,16 @@
       "status": 409, "error": "review this round before switching, restarting or saving"
     },
     {
+      "name": "an estimate for a scope that has changed is refused",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "5", "acceptanceMode": "poker", "expectedRevision": 0, "expectedScopeRevision": 1, "expectedRoundVersion": 1},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "an estimate that does not say which story text it saw is refused",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "5", "acceptanceMode": "poker", "expectedScopeRevision": 0, "expectedRoundVersion": 1},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
       "name": "a question mark is not an estimate",
       "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$retry", "estimate": "?", "acceptanceMode": "poker", "expectedRevision": 0, "expectedScopeRevision": 0, "expectedRoundVersion": 1},
       "status": 400, "error": "an estimate has to be a card from this session's deck"
@@ -130,6 +145,11 @@
     {
       "name": "a stale reset is refused",
       "actor": "$you", "method": "POST", "action": "reset", "body": {"storyId": "$retry", "expectedRoundVersion": 0},
+      "status": 409, "error": "review this round before switching, restarting or saving"
+    },
+    {
+      "name": "a reset that names the wrong story is refused",
+      "actor": "$you", "method": "POST", "action": "reset", "body": {"storyId": "$rotate", "expectedRoundVersion": 1},
       "status": 409, "error": "review this round before switching, restarting or saving"
     },
     {
@@ -385,11 +405,20 @@
       ]}}
     },
     {
+      "name": "an estimate for another story takes nothing from the revealed round",
+      "actor": "$you", "method": "PATCH", "action": "story", "body": {"storyId": "$rotate", "estimate": "5", "acceptanceMode": "facilitator-set", "expectedRevision": 2, "expectedScopeRevision": 0},
+      "status": 204,
+      "room": {"version": 31, "revealed": true, "ended": false, "state": {"roundVersion": 10, "currentStoryId": "$retry", "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3},
+        {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3, "votedUserIds": ["$kyle"], "votes": [{"userId": "$kyle", "value": "8"}], "results": {"histogram": [{"value": "8", "count": 1}], "average": 8, "median": 8, "consensus": false}}
+      ]}}
+    },
+    {
       "name": "the room ends",
       "actor": "$you", "method": "DELETE", "action": "",
       "status": 204,
-      "room": {"version": 31, "revealed": true, "ended": true, "state": {"roundVersion": 10, "currentStoryId": "$retry", "stories": [
-        {"id": "$rotate", "position": 0.5, "estimate": "3", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 2},
+      "room": {"version": 32, "revealed": true, "ended": true, "state": {"roundVersion": 10, "currentStoryId": "$retry", "stories": [
+        {"id": "$rotate", "position": 0.5, "estimate": "5", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3},
         {"id": "$retry", "position": 1, "estimate": "13", "status": "estimated", "acceptedScopeRevision": 0, "estimateProvenance": "facilitator-set", "contentRevision": 3, "votedUserIds": ["$kyle"], "votes": [{"userId": "$kyle", "value": "8"}], "results": {"histogram": [{"value": "8", "count": 1}], "average": 8, "median": 8, "consensus": false}}
       ]}}
     },

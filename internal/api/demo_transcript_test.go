@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -30,6 +31,7 @@ func TestDemoTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	var transcript struct {
+		About   string            `json:"about"`
 		People  map[string]string `json:"people"`
 		Stories []map[string]any  `json:"stories"`
 		Always  struct {
@@ -48,8 +50,14 @@ func TestDemoTranscript(t *testing.T) {
 			Room   *transcriptRoom `json:"room"`
 		} `json:"steps"`
 	}
-	if err := json.Unmarshal(raw, &transcript); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&transcript); err != nil {
 		t.Fatal(err)
+	}
+	// Steps cut by mistake would otherwise leave this test passing on less.
+	if len(transcript.Steps) < 59 {
+		t.Fatalf("the transcript has %d steps, want at least 59", len(transcript.Steps))
 	}
 
 	srv := testServer(t)
