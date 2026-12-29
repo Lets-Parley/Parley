@@ -49,8 +49,17 @@ func apply(limiter Limiter) session.ActionFunc {
 			BatchID string `json:"batch_id"`
 			Ops     []Op   `json:"ops"`
 		}
-		if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &body); err != nil {
+		var raw json.RawMessage
+		if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &raw); err != nil {
 			httprequest.WriteDecodeError(w, err, `{"error":"invalid JSON body"}`)
+			return
+		}
+		// A field this version does not know may be a guard, so it is refused
+		// rather than dropped.
+		strict := json.NewDecoder(bytes.NewReader(raw))
+		strict.DisallowUnknownFields()
+		if err := strict.Decode(&body); err != nil {
+			writeError(w, r, invalid(-1))
 			return
 		}
 		if len(body.Ops) > maxOps {
@@ -66,13 +75,19 @@ func apply(limiter Limiter) session.ActionFunc {
 				writeError(w, r, invalid(i))
 				return
 			}
+			props, err := canonical(o.Props)
+			if err != nil {
+				writeError(w, r, invalid(i))
+				return
+			}
+			body.Ops[i].Props = props
 		}
-		canonical, err := json.Marshal(body.Ops)
+		request, err := json.Marshal(body.Ops)
 		if err != nil {
 			writeError(w, r, err)
 			return
 		}
-		hash := sha256.Sum256(canonical)
+		hash := sha256.Sum256(request)
 
 		var out receipt
 		replayed := false
@@ -103,7 +118,7 @@ func apply(limiter Limiter) session.ActionFunc {
 				if err != nil {
 					return err
 				}
-				if frozen {
+				if frozen && !by.facilitator {
 					return conflict("frozen", "the whiteboard is frozen", -1)
 				}
 				d := newDraft(rows)

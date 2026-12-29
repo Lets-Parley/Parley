@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +73,21 @@ func (r *boardRoom) read(who *http.Cookie) (version float64, st board.State) {
 	return out["version"].(float64), st
 }
 
+// receipt checks a batch's version and, in order, each touched element's
+// number, geoRev, textRev, styleRev and gen.
+func (r *boardRoom) receipt(out map[string]any, version float64, want ...[5]int) {
+	r.t.Helper()
+	elements := []any{}
+	for _, e := range want {
+		elements = append(elements, map[string]any{"id": boardID(e[0]), "geoRev": float64(e[1]),
+			"textRev": float64(e[2]), "styleRev": float64(e[3]), "gen": float64(e[4])})
+	}
+	expected := map[string]any{"batch_id": boardID(r.batch), "version": version, "elements": elements}
+	if !reflect.DeepEqual(out, expected) {
+		r.t.Fatalf("receipt = %v, want %v", out, expected)
+	}
+}
+
 func op(name string, n int, rest string) string {
 	return fmt.Sprintf(`{"op":%q,"id":%q%s}`, name, boardID(n), rest)
 }
@@ -84,16 +100,15 @@ func TestBoardOps(t *testing.T) {
 		op("create", 2, `,"type":"text","x":0,"y":0,"w":50,"h":50,"z":"a1","props":{"size":"l"}`),
 		op("create", 3, `,"type":"shape","x":0,"y":0,"w":50,"h":50,"z":"a2","props":{"kind":"diamond","color":"blue"}`),
 		op("create", 4, `,"type":"sticker","x":0,"y":0,"w":50,"h":50,"z":"a3","props":{"name":"party"}`))
-	if out["version"] != before+1 || len(out["elements"].([]any)) != 4 {
-		t.Fatalf("receipt = %v, want version %v and four elements", out, before+1)
-	}
-	r.apply(guest, 200, "",
+	r.receipt(out, before+1, [5]int{1, 1, 1, 1, 1}, [5]int{2, 1, 1, 1, 1}, [5]int{3, 1, 1, 1, 1}, [5]int{4, 1, 1, 1, 1})
+	out = r.apply(guest, 200, "",
 		op("move", 1, `,"x":-5,"y":6`),
 		op("resize", 1, `,"x":7,"y":8,"w":200,"h":160`),
 		op("reorder", 1, `,"z":"b0"`),
 		op("style", 1, `,"props":{"color":"pink"}`),
 		op("text", 1, `,"text":"edited","rev":1`),
 		op("delete", 4, ``))
+	r.receipt(out, before+2, [5]int{1, 4, 2, 2, 1}, [5]int{4, 1, 1, 1, 2})
 	version, st := r.read(fac)
 	if version != before+2 || len(st.Elements) != 3 {
 		t.Fatalf("version %v with %d elements, want %v with 3", version, len(st.Elements), before+2)
@@ -149,7 +164,8 @@ func TestBoardConflicts(t *testing.T) {
 	if _, st := r.read(guest); !st.Frozen {
 		t.Fatal("the board is not frozen")
 	}
-	r.apply(fac, 409, "frozen", op("move", 1, `,"x":0,"y":0`))
+	r.apply(guest, 409, "frozen", op("move", 1, `,"x":0,"y":0`))
+	r.apply(fac, 200, "", op("move", 1, `,"x":0,"y":0`))
 	r.send(fac, "unfreeze", `{}`, 204, "")
 
 	// A deleted element is gone, whichever way it is asked for, and is quoted
@@ -169,6 +185,53 @@ func TestBoardConflicts(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Each op is guarded by its own counter. The counters all differ, so a guard
+// wired to the wrong one accepts a stale rev or refuses a current one.
+func TestBoardGuards(t *testing.T) {
+	r, fac, _ := newBoard(t, "Board guards")
+	setup := func(n int) {
+		t.Helper()
+		r.apply(fac, 200, "", noteOp(n),
+			op("move", n, `,"x":0,"y":0`), op("move", n, `,"x":0,"y":0`), op("move", n, `,"x":0,"y":0`),
+			op("text", n, `,"text":"a","rev":1`), op("text", n, `,"text":"b","rev":2`),
+			op("style", n, `,"props":{"color":"red"}`))
+	} // geoRev 4, textRev 3, styleRev 2, gen 1
+	for i, c := range []struct {
+		op, fields string
+		rev        int
+	}{
+		{"move", `,"x":1,"y":1`, 4},
+		{"resize", `,"x":1,"y":1,"w":50,"h":50`, 4},
+		{"reorder", `,"z":"b"`, 4},
+		{"text", `,"text":"c"`, 3},
+		{"style", `,"props":{"color":"blue"}`, 2},
+		{"delete", ``, 1},
+	} {
+		n := 10 + i
+		setup(n)
+		for stale := 1; stale <= 4; stale++ {
+			if stale != c.rev {
+				r.apply(fac, 409, "stale", op(c.op, n, fmt.Sprintf(`%s,"rev":%d`, c.fields, stale)))
+			}
+		}
+		r.apply(fac, 200, "", op(c.op, n, fmt.Sprintf(`%s,"rev":%d`, c.fields, c.rev)))
+	}
+	time.Sleep(time.Second) // refill the caller's budget
+
+	// A delete can also be guarded by what others may have changed.
+	setup(20)
+	for _, guards := range []string{
+		`,"geoRev":3,"textRev":3,"styleRev":2`,
+		`,"geoRev":4,"textRev":2,"styleRev":2`,
+		`,"geoRev":4,"textRev":3,"styleRev":1`,
+		`,"rev":2,"geoRev":4,"textRev":3,"styleRev":2`,
+	} {
+		r.apply(fac, 409, "stale", op("delete", 20, guards))
+	}
+	r.apply(fac, 400, "invalid", op("move", 20, `,"x":0,"y":0,"textRev":3`))
+	r.apply(fac, 200, "", op("delete", 20, `,"rev":1,"geoRev":4,"textRev":3,"styleRev":2`))
 }
 
 func TestBoardRefusesMalformedBatches(t *testing.T) {
@@ -195,12 +258,15 @@ func TestBoardRefusesMalformedBatches(t *testing.T) {
 		op("text", 1, `,"text":"`+strings.Repeat("é", 501)+`","rev":1`),
 		op("text", 2, `,"text":"on a sticker","rev":1`),
 		op("style", 1, `,"props":{"name":"heart"}`),
+		op("text", 1, `,"text":"`+strings.Repeat("a", 499)+"\U0001F600"+`","rev":1`), // 501 UTF-16 units
 		op("explode", 1, ``),
 		`{"op":"delete","id":"nope"}`,
 	} {
 		r.apply(fac, 400, "invalid", o)
 	}
 	r.apply(fac, 400, "invalid")
+	r.apply(fac, 400, "invalid", op("move", 1, `,"x":0,"y":0,"parentId":"x"`))
+	r.send(fac, "apply", fmt.Sprintf(`{"batch_id":%q,"ops":[%s],"force":true}`, boardID(7), noteOp(6)), 400, "invalid")
 	r.send(fac, "apply", `{"batch_id":"nope","ops":[`+noteOp(6)+`]}`, 400, "invalid")
 
 	many := make([]string, 101)
@@ -213,6 +279,7 @@ func TestBoardRefusesMalformedBatches(t *testing.T) {
 		t.Fatalf("a refused batch moved the version from %v to %v", version, v)
 	}
 	r.apply(fac, 200, "", many[:100]...)
+	r.apply(fac, 200, "", op("text", 1, `,"text":"`+strings.Repeat("a", 498)+"\U0001F600"+`","rev":1`))
 }
 
 func TestBoardRetriedBatch(t *testing.T) {
@@ -229,6 +296,13 @@ func TestBoardRetriedBatch(t *testing.T) {
 		t.Fatalf("a retry changed the board: version %v (was %v), %+v", v, version, st.Elements)
 	}
 	r.send(guest, "apply", strings.Replace(body, "note 1", "other", 1), 409, "batch_reused")
+	shape := func(id int, props string) string {
+		return fmt.Sprintf(`{"batch_id":%q,"ops":[%s]}`, boardID(id),
+			op("create", 30, `,"type":"shape","x":0,"y":0,"w":50,"h":50,"z":"a","props":`+props))
+	}
+	r.send(guest, "apply", shape(801, `{"kind":"rect","color":"red"}`), 200, "")
+	r.send(guest, "apply", shape(801, `{ "color":"red", "kind":"rect" }`), 200, "")
+	r.send(guest, "apply", shape(801, `{"kind":"rect","color":"blue"}`), 409, "batch_reused")
 	// The id belongs to its actor: someone else's use of it is their own batch.
 	r.send(fac, "apply", fmt.Sprintf(`{"batch_id":%q,"ops":[%s]}`, boardID(800), noteOp(2)), 200, "")
 

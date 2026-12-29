@@ -522,16 +522,27 @@ client chooses.
 for a `shape` and `{name}` for a `sticker`. `text` must send the element's
 `textRev` as `rev`. The other operations may send `rev` to be refused if the
 element changed: `gen` for `delete`, `styleRev` for `style`, `geoRev` otherwise.
+A `delete` may also send `geoRev`, `textRev` and `styleRev`, and is refused if
+any of them is out of date. An unknown field is a **400**.
 
 Success is **200** with `{batch_id, version, elements}`, the new revisions of
-each element touched. Retrying the same batch returns the same receipt. A
-refusal is `{error, code, op}`, where `op` is the index of the operation at
-fault. **409** codes are `stale`, `frozen`, `full`, `forbidden`, `gone` and
-`batch_reused` (the id was used for different operations). See the
-[limits](/reference/limits-and-defaults/#whiteboard) for **413** and **429**.
+each element touched. Retrying the same batch returns the same receipt.
+
+| Refusal | Body |
+| --- | --- |
+| **409** `stale`, `full`, `forbidden`, `gone` | `{error, code, op}`, where `op` is the index of the operation at fault |
+| **409** `frozen`, `batch_reused` (the id was used for different operations) | `{error, code}` |
+| **400** `invalid` | `{error, code}`, with `op` when one operation is at fault |
+| **400** for a body that is not JSON | `{error}` |
+| **413** `too_large`, over 100 operations | `{error, code}` |
+| **413** for a body over the request cap | `{error}` |
+| **429** | `{error, limit}`, where `limit` is `user` or `room`, with `Retry-After` |
+| **403** without access, **409** when the session has ended | `{error}` |
+
+See the [limits](/reference/limits-and-defaults/#whiteboard).
 
 `freeze` and `unfreeze` are the facilitator's and return **204**. A frozen board
-refuses every batch, the facilitator's included.
+refuses every batch except the facilitator's.
 
 ### Planning poker
 

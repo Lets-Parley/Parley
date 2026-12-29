@@ -41,6 +41,8 @@ create table board_elements (
     primary key (session_id, id)
 );
 
+create index board_elements_live_idx on board_elements (session_id) where deleted_at is null;
+
 create table board_batches (
     session_id uuid not null references boards(session_id) on delete cascade,
     actor_id uuid not null references users(id) on delete cascade,

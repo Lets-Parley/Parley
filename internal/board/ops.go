@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
+	"unicode/utf16"
 )
 
 const (
@@ -39,7 +39,8 @@ var (
 
 // Op is one change in a batch. Rev, where present, must equal the revision the
 // op would advance: text_rev for text, style_rev for style, gen for delete and
-// geo_rev for the rest. Text requires it.
+// geo_rev for the rest. Text requires it. A delete may also name the other three,
+// to be refused if anyone moved, edited or restyled the element.
 type Op struct {
 	Op    string          `json:"op"`
 	ID    string          `json:"id"`
@@ -52,6 +53,10 @@ type Op struct {
 	Text  *string         `json:"text,omitempty"`
 	Props json.RawMessage `json:"props,omitempty"`
 	Rev   *int64          `json:"rev,omitempty"`
+
+	GeoRev   *int64 `json:"geoRev,omitempty"`
+	TextRev  *int64 `json:"textRev,omitempty"`
+	StyleRev *int64 `json:"styleRev,omitempty"`
 }
 
 // refusal is an answer the caller can act on. op is the index of the op that
@@ -80,9 +85,12 @@ func (o Op) valid() bool {
 	pos := within(o.X, -maxCoord, maxCoord) && within(o.Y, -maxCoord, maxCoord)
 	size := within(o.W, minSize, maxSize) && within(o.H, minSize, maxSize)
 	z := o.Z != nil && zRE.MatchString(*o.Z)
-	// Postgres text cannot hold NUL.
-	text := o.Text != nil && utf8.RuneCountInString(*o.Text) <= maxText && !strings.ContainsRune(*o.Text, 0)
-	if !uuidRE.MatchString(o.ID) {
+	// UTF-16 units, as the browser counts them. Postgres text cannot hold NUL.
+	text := o.Text != nil && len(utf16.Encode([]rune(*o.Text))) <= maxText && !strings.ContainsRune(*o.Text, 0)
+	if !uuidRE.MatchString(o.ID) || len(o.Props) > maxProps {
+		return false
+	}
+	if o.Op != "delete" && (o.GeoRev != nil || o.TextRev != nil || o.StyleRev != nil) {
 		return false
 	}
 	switch o.Op {
@@ -107,7 +115,7 @@ func (o Op) valid() bool {
 func parseProps(kind string, raw json.RawMessage) (map[string]string, bool) {
 	want, known := props[kind]
 	var got map[string]string
-	if !known || len(raw) > maxProps || json.Unmarshal(raw, &got) != nil || len(got) != len(want) {
+	if !known || json.Unmarshal(raw, &got) != nil || len(got) != len(want) {
 		return nil, false
 	}
 	for key, allowed := range want {
@@ -116,6 +124,19 @@ func parseProps(kind string, raw json.RawMessage) (map[string]string, bool) {
 		}
 	}
 	return got, true
+}
+
+// canonical re-encodes a JSON document with sorted keys and no extra space, so
+// that equal requests hash alike.
+func canonical(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	return json.Marshal(v)
 }
 
 type actor struct {
@@ -166,7 +187,8 @@ func (d *draft) apply(i int, o Op, by actor) error {
 	if !shared && !by.facilitator && e.AuthorID != by.id {
 		return conflict("forbidden", "only the author or the facilitator can do that", i)
 	}
-	if o.Rev != nil && *o.Rev != *rev {
+	stale := func(guard *int64, current int64) bool { return guard != nil && *guard != current }
+	if stale(o.Rev, *rev) || stale(o.GeoRev, e.GeoRev) || stale(o.TextRev, e.TextRev) || stale(o.StyleRev, e.StyleRev) {
 		return conflict("stale", "that element has changed", i)
 	}
 	switch o.Op {
