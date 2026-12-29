@@ -129,7 +129,12 @@ function readSplitShown(storageKey: string): boolean {
   }
 }
 
-export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, kickReason = "", kicked = null }: RoomProps) {
+/**
+ * `demo` runs the room with no server or pages behind it, for a facilitator
+ * whose story is already dealt: it hides every control that would need them.
+ * Pass an `env` with an empty `orgSlug`, which is what keeps Jira out.
+ */
+export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, kickReason = "", kicked = null, demo = false }: RoomProps & { demo?: boolean }) {
   const toast = useToast();
   const lastSaid = useRef("");
   const isQuestionOpen = useRef(false);
@@ -285,7 +290,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     played: myVote,
     disabled: false,
     spectating: self?.spectator ?? false,
-    canSpectate: !guest,
+    canSpectate: !guest && !demo,
     status,
   };
   const leavingHand = useRef(handView);
@@ -366,7 +371,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   }, [env.revealed, handGone]);
   const parkedDraftCount = fan ? 0 : parkedDraftsOf(st, current).length;
   const canWriteSplit = isFacilitator && !ended && status === "live" && !room.isRefreshing;
-  const canSplitCurrent = canWriteSplit && !fan && canBeSplit(current);
+  const canSplitCurrent = canWriteSplit && !demo && !fan && canBeSplit(current);
   const isDraftingOnTable = Boolean(fan && !fan.isAdopted && current?.id === fan.parent.id && !hasParkedDrafts(fan.parent));
   const isCurrentInFan = Boolean(fan && current && (current.id === fan.parent.id || current.parentId === fan.parent.id));
   const currentFamily = current?.parentId ? splitFanOf(st, current.parentId) : null;
@@ -822,7 +827,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const verdictLeads = lead === "verdict" && status === "live";
   const leadClass = (on: boolean) => (on ? buttonLead : buttonQuiet);
   const tableAddLeads = lead === "deal" && status === "live";
-  const tableAdd = (
+  const tableAdd = !demo && (
     <>
       <button
         type="button"
@@ -1012,7 +1017,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     </>
   );
 
-  const leaveUnestimated = isFacilitator && !ended && current && current.estimate == null && (
+  const leaveUnestimated = isFacilitator && !demo && !ended && current && current.estimate == null && (
     <button
       className={menuItem + " min-h-[44px] min-w-0 max-w-full break-words"}
       disabled={status !== "live"}
@@ -1048,7 +1053,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     }
   }
 
-  const roundSettings = isRoundMenuOpen && (
+  const roundSettings = isRoundMenuOpen && !demo && (
     <span role="group" aria-label="Round settings" className="flex flex-col">
       <RoundSwitch
         label="Auto-reveal"
@@ -1124,10 +1129,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       kind="poker"
       presentHref={`/session/${env.id}/present?kind=poker`}
       canManage={isFacilitator && !ended}
-      canExport={!guest}
+      canExport={!guest && !demo}
+      canHandOff={!demo}
+      present={!demo}
       menuLabel={roomMenuShown ? "Room" : undefined}
       settings={
-        isRoundMenuOpen && (
+        isRoundMenuOpen && !demo && (
           <button
             type="button"
             role="menuitemcheckbox"
@@ -1335,7 +1342,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       meId={me.id}
       status={status}
       kicked={hasRound ? kicked : null}
-      onRemove={hasRound && isFacilitator && !ended ? setConfirmRemove : undefined}
+      onRemove={hasRound && isFacilitator && !ended && !demo ? setConfirmRemove : undefined}
       antics={hasRound && (st.antics ?? false)}
       roundVersion={st.roundVersion ?? 0}
       deck={st.deck.values}
@@ -1503,7 +1510,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           <PokerSummary
             env={env}
             stories={planningStories}
-            guest={guest}
+            // What the summary keeps from a guest (export, space, reopen, Jira) is what a demo lacks.
+            guest={guest || demo}
             isFacilitator={isFacilitator}
             paused={status !== "live"}
             announce={justEnded}
@@ -1649,6 +1657,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         paused={status !== "live"}
         orgSlug={env.orgSlug}
         spaceSlug={env.spaceSlug}
+        canAdd={!demo}
         onQuickRound={quickRound}
         composing={isComposingStory}
         onComposingChange={setComposingStory}
@@ -1768,15 +1777,16 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           action="End room"
           cancel="Keep playing"
           onCancel={() => setConfirmEnd(false)}
-          onConfirm={async () => {
-            setConfirmEnd(false);
-            if (await run(() => api("DELETE", `/api/sessions/${env.id}`))) {
-              say("Room ended — members can still open the results");
-            }
-          }}
+          onConfirm={() => void endRoom()}
         >
-          This ends the round for everyone at the table right now. The results stay in{" "}
-          the space and you can reopen the room afterwards.
+          {demo ? (
+            "This ends the round for everyone at the table and shows what you estimated."
+          ) : (
+            <>
+              This ends the round for everyone at the table right now. The results stay in{" "}
+              the space and you can reopen the room afterwards.
+            </>
+          )}
         </ConfirmDialog>
       )}
 
@@ -1998,6 +2008,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     setUndoneParentId(null);
     setPeekedParentId(null);
     setDraftingParentId(isParked ? null : parentId);
+  }
+
+  async function endRoom() {
+    setConfirmEnd(false);
+    if (await run(() => api("DELETE", `/api/sessions/${env.id}`))) {
+      say(demo ? "Room ended" : "Room ended — members can still open the results");
+    }
   }
 
   async function reset() {

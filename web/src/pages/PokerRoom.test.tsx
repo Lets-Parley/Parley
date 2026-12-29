@@ -5726,3 +5726,75 @@ describe("PokerRoom story creation while reconnecting (#1415)", () => {
     expect(document.getElementById(retry.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Reconnecting…");
   });
 });
+
+// Each row runs with and without the prop: a control the demo hides has to be there in the app.
+describe.each([
+  ["in the app", false],
+  ["in the demo", true],
+])("PokerRoom %s", (_, demo) => {
+  const dana: Me = { id: "dana", name: "Dana Whitfield", avatarHue: 12 };
+  const room = (over: Partial<Envelope> = {}) =>
+    renderApp(<PokerRoom env={envelope({ facilitatorConnected: true, presence: ["dana", "marcus"], ...over })} me={dana} demo={demo} />);
+  const shown = (role: string, names: string[]) => names.filter((name) => screen.queryByRole(role, { name }));
+  const only = (names: string[]) => (demo ? [] : names);
+
+  it("offers only what works without a server or another page on the table", () => {
+    phoneView(false);
+    room();
+    const extras = ["Add story", "Remove Marcus Okonjo", "Spectate", "Split this story"];
+    expect(shown("button", extras)).toEqual(only(extras));
+    const present = ["Present on a shared screen (opens a new tab)"];
+    expect(shown("link", present)).toEqual(only(present));
+    expect(screen.getByRole("button", { name: "Reveal" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Your vote" })).toBeTruthy();
+  });
+
+  it("keeps End room and Vote again in the menus", async () => {
+    phoneView(false);
+    room();
+    await openRoomMenu("Room options");
+    const items = ["Present", "Export CSV", "Hand off the room…"];
+    expect(shown("menuitem", items)).toEqual(only(items));
+    expect(shown("menuitemcheckbox", ["Table effects"])).toEqual(only(["Table effects"]));
+    expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
+    await openRoomMenu();
+    expect(shown("button", ["Leave unestimated"])).toEqual(only(["Leave unestimated"]));
+    const switches = ["Auto-reveal", "Wait for absent voters"];
+    expect(shown("switch", switches)).toEqual(only(switches));
+    expect(screen.getByRole("button", { name: "Vote again" })).toBeTruthy();
+  });
+
+  it("offers Split this story in a phone's round menu only with a server", async () => {
+    phoneView(true);
+    room();
+    await openRoomMenu();
+    expect(shown("button", ["Split this story"])).toEqual(only(["Split this story"]));
+    expect(screen.getByRole("button", { name: "Vote again" })).toBeTruthy();
+  });
+
+  it("offers Add a story on an empty table only where the queue can grow", () => {
+    phoneView(false);
+    room({ state: emptyTable([]).state });
+    expect(shown("button", ["Add a story", "Add story"])).toEqual(only(["Add a story", "Add story"]));
+  });
+
+  it("ends the room, promising only what is there afterwards", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(answering(new Response(null, { status: 204 })));
+    room();
+    await openRoomMenu("Room options");
+    await userEvent.click(screen.getByRole("menuitem", { name: "End room" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryAllByText(/stay in the space and you can reopen the room/)).toHaveLength(demo ? 0 : 1);
+    expect(dialog.queryAllByText(/shows what you estimated/)).toHaveLength(demo ? 1 : 0);
+    await userEvent.click(dialog.getByRole("button", { name: "End room" }));
+    expect(await screen.findByText(demo ? "Room ended" : "Room ended — members can still open the results")).toBeTruthy();
+    expect(roomCalls(fetchSpy)).toEqual([["/api/sessions/sess-1", expect.objectContaining({ method: "DELETE" })]]);
+  });
+
+  it("links the summary to nothing the demo lacks", () => {
+    room({ endedAt: "2026-08-18T10:00:10.000Z" });
+    expect(screen.getByRole("heading", { level: 1, name: "Sprint 12" })).toBeTruthy();
+    expect(shown("link", ["Download CSV", "Back to the space"])).toEqual(only(["Download CSV", "Back to the space"]));
+    expect(shown("button", ["Reopen it"])).toEqual(only(["Reopen it"]));
+  });
+});

@@ -155,6 +155,7 @@ export function StoryQueue({
   leadDeal: leads = false,
   leadAdd = false,
   paused = false,
+  canAdd = true,
   onQuickRound,
   onDeal,
   fail,
@@ -181,6 +182,8 @@ export function StoryQueue({
   leadAdd?: boolean;
   /** Reconnecting: the facilitator's controls stay in place, disabled, with the reason. */
   paused?: boolean;
+  /** False where the queue is fixed, such as the demo: no Add story or Import. */
+  canAdd?: boolean;
   onQuickRound: () => void;
   onDeal?: (story: Story) => void;
   /** Owned by PokerRoom, rendered here: the aside's failures stay in the aside. */
@@ -273,15 +276,17 @@ export function StoryQueue({
           // One cluster: if the row is too narrow the two actions wrap together, never Import alone.
           <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
             {paused && <span id={pausedId} className="text-[12px] font-semibold text-(color:--tt-ink-mute)">Reconnecting…</span>}
-            <button
-              {...hold}
-              onClick={() => !paused && setComposing(true)}
-              data-lead={addLeads || undefined}
-              className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
-            >
-              Add story
-            </button>
-            {jiraConnected && (
+            {canAdd && (
+              <button
+                {...hold}
+                onClick={() => !paused && setComposing(true)}
+                data-lead={addLeads || undefined}
+                className={`${TOUCH_HIT} tt-btn ${addLeads ? "tt-btn-piece" : "tt-btn-ghost"} tt-btn-sm`}
+              >
+                Add story
+              </button>
+            )}
+            {canAdd && jiraConnected && (
               <button {...hold} onClick={() => !paused && setImporting(true)} aria-label="Import from Jira" title="Import from Jira" className={`${TOUCH_HIT} tt-btn tt-btn-ghost tt-btn-sm`}>
                 Import
               </button>
