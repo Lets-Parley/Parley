@@ -9,6 +9,17 @@ import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
 ## Parley
 
+Check the [release notes](https://github.com/Lets-Parley/Parley/releases)
+between your installed and target versions. Review these transitions if
+you cross them.
+
+| First release | What to plan for |
+|---|---|
+| [v0.5.0](#upgrading-to-v050-organizations) | Organization membership and URLs |
+| [v0.11.0](#upgrading-to-the-release-that-adds-session-lifetimes) | Older sessions may require sign-in |
+| [v0.18.0](#upgrading-to-the-release-that-adds-poker-splits) | Coordinate writers, migrations and browser refreshes |
+| [v0.28.0](#upgrading-to-the-release-that-adds-the-throws-switch) | Mixed replicas handle room throws differently |
+
 ### Upgrade a tagged Compose install
 
 1. Save your current manifest and configuration somewhere private. Take a
@@ -17,32 +28,53 @@ import VerifiedStamp from "../../../components/VerifiedStamp.astro";
    [tagged quickstart](/quickstart/#on-your-own-machine) with the desired
    `tag` and `export PARLEY_PREPARE_ONLY=1`. It checks the release checksum and
    rendered image digest, then prints the path to the verified manifest.
-3. Return to the existing Compose project directory and keep its `.env` and
-   project name. The commands below apply to the tagged manifest with its
-   default named Postgres volume and no Compose overrides. For a customized
-   deployment, use your existing deployment procedure and verify the effective
-   app image digest and the existing Postgres mount before applying the update.
+3. Return to the original project with its database running. Use a clean
+   shell, unset `PARLEY_PREPARE_ONLY` and keep the original `.env`. This recipe
+   uses `jq`, the bundled named volume and optionally `docker-compose.override.yml`
+   alongside the release file. For example, keep the [session lifetime
+   overlay](/operations/deployment/#app-settings-in-compose) there. Check the
+   [sign-in settings](/security/authentication/#compose-sign-in-and-upgrades)
+   before applying the upgrade and restrict access during the change.
+4. Set `next` to the verified file. The check compares the merged app image
+   with the staged image and the proposed volume with the running database.
+   If you use other files, storage or project flags, adapt the file list and
+   storage check to your deployment first.
 
 ```sh
 (
   set -eu
   next=/absolute/path/to/staging/parley/docker-compose.yml
   test -f .env
-  docker compose --project-directory "$PWD" -f "$next" config --quiet
+  expected=$(docker compose --project-directory "$PWD" -f "$next" config --format json |
+    jq -er '.services.app.image | select(contains("@sha256:"))')
+  set --
+  if [ -f docker-compose.override.yml ]; then
+    set -- -f docker-compose.override.yml
+  fi
+  db=$(docker compose -f docker-compose.yml "$@" ps -q db)
+  volume=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$db")
+  test -n "$volume"
+  docker compose --project-directory "$PWD" -f "$next" "$@" config --format json |
+    jq -e --arg image "$expected" --arg volume "$volume" '
+      .services.app.image == $image and
+      .volumes["parley-data"].name == $volume and
+      any(.services.db.volumes[]; .type == "volume" and
+        .source == "parley-data" and .target == "/var/lib/postgresql/data")
+    ' >/dev/null || { echo 'Check the staged image and database volume.' >&2; exit 1; }
   cp "$next" docker-compose.yml.next
   mv docker-compose.yml.next docker-compose.yml
-  docker compose up -d --wait --wait-timeout 120
+  docker compose -f docker-compose.yml "$@" up -d --wait --wait-timeout 120
 )
 ```
+
+Check `docker compose exec -T app /parley -version` for the release.
+For the session overlay confirm the new `session_idle_ttl` in the app startup
+log. Keep unfiltered Compose output private because it includes credentials.
+Check `/api/auth` and complete a sign-in before admitting users.
 
 Confirm `/readyz` and `/version` at your existing Parley URL. Migrations run
 at boot. If the upgrade fails after migrations, use the complete recovery
 procedure below with the saved manifest and matching database backup.
-
-For Compose, merge the release's sign-in mappings and review previously ignored
-settings before applying the new manifest. Follow the
-[Compose sign-in checks](/security/authentication/#compose-sign-in-and-upgrades)
-before and after the upgrade.
 
 On Kubernetes it is `helm upgrade` with the new `--version` and
 `--reuse-values` — the procedure, and the checks that prove the pods actually

@@ -473,6 +473,8 @@ jobs:
         run: scripts/tests/check-release-pins-test.sh
       - name: Check published quickstart snippets and asset failures
         run: scripts/tests/release-quickstart-test.sh
+      - name: Check documented backup and restore failure handling
+        run: scripts/tests/compose-recovery-test.sh
       - name: Test the release cutter
         run: scripts/tests/cut-release-test.sh
       - name: Check every release pin agrees with site/src/version.mjs
@@ -1233,6 +1235,13 @@ jobs:
               --set database.existingSecret=x --set trustProxyHeaders=true \
               --set trustedProxyCIDRs=10.42.0.0/16 "$@"
           }
+          notes --set ingress.enabled=true --set ingress.host=team.example.org > /tmp/host-warning.txt
+          grep -q 'ingress.host differs from baseURL' /tmp/host-warning.txt
+          notes --set ingress.enabled=true --set baseURL=https://parley.example.com:8443 > /tmp/host-match.txt
+          if grep -q 'ingress.host differs from baseURL' /tmp/host-match.txt; then
+            echo "unexpected warning for matching hosts" >&2
+            exit 1
+          fi
           notes > /tmp/notes-warn.txt
           grep -q 'any pod in the cluster can reach' /tmp/notes-warn.txt \
             || { echo "no pod-CIDR warning when the NetworkPolicy is off"; exit 1; }

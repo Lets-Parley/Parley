@@ -175,6 +175,10 @@ installed, this starts Parley and Postgres in a new `parley` folder:
 ```sh
 (
   umask 077
+  if [ "${POSTGRES_PASSWORD+x}${BASE_URL+x}${PARLEY_HOST_PORT+x}${COMPOSE_PROJECT_NAME+x}${COMPOSE_FILE+x}${COMPOSE_ENV_FILES+x}${COMPOSE_DISABLE_ENV_FILE+x}" ]; then
+    echo 'Use a clean shell. Unset POSTGRES_PASSWORD, BASE_URL, PARLEY_HOST_PORT, COMPOSE_PROJECT_NAME, COMPOSE_FILE, COMPOSE_ENV_FILES and COMPOSE_DISABLE_ENV_FILE.' >&2
+    exit 1
+  fi
   volumes=$(docker volume ls -q) || exit 1
   if echo "$volumes" | grep -qx parley_parley-data; then
     echo 'Parley already has a database here: parley_parley-data' >&2
@@ -191,15 +195,12 @@ installed, this starts Parley and Postgres in a new `parley` folder:
 Open http://localhost:8080 and name a space. Run later `docker compose` commands
 from the `parley` folder.
 
-If the download or the password step fails, delete that folder and try again. If
-Parley doesn't start after that, keep the folder, because `.env` has the only
-copy of the database password. Fix the cause, then run
-`docker compose up -d --wait` there. To start over instead, run
-`docker compose down -v` there, which deletes all Parley data, and then delete
-the folder.
-
-If it says that Parley already has a database, go back to the folder you
-installed from and run `docker compose up -d --wait` there.
+Both installers expect a clean shell and a new default project. If a volume
+already exists, find the original installation and its `.env`. Do not reset the
+volume or generate another password. If startup fails, keep the folder and
+`.env`, check `docker compose ps` and `docker compose logs --tail 50 app db`
+locally, then retry `docker compose up -d --wait`. If setup failed before
+creating credentials, inspect and move the incomplete folder before retrying.
 
 `.env` holds only the generated database password, and Parley needs nothing else
 to start. To change a setting, see
@@ -225,6 +226,17 @@ published release metadata, then waits for readiness.
   repo=Lets-Parley/Parley
   asset="parley-$tag-compose.yml"
   image=ghcr.io/lets-parley/parley
+  if [ "${POSTGRES_PASSWORD+x}${BASE_URL+x}${PARLEY_HOST_PORT+x}${COMPOSE_PROJECT_NAME+x}${COMPOSE_FILE+x}${COMPOSE_ENV_FILES+x}${COMPOSE_DISABLE_ENV_FILE+x}" ]; then
+    echo 'Use a clean shell. Unset POSTGRES_PASSWORD, BASE_URL, PARLEY_HOST_PORT, COMPOSE_PROJECT_NAME, COMPOSE_FILE, COMPOSE_ENV_FILES and COMPOSE_DISABLE_ENV_FILE.' >&2
+    exit 1
+  fi
+  if [ "${PARLEY_PREPARE_ONLY:-0}" != 1 ]; then
+    volumes=$(docker volume ls -q) || exit 1
+    if echo "$volumes" | grep -qx parley_parley-data; then
+      echo 'Parley already has a database here: parley_parley-data' >&2
+      exit 1
+    fi
+  fi
   mkdir parley
   cd parley
   trap 'rm -f release.json docker-compose.yml .env.example .env; cd ..; rmdir parley' EXIT
@@ -269,21 +281,10 @@ space, share nothing yet: it's bound to localhost.
 
 ### On a server, shared with your team
 
-Two changes, made together:
-
-1. In `docker-compose.yml`, change the port binding from `127.0.0.1:8080:8080`
-   to `0.0.0.0:8080:8080` (or better, keep it and put a reverse proxy in
-   front — see below).
-2. In `.env`, set `BASE_URL` to the address your teammates will use, e.g.
-   `BASE_URL=http://192.168.1.10:8080` or `https://parley.example.com`.
-
-`BASE_URL` drives the WebSocket origin check and the session cookie's Secure
-flag; if it doesn't match how people actually reach the server, boards will
-sit at "reconnecting" or logins won't stick (see Troubleshooting).
-
-`AUTH_MODE=open` is for a trusted network. A public deployment needs a space
-join code or an external SSO/authentication proxy plus request and connection
-abuse controls at the ingress.
+Keep the loopback binding. Follow [One server](https://www.letsparley.io/operations/single-server/)
+to put HTTPS in front, set `BASE_URL` to the exact browser origin, choose
+access controls and verify a live round before sharing. Open mode is for
+trusted networks. A space join code only controls entry to that space.
 
 ### Against a Postgres you already run
 
@@ -305,6 +306,12 @@ security floor: every earlier release can be crashed remotely by a disconnecting
 client.
 
 ## Configuration
+
+The table describes the application process. For Compose, use the
+[settings guide](https://www.letsparley.io/operations/deployment/#app-settings-in-compose)
+to choose between project `.env`, an override and a mounted file. Set
+`PARLEY_HOST_PORT` on manifests that support it to change the published
+loopback port. Keep `BASE_URL` in sync with the browser origin.
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
@@ -384,31 +391,15 @@ Enable it only after replacing the example topology with your proxy CIDRs.
 
 ## Kubernetes
 
-Parley ships no Postgres here, so four things must be true before you install,
-each of them otherwise a `CrashLoopBackOff` with a `FATAL:` log line:
-
-- **PostgreSQL 13 or newer.** The first migration runs
-  `create extension if not exists pgcrypto`, which is only a *trusted* extension
-  from 13 onward — any role with `CREATE` on the database can install it there,
-  no ownership or superuser needed.
-- **The database and the role already exist**, and the role in `DATABASE_URL`
-  has `CREATE` on the database (`GRANT CREATE ON DATABASE parley TO parley;`).
-  Parley creates its schema, not the database and not the role.
-- **`?sslmode=require`** on the URL if your Postgres requires TLS. Without it the
-  handshake is refused and you get a minute of retries, then a restart.
-- **The secret holds one key** — default `database-url` — whose value is the
-  whole connection URI. A secret split into `username`/`password`/`host` keys
-  gives `CreateContainerConfigError`. The OIDC secret is the same shape, under
-  `oidc-client-secret`.
-
-Then:
+Use a dedicated PostgreSQL 13+ database with `pgcrypto` available and a
+non-owner application role. Grant CREATE on the database and USAGE and CREATE
+on the target schema. Follow the [database checks, Secret and CA setup](https://www.letsparley.io/operations/kubernetes/)
+to create `parley` and `parley-ca` and save `parley-ca.yaml`. Use
+`sslmode=verify-full` with the matching hostname and mounted CA.
 
 ```sh
-kubectl create secret generic parley \
-  --from-literal=database-url='postgres://parley:secret@host:5432/parley?sslmode=require'
-
 helm install parley oci://ghcr.io/lets-parley/charts/parley --version 0.38.0 \
-  --set database.existingSecret=parley \
+  -f parley-ca.yaml --set database.existingSecret=parley \
   --set baseURL=https://parley.example.com
 ```
 
@@ -416,7 +407,7 @@ Pin `--version`. Without it Helm resolves to whatever the registry currently
 calls newest, so the same command gives you a different Parley next month.
 
 It refuses to render rather than hand you a deployment that cannot work: a
-moving image tag, a fractional replica count, a missing database secret, OIDC
+moving image tag, a fractional replica count, an unset database Secret name, OIDC
 with neither `auth.oidc.existingSecret` nor `auth.oidc.publicClient` chosen, or
 ingress TLS under an `http://` base URL all fail at `helm template` time with a
 message saying why. A public client is a supported registration — Parley uses
@@ -426,13 +417,8 @@ Service actually routes to a pod that is ready — which means it reached Postgr
 *and* is holding the `LISTEN` it hears other replicas on. It fails if either is
 down.
 
-`deploy/k8s/deployment.yaml` (in this repo — clone it, or fetch that one file)
-is the same thing as a plain manifest, for people who do not run Helm. It reads
-the same `parley` secret, so create that first and then:
-
-```sh
-kubectl apply -f deploy/k8s/deployment.yaml
-```
+For plain Kubernetes, apply `deploy/k8s/deployment.yaml` with the
+[CA volume patch](https://www.letsparley.io/operations/kubernetes/#bring-your-own-postgres).
 
 Two things in it are load-bearing rather than stylistic. `strategy:
 RollingUpdate` with `maxUnavailable: 0`, so a rollout never drops below the
@@ -549,27 +535,18 @@ public issue.
 
 ## Backups
 
-```sh
-docker compose exec db pg_dump -U parley parley > parley-backup.sql
-```
-
-Restore into a fresh stack:
-
-```sh
-docker compose up -d db
-cat parley-backup.sql | docker compose exec -T db psql -U parley parley
-docker compose up -d
-```
-
-> **Warning:** `docker compose down -v` **deletes the data volume** — your
-> spaces, estimates, and history. Plain `down` is safe.
+Follow the [backup and recovery procedure](https://www.letsparley.io/operations/backups-and-recovery/)
+to schedule encrypted dumps, retain recovery keys separately and test a restore
+before upgrading. Restore into an empty database and keep Parley stopped until
+you have verified the data and reconciled access, deletions and pending jobs.
+`docker compose down -v` deletes the database volume.
 
 ## Upgrading
 
 **Compose:** follow the [verified upgrade procedure](https://www.letsparley.io/operations/upgrading/#upgrade-a-tagged-compose-install).
 Back up Postgres and your deployment files, verify the new release manifest, and
-replace it in the existing project directory. The example covers the default
-named Postgres volume with no Compose overrides. Keep the existing `.env` and
+replace it in the existing project directory. The example checks the running
+database volume and supports a local `docker-compose.override.yml`. Keep the existing `.env` and
 project name. If the upgrade ran migrations and you need to roll back, restore
 the matching backup.
 Merge the release's Compose sign-in mappings and review previously ignored auth
@@ -603,9 +580,10 @@ an existing volume.
 
 ## Troubleshooting
 
-- **`docker compose up` fails with `set POSTGRES_PASSWORD in .env`.** Add
-  a `POSTGRES_PASSWORD=` line to `.env`, or copy `.env.example` to `.env` and
-  set it there. There is no default database password, on purpose.
+- **`docker compose up` fails with `set POSTGRES_PASSWORD in .env`.**
+  For a new volume, generate a password with `openssl rand -hex 24` and set
+  `POSTGRES_PASSWORD` in `.env`. For an existing volume recover the original
+  credentials. Changing `.env` cannot reset a database password.
 - **Permanent "reconnecting" banner.** The WebSocket origin check is rejecting
   your browser. Set `BASE_URL` to the exact address in your address bar (scheme,
   host, and port) and restart. Behind nginx, also confirm the Upgrade/Connection

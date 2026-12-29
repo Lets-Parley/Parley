@@ -6,7 +6,7 @@ description: The ordered list of things to get right before you expose Parley to
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import SpecTable from "../../../components/SpecTable.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/api/orgs.go", "internal/api/custody/custody.go", "internal/api/security.go", "internal/api/client_address.go", "internal/api/authz.go", "internal/api/me.go", "internal/poker/routes.go", "cmd/parley/main.go", "deploy/k8s/deployment.yaml", "deploy/charts/parley/templates/networkpolicy.yaml", ".github/workflows/release.yml", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/spaces.go", "internal/store/spaces.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/db/migrate.go", "internal/db/migrations/0001_extensions.sql", "internal/api/orgs.go", "internal/api/custody/custody.go", "internal/api/security.go", "internal/api/client_address.go", "internal/api/authz.go", "internal/api/me.go", "internal/poker/routes.go", "cmd/parley/main.go", "deploy/k8s/deployment.yaml", "deploy/charts/parley/templates/networkpolicy.yaml", ".github/workflows/release.yml", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/spaces.go", "internal/store/spaces.go"]} />
 
 In order. The first three are the ones that actually bite.
 
@@ -152,8 +152,9 @@ controls. Depending on your data, also consider:
 The `DATABASE_URL` credential is effectively root over all Parley data. Give it
 its own role, its own database, and no superuser rights or database ownership.
 Parley needs no extensions beyond `pgcrypto`, which migration `0001` creates;
-on PostgreSQL 13+ that only requires `CREATE` on the database (`GRANT CREATE ON
-DATABASE parley TO parley;`), not ownership or superuser.
+on PostgreSQL 13+ grant `CREATE` on the database for that extension.
+Also grant `USAGE` and `CREATE` on the target schema for the migration
+table and application objects. [Check both grants as the application role](/operations/kubernetes/#before-you-install-the-database).
 
 Encrypt the connection. Parley refuses to start on a `DATABASE_URL` whose
 `sslmode` is absent, `disable`, `allow` or `prefer` unless

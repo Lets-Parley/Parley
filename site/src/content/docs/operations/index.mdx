@@ -5,15 +5,16 @@ description: Running Parley in production — architecture, deployment, observab
 
 import SectionIndex from "../../../components/SectionIndex.astro";
 
-Parley is one Go binary with the frontend compiled into it, plus a Postgres
-database. There is no second service, no Node runtime in production, no cache to
-warm and no queue to drain.
+## Choose a starting point
 
-That buys a very small operational surface. Parley runs happily on one replica
-or several — fanout, presence and the join-code throttle all go through
-Postgres — so the shape of the deployment is your call. If you read one page
-here before deploying, read
-[Scaling and limits](/operations/scaling-and-limits/).
+- **Try locally** with [Compose and bundled Postgres](/quickstart/#the-short-way).
+- **Share a server** with [HTTPS and a domain](/operations/single-server/).
+- **Reuse Postgres** with the [prebuilt image](/quickstart/#template-for-your-own-postgres).
+- **Deploy on Kubernetes** with [Helm or a plain manifest](/operations/kubernetes/).
+
+All four run the same binary. See [configuration](/reference/configuration/)
+for the setting names and [scaling and limits](/operations/scaling-and-limits/)
+for connection budgets before adding replicas.
 
 <SectionIndex items={[
   { title: "Architecture", href: "/operations/architecture/", blurb: "What the process is, how a request and a WebSocket flow through it, and what the health endpoints really check." },

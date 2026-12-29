@@ -93,7 +93,7 @@ no bundled Postgres, so an unset value must fail loudly at render rather than
 produce a Deployment pointing at a secret named "".
 */}}
 {{- define "parley.databaseSecret" -}}
-{{- required "database.existingSecret is required — create a secret holding the Postgres connection string and name it here:\n\n  kubectl create secret generic parley --from-literal=database-url='postgres://parley:secret@host:5432/parley'\n  helm install parley ... --set database.existingSecret=parley\n" .Values.database.existingSecret -}}
+{{- required "database.existingSecret is required — name the Secret containing the Postgres URI. Use sslmode=verify-full with a matching hostname and mounted CA. See https://www.letsparley.io/operations/kubernetes/" .Values.database.existingSecret -}}
 {{- end -}}
 
 {{/*

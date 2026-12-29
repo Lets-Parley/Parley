@@ -92,17 +92,11 @@ Pick how you want to run it.
   </TabItem>
   <TabItem label="Helm">
     You need Helm, a Kubernetes cluster, `kubectl` and Postgres.
-    ```sh
-    kubectl create secret generic parley \
-      --from-literal=database-url='postgres://parley:secret@host:5432/parley'
-
-    helm install parley oci://ghcr.io/lets-parley/charts/parley --version %VERSION% \
-      --set database.existingSecret=parley \
-      --set baseURL=https://parley.example.com
-    ```
+    [Prepare the database, Secret and CA mounts](/operations/kubernetes/)
+    before installing the chart.
     Pin `--version`. Scale up with `--set replicaCount=2`.
     The chart refuses to render a release that cannot work —
-    a moving image tag, a fractional replica count, a missing database secret.
+    a moving image tag, a fractional replica count, an unset database Secret name.
     Watch it come up with `kubectl rollout status deploy/parley`.
     [The chart](/operations/kubernetes/)
   </TabItem>
