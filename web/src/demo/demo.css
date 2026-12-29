@@ -1,0 +1,30 @@
+/* The frame around the demo's room: header, guide and room. The room is the part
+   that scrolls, so the guide and its button are always on screen. */
+[data-demo] {
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100dvh;
+  background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans);
+}
+[data-demo] > header {
+  display: flex; align-items: center; gap: var(--tt-s3);
+  padding: var(--tt-s2) max(var(--tt-s4), var(--safe-right)) var(--tt-s2) max(var(--tt-s4), var(--safe-left));
+  background: var(--tt-surface); box-shadow: inset 0 -1px 0 var(--tt-line);
+}
+[data-demo] [data-demo-home] { display: inline-flex; align-items: center; gap: var(--tt-s2); min-height: 44px; border-radius: var(--tt-r-control); color: inherit; font: 700 var(--tt-t-ui) var(--tt-font-display); text-decoration: none; }
+[data-demo] > header > a { flex: none; }
+[data-demo] [data-demo-title] { min-width: 0; margin: 0 auto 0 0; font: 600 var(--tt-t-ui) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-demo] [data-demo-guide] {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--tt-s2) var(--tt-s4); min-height: 60px;
+  padding: var(--tt-s2) max(var(--tt-s4), var(--safe-right)) var(--tt-s2) max(var(--tt-s4), var(--safe-left));
+  background: var(--tt-sunken); font: 500 var(--tt-t-ui)/1.4 var(--tt-font-sans);
+}
+[data-demo] [data-demo-guide] p { max-width: 70ch; }
+[data-demo] > main { position: relative; min-width: 0; overflow-y: auto; }
+[data-demo] [data-demo-next] { margin: 0 var(--tt-s5) var(--tt-s6); padding: var(--tt-s5); border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card); }
+[data-demo] [data-demo-next] h2 { font: 700 20px/26px var(--tt-font-display); }
+[data-demo] [data-demo-next] p { margin-top: var(--tt-s1); color: var(--tt-ink-soft); }
+[data-demo] [data-demo-next] div { display: flex; flex-wrap: wrap; gap: var(--tt-s2); margin-top: var(--tt-s4); }
+/* A short screen, or a page zoomed far in, has no room for a scrolling part: the page scrolls. */
+@media (max-height: 560px) {
+  [data-demo] { height: auto; min-height: 100dvh; }
+  [data-demo] > main { overflow-y: visible; }
+}
