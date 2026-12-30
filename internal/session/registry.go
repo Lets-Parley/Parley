@@ -533,6 +533,13 @@ type GuestRedactor interface {
 	ForGuest(seen func(userID string) bool) any
 }
 
+// DeltaState is a session state that can be sent as only what changed. Since
+// returns the state cut down to what changed after a version, or false when
+// that can no longer be told and a full snapshot has to go instead.
+type DeltaState interface {
+	Since(version int64) (any, bool)
+}
+
 // BuildEnvelope assembles the wire state for a session.
 //
 // Presence comes from the database, not from a hub. That is the whole point:

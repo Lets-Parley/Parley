@@ -140,7 +140,11 @@ is in [Limits and defaults](/reference/limits-and-defaults/).
 
 Parley stores room state in Postgres. Each mutation broadcasts a full session
 snapshot to every connection in the room, and the hub runs a pair of goroutines
-per connection.
+per connection. A whiteboard usually sends only the
+[elements that changed](/reference/api/#whiteboard). With 150 notes of
+80 characters each and 30 people, a full snapshot is about 54 KB and a
+one-element change about 7 KB. At five changes a second that is about 8 Mbit/s
+for the whole room instead of 65. Longer notes make a full snapshot larger.
 
 Database load and delivery traffic grow with the number of active rooms, the
 number of participants in each room, and how often room state changes. Replicas

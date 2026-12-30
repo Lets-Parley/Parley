@@ -6,7 +6,7 @@ description: "Every route in Parley's HTTP API, who may call it, and what it doe
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import RouteTable from "../../../components/RouteTable.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/board/board.go", "internal/board/ops.go", "internal/board/routes.go", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/api/authz.go", "internal/api/passcode.go", "internal/api/principal.go", "internal/api/embed.go", "internal/store/orgs.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/emote.go", "internal/api/join_codes.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/httprequest/json.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/board/board.go", "internal/board/ops.go", "internal/board/routes.go", "internal/api/sessions.go", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/api/authz.go", "internal/api/passcode.go", "internal/api/principal.go", "internal/api/embed.go", "internal/store/orgs.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/emote.go", "internal/api/join_codes.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/httprequest/json.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
 
 There is no API token scheme. Everything authenticates with the `parley_session`
 cookie, so the API is usable from a script only by reusing a browser session's
@@ -585,6 +585,45 @@ refuses every batch except the facilitator's.
 
 `list-deleted` is the facilitator's too. It returns **200** with `{elements}`,
 the deleted elements that can still be restored, latest first.
+
+**Room frames.** After a change, the room socket usually carries a delta instead
+of the whole board. It is the ordinary session envelope at its new `version`,
+except that `state.elements` holds only the elements that changed and `state` has
+a `delta`:
+
+```json
+{
+  "version": 43,
+  "endedAt": null,
+  "state": {
+    "frozen": false,
+    "elements": [],
+    "delta": { "fromVersion": 41, "removed": ["00000000-0000-4000-8000-000000000001"] }
+  }
+}
+```
+
+The rest of the envelope, such as the title, presence and participants, is left
+out of this example but is always sent. `removed` lists the elements deleted since
+`fromVersion`, and may name some the client never had. Without `delta`, the state
+is a full snapshot.
+
+| Delta, against the version a client holds | What the client does |
+| --- | --- |
+| `fromVersion` ≤ held < `version` | Drop `removed`, replace or add `elements`, take everything else from the envelope |
+| `version` ≤ held | Ignore it |
+| `fromVersion` > held, or nothing held | Fetch `GET /api/sessions/{id}` once |
+
+Apply a full snapshot whose `version` is at or above the version held, including
+one equal to it: that is how a change in who is present arrives. Ignore an older
+one, which can still be in flight after a fetch.
+
+A client is sent a full snapshot when it connects. The room gets one when
+presence or the facilitator changed, when the session's `version` has not moved
+since the last send, when a send is retried, and when the server cannot tell what
+changed since its last one. Freezing, renaming or closing the room does move
+`version`, so it sends a delta, with empty `elements` if nothing else changed. A
+signed-link guest's delta is redacted like its snapshot.
 
 ### Planning poker
 

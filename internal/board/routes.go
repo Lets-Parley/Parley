@@ -122,7 +122,7 @@ func apply(limiter Limiter) session.ActionFunc {
 				if !errors.Is(err, pgx.ErrNoRows) {
 					return fmt.Errorf("reading a whiteboard batch: %w", err)
 				}
-				frozen, rows, err := load(ctx, tx, sess, true)
+				frozen, _, rows, err := load(ctx, tx, sess, true)
 				if err != nil {
 					return err
 				}
@@ -266,7 +266,7 @@ func listDeleted(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 				return err
 			}
 			var err error
-			_, rows, err = load(ctx, tx, sess, true)
+			_, _, rows, err = load(ctx, tx, sess, true)
 			return err
 		})
 	if err != nil {
