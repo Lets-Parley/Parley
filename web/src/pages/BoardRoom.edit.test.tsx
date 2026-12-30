@@ -110,7 +110,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(size);
   user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTimeAsync(ms).then(() => {}) });
   posts = [];
-  const reply = (status: number, body: object = {}, headers: Record<string, string> = {}) =>
+  const reply = (status: number, body: object | null = {}, headers: Record<string, string> = {}) =>
     ({ status, ok: status < 300, text: async () => JSON.stringify(body), headers: new Headers(headers) }) as Response;
   vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
     if (init?.method !== "POST") return Promise.resolve(reply(200, envelope(snapshot)));
@@ -643,6 +643,13 @@ describe("a refusal", () => {
     await posts[0].answer(409, { error: "only the author or the facilitator can do that", code: "forbidden", op: 2 });
     expect(screen.getAllByRole("group", { name: /^Yellow note/ })).toHaveLength(3);
     expect(screen.getByText("Only its author or the facilitator can change that.")).toBeTruthy();
+  });
+
+  it("that says nothing readable still puts things back", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 60);
+    await posts[0].answer(404, JSON.parse("null") as object);
+    expect(at("Yellow note: a")).toEqual([0, 0]);
   });
 
   it("of a note already deleted again on this screen still leaves its text", async () => {

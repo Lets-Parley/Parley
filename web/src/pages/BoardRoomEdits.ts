@@ -230,7 +230,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     }
     const code = errorCode(err) ?? "";
     const why = WHY[code] ?? errorText(err);
-    const lost = batch.ops[(err.body as { op?: number }).op ?? -1];
+    const lost = batch.ops[(err.body as { op?: number } | null | undefined)?.op ?? -1];
     if (code === "gone" && lost && batch.ops.length > 1) {
       // The rest still stands. Other ops are another batch to the server.
       set({ batches: view.batches.map((b) => b.id !== batch.id ? b : { id: crypto.randomUUID(), ops: b.ops.filter((o) => o !== lost) }) });

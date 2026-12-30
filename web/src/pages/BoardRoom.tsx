@@ -314,7 +314,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
             {halted?.kind === "busy" ? SLOW : armed === "discard" ? "Press again to discard your changes." : isDeleting && doomed.length > 0 ? `Press again to delete ${doomed.length > 1 ? `${doomed.length} elements` : "it"}.` : ""}
           </p>
           <div className="board-tray">
-            {halted?.kind === "busy" ? <p className="board-notice">{SLOW}</p> : hasCard && (
+            {halted?.kind === "busy" ? <p className="board-notice" aria-hidden>{SLOW}</p> : hasCard && (
               <div className="board-card" role="alert">
                 <h2>Not saved yet</h2>
                 <p>{halted?.why ?? "The connection dropped before the board answered."} Your changes are only on this screen.</p>
