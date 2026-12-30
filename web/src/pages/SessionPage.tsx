@@ -194,8 +194,10 @@ function SessionRoom({ id }: { id: string }) {
   const env = session.data;
   const Room = getKind(env.kind)?.Room;
   const retro = env.kind === "core.retro";
-  if (retro && (session.status === "kicked" || session.status === "removed")) {
-    return <DeadEnd title="You’ve left this room" home={!guest} why="You no longer have access to this retrospective." />;
+  // The rooms whose toolbar, ended banner and chair controls this page draws.
+  const hosted = retro || env.kind === "core.board";
+  if (hosted && (session.status === "kicked" || session.status === "removed")) {
+    return <DeadEnd title="You’ve left this room" home={!guest} why={`You no longer have access to this ${retro ? "retrospective" : "whiteboard"}.`} />;
   }
   const pluginUI = env.plugin;
   // A guest is never the facilitator, so the panel is never offered to one —
@@ -369,8 +371,8 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           announceOthers={!guest && !!identity.announceThrows}
           setAnnounceOthers={guest ? undefined : setAnnounceOthers}
         >
-        {!env.kindUnavailable && (retro || (!Room && pluginUI)) && <>
-          {!retro && <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">{seats}</Felt>}
+        {!env.kindUnavailable && (hosted || (!Room && pluginUI)) && <>
+          {!hosted && <Felt variant="slim" className="tt-throw-strip" role="group" aria-label="People in the room">{seats}</Felt>}
           <TouchHint />
           {env.endedAt !== null && (
             <div className="mx-auto w-full max-w-2xl p-4">
@@ -383,7 +385,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               />
             </div>
           )}
-          {retro && isLive && <FacilitatorClaim compact env={env} isFacilitator={isFacilitator} guest={!!guest}
+          {hosted && isLive && <FacilitatorClaim compact env={env} isFacilitator={isFacilitator} guest={!!guest}
             onClaim={() => chair(() => api("POST", `/api/sessions/${env.id}/facilitator/claim`), "Could not take the chair. Try again.")} />}
         </>}
         {env.kindUnavailable ? (
@@ -405,7 +407,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
             are still here, and come back when an admin switches it on again.
           </p>
         ) : Room ? (
-          <Suspense fallback={<><Pending>Opening the room…</Pending>{!retro && bareToolbar}</>}>
+          <Suspense fallback={<><Pending>Opening the room…</Pending>{!hosted && bareToolbar}</>}>
             <Room
               key={`${env.id}:${identity.id}`}
               env={env}
@@ -414,7 +416,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               guest={!!guest}
               kickReason={session.kickReason}
               kicked={session.kicked}
-              seats={retro && seats}
+              seats={hosted && seats}
               catchUp={session.catchUp === env}
             />
           </Suspense>
@@ -451,7 +453,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
           </Modal>
         )}
         {!Room && <PluginChrome slot="export-menu" env={env} selfId={identity.id} />}
-        {(retro || !Room || env.kindUnavailable) && bareToolbar}
+        {(hosted || !Room || env.kindUnavailable) && bareToolbar}
         {endError && <p role="alert" className="p-4 text-center text-(color:--tt-ink-soft)">{endError}</p>}
         {canManage && (
           <FacilitatorHandoff

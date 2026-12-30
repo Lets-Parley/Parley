@@ -23,6 +23,58 @@ export type SeatEmote = (typeof SEAT_EMOTES)[number];
 /** `throwsOn`: the room's throws switch as the server read it when it accepted this; absent means on. */
 export type Reaction = { id: string; from: string; to: string; emote: SeatEmote; throwsOn?: boolean };
 
+/**
+ * One element of a whiteboard, in board coordinates. The links between elements
+ * are absent on the types that have none.
+ */
+export type BoardElement = {
+  id: string;
+  type: string;
+  authorId?: string;
+  parentId?: string;
+  sourceId?: string;
+  targetId?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Stacking key, compared byte by byte; ties go by id. */
+  z: string;
+  text: string;
+  props: Record<string, string>;
+  geoRev: number;
+  textRev: number;
+  styleRev: number;
+  gen: number;
+};
+export type BoardState = {
+  frozen: boolean;
+  elements: BoardElement[];
+  /** Present when `elements` holds only the rows changed since `fromVersion`. */
+  delta?: { fromVersion: number; removed: string[] };
+};
+
+const inOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The envelope to show for a frame, given the one on screen. A whiteboard delta
+ * becomes a full snapshot; "stale" is one already included, and "gap" one that
+ * starts after what is held, which only a fetch can fill. Any other frame is
+ * returned as it came.
+ */
+export function mergeFrame(held: Envelope | undefined, frame: Envelope): Envelope | "stale" | "gap" {
+  const state = frame.state as unknown as BoardState | null;
+  if (frame.kind !== "core.board" || !state?.delta) return frame;
+  if (held && frame.version <= held.version) return "stale";
+  if (!held || state.delta.fromVersion > held.version) return "gap";
+  const rows = new Map((held.state as unknown as BoardState).elements.map((e) => [e.id, e]));
+  // Rows arrive whole, so one that is already here is simply replaced.
+  for (const e of state.elements) rows.set(e.id, e);
+  for (const id of state.delta.removed) rows.delete(id);
+  const elements = [...rows.values()].toSorted((a, b) => inOrder(a.z, b.z) || inOrder(a.id, b.id));
+  return { ...frame, state: { frozen: state.frozen, elements } as unknown as Envelope["state"] };
+}
+
 type Options = {
   sessionId: string;
   /** Return false when the snapshot is older than the state already displayed. */

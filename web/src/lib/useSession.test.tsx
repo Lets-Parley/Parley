@@ -14,7 +14,8 @@ const hub = {
   retry: vi.fn(),
 };
 
-vi.mock("./socket", () => ({
+vi.mock("./socket", async (original) => ({
+  ...(await original<typeof import("./socket")>()),
   connectSession: ({
     onState,
     onStatus,

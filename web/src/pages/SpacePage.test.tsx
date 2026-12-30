@@ -3117,6 +3117,13 @@ describe("SpacePage first run", () => {
     view = space;
   });
 
+  it("offers a whiteboard only where the server does", async () => {
+    view = { ...emptySpace, kinds: ["poker", "standup", "core.retro"] };
+    renderApp(<SpacePage />, route);
+    await screen.findByRole("button", { name: "Start a retrospective" });
+    expect(screen.queryByRole("button", { name: "Start a whiteboard" })).toBeNull();
+  });
+
   it("puts the first jobs inside the empty state, in order, with the round as the main action", async () => {
     view = emptySpace;
     renderApp(<SpacePage />, route);
@@ -3126,7 +3133,7 @@ describe("SpacePage first run", () => {
     const heading = screen.getByText("No rooms yet");
     const empty = within(heading.parentElement!);
     const names = empty.getAllByRole("button").map((b) => b.textContent);
-    expect(names).toEqual(["Start a poker room", "Start a standup", "Start a retrospective"]);
+    expect(names).toEqual(["Start a poker room", "Start a standup", "Start a retrospective", "Start a whiteboard"]);
     expect(empty.getByRole("button", { name: "Start a poker room" }).className).toContain("tt-btn-piece");
     expect(empty.getByRole("button", { name: "Start a standup" }).className).not.toContain("tt-btn-piece");
   });

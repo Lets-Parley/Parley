@@ -677,6 +677,11 @@ export function SpacePage() {
                       Start a retrospective
                     </button>
                   )}
+                  {offered.some((k) => k.id === "core.board") && (
+                    <button type="button" className="tt-btn tt-btn-quiet" onClick={() => { setStartKind("core.board"); setStartTitle(undefined); setCreating(true); }}>
+                      Start a whiteboard
+                    </button>
+                  )}
                 </>
               }
             />

@@ -109,6 +109,13 @@ const PATHS = {
       <path d="M11 14h6" />
     </>
   ),
+  "k-board": (
+    <>
+      <rect x="3" y="3.5" width="6.5" height="6.5" rx="1.5" style={signal} />
+      <circle cx="13.8" cy="13.6" r="3" />
+      <path d="M12.5 6.5h3a1 1 0 0 1 1 1v.6M6.2 13v.6a1.5 1.5 0 0 0 1.5 1.5h.4" />
+    </>
+  ),
   door: (
     <>
       <path d="M3.5 16.5h13M6 16.5V4.5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v12" />

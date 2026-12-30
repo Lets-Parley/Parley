@@ -43,6 +43,8 @@ export function KindChip({ kind, display, label = true, size = "md" }: Props) {
       <Round size={size} />
     ) : kind === "core.retro" ? (
       <TtIcon name="k-retro" size={size === "lg" ? 20 : 16} />
+    ) : kind === "core.board" ? (
+      <TtIcon name="k-board" size={size === "lg" ? 20 : 16} />
     ) : size === "lg" ? (
       <KindImage kind={kind} size={40}><Piece /></KindImage>
     ) : null;

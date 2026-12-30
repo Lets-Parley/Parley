@@ -50,6 +50,12 @@ describe("KindChip", () => {
     expect(el.querySelector('[data-token="card"]')).toBe(null);
   });
 
+  it("names a whiteboard and draws its own mark", () => {
+    const el = token(<KindChip kind="core.board" />);
+    expect(el.textContent).toBe("Whiteboard");
+    expect(el.querySelector("svg")).not.toBe(null);
+  });
+
   // "Poker" is a name, not data: sans, 13px, semibold, and never mono.
   it("labels a known kind in sans at 13px semibold", () => {
     const el = token(<KindChip kind="poker" />);
