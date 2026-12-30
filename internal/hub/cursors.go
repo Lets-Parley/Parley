@@ -2,9 +2,11 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"regexp"
+	"slices"
 	"sync/atomic"
 	"time"
 )
@@ -14,16 +16,20 @@ const (
 	// maxCursorCoord bounds every number in a cursor frame.
 	maxCursorCoord = 200_000
 	maxDragIDs     = 50
+	// cursorTTL is how long a cursor stays without a new frame.
+	cursorTTL = 10 * time.Second
+	// maxCursorFrame bounds one cursor frame. Entries that do not fit wait for a
+	// later tick.
+	maxCursorFrame = 16 << 10
 	// cursorWindow is how many bytes of cursor frames a client may be sent
-	// before it answers a ping. It keeps a stalled client's socket buffer free,
-	// so a cursor write cannot block until the write deadline drops the client.
+	// before it has to answer a ping. With maxCursorFrame it keeps what a
+	// stalled client has not acknowledged under 48 KiB. A write blocks, and can
+	// meet the write deadline, only if the socket buffers cannot hold that much
+	// on top of the room frames already in them.
 	cursorWindow = 32 << 10
 	// cursorPing marks the ping whose pong opens the window again.
 	cursorPing = "cursors"
 )
-
-// cursorTTL is how long a cursor stays without a new frame. Overridden in tests.
-var cursorTTL = 10 * time.Second
 
 var cursorID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
@@ -106,8 +112,9 @@ func marshalCursor(userID string, c *cursor, gone bool) []byte {
 
 // cursorRoom holds the latest cursor of each person in one board room. The
 // owner loop owns every field but open, which read pumps check first. A room
-// starts closed. The snapshot every join triggers opens it, so admission never
-// rests on a snapshot built before the connection was registered.
+// starts closed and follows each snapshot the hub is given. One already being
+// built when the room is created can open it on an older state; the snapshot of
+// whatever changed since comes after it and closes the room again.
 type cursorRoom struct {
 	open    atomic.Bool
 	entries map[string]*cursorEntry
@@ -120,7 +127,7 @@ type cursorEntry struct {
 	data []byte
 	seq  uint64 // the room's seq when data last changed
 	at   time.Time
-	gone bool // kept so that a client which fell behind still learns of it
+	gone bool // kept until every connection shown the cursor has been told
 }
 
 type cursorEvent struct {
@@ -139,6 +146,9 @@ func (h *Hub) receiveCursor(c *Conn, msg []byte) {
 	// broadcastReady comes first: it follows acceptance, the membership check
 	// and the initial frame, and c.cursorRoom is set before it.
 	if !c.broadcastReady.Load() || c.cursorRoom == nil || !c.cursorRoom.open.Load() {
+		return
+	}
+	if c.removed.Load() {
 		return
 	}
 	if h.AllowCursor != nil && !h.AllowCursor(c.SessionID, c.UserID) {
@@ -189,60 +199,81 @@ func (r *cursorRoom) clear(userID string) {
 	r.entries[userID] = &cursorEntry{data: marshalCursor(userID, nil, true), seq: r.seq, gone: true}
 }
 
-// flushCursors gives each connection the entries that changed since the last
-// frame it was sent. A frame still in the slot is taken back and folded in.
+// flushCursors gives each connection that can take a frame the entries that
+// changed since it was last sent them. A connection that cannot, because its
+// slot is unread or its window is shut, costs nothing here and catches up later.
 func (h *Hub) flushCursors(e cursorTickEvent) {
 	room := e.room
 	if room.timer == nil {
 		return
 	}
 	room.stop()
-	live := false
 	for userID, entry := range room.entries {
 		if !entry.gone && time.Since(entry.at) >= cursorTTL {
 			room.clear(userID)
-		} else if !entry.gone {
-			live = true
 		}
 	}
-	frames := map[uint64][]byte{}
-	for c := range h.rooms[e.sessionID] {
-		if !c.broadcastReady.Load() || c.cursorSent == room.seq {
+	conns := h.rooms[e.sessionID]
+	for c := range conns {
+		if !c.broadcastReady.Load() || c.cursorBusy.Load() {
 			continue
 		}
-		since := c.cursorSent
-		select {
-		case <-c.cursors:
-			since = c.cursorFrom
-		default:
-		}
-		frame, built := frames[since]
-		if !built {
-			frame = room.frame(since)
-			frames[since] = frame
-		}
-		c.cursorFrom, c.cursorSent = since, room.seq
-		if frame != nil {
-			c.cursors <- frame // empty: only this loop fills it
+		if frame := room.frame(c.cursorSeen); frame != nil {
+			c.cursorBusy.Store(true)
+			c.cursors <- frame // empty: cursorBusy was clear
 		}
 	}
-	if live {
+	for userID, entry := range room.entries {
+		if entry.gone && !shownTo(conns, userID) {
+			delete(room.entries, userID)
+		}
+	}
+	if len(room.entries) > 0 {
 		h.armCursorTick(e.sessionID, room)
 	}
 }
 
-func (r *cursorRoom) frame(since uint64) []byte {
-	var parts [][]byte
-	for _, entry := range r.entries {
-		// A connection that was never sent a cursor has none to take down.
-		if entry.seq > since && !(entry.gone && since == 0) {
-			parts = append(parts, entry.data)
+func shownTo(conns map[*Conn]struct{}, userID string) bool {
+	for c := range conns {
+		if _, ok := c.cursorSeen[userID]; ok {
+			return true
 		}
 	}
-	if parts == nil {
+	return false
+}
+
+// frame builds the next frame for a connection that has seen these entries, and
+// records what it carries. When everything does not fit, the people it has gone
+// longest without go first, so constant movers cannot starve anyone.
+func (r *cursorRoom) frame(seen map[string]uint64) []byte {
+	var due []string
+	for userID, entry := range r.entries {
+		// Someone this connection was never shown needs no taking down.
+		if last, ok := seen[userID]; entry.seq > last && (ok || !entry.gone) {
+			due = append(due, userID)
+		}
+	}
+	if due == nil {
 		return nil
 	}
-	return append(append([]byte(`{"cursors":[`), bytes.Join(parts, []byte(","))...), "]}"...)
+	slices.SortFunc(due, func(a, b string) int { return cmp.Compare(seen[a], seen[b]) })
+	frame := []byte(`{"cursors":[`)
+	for i, userID := range due {
+		entry := r.entries[userID]
+		if i > 0 {
+			if len(frame)+len(entry.data)+len(",]}") > maxCursorFrame {
+				break
+			}
+			frame = append(frame, ',')
+		}
+		frame = append(frame, entry.data...)
+		if entry.gone {
+			delete(seen, userID)
+		} else {
+			seen[userID] = entry.seq
+		}
+	}
+	return append(frame, "]}"...)
 }
 
 // setCursorsOpen applies the state a snapshot is about to announce. Closing
@@ -260,8 +291,10 @@ func (h *Hub) setCursorsOpen(sessionID string, open bool) {
 	room.stop()
 	clear(room.entries)
 	for c := range h.rooms[sessionID] {
+		clear(c.cursorSeen)
 		select {
 		case <-c.cursors:
+			c.cursorBusy.Store(false)
 		default:
 		}
 	}
@@ -271,6 +304,7 @@ func (h *Hub) setCursorsOpen(sessionID string, open bool) {
 func (h *Hub) joinCursors(c *Conn) {
 	v, _ := h.cursorRooms.LoadOrStore(c.SessionID, &cursorRoom{entries: map[string]*cursorEntry{}})
 	c.cursorRoom = v.(*cursorRoom)
+	c.cursorSeen = map[string]uint64{}
 }
 
 // leaveCursors clears the cursor a removed connection was showing, and stops the

@@ -135,9 +135,13 @@ type Conn struct {
 	cursors chan []byte
 	// cursorAck reports the pong that reopens the writer's cursor window.
 	cursorAck chan struct{}
-	// The slot's frame, or the last one written, covers the room's changes after
-	// cursorFrom up to cursorSent. Only the owner loop uses these.
-	cursorFrom, cursorSent uint64
+	// cursorBusy is set by the owner loop when it fills the slot, and cleared by
+	// the writer once that frame is written and the window is open. Until then
+	// no frame is built for this connection.
+	cursorBusy atomic.Bool
+	// cursorSeen maps each person whose cursor this connection has been sent to
+	// that entry's seq. Only the owner loop uses it.
+	cursorSeen map[string]uint64
 
 	removed      atomic.Bool
 	stop         chan struct{}
@@ -222,6 +226,9 @@ type Hub struct {
 	// private to AttachAuthenticated, before the reader starts. Production
 	// leaves it nil and every connection reads from its websocket.
 	wrapReader func(c *Conn, next func() (int, []byte, error)) func() (int, []byte, error)
+
+	// pingEvery is pingInterval, except in tests.
+	pingEvery time.Duration
 
 	timersMu sync.Mutex
 	timers   map[string]*time.Timer
@@ -348,6 +355,8 @@ func New() *Hub {
 		pending: make(map[*Conn]registerEvent),
 		timers:  make(map[string]*time.Timer),
 		tokens:  make(map[string]int),
+
+		pingEvery: pingInterval,
 	}
 	go h.run()
 	return h
@@ -935,7 +944,7 @@ func (h *Hub) writer(c *Conn) {
 	// panicking, and this recovers once the socket is closed and detached.
 	// One socket's write pump dying costs that socket and nothing else.
 	defer recovery.Handle("hub write pump", "session", c.SessionID, "user", c.UserID)
-	ticker := time.NewTicker(pingInterval)
+	ticker := time.NewTicker(h.pingEvery)
 	defer ticker.Stop()
 	defer close(c.writerDone)
 	defer c.ws.Close()
@@ -947,9 +956,9 @@ func (h *Hub) writer(c *Conn) {
 			return
 		default:
 		}
-		// Room frames go first, and an unanswered window holds cursors back.
+		// Room frames go first.
 		var cursors <-chan []byte
-		if len(c.send) == 0 && cursorBytes < cursorWindow {
+		if len(c.send) == 0 {
 			cursors = c.cursors
 		}
 		select {
@@ -957,14 +966,21 @@ func (h *Hub) writer(c *Conn) {
 			h.writeClose(c)
 			return
 		case <-c.cursorAck:
-			cursorBytes = 0
+			// Only a shut window is reopened: while it is shut the slot is
+			// empty, so clearing cursorBusy cannot let a second frame in.
+			if cursorBytes >= cursorWindow {
+				cursorBytes = 0
+				c.cursorBusy.Store(false)
+			}
 		case msg := <-cursors:
 			if !c.beginWrite() {
 				continue
 			}
 			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
 			err := c.writeMessage(websocket.TextMessage, msg)
-			if cursorBytes += len(msg); err == nil && cursorBytes >= cursorWindow {
+			if cursorBytes += len(msg); cursorBytes < cursorWindow {
+				c.cursorBusy.Store(false)
+			} else if err == nil {
 				err = c.writeMessage(websocket.PingMessage, []byte(cursorPing))
 			}
 			c.finishWrite()
@@ -996,7 +1012,13 @@ func (h *Hub) writer(c *Conn) {
 				continue
 			}
 			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
-			err := c.writeMessage(websocket.PingMessage, nil)
+			// A client may answer only the latest ping, so while the window is
+			// shut this one has to be able to open it.
+			var data []byte
+			if cursorBytes >= cursorWindow {
+				data = []byte(cursorPing)
+			}
+			err := c.writeMessage(websocket.PingMessage, data)
 			c.finishWrite()
 			if err != nil {
 				h.detach(c)
@@ -1100,7 +1122,6 @@ func (h *Hub) reader(c *Conn) {
 			case c.cursorAck <- struct{}{}:
 			default:
 			}
-			return nil
 		}
 		if c.authState.Load() != authAccepted || !c.membershipConfirmed.Load() {
 			return nil

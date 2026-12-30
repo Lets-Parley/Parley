@@ -355,7 +355,7 @@ func ownerHub(t *testing.T, users ...string) (*Hub, *cursorRoom, []*Conn) {
 	return h, room, conns
 }
 
-func TestUnsentCursorFramesMerge(t *testing.T) {
+func TestCursorEntriesReachEachConnectionOnce(t *testing.T) {
 	h, room, conns := ownerHub(t, "a", "b")
 	a, slow := conns[0], conns[1]
 	tick := func() { h.flushCursors(cursorTickEvent{sessionID: "board", room: room}) }
@@ -366,6 +366,7 @@ func TestUnsentCursorFramesMerge(t *testing.T) {
 		select {
 		case frame := <-c.cursors:
 			got = shown(t, frame)
+			c.cursorBusy.Store(false) // as the writer does
 		default:
 		}
 		if got != want {
@@ -380,7 +381,12 @@ func TestUnsentCursorFramesMerge(t *testing.T) {
 	expect(a, "b:2")
 	tick()
 	expect(a, "")
-	expect(slow, "a:1 b:2")
+	store(a, 9)
+	tick()
+	expect(a, "a:9")
+	expect(slow, "a:1") // the frame that was waiting, then all it missed
+	tick()
+	expect(slow, "a:9 b:2")
 	tick()
 	expect(slow, "")
 
@@ -389,6 +395,7 @@ func TestUnsentCursorFramesMerge(t *testing.T) {
 	room.entries["b"].at = time.Now().Add(-cursorTTL)
 	tick()
 	expect(a, "a:gone b:gone")
+	expect(slow, "a:gone b:gone")
 	if room.timer != nil {
 		t.Fatal("the tick runs with no live cursor")
 	}
@@ -408,9 +415,11 @@ func TestUnsentCursorFramesMerge(t *testing.T) {
 	h2 := &Conn{UserID: "a", SessionID: "board", hub: h, cursors: make(chan []byte, 1)}
 	h.joinCursors(h2)
 	store(a, 4)
-	h.leaveCursors(h2, false)
 	tick()
 	expect(slow, "a:4")
+	h.leaveCursors(h2, false)
+	tick()
+	expect(slow, "")
 	h.leaveCursors(a, false)
 	tick()
 	expect(slow, "a:gone")
@@ -443,15 +452,21 @@ func TestRoomFramesGoBeforeCursors(t *testing.T) {
 	}
 	close(release)
 	ws.SetReadDeadline(time.Now().Add(5 * time.Second))
-	for _, want := range []string{`{"open":true}`, "first", "room", "room", "room", "room", "room", `{"cursors":[{"userId":"a","x":159,"y":2}]}`} {
+	for _, want := range []string{`{"open":true}`, "first", "room", "room", "room", "room", "room", `{"cursors":[{"userId":"a","x":0,"y":2}]}`, `{"cursors":[{"userId":"a","x":159,"y":2}]}`} {
 		if _, got, err := ws.ReadMessage(); err != nil || string(got) != want {
 			t.Fatalf("got %s (%v), want %s", got, err, want)
 		}
 	}
 }
 
-// The client reads nothing for longer than the write deadline while its room
-// produces far more cursor traffic than the sockets can hold.
+// bulky is an entry as large as a drag of 50 elements makes it.
+func bulky(user string, x int) []byte {
+	ids := strings.TrimSuffix(strings.Repeat(`"`+dragID+`",`, maxDragIDs), ",")
+	return parseCursor(user, []byte(fmt.Sprintf(`{"cursor":{"x":%d,"y":0,"drag":{"ids":[%s],"dx":1,"dy":1}}}`, x, ids)))
+}
+
+// The client reads nothing for longer than the write deadline while 100 people
+// drag 50 elements each, far more than the sockets can hold.
 func TestStalledReaderSurvivesCursorTraffic(t *testing.T) {
 	h := newCursorHub(t)
 	h.onConn = func(c *Conn) {
@@ -460,15 +475,29 @@ func TestStalledReaderSurvivesCursorTraffic(t *testing.T) {
 		}
 	}
 	ws := h.join("a")
+	if err := ws.NetConn().(*net.TCPConn).SetReadBuffer(16 << 10); err != nil {
+		t.Fatal(err)
+	}
 	h.setOpen(true)
-	c := h.conn("a")
-	pad := strings.Repeat("x", 24<<10)
+	var movers []*Conn
+	for i := range 100 {
+		// Registered, but with no socket of its own to serve.
+		c := &Conn{UserID: fmt.Sprint("m", i), SessionID: "board", hub: h.Hub, wantsCursors: true, cancel: func() {},
+			stop: make(chan struct{}), send: make(chan []byte), writerDone: make(chan struct{})}
+		close(c.writerDone)
+		accepted := make(chan bool, 1)
+		h.submit(registerEvent{conn: c, accepted: accepted})
+		<-accepted
+		movers = append(movers, c)
+	}
 	tick := time.NewTicker(cursorTick)
 	defer tick.Stop()
 	const roomFrames = 10
 	total := int((writeDeadline + 2*time.Second) / cursorTick)
 	for i := range total {
-		h.submit(cursorEvent{conn: c, data: []byte(fmt.Sprintf(`{"userId":"a","x":%d,"y":0,"pad":%q}`, i, pad))})
+		for _, c := range movers {
+			h.submit(cursorEvent{conn: c, data: bulky(c.UserID, i)})
+		}
 		if i%(total/roomFrames) == 0 {
 			h.Broadcast("board", []byte("room"))
 		}
@@ -477,18 +506,135 @@ func TestStalledReaderSurvivesCursorTraffic(t *testing.T) {
 	if !slices.Contains(h.Connected("board"), "a") {
 		t.Fatal("cursor traffic disconnected a stalled reader")
 	}
-	// Reading again catches up: every room frame, then the latest cursor.
-	ws.SetReadDeadline(time.Now().Add(10 * time.Second))
-	rooms := 0
-	for last := ""; rooms < roomFrames || last != fmt.Sprintf("a:%d", total-1); {
+	// Reading again catches up on every room frame and everyone's last position.
+	ws.SetReadDeadline(time.Now().Add(9 * time.Second))
+	rooms, current := 0, map[string]bool{}
+	for rooms < roomFrames || len(current) < len(movers) {
 		_, msg, err := ws.ReadMessage()
 		if err != nil {
-			t.Fatalf("after %d room frames, last cursor %q: %v", rooms, last, err)
+			t.Fatalf("after %d room frames and %d people: %v", rooms, len(current), err)
 		}
 		if string(msg) == "room" {
 			rooms++
 		} else if bytes.HasPrefix(msg, []byte(`{"cursors"`)) {
-			last = shown(t, msg)
+			for _, c := range strings.Fields(shown(t, msg)) {
+				if user, x, _ := strings.Cut(c, ":"); x == fmt.Sprint(total-1) {
+					current[user] = true
+				}
+			}
 		}
+	}
+}
+
+// Any pong keeps the socket open, so any pong has to refresh presence.
+func TestCursorPongRefreshesPresence(t *testing.T) {
+	h := newCursorHub(t)
+	seen := make(chan struct{}, 8)
+	h.OnFacilitatorSeen = func(string, string) { seen <- struct{}{} }
+	ws, attached := h.dial("a", SessionAuth{})
+	wait(t, attached, "attach")
+	wait(t, seen, "presence on attach")
+	if err := ws.WriteControl(websocket.PongMessage, []byte(cursorPing), time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, seen, "presence after a cursor pong")
+}
+
+// A client may answer only the latest ping, so the regular ping must be able to
+// reopen the window.
+func TestCursorWindowReopensAfterALostAnswer(t *testing.T) {
+	h := newCursorHub(t)
+	h.pingEvery = 20 * time.Millisecond
+	ws := h.join("a")
+	ignored := false
+	ws.SetPingHandler(func(data string) error {
+		if data == cursorPing && !ignored {
+			ignored = true
+			return nil
+		}
+		return ws.WriteControl(websocket.PongMessage, []byte(data), time.Now().Add(time.Second))
+	})
+	h.setOpen(true)
+	c := h.conn("a")
+	pad := strings.Repeat("x", 14<<10)
+	for i := range 6 {
+		h.submit(cursorEvent{conn: c, data: []byte(fmt.Sprintf(`{"userId":"a","x":%d,"y":0,"pad":%q}`, i, pad))})
+		expectCursors(t, ws, fmt.Sprintf("a:%d", i))
+	}
+	if !ignored {
+		t.Fatal("the window never closed")
+	}
+}
+
+func TestUnreadCursorFrameIsNotRebuilt(t *testing.T) {
+	h, room, conns := ownerHub(t, "a")
+	for i := range 5 {
+		h.storeCursor(cursorEvent{conn: conns[0], data: parseCursor("a", []byte(at(i)))})
+		h.flushCursors(cursorTickEvent{sessionID: "board", room: room})
+	}
+	if got := shown(t, <-conns[0].cursors); got != "a:0" {
+		t.Fatalf("the waiting frame became %q, want the first one untouched", got)
+	}
+	// Read, but the window is shut: still nothing is built until it opens.
+	tick := func() { h.flushCursors(cursorTickEvent{sessionID: "board", room: room}) }
+	tick()
+	if len(conns[0].cursors) != 0 {
+		t.Fatal("a frame was built for a connection whose window is shut")
+	}
+	conns[0].cursorBusy.Store(false)
+	tick()
+	if got := shown(t, <-conns[0].cursors); got != "a:4" {
+		t.Fatalf("got %q once the window opened, want a:4", got)
+	}
+}
+
+func TestCursorFramesAreCappedAndFair(t *testing.T) {
+	users := make([]string, 30)
+	for i := range users {
+		users[i] = fmt.Sprint("m", i)
+	}
+	h, room, conns := ownerHub(t, users...)
+	got := map[string]bool{}
+	for i := range 6 { // 30 entries of about 2 KB, 7 to a frame
+		for _, c := range conns { // everyone moves every tick, the last always last
+			h.storeCursor(cursorEvent{conn: c, data: bulky(c.UserID, i)})
+		}
+		h.flushCursors(cursorTickEvent{sessionID: "board", room: room})
+		frame := <-conns[0].cursors
+		conns[0].cursorBusy.Store(false)
+		if len(frame) > 16<<10 {
+			t.Fatalf("a cursor frame is %d bytes", len(frame))
+		}
+		for _, c := range strings.Fields(shown(t, frame)) {
+			user, _, _ := strings.Cut(c, ":")
+			got[user] = true
+		}
+	}
+	if len(got) != len(users) {
+		t.Fatalf("only %d of %d people were ever sent", len(got), len(users))
+	}
+}
+
+func TestRemovedConnectionSpendsNoCursorBudget(t *testing.T) {
+	h, _, conns := ownerHub(t, "a")
+	h.AllowCursor = func(string, string) bool { t.Error("a removed connection spent a token"); return false }
+	conns[0].removed.Store(true)
+	h.receiveCursor(conns[0], []byte(at(1)))
+}
+
+func TestGoneCursorsArePruned(t *testing.T) {
+	h, room, conns := ownerHub(t, "a", "b")
+	h.storeCursor(cursorEvent{conn: conns[0], data: parseCursor("a", []byte(at(1)))})
+	h.flushCursors(cursorTickEvent{sessionID: "board", room: room})
+	<-conns[1].cursors
+	conns[1].cursorBusy.Store(false)
+	delete(h.rooms["board"], conns[0])
+	h.leaveCursors(conns[0], false)
+	h.flushCursors(cursorTickEvent{sessionID: "board", room: room})
+	if got := shown(t, <-conns[1].cursors); got != "a:gone" {
+		t.Fatalf("got %q, want a:gone", got)
+	}
+	if len(room.entries) != 0 || room.timer != nil {
+		t.Fatal("an entry everyone saw leave is still held")
 	}
 }

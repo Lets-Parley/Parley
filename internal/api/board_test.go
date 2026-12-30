@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -499,6 +500,53 @@ func TestCursorRateBuckets(t *testing.T) {
 	}
 	if allowed != 40 {
 		t.Fatalf("the room took %d frames at once, want 40", allowed)
+	}
+}
+
+// The router is what gives the hub its cursor budgets.
+func TestCursorBurstIsLimitedOverTheSocket(t *testing.T) {
+	handler := Router(testPool(t), Options{AllowedOrigin: testOrigin, WhiteboardEnabled: true, Context: testContext(t)})
+	allow := handler.hub.AllowCursor
+	if allow == nil {
+		t.Fatal("the hub has no cursor limiter")
+	}
+	var admitted, refused atomic.Int32
+	handler.hub.AllowCursor = func(sessionID, userID string) bool {
+		ok := allow(sessionID, userID)
+		if ok {
+			admitted.Add(1)
+		} else {
+			refused.Add(1)
+		}
+		return ok
+	}
+	srv := httptest.NewServer(handler)
+	t.Cleanup(func() { handler.Shutdown(); srv.Close() })
+	fac, id, _ := mintAndRedeemKind(t, srv, "Cursor burst", board.Name)
+	ws, _, err := dialWS(t, srv, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	for range 2 { // the initial frame, then the snapshot that opens the room
+		if _, ok := readEnvelope(t, ws, 10*time.Second); !ok {
+			t.Fatal("no envelope")
+		}
+	}
+	const burst = 200
+	began := time.Now()
+	for i := range burst {
+		if err := ws.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"cursor":{"x":%d,"y":0}}`, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for deadline := time.Now().Add(10 * time.Second); admitted.Load()+refused.Load() < burst; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d of %d frames were counted", admitted.Load()+refused.Load(), burst)
+		}
+	}
+	if most := 5 + int32(time.Since(began)/(time.Second/20)); admitted.Load() < 4 || admitted.Load() > most {
+		t.Fatalf("%d of %d frames were admitted, want 4 to %d", admitted.Load(), burst, most)
 	}
 }
 
