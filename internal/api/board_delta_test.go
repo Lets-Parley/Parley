@@ -156,6 +156,9 @@ func (r *deltaBoard) client(who *http.Cookie) *boardClient {
 func (c *boardClient) apply(t *testing.T, f boardFrame) {
 	t.Helper()
 	if d := f.State.Delta; d == nil {
+		if f.Version < c.version {
+			return
+		}
 		c.elements = map[string]board.Element{}
 	} else if d.FromVersion > c.version {
 		t.Fatalf("a gap: delta from %d at version %d", d.FromVersion, c.version)
@@ -353,6 +356,7 @@ func TestBoardDeltasChainUnderConcurrentCommits(t *testing.T) {
 	// Until this many broadcasts wait for the gate, so that they share a frame.
 	cast := r.app.casts.enter(r.id)
 	cast.gate <- struct{}{}
+	base := cast.asked.Load() // a broadcast from the join may already have asked
 	release := sync.OnceFunc(func() {
 		<-cast.gate
 		r.app.casts.leave(r.id, cast)
@@ -371,22 +375,32 @@ func TestBoardDeltasChainUnderConcurrentCommits(t *testing.T) {
 			}
 		})
 	}
-	for deadline := time.Now().Add(10 * time.Second); cast.asked.Load() < held; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); cast.asked.Load() < base+held; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the commits never reached their broadcasts")
 		}
 	}
 	release()
-	frames := 0
+	frames, deltas := 0, 0
 	for c.version < last {
 		_, f := r.next(ws)
-		if f.State.Delta == nil || f.State.Delta.FromVersion != c.version {
-			t.Fatalf("frame %d is %+v after version %d", f.Version, f.State.Delta, c.version)
+		if d := f.State.Delta; d != nil {
+			if d.FromVersion != c.version || f.Version <= c.version {
+				t.Fatalf("a delta from %d to %d after version %d", d.FromVersion, f.Version, c.version)
+			}
+			deltas++
+		} else if f.Version < c.version {
+			t.Fatalf("a full snapshot at %d after version %d", f.Version, c.version)
 		}
+		// A build can already hold the next commit, whose own broadcast then has
+		// no newer version to send and goes out in full.
 		c.apply(t, f)
 		frames++
 	}
 	wg.Wait()
+	if deltas == 0 {
+		t.Error("every frame was a full snapshot")
+	}
 	if frames > commits-held+1 {
 		t.Errorf("%d frames for %d commits, %d of which waited together", frames, commits, held)
 	}
@@ -710,5 +724,8 @@ func TestBoardStalledReaderIsDroppedAlone(t *testing.T) {
 	last := r.client(r.fac).version
 	r.apply(r.fac, 200, "", op("move", 7, `,"x":1,"y":1`))
 	_, f := r.next(ws)
+	for f.State.Delta == nil && f.Version == last { // the presence rebroadcast after the drop
+		_, f = r.next(ws)
+	}
 	r.wantDelta(f, last, []string{boardID(7)}, nil)
 }
