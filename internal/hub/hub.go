@@ -126,7 +126,8 @@ type Conn struct {
 	// per-token socket count. It is cleared exactly once, on teardown.
 	tokenReserved atomic.Bool
 
-	// wantsCursors marks a connection to a kind of room that has live cursors.
+	// wantsCursors marks a connection to a kind of room that has live cursors,
+	// with the switch on.
 	wantsCursors bool
 	// cursorRoom is nil in every other room, and set before broadcastReady.
 	cursorRoom *cursorRoom
@@ -227,8 +228,8 @@ type Hub struct {
 	// leaves it nil and every connection reads from its websocket.
 	wrapReader func(c *Conn, next func() (int, []byte, error)) func() (int, []byte, error)
 
-	// pingEvery is pingInterval, except in tests.
-	pingEvery time.Duration
+	// pingEvery and pongWait are pingInterval and pongDeadline, except in tests.
+	pingEvery, pongWait time.Duration
 
 	timersMu sync.Mutex
 	timers   map[string]*time.Timer
@@ -357,6 +358,7 @@ func New() *Hub {
 		tokens:  make(map[string]int),
 
 		pingEvery: pingInterval,
+		pongWait:  pongDeadline,
 	}
 	go h.run()
 	return h
@@ -547,7 +549,7 @@ func (h *Hub) register(e registerEvent) {
 		h.rooms[e.conn.SessionID] = room
 	}
 	room[e.conn] = struct{}{}
-	if e.conn.wantsCursors && h.CursorsOpen != nil {
+	if e.conn.wantsCursors {
 		h.joinCursors(e.conn)
 	}
 	h.conns.Add(1)
@@ -701,7 +703,7 @@ func (h *Hub) AttachAuthenticated(ws *websocket.Conn, sessionID, userID string, 
 		ctx:       ctx, cancel: cancel, stop: make(chan struct{}), writerDone: make(chan struct{}),
 		writeMessage: ws.WriteMessage,
 		readMessage:  ws.ReadMessage,
-		wantsCursors: auth.Cursors,
+		wantsCursors: auth.Cursors && h.CursorsOpen != nil,
 		cursors:      make(chan []byte, 1),
 		cursorAck:    make(chan struct{}, 1),
 	}
@@ -949,6 +951,13 @@ func (h *Hub) writer(c *Conn) {
 	defer close(c.writerDone)
 	defer c.ws.Close()
 	cursorBytes := 0 // sent since the client last answered a cursor ping
+	// A cursor ping is on top of the ordinary one, and is sent again until it is
+	// answered: a client may skip a ping that a later one overtook.
+	var cursorPingDue <-chan time.Time
+	pingCursors := func() error {
+		cursorPingDue = time.After(cursorPingEvery)
+		return c.writeMessage(websocket.PingMessage, []byte(cursorPing))
+	}
 	for {
 		select {
 		case <-c.stop:
@@ -969,7 +978,7 @@ func (h *Hub) writer(c *Conn) {
 			// Only a shut window is reopened: while it is shut the slot is
 			// empty, so clearing cursorBusy cannot let a second frame in.
 			if cursorBytes >= cursorWindow {
-				cursorBytes = 0
+				cursorBytes, cursorPingDue = 0, nil
 				c.cursorBusy.Store(false)
 			}
 		case msg := <-cursors:
@@ -981,8 +990,19 @@ func (h *Hub) writer(c *Conn) {
 			if cursorBytes += len(msg); cursorBytes < cursorWindow {
 				c.cursorBusy.Store(false)
 			} else if err == nil {
-				err = c.writeMessage(websocket.PingMessage, []byte(cursorPing))
+				err = pingCursors()
 			}
+			c.finishWrite()
+			if err != nil {
+				h.detach(c)
+				return
+			}
+		case <-cursorPingDue:
+			if !c.beginWrite() {
+				continue
+			}
+			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
+			err := pingCursors()
 			c.finishWrite()
 			if err != nil {
 				h.detach(c)
@@ -1012,13 +1032,7 @@ func (h *Hub) writer(c *Conn) {
 				continue
 			}
 			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
-			// A client may answer only the latest ping, so while the window is
-			// shut this one has to be able to open it.
-			var data []byte
-			if cursorBytes >= cursorWindow {
-				data = []byte(cursorPing)
-			}
-			err := c.writeMessage(websocket.PingMessage, data)
+			err := c.writeMessage(websocket.PingMessage, nil)
 			c.finishWrite()
 			if err != nil {
 				h.detach(c)
@@ -1114,15 +1128,18 @@ func (h *Hub) reader(c *Conn) {
 	defer recovery.Handle("hub read pump", "session", c.SessionID, "user", c.UserID)
 	defer h.detach(c)
 	c.ws.SetReadLimit(4096)
-	c.ws.SetReadDeadline(time.Now().Add(pongDeadline))
+	c.ws.SetReadDeadline(time.Now().Add(h.pongWait))
 	c.ws.SetPongHandler(func(data string) error {
-		c.ws.SetReadDeadline(time.Now().Add(pongDeadline))
-		if data == cursorPing {
+		// The answer to a cursor ping opens the cursor window and does nothing
+		// else. Only an ordinary pong keeps the socket and its presence alive.
+		if c.wantsCursors && data == cursorPing {
 			select {
 			case c.cursorAck <- struct{}{}:
 			default:
 			}
+			return nil
 		}
+		c.ws.SetReadDeadline(time.Now().Add(h.pongWait))
 		if c.authState.Load() != authAccepted || !c.membershipConfirmed.Load() {
 			return nil
 		}

@@ -26,9 +26,13 @@ const (
 	// stalled client has not acknowledged under 48 KiB. A write blocks, and can
 	// meet the write deadline, only if the socket buffers cannot hold that much
 	// on top of the room frames already in them.
+	// ponytail: cursor pings are not numbered, so a second answer to a repeated
+	// ping can open the next window early. Number them if that ever matters.
 	cursorWindow = 32 << 10
 	// cursorPing marks the ping whose pong opens the window again.
 	cursorPing = "cursors"
+	// cursorPingEvery is how often that ping is repeated while unanswered.
+	cursorPingEvery = 2 * time.Second
 )
 
 var cursorID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)

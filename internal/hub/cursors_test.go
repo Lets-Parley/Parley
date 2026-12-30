@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -526,25 +527,109 @@ func TestStalledReaderSurvivesCursorTraffic(t *testing.T) {
 	}
 }
 
-// Any pong keeps the socket open, so any pong has to refresh presence.
-func TestCursorPongRefreshesPresence(t *testing.T) {
-	h := newCursorHub(t)
-	seen := make(chan struct{}, 8)
-	h.OnFacilitatorSeen = func(string, string) { seen <- struct{}{} }
-	ws, attached := h.dial("a", SessionAuth{})
-	wait(t, attached, "attach")
-	wait(t, seen, "presence on attach")
-	if err := ws.WriteControl(websocket.PongMessage, []byte(cursorPing), time.Now().Add(time.Second)); err != nil {
-		t.Fatal(err)
+// A cursor pong only opens the cursor window. In a room without cursors the
+// payload means nothing, and the pong is like any other.
+func TestCursorPongDoesNotRefreshPresence(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cursors, off bool
+		want         int32
+	}{
+		"board":             {cursors: true, want: 2}, // on attach, then the ordinary pong
+		"board, switch off": {cursors: true, off: true, want: 3},
+		"other room":        {want: 3},
+	} {
+		h := newCursorHub(t)
+		if tc.off {
+			h.CursorsOpen = nil
+		}
+		var seen atomic.Int32
+		h.OnFacilitatorSeen = func(string, string) { seen.Add(1) }
+		ws, attached := h.dial("a", SessionAuth{Cursors: tc.cursors})
+		wait(t, attached, "attach")
+		for _, data := range []string{cursorPing, ""} {
+			if err := ws.WriteControl(websocket.PongMessage, []byte(data), time.Now().Add(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.send(ws, "{}") // read after both pongs
+		h.Shutdown()     // waits for every callback
+		if got := seen.Load(); got != tc.want {
+			t.Errorf("%s: presence refreshed %d times, want %d", name, got, tc.want)
+		}
 	}
-	wait(t, seen, "presence after a cursor pong")
 }
 
-// A client may answer only the latest ping, so the regular ping must be able to
-// reopen the window.
-func TestCursorWindowReopensAfterALostAnswer(t *testing.T) {
+// pump sends c changing cursors, big enough to shut its window, until the test ends.
+func (h *cursorHub) pump(c *Conn) {
+	pad := strings.Repeat("x", 14<<10)
+	go func() {
+		for i := 0; h.submitContext(h.t.Context(), cursorEvent{conn: c, data: []byte(fmt.Sprintf(`{"userId":"a","x":%d,"y":0,"pad":%q}`, i, pad))}); i++ {
+			time.Sleep(cursorTick / 2)
+		}
+	}()
+}
+
+func TestAnsweringOnlyCursorPingsTimesOut(t *testing.T) {
+	h := newCursorHub(t)
+	h.pingEvery, h.pongWait = 50*time.Millisecond, time.Second
+	ws := h.join("a")
+	answered := 0
+	ws.SetPingHandler(func(data string) error {
+		if data != cursorPing {
+			return nil
+		}
+		answered++
+		return ws.WriteControl(websocket.PongMessage, []byte(data), time.Now().Add(time.Second))
+	})
+	h.setOpen(true)
+	h.pump(h.conn("a"))
+	ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for {
+		_, _, err := ws.ReadMessage()
+		if err == nil {
+			continue
+		}
+		if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			t.Fatal("cursor pongs alone kept the socket open")
+		}
+		break
+	}
+	if answered == 0 {
+		t.Fatal("no cursor ping was sent")
+	}
+}
+
+func TestOrdinaryPingsContinueWhileTheWindowIsShut(t *testing.T) {
 	h := newCursorHub(t)
 	h.pingEvery = 20 * time.Millisecond
+	ws := h.join("a")
+	enough := make(chan struct{})
+	shut, ordinary := false, 0
+	ws.SetPingHandler(func(data string) error {
+		if data == cursorPing {
+			shut = true // and never answered
+		} else if data == "" && shut {
+			if ordinary++; ordinary == 5 {
+				close(enough)
+			}
+		}
+		return nil
+	})
+	h.setOpen(true)
+	h.pump(h.conn("a"))
+	go func() {
+		for {
+			if _, _, err := ws.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+	wait(t, enough, "ordinary pings after the window shut")
+}
+
+// The cursor ping is sent again until it is answered.
+func TestCursorWindowReopensAfterALostAnswer(t *testing.T) {
+	h := newCursorHub(t)
 	ws := h.join("a")
 	ignored := false
 	ws.SetPingHandler(func(data string) error {
