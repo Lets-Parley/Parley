@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import app from './vite.config.ts'
 
 // The playable demo: its own page, never part of the app's build. Everything goes
-// into a demo/ folder because the page is made to be served from /demo/.
+// into a demo/ folder because site.yml publishes it at /demo/ on the docs site.
 export default defineConfig({
   plugins: [
     react(),
