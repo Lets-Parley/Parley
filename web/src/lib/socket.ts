@@ -51,7 +51,7 @@ export type BoardState = {
   frozen: boolean;
   elements: BoardElement[];
   /** Present when `elements` holds only the rows changed since `fromVersion`. */
-  delta?: { fromVersion: number; removed: string[] };
+  delta?: { fromVersion: number; removed: string[] | null };
 };
 
 const inOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -70,7 +70,7 @@ export function mergeFrame(held: Envelope | undefined, frame: Envelope): Envelop
   const rows = new Map((held.state as unknown as BoardState).elements.map((e) => [e.id, e]));
   // Rows arrive whole, so one that is already here is simply replaced.
   for (const e of state.elements) rows.set(e.id, e);
-  for (const id of state.delta.removed) rows.delete(id);
+  for (const id of state.delta.removed ?? []) rows.delete(id);
   const elements = [...rows.values()].toSorted((a, b) => inOrder(a.z, b.z) || inOrder(a.id, b.id));
   return { ...frame, state: { frozen: state.frozen, elements } as unknown as Envelope["state"] };
 }

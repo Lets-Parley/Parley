@@ -19,7 +19,7 @@ class FakeSocket {
 const el = (id: string, text = id, z = "a") => ({
   id, type: "note", x: 0, y: 0, w: 180, h: 140, z, text, props: { color: "yellow" }, geoRev: 1, textRev: 1, styleRev: 1, gen: 1,
 });
-const board = (version: number, elements: unknown[], delta?: { fromVersion: number; removed: string[] }, frozen = false) => ({
+const board = (version: number, elements: unknown[], delta?: { fromVersion: number; removed: string[] | null }, frozen = false) => ({
   id: "b1", kind: "core.board", version, state: { frozen, elements, ...(delta && { delta }) },
 });
 
@@ -77,10 +77,12 @@ describe("whiteboard deltas", () => {
     expect(fetched).toHaveBeenCalledTimes(1);
   });
 
-  it("takes a full snapshot as it is", async () => {
+  it("takes a full snapshot as it is, also at the version shown: presence moves without one", async () => {
     const v = await open();
     await frame(board(60, [el("z")]));
     expect(v.texts()).toEqual(["z"]);
+    await frame({ ...board(60, [el("z")], undefined, true), participants: [{ id: "u7" }] });
+    expect(v.result.current.data).toMatchObject({ version: 60, state: { frozen: true }, participants: [{ id: "u7" }] });
     expect(fetched).toHaveBeenCalledTimes(1);
   });
 
@@ -105,6 +107,33 @@ describe("whiteboard deltas", () => {
     await tick(5_000);
     expect(v.version()).toBe(44);
     expect(fetched).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not wait between answers that move the room on, while others keep editing", async () => {
+    const v = await open();
+    // Each answer is a version behind by the time it lands: an edit arrived during the fetch.
+    const during = (version: number) => async () => {
+      FakeSocket.last.onmessage?.({ data: JSON.stringify(board(version + 1, [], { fromVersion: version, removed: [] })) });
+      return json(board(version, [el(`v${version}`)]));
+    };
+    answers = [during(44), during(45), during(46), during(47), async () => json(board(48, [el("current")]))];
+    await frame(board(44, [], { fromVersion: 43, removed: [] }));
+    await tick(50);
+    expect(v.texts()).toEqual(["current"]);
+    expect(fetched).toHaveBeenCalledTimes(6);
+  });
+
+  it("backs off while the answers do not move the room on", async () => {
+    await open();
+    await frame(board(44, [], { fromVersion: 43, removed: [] }));
+    await tick(3_000);
+    expect(fetched.mock.calls.length).toBeLessThan(8);
+  });
+
+  it("reads a delta that removed nothing, whose list the server may send as null", async () => {
+    const v = await open();
+    await frame(board(42, [el("c")], { fromVersion: 41, removed: null }));
+    expect(v.texts()).toEqual(["a", "b", "c"]);
   });
 
   it("retries a refetch that failed, and stops once the room is current", async () => {

@@ -128,18 +128,26 @@ export function useSession(
     let wanted = 0;
     let fetching = false;
     let stopped = false;
-    const isBehind = () => !stopped && (qc.getQueryData<Envelope>(queryKey)?.version ?? -1) < wanted;
+    const shown = () => qc.getQueryData<Envelope>(queryKey)?.version ?? -1;
+    const isBehind = () => !stopped && shown() < wanted;
     const fillGap = async (version: number) => {
       wanted = Math.max(wanted, version);
       if (fetching) return;
       fetching = true;
-      for (let wait = REFETCH_BASE_MS; isBehind(); wait = Math.min(REFETCH_MAX_MS, wait * 2)) {
+      let wait = REFETCH_BASE_MS;
+      while (isBehind()) {
+        const before = shown();
         // Joins a fetch already under way. A failure lands in the query's state.
         await qc.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false });
         const { error } = qc.getQueryState(queryKey) ?? {};
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) break;
-        // Jittered, so a room that missed the same frame does not retry as one.
-        if (isBehind()) await new Promise((done) => setTimeout(done, wait / 2 + Math.random() * (wait / 2)));
+        // An answer that moved the room on, though not far enough, is no reason to slow down.
+        if (shown() > before) wait = REFETCH_BASE_MS;
+        else if (isBehind()) {
+          // Jittered, so a room that missed the same frame does not retry as one.
+          await new Promise((done) => setTimeout(done, wait / 2 + Math.random() * (wait / 2)));
+          wait = Math.min(REFETCH_MAX_MS, wait * 2);
+        }
       }
       fetching = false;
     };
