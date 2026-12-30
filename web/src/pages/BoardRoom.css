@@ -13,6 +13,7 @@
 .board-empty { position: absolute; inset: 0; pointer-events: none; display: grid; place-content: center; justify-items: center; gap: var(--tt-s2); padding: var(--tt-s6); text-align: center; color: var(--tt-felt-ink-soft); }
 .board-empty h2 { color: var(--tt-felt-ink); font: 650 var(--tt-t-heading) var(--tt-font-display); }
 .board-empty p { max-width: 38ch; text-wrap: balance; }
+.board-empty button { margin-top: var(--tt-s2); pointer-events: auto; }
 
 .board .react-flow { --xy-background-color: transparent; --xy-edge-stroke: var(--tt-felt-ink); --xy-edge-stroke-width: 2; }
 .board .react-flow__node { border-radius: var(--tt-r-card); }
@@ -37,7 +38,7 @@
 .board .react-flow__resize-control.handle { box-sizing: border-box; width: 12px; height: 12px; border: 2px solid var(--tt-card-ink); border-radius: 3px; background: var(--tt-card-face); }
 /* A target a finger can hit, around a handle the eye can place. */
 .board .react-flow__resize-control.handle::after { content: ""; position: absolute; inset: -8px; }
-.board .react-flow__resize-control.line { border-color: transparent; }
+.board .react-flow__resize-control.line { border-color: color-mix(in oklab, var(--tt-felt-ink) 45%, transparent); }
 .board :is(.react-flow__selection, .react-flow__nodesselection-rect) { border: 1px dashed var(--tt-felt-ink); background: color-mix(in oklab, var(--tt-felt-ink) 12%, transparent); }
 .board .react-flow__nodesselection-rect:focus-visible { outline: 3px solid var(--tt-focus-felt); }
 .board .react-flow__node textarea { position: relative; display: block; max-width: 100%; min-height: 100%; padding: 0; border: 0; outline: none; resize: none; field-sizing: content; background: none; color: inherit; font: inherit; text-align: inherit; overflow-wrap: anywhere; }
@@ -47,6 +48,9 @@
 .board .react-flow__node [data-open] { height: auto; min-height: 100%; overflow: visible; }
 .board .react-flow__node:has([data-open]) { z-index: 1001 !important; }
 .board .react-flow__node [data-open] { outline: 3px solid var(--tt-focus-felt); outline-offset: 2px; }
+.board .react-flow__node .board-text[data-open] { background: var(--tt-felt-deep); }
+.board-hint { position: absolute; top: calc(100% + 6px); right: 0; }
+.board-hint, .board-notice { padding: 2px var(--tt-s2); border-radius: var(--tt-r-badge); background: var(--tt-felt-deep); color: var(--tt-felt-ink); font: 600 var(--tt-t-micro) var(--tt-font-sans); white-space: nowrap; }
 .board-mark { position: absolute; bottom: calc(100% + 6px); left: 0; padding: 2px var(--tt-s2); border-radius: var(--tt-r-badge); background: var(--tt-felt-deep); color: var(--tt-felt-ink); font: 600 var(--tt-t-micro) var(--tt-font-sans); white-space: nowrap; }
 
 /* The tools stand at the left edge, hung from the top: what a selection adds moves none of them. */
@@ -54,11 +58,27 @@
 .board-rail hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--tt-line); }
 [data-world="tabletop"] .board-rail > .tt-btn { border-radius: var(--tt-r-badge); }
 [data-world="tabletop"] .board-rail > [data-tip]::after { top: 50%; right: auto; left: calc(100% + 8px); transform: translateY(-50%); }
-@media (max-width: 760px) { [data-world="tabletop"] .board-rail > .tt-btn { height: var(--tt-tap); } }
+.board-rail > .board-delete { margin-top: var(--tt-s3); }
+[data-world="tabletop"] .board-rail > .board-delete[data-armed] { width: max-content; padding: 0 var(--tt-s2); background: var(--tt-raised); box-shadow: inset 0 0 0 2px var(--tt-stop); color: var(--tt-stop); font: 650 var(--tt-t-small) var(--tt-font-sans); }
+/* Pictures of what they add. */
+[data-world="tabletop"] .board-rail .tt-menu { min-width: 0; }
+[data-world="tabletop"] .board-rail .tt-menu-item { justify-content: center; min-width: 52px; min-height: 48px; }
+.board-rail .tt-menu-item > svg { width: 34px; height: 34px; fill: none; overflow: visible; }
+.board-rail .tt-menu-item > svg :is(rect, ellipse, path[d^="M50"]) { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
+@media (hover: none) { [data-world="tabletop"] .board-rail > [data-tip]::after { content: none; } }
+@media (max-width: 760px) {
+  .board-rail { inset: auto auto var(--tt-s3) var(--tt-s3); flex-direction: row; max-width: calc(100% - 2 * var(--tt-s3)); }
+  .board-rail hr { width: 0; height: auto; margin: 0 2px; border-top: 0; border-left: 1px solid var(--tt-line); }
+  .board-rail > .board-delete { margin: 0 0 0 var(--tt-s2); }
+  [data-world="tabletop"] .board-rail > .tt-btn { height: var(--tt-tap); }
+  .board:has(.board-rail) :is(.react-flow__controls, .react-flow__attribution) { margin-bottom: calc(var(--tt-tap) + 28px); }
+}
 
-/* What needs an answer, over the top of the canvas. */
-.board-tray { position: absolute; z-index: 7; top: var(--tt-s3); right: var(--tt-s3); left: calc(var(--tt-tap) + var(--tt-s6)); display: grid; justify-items: center; gap: var(--tt-s2); max-height: calc(100% - var(--tt-s3)); padding-bottom: var(--tt-s6); overflow-y: auto; pointer-events: none; }
-.board-card { box-sizing: border-box; display: grid; gap: var(--tt-s3); width: min(100%, 520px); padding: var(--tt-s4); border-radius: var(--tt-r-card); background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); color: var(--tt-ink); pointer-events: auto; }
+/* What needs an answer, over the zoom buttons. The view moves what a card is about clear of it. */
+.board-tray { position: absolute; z-index: 7; right: var(--tt-s3); bottom: 72px; left: calc(var(--tt-tap) + var(--tt-s6)); display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); max-height: calc(100% - 84px); pointer-events: none; }
+@media (max-width: 760px) { .board-tray { bottom: 132px; left: var(--tt-s3); max-height: calc(100% - 144px); } }
+.board-card { min-height: 0; overflow-y: auto; box-sizing: border-box; display: grid; gap: var(--tt-s3); width: min(100%, 520px); padding: var(--tt-s4); border-radius: var(--tt-r-card); background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); color: var(--tt-ink); pointer-events: auto; }
+.board-card [role="alert"] small { color: var(--tt-ink-soft); }
 .board-card h2 { font: 650 var(--tt-t-heading) var(--tt-font-display); }
 .board-card :is(h3, label) { font: 600 var(--tt-t-small) var(--tt-font-sans); }
 .board-row { display: flex; flex-wrap: wrap; gap: var(--tt-s2); }
@@ -68,7 +88,7 @@
 
 /* Paper, by the element's color. */
 .board [data-color] { --paper: var(--tt-card-face); }
-.board [data-color="yellow"] { --paper: color-mix(in oklab, #F0B429 42%, var(--tt-card-face)); }
+.board [data-color="yellow"] { --paper: color-mix(in oklab, #FFE14D 62%, var(--tt-card-face)); }
 .board [data-color="orange"] { --paper: color-mix(in oklab, #EE8434 42%, var(--tt-card-face)); }
 .board [data-color="red"] { --paper: color-mix(in oklab, #E05A48 40%, var(--tt-card-face)); }
 .board [data-color="pink"] { --paper: color-mix(in oklab, #E46AA4 36%, var(--tt-card-face)); }

@@ -1,24 +1,28 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject, type TouchEvent } from "react";
-import { Controls, ReactFlow, useReactFlow, useViewportStore, type AriaLabelConfig, type FitViewOptions, type ReactFlowInstance } from "@xyflow/react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type RefObject, type TouchEvent } from "react";
+import { Controls, ReactFlow, useReactFlow, useViewportStore, type AriaLabelConfig, type CoordinateExtent, type FitViewOptions, type ReactFlowInstance, type Viewport } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import "./BoardRoom.css";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
 import { Felt } from "../components/Felt";
-import { buttonPrimary, buttonQuiet } from "../components/Modal";
+import { buttonDanger, buttonPrimary, buttonQuiet } from "../components/Modal";
 import { TtIcon } from "../components/TtIcon";
 import type { RoomProps } from "../lib/kinds";
 import { SEAT_EMOTES, type BoardElement, type BoardState } from "../lib/socket";
 import { EMOTE_LABELS } from "../lib/throws";
-import { useToast } from "../lib/ui";
-import { createEdits, EditContext, MAX_TEXT, type Clash } from "./BoardRoomEdits";
+import { useMediaQuery, useToast } from "../lib/ui";
+import { createEdits, EditContext, MAX_COORD, MAX_TEXT, type Clash } from "./BoardRoomEdits";
 import { createFlow, type BoardEdge, type BoardNode } from "./BoardRoomFlow";
-import { Arrow, Note, Section, Shape, Sticker, Text } from "./BoardRoomNodes";
+import { Arrow, Art, Note, Outline, Section, Shape, Sticker, Text } from "./BoardRoomNodes";
 
 // Outside the component: React Flow rebuilds every node when these change identity.
 const nodeTypes = { note: Note, text: Text, shape: Shape, sticker: Sticker, section: Section };
 const edgeTypes = { arrow: Arrow };
-// Clear of the zoom buttons at the foot of the canvas.
-const FIT: FitViewOptions = { padding: { x: "4%", top: "16px", bottom: "72px" }, maxZoom: 1 };
+// Clear of the zoom buttons at the foot of the canvas, and of the tools at its left or, on a phone, under them.
+const FIT: FitViewOptions = { padding: { left: "68px", right: "4%", top: "16px", bottom: "72px" }, maxZoom: 1 };
+const PHONE_FIT: FitViewOptions = { padding: { x: "4%", top: "16px", bottom: "128px" }, maxZoom: 1 };
+const EXTENT: CoordinateExtent = [[-MAX_COORD, -MAX_COORD], [MAX_COORD, MAX_COORD]];
+const ARMED_MS = 3000;
+const SLOW = "Saving is slow. Retrying…";
 const DELETE_KEYS = ["Backspace", "Delete"];
 const VIEW_LABELS: Partial<AriaLabelConfig> = {
   "node.a11yDescription.default": "Enter selects it, and Enter again opens its text.",
@@ -35,13 +39,13 @@ const LABELS: Partial<AriaLabelConfig> = {
 };
 
 /** Keeps the whole board in view as the canvas changes size, until someone moves it themselves. */
-function Refit({ moved }: { moved: RefObject<boolean> }) {
+function Refit({ moved, fit }: { moved: RefObject<boolean>; fit: FitViewOptions }) {
   const { fitView } = useReactFlow();
   const width = useViewportStore((s) => s.width);
   const height = useViewportStore((s) => s.height);
   useEffect(() => {
-    if (width && height && !moved.current) void fitView(FIT);
-  }, [width, height, moved, fitView]);
+    if (width && height && !moved.current) void fitView(fit);
+  }, [width, height, moved, fit, fitView]);
   // Unmounted when the board is emptied: the next element starts a fresh view.
   useEffect(() => () => { moved.current = false; }, [moved]);
   return null;
@@ -72,7 +76,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   const [edits] = useState(() => createEdits(env, me.id, say));
   const view = useSyncExternalStore(edits.subscribe, edits.get);
   useLayoutEffect(() => edits.sync(env), [edits, env]);
-  useEffect(() => edits.stop, [edits]);
+  useEffect(() => edits.start(), [edits]);
 
   const lead = env.facilitatorId === me.id;
   const mayChange = env.endedAt === null && (!frozen || lead);
@@ -80,9 +84,14 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   const isMine = (el: BoardElement) => isActive && (lead || el.authorId === me.id);
   const { elements, batches, selected, edit, clashes, halted } = view;
   const unanswered = batches.filter((b) => b.version === undefined);
-  const isUnconfirmed = !!halted || (status !== "live" && unanswered.length > 0);
+  const isUnconfirmed = halted !== null || (status !== "live" && unanswered.length > 0);
   const waiting = new Set(unanswered.flatMap((b) => b.ops.filter((op) => isUnconfirmed || op.op === "text").map((op) => op.id)));
   if (edit && edit.text !== edit.saved) waiting.add(edit.id);
+
+  const ownerOf = (el: BoardElement) => {
+    const author = el.authorId === me.id ? undefined : env.participants.find((p) => p.userId === el.authorId);
+    return author && `${author.name}'s ${el.type}`;
+  };
 
   const [toFlow] = useState(createFlow);
   const { nodes, edges } = toFlow(elements, (el) => ({
@@ -90,13 +99,15 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
     mayMove: isActive,
     mayEdit: isMine(el),
     open: edit?.id === el.id,
-    mark: !waiting.has(el.id) ? undefined : isUnconfirmed ? "Not confirmed" : "Unsaved",
+    mark: waiting.has(el.id) ? (isUnconfirmed ? "Not confirmed" : "Unsaved") : selected.has(el.id) ? ownerOf(el) : undefined,
   }));
 
   const root = useRef<HTMLElement>(null);
   const flow = useRef<ReactFlowInstance<BoardNode, BoardEdge>>(null);
   const moved = useRef(false);
-  const onMoved = () => { moved.current = true; };
+  /** Where the view was before an open text or a draft moved it. */
+  const back = useRef<Viewport>(null);
+  const onMoved = () => { moved.current = true; back.current = null; };
   const focus = (selector: string) => root.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
 
   const picked = elements.filter((el) => selected.has(el.id));
@@ -104,14 +115,81 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   const isWordy = picked.length === 1 && one.type !== "sticker";
   const doomed = picked.filter(isMine);
 
-  function add(tool: keyof typeof TOOLS, props?: Record<string, string>) {
-    const { w, h, ...rest } = TOOLS[tool];
+  const isPhone = useMediaQuery("(max-width: 760px)");
+  const fit = isPhone ? PHONE_FIT : FIT;
+
+  // What throws work away takes two presses: the first asks.
+  const [armed, setArmed] = useState("");
+  const armTimer = useRef(0);
+  useEffect(() => () => clearTimeout(armTimer.current), []);
+  function isSure(what: string) {
+    clearTimeout(armTimer.current);
+    setArmed(armed === what ? "" : what);
+    armTimer.current = window.setTimeout(() => setArmed(""), ARMED_MS);
+    return armed === what;
+  }
+  const deletion = (ids: string[]) => `delete ${ids.toSorted().join(" ")}`;
+  const isDeleting = armed === deletion(doomed.map((el) => el.id));
+
+  /** Moves the view, if it has to, until this is near enough to read and clear of the cards. */
+  function show(selector: string) {
+    const at = root.current?.querySelector(selector)?.getBoundingClientRect();
+    if (!at || !flow.current) return;
+    const canvas = root.current!.querySelector(".react-flow")!.getBoundingClientRect();
+    const bottom = root.current!.querySelector(".board-card")?.getBoundingClientRect().top ?? canvas.bottom;
+    const { getViewport, setViewport, screenToFlowPosition } = flow.current;
+    const now = getViewport();
+    const isFar = now.zoom < 0.75;
+    if (!isFar && at.top >= canvas.top && at.bottom <= bottom && at.left >= canvas.left && at.right <= canvas.right) return;
+    const zoom = isFar ? 1 : now.zoom;
+    const height = (at.height * zoom) / now.zoom;
+    const { x, y } = screenToFlowPosition({ x: at.x + at.width / 2, y: at.y });
+    // Its top edge, if there is no room for all of it.
+    const top = Math.max(16, (bottom - canvas.top - height) / 2);
+    back.current ??= now;
+    void setViewport({ x: canvas.width / 2 - x * zoom, y: top - y * zoom, zoom });
+  }
+  const hasCard = isUnconfirmed && halted?.kind !== "busy";
+  const [unsaved] = hasCard ? waiting : [];
+  const about = clashes[0]?.id ?? unsaved;
+  const shown = clashes.length || (about && !edit) ? `[data-id="${about}"]` : edit ? "[data-open]" : "";
+  const shownId = `${about ?? ""} ${edit?.id ?? ""}`;
+  useEffect(() => {
+    // Once it has grown to its text.
+    const timer = setTimeout(() => {
+      if (shown) show(shown);
+      else if (back.current) {
+        void flow.current?.setViewport(back.current);
+        back.current = null;
+      }
+    });
+    return () => clearTimeout(timer);
+  }, [shown, shownId]);
+
+  /** The place nearest the middle of the view where nothing is. */
+  function findRoom(w: number, h: number) {
     const box = root.current!.querySelector(".react-flow")!.getBoundingClientRect();
-    // The middle of what the tools leave free.
-    const at = flow.current!.screenToFlowPosition({ x: box.x + (box.width + 60) / 2, y: box.y + box.height / 2 });
-    let [x, y] = [Math.round(at.x - w / 2), Math.round(at.y - h / 2)];
-    // Not squarely on top of the last one.
+    const { screenToFlowPosition } = flow.current!;
+    const from = screenToFlowPosition({ x: box.x + (isPhone ? 0 : 60), y: box.y });
+    const to = screenToFlowPosition({ x: box.right, y: box.bottom - (isPhone ? 120 : 64) });
+    const [midX, midY] = [Math.round((from.x + to.x - w) / 2), Math.round((from.y + to.y - h) / 2)];
+    const step = Math.max(24, (to.x - from.x) / 40);
+    const places = [{ x: midX, y: midY, far: 0 }];
+    for (let x = from.x + 12; x + w + 12 <= to.x; x += step) {
+      for (let y = from.y + 12; y + h + 12 <= to.y; y += step) places.push({ x: Math.round(x), y: Math.round(y), far: Math.hypot(x - midX, y - midY) });
+    }
+    places.sort((a, b) => a.far - b.far);
+    const hits = (x: number, y: number) => elements.some((el) => el.type !== "section" && el.x < x + w + 8 && x < el.x + el.w + 8 && el.y < y + h + 8 && y < el.y + el.h + 8);
+    const free = places.find(({ x, y }) => !hits(x, y));
+    if (free) return free;
+    // Full: at least not squarely on top of the last one.
+    let [x, y] = [midX, midY];
     while (elements.some((el) => el.x === x && el.y === y)) [x, y] = [x + 24, y + 24];
+    return { x, y };
+  }
+  function add(tool: keyof typeof TOOLS, props?: Record<string, string>, at?: { x: number; y: number }) {
+    const { w, h, ...rest } = TOOLS[tool];
+    const { x, y } = at ? { x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2) } : findRoom(w, h);
     const id = edits.create({ props, ...rest, x, y, w, h });
     // An editor takes the focus itself.
     if (tool === "sticker") setTimeout(() => focus(`[data-id="${id}"]`));
@@ -119,17 +197,9 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   function open(el: BoardElement) {
     if (el.type === "sticker" || el.type === "section") return;
     edits.open(el.id, !isMine(el));
-    // Once it has grown to its text: close enough to read, and all of it in view.
-    setTimeout(() => {
-      const paper = root.current?.querySelector("[data-open]")?.getBoundingClientRect();
-      if (!paper) return;
-      const { getZoom, setCenter, screenToFlowPosition } = flow.current!;
-      const canvas = root.current!.querySelector(".react-flow")!.getBoundingClientRect();
-      const isFar = getZoom() < 0.75;
-      if (!isFar && paper.top >= canvas.top && paper.bottom <= canvas.bottom && paper.left >= canvas.left && paper.right <= canvas.right) return;
-      const { x, y } = screenToFlowPosition({ x: paper.x + paper.width / 2, y: paper.y + paper.height / 2 });
-      void setCenter(x, y, { zoom: isFar ? 1 : getZoom() });
-    });
+  }
+  function onPaneDoubleClick(e: MouseEvent) {
+    if (isActive && (e.target as Element).matches(".react-flow__pane")) add("note", undefined, flow.current!.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
   }
   function remove(ids: string[]) {
     // What had the focus goes with them.
@@ -167,14 +237,14 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                 <button type="button" className={railButton} data-tip="Note" aria-label="Add a note" disabled={!isActive} onClick={() => add("note")}><TtIcon name="note" /></button>
                 <button type="button" className={railButton} data-tip="Text" aria-label="Add text" disabled={!isActive} onClick={() => add("text")}><TtIcon name="text" /></button>
                 {isActive && <>
-                  <ActionMenu menu label="Add a shape" triggerTip="Shape" triggerClassName={railButton} trigger={<TtIcon name="shapes" />}>
+                  <ActionMenu menu beside={!isPhone} label="Add a shape" triggerTip="Shape" triggerClassName={railButton} trigger={<TtIcon name="shapes" />}>
                     {(close) => KINDS.map(([kind, name]) => (
-                      <button key={kind} type="button" className={menuItem} onClick={() => { close(); add("shape", { kind, color: "blue" }); }}>{name}</button>
+                      <button key={kind} type="button" className={menuItem} aria-label={name} onClick={() => { close(); add("shape", { kind, color: "blue" }); }}><Outline kind={kind} /></button>
                     ))}
                   </ActionMenu>
-                  <ActionMenu menu label="Add a sticker" triggerTip="Sticker" triggerClassName={railButton} trigger={<TtIcon name="sticker" />}>
+                  <ActionMenu menu beside={!isPhone} label="Add a sticker" triggerTip="Sticker" triggerClassName={railButton} trigger={<TtIcon name="sticker" />}>
                     {(close) => SEAT_EMOTES.map((name) => (
-                      <button key={name} type="button" className={menuItem} onClick={() => { close(); add("sticker", { name }); }}>{EMOTE_LABELS[name]}</button>
+                      <button key={name} type="button" className={menuItem} aria-label={EMOTE_LABELS[name]} onClick={() => { close(); add("sticker", { name }); }}><Art name={name} /></button>
                     ))}
                   </ActionMenu>
                 </>}
@@ -186,7 +256,8 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                 </button>
               )}
               {doomed.length > 0 && (
-                <button type="button" className={railButton} data-tip="Delete" aria-label={doomed.length > 1 ? `Delete ${doomed.length} elements` : "Delete"} onClick={() => remove(doomed.map((el) => el.id))}><TtIcon name="trash" /></button>
+                <button type="button" className={`${railButton} board-delete`} data-armed={isDeleting || undefined} data-tip={isDeleting ? undefined : "Delete"} aria-label={`Delete${doomed.length > 1 ? ` ${doomed.length} elements` : ""}${isDeleting ? "?" : ""}`}
+                  onClick={() => { if (isSure(deletion(doomed.map((el) => el.id)))) remove(doomed.map((el) => el.id)); }}>{isDeleting ? "Delete?" : <TtIcon name="trash" />}</button>
               )}
             </div>
           )}
@@ -205,7 +276,8 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
               minZoom={0.05}
               maxZoom={2.5}
               fitView
-              fitViewOptions={FIT}
+              fitViewOptions={fit}
+              nodeExtent={EXTENT}
               defaultMarkerColor={null}
               ariaLabelConfig={mayChange ? LABELS : VIEW_LABELS}
               onInit={(instance) => { flow.current = instance; }}
@@ -213,6 +285,8 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
               onNodeDragStop={(_, _node, dragged) => edits.dropped(dragged)}
               onSelectionDragStop={(_, dragged) => edits.dropped(dragged)}
               onNodeDoubleClick={(_, node) => { if (edit?.id !== node.id) open(node.data.el); }}
+              onDoubleClick={onPaneDoubleClick}
+              onBeforeDelete={async ({ nodes: gone }) => gone.length > 0 && isSure(deletion(gone.map((node) => node.id)))}
               onNodesDelete={(gone) => remove(gone.map((node) => node.id))}
               onKeyDownCapture={(e) => { onKeys(e); if (!e.isPropagationStopped()) edits.keys(true); }}
               onKeyDown={() => edits.keys(false)}
@@ -222,33 +296,40 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
               <p id="board-help" className="sr-only">
                 Press Tab to move between elements. Enter selects one, and Enter again opens its text. The zoom buttons zoom in, zoom out and show the whole board.{" "}
                 {mayChange
-                  ? "Arrow keys move what is selected, farther with Shift. On what you made, or anything if you are the facilitator, Alt and an arrow key change its size, and Delete deletes it. The board tools before the canvas add elements."
+                  ? "Arrow keys move what is selected, farther with Shift. On what you made, or anything if you are the facilitator, Alt and an arrow key change its size, and Delete pressed twice deletes it. The board tools before the canvas add elements."
                   : "You can look at this board, but not change it."}
               </p>
-              {nodes.length > 0 && <Refit moved={moved} />}
-              <Controls showInteractive={false} fitViewOptions={FIT} onZoomIn={onMoved} onZoomOut={onMoved} onFitView={() => { moved.current = false; }} />
+              {nodes.length > 0 && <Refit moved={moved} fit={fit} />}
+              <Controls showInteractive={false} fitViewOptions={fit} onZoomIn={onMoved} onZoomOut={onMoved} onFitView={() => { onMoved(); moved.current = false; }} />
             </ReactFlow>
           </EditContext>
           {elements.length === 0 && (
             <div className="board-empty">
               <h2>Nothing on the board yet</h2>
-              <p>{mayChange ? "Add a note, text, a shape or a sticker with the tools on the left." : "Nobody added anything to this board."}</p>
+              <p>{mayChange ? "Double-click anywhere to add a note, or use the board tools." : "Nobody added anything to this board."}</p>
+              {isActive && <button type="button" className={buttonPrimary} onClick={() => add("note")}>Add a note</button>}
             </div>
           )}
+          <p className="sr-only" role="status">
+            {halted?.kind === "busy" ? SLOW : armed === "discard" ? "Press again to discard your changes." : isDeleting && doomed.length > 0 ? `Press again to delete ${doomed.length > 1 ? `${doomed.length} elements` : "it"}.` : ""}
+          </p>
           <div className="board-tray">
-            {isUnconfirmed && (
+            {halted?.kind === "busy" ? <p className="board-notice">{SLOW}</p> : hasCard && (
               <div className="board-card" role="alert">
-                <p><strong>Not confirmed.</strong> {halted || "The connection dropped before the board answered."} Your changes are only on this screen.</p>
+                <h2>Not saved yet</h2>
+                <p>{halted?.why ?? "The connection dropped before the board answered."} Your changes are only on this screen.</p>
                 {halted && (
                   <div className="board-row">
-                    <button type="button" className={buttonPrimary} onClick={edits.retry}>Try again</button>
-                    <button type="button" className={buttonQuiet} onClick={edits.discard}>Discard changes</button>
+                    {halted.kind === "lost" && <button type="button" className={buttonPrimary} onClick={() => { edits.retry(); focus(".react-flow"); }}>Try again</button>}
+                    <button type="button" className={armed === "discard" ? buttonDanger : buttonQuiet} onClick={() => { if (isSure("discard")) { edits.discard(); focus(".react-flow"); } }}>
+                      {armed === "discard" ? "Discard all of them?" : "Discard changes"}
+                    </button>
                   </div>
                 )}
               </div>
             )}
             {clashes.length > 0 && (
-              <DraftCard key={`${clashes[0].id} ${clashes[0].rev}`} clash={clashes[0]} now={elements.find((el) => el.id === clashes[0].id)} disabled={!isActive}
+              <DraftCard key={`${clashes[0].id} ${clashes[0].rev}`} clash={clashes[0]} count={clashes.length} now={elements.find((el) => el.id === clashes[0].id)} disabled={!isActive}
                 settle={(text) => { edits.settle(clashes[0], text); focus(".react-flow"); }} />
             )}
           </div>
@@ -259,7 +340,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
 }
 
 /** Text the board did not take, beside what it has now. Nothing is lost until someone says so. */
-function DraftCard({ clash, now, disabled, settle }: { clash: Clash; now?: BoardElement; disabled: boolean; settle: (text: string | null) => void }) {
+function DraftCard({ clash, count, now, disabled, settle }: { clash: Clash; count: number; now?: BoardElement; disabled: boolean; settle: (text: string | null) => void }) {
   const [text, setText] = useState(clash.text);
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -276,6 +357,7 @@ function DraftCard({ clash, now, disabled, settle }: { clash: Clash; now?: Board
     <section className="board-card" aria-labelledby="board-draft">
       <div role="alert">
         <h2 id="board-draft">{why ? "Your text was not saved" : now ? "Someone else changed this text" : `This ${kind} was deleted`}</h2>
+        {count > 1 && <small>1 of {count}</small>}
         <p>{why ?? (now ? "Keep your draft or their version. You can edit yours first." : "Your draft is still here.")}</p>
       </div>
       <div className="board-versions">
@@ -284,10 +366,10 @@ function DraftCard({ clash, now, disabled, settle }: { clash: Clash; now?: Board
         <label>Your draft<textarea ref={field} className="tt-input" dir="auto" rows={4} maxLength={MAX_TEXT} value={text} onChange={(e) => setText(e.target.value)} /></label>
       </div>
       <div className="board-row">
-        <button type="button" className={buttonPrimary} disabled={disabled || (!!now && !why && !theirs)} onClick={() => settle(text)}>
-          {why ? "Try again" : now ? "Keep mine" : kind === "text" ? "Add as new text" : `Add as a new ${kind}`}
+        <button type="button" className={now && !why ? buttonQuiet : buttonPrimary} disabled={disabled || (!!now && !why && !theirs)} onClick={() => settle(text)}>
+          {why ? "Try again" : now ? "Replace with mine" : kind === "text" ? "Add as new text" : `Add as a new ${kind}`}
         </button>
-        <button type="button" className={buttonQuiet} onClick={() => settle(null)}>{now && !why ? "Use theirs" : "Discard draft"}</button>
+        <button type="button" className={buttonQuiet} onClick={() => settle(null)}>{now && !why ? "Keep theirs" : "Discard draft"}</button>
       </div>
     </section>
   );

@@ -1,6 +1,6 @@
 import { createContext } from "react";
 import type { NodeChangeset } from "@xyflow/react";
-import { api, ApiError, errorCode, errorText, type Envelope } from "../lib/api";
+import { api, ApiError, errorCode, errorText, NetworkError, type Envelope } from "../lib/api";
 import type { BoardElement, BoardState } from "../lib/socket";
 import type { BoardNode } from "./BoardRoomFlow";
 
@@ -8,13 +8,14 @@ import type { BoardNode } from "./BoardRoomFlow";
 // over the server's elements, and each change goes when the board has it.
 
 type Fields = Partial<Pick<BoardElement, "type" | "x" | "y" | "w" | "h" | "z" | "text" | "props">>;
-type Op = { op: "create" | "move" | "resize" | "text" | "delete"; id: string; rev?: number } & Fields;
+type Op = { op: "create" | "move" | "resize" | "text" | "delete"; id: string; rev?: number; textRev?: number } & Fields;
 type Revs = Pick<BoardElement, "id" | "geoRev" | "textRev" | "styleRev" | "gen">;
 type Batch = {
   id: string;
   ops: Op[];
-  /** The elements as the server had them when this was made. */
-  before: BoardElement[];
+  /** The elements as the server had them when this was first sent, and when that was. */
+  before?: BoardElement[];
+  sentAt?: number;
   /** The element a text change belongs to, which may be deleted before it is answered. */
   el?: BoardElement;
   /** From the receipt: the room version that holds this, and the revisions it made. */
@@ -22,8 +23,8 @@ type Batch = {
   revs?: Map<string, Revs>;
 };
 type Receipt = { version: number; elements: Revs[] };
-/** The element being read or edited. `rev` guards `saved`, the text last sent. */
-export type Edit = { id: string; el: BoardElement; text: string; saved: string; rev: number; readOnly: boolean };
+/** The element being read or edited. `rev` guards `saved`, the text last sent. `touched` if I made it or typed in it. */
+export type Edit = { id: string; el: BoardElement; text: string; saved: string; rev: number; readOnly: boolean; touched: boolean };
 /** A draft the board did not take. `why` is unset when the element changed or went. */
 export type Clash = { id: string; el: BoardElement; text: string; rev: number; why?: string; focus: boolean };
 type View = {
@@ -37,14 +38,19 @@ type View = {
   selected: Set<string>;
   edit: Edit | null;
   clashes: Clash[];
-  /** Why sending stopped with a change unanswered. */
-  halted: string;
+  /** Why sending stopped with a change unanswered: too many at once, no answer, or none in time to ask again. */
+  halted: { kind: "busy" | "lost" | "old"; why: string } | null;
 };
 
 export const IDLE_MS = 3000;
 /** Arrow keys arrive faster than the board takes changes: a run of them is one move. */
 export const NUDGE_MS = 400;
 const MAX_OPS = 100;
+/** How far out the server lets an element be, either way. */
+export const MAX_COORD = 100_000;
+const NO_ANSWER_MS = 15_000;
+// The server knows a change it took for an hour. After that, sending it again would do it again.
+const RESEND_MS = 55 * 60_000;
 export const MAX_TEXT = 500;
 export const MIN_SIZE = 40;
 export const MAX_SIZE = 4000;
@@ -64,7 +70,10 @@ export function above(z: string): string {
 }
 
 const find = (elements: BoardElement[], id: string) => elements.find((e) => e.id === id);
-const fieldsOf = ({ op: _op, id: _id, rev: _rev, ...fields }: Op): Fields => fields;
+const fieldsOf = ({ op: _op, id: _id, rev: _rev, textRev: _textRev, ...fields }: Op): Fields => fields;
+const made = (op: Op, me: string) =>
+  ({ id: op.id, authorId: me, text: "", geoRev: 1, textRev: 1, styleRev: 1, gen: 1, ...fieldsOf(op) }) as BoardElement;
+const isTextOf = (id: string) => ({ ops: [op] }: Batch) => op.op === "text" && op.id === id;
 
 function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held">, me: string): BoardElement[] {
   if (!batches.length && !held.size) return server;
@@ -73,10 +82,7 @@ function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held"
     for (const op of ops) {
       const row = rows.get(op.id);
       if (op.op === "delete") rows.delete(op.id);
-      else if (row || op.op === "create") {
-        const made = { id: op.id, authorId: me, text: "", geoRev: 1, textRev: 1, styleRev: 1, gen: 1 };
-        rows.set(op.id, { ...made, ...row, ...fieldsOf(op), ...revs?.get(op.id) } as BoardElement);
-      }
+      else if (row || op.op === "create") rows.set(op.id, { ...made(op, me), ...row, ...fieldsOf(op), ...revs?.get(op.id) });
     }
   }
   for (const [id, at] of held) {
@@ -86,15 +92,16 @@ function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held"
   return [...rows.values()];
 }
 
-/** Whether these elements already show everything a batch did. */
+/** Whether these elements already show everything a batch did. One never sent did nothing, whatever they look like. */
 function shows(rows: BoardElement[], { ops, before }: Batch): boolean {
-  return ops.every((op) => {
+  return !!before && ops.every((op) => {
     const row = find(rows, op.id);
     const was = find(before, op.id);
     // Not one that was still on its way when this was made.
     if (op.op === "delete") return !row && !!was;
     if (op.op === "create" || !row) return !!row;
-    const hasMoved = !was || row.geoRev + row.textRev > was.geoRev + was.textRev;
+    const rev = op.op === "text" ? "textRev" : "geoRev";
+    const hasMoved = !was || row[rev] > was[rev];
     return hasMoved && Object.entries(fieldsOf(op)).every(([key, value]) => row[key as keyof BoardElement] === value);
   });
 }
@@ -102,7 +109,7 @@ function shows(rows: BoardElement[], { ops, before }: Batch): boolean {
 export function createEdits(env: Envelope, me: string, say: (message: string) => void) {
   const { elements } = env.state as unknown as BoardState;
   let view: View = {
-    version: env.version, server: elements, elements, batches: [], held: new Map(), selected: new Set(), edit: null, clashes: [], halted: "",
+    version: env.version, server: elements, elements, batches: [], held: new Map(), selected: new Set(), edit: null, clashes: [], halted: null,
   };
   const subs = new Set<() => void>();
   let isSending = false;
@@ -111,6 +118,9 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
   let idle = 0;
   let nudge = 0;
   let retryTimer = 0;
+  /** Refusals for being busy, in a row. */
+  let tries = 0;
+  let isStopped = false;
 
   function set(next: Partial<View>) {
     view = { ...view, ...next };
@@ -124,30 +134,41 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     const { edit, elements: rows } = view;
     if (!edit) return;
     const el = find(rows, edit.id);
+    const isSaving = view.batches.some((b) => b.version === undefined && isTextOf(edit.id)(b));
     if (!el) {
       clearTimeout(idle);
       view.edit = null;
-      if (!edit.readOnly && edit.text.trim()) view.clashes = [...view.clashes, { ...edit, focus: true }];
-    } else if (edit.text === edit.saved && el.textRev !== edit.rev) {
+      // A save still on its way has nothing left to land on.
+      view.batches = view.batches.filter((b) => !isTextOf(edit.id)(b));
+      if (!edit.readOnly && edit.text.trim() && (isSaving || edit.text !== edit.saved)) keep({ ...edit, focus: true });
+    // While mine is on its way, a newer revision is someone else's text underneath it.
+    } else if (!isSaving && edit.text === edit.saved && el.textRev !== edit.rev) {
       view.edit = { ...edit, el, text: el.text, saved: el.text, rev: el.textRev };
     }
   }
 
-  /** My own save moved a text on: whatever was written on top of it is not stale. */
+  /** One draft for each element, the last one written. */
+  function keep(draft: Clash) {
+    view.clashes = [...view.clashes.filter((c) => c.id !== draft.id), draft];
+  }
+
+  /** My own save moved a text on: whatever was done on top of it is not stale. */
   function advance(batch: Batch, revOf: (id: string) => number | undefined) {
     for (const { op, id, rev: from } of batch.ops) {
       const rev = op === "text" ? revOf(id) : undefined;
       if (rev === undefined) continue;
       if (view.edit?.id === id && view.edit.rev === from) view.edit = { ...view.edit, rev };
-      view.batches = view.batches.map((b) => b.id === batch.id || !b.ops.some((o) => o.op === "text" && o.id === id && o.rev === from)
-        ? b : { ...b, ops: b.ops.map((o) => ({ ...o, rev })) });
+      view.batches = view.batches.map((b) => b.id === batch.id ? b : { ...b, ops: b.ops.map((o) =>
+        o.id !== id ? o : o.op === "text" && o.rev === from ? { ...o, rev } : o.textRev === from ? { ...o, textRev: rev } : o) });
     }
   }
 
-  function push(ops: Op[], el?: BoardElement) {
+  function push(all: Op[], el?: BoardElement) {
+    const near = (n: number) => Math.min(MAX_COORD, Math.max(-MAX_COORD, n));
+    const ops = all.map((op) => op.x === undefined || op.y === undefined ? op : { ...op, x: near(op.x), y: near(op.y) });
     const batches: Batch[] = [];
     for (let i = 0; i < ops.length; i += MAX_OPS) {
-      batches.push({ id: crypto.randomUUID(), ops: ops.slice(i, i + MAX_OPS), before: view.server, el });
+      batches.push({ id: crypto.randomUUID(), ops: ops.slice(i, i + MAX_OPS), el });
     }
     set({ batches: [...view.batches, ...batches] });
     void send();
@@ -176,8 +197,13 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     const batch = view.batches.find((b) => b.version === undefined);
     if (isSending || view.halted || !batch) return;
     isSending = true;
+    batch.before ??= view.server;
+    batch.sentAt ??= Date.now();
+    const cut = new AbortController();
+    const late = window.setTimeout(() => cut.abort(), NO_ANSWER_MS);
     try {
-      const receipt = await api<Receipt>("POST", `/api/sessions/${encodeURIComponent(env.id)}/actions/apply`, { batch_id: batch.id, ops: batch.ops });
+      const receipt = await api<Receipt>("POST", `/api/sessions/${encodeURIComponent(env.id)}/actions/apply`, { batch_id: batch.id, ops: batch.ops }, undefined, cut.signal);
+      tries = 0;
       const revs = new Map(receipt.elements.map((r) => [r.id, r]));
       advance(batch, (id) => revs.get(id)?.textRev);
       set({ batches: view.batches.flatMap((b) => b.id !== batch.id ? [b] : receipt.version <= view.version ? [] : [{ ...b, version: receipt.version, revs }]) });
@@ -185,6 +211,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       // A change the board already shows was taken, whatever became of the answer.
       if (view.batches.some((b) => b.id === batch.id)) refuse(batch, err);
     } finally {
+      clearTimeout(late);
       isSending = false;
     }
     void send();
@@ -193,36 +220,48 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
   function refuse(batch: Batch, err: unknown) {
     if (!(err instanceof ApiError) || err.status === 429 || err.status >= 500) {
       const isBusy = err instanceof ApiError && err.status === 429;
-      set({ halted: isBusy ? "Too many changes at once. Trying again shortly." : errorText(err) });
+      const why = err instanceof NetworkError ? "No answer from the server. Check your connection." : errorText(err).replaceAll(" — ", ", ");
+      set({ halted: { kind: isBusy ? "busy" : "lost", why } });
+      if (isStopped) return;
       // Only a rate limit clears by itself. After an outage the board may have moved on.
-      if (isBusy) retryTimer = window.setTimeout(retry, (err.retryAfter ?? 1) * 1000);
+      if (isBusy) retryTimer = window.setTimeout(retry, (err.retryAfter ?? Math.min(30, 2 ** tries++)) * 1000);
+      else retryTimer = window.setTimeout(retry, batch.sentAt! + RESEND_MS - Date.now(), true);
       return;
     }
     const code = errorCode(err) ?? "";
     const why = WHY[code] ?? errorText(err);
+    const lost = batch.ops[(err.body as { op?: number }).op ?? -1];
+    if (code === "gone" && lost && batch.ops.length > 1) {
+      // The rest still stands. Other ops are another batch to the server.
+      set({ batches: view.batches.map((b) => b.id !== batch.id ? b : { id: crypto.randomUUID(), ops: b.ops.filter((o) => o !== lost) }) });
+      return;
+    }
     const [op] = batch.ops;
     const rest = view.batches.filter((b) => b.id !== batch.id);
     if (op.text === undefined) {
       set({ batches: rest });
-      if (op.op !== "delete" || code !== "gone") say(why);
+      if (op.op !== "delete" || code !== "gone" || batch.ops.length > 1) say(why);
       return;
     }
     // Later saves of the same text were written on this one. The newest is the draft.
-    const isSame = (b: Batch) => b.ops[0].op === "text" && b.ops[0].id === op.id;
+    const isSame = isTextOf(op.id);
     const editing = view.edit?.id === op.id && !view.edit.readOnly ? view.edit : null;
     const text = editing?.text ?? rest.findLast(isSame)?.ops[0].text ?? op.text;
-    const el = find(view.elements, op.id) ?? batch.el!;
+    const el = find(view.elements, op.id) ?? batch.el ?? made(op, me);
     if (editing) clearTimeout(idle);
-    set({
-      batches: rest.filter((b) => !isSame(b)),
-      edit: editing ? null : view.edit,
-      clashes: [...view.clashes, { id: op.id, el, text, rev: op.rev ?? 0, focus: !!editing, why: code === "stale" || code === "gone" ? undefined : why }],
-    });
+    keep({ id: op.id, el, text, rev: op.rev ?? 0, focus: !!editing, why: code === "stale" || code === "gone" ? undefined : why });
+    set({ batches: rest.filter((b) => !isSame(b)), edit: editing ? null : view.edit });
   }
 
-  function retry() {
+  function retry(isWaiting = false) {
     clearTimeout(retryTimer);
-    set({ halted: "" });
+    const next = view.batches.find((b) => b.version === undefined);
+    if (next?.sentAt && Date.now() - next.sentAt >= RESEND_MS) {
+      set({ halted: { kind: "old", why: "It is too late to send these again: the board may have moved on." } });
+      return;
+    }
+    if (isWaiting) return;
+    set({ halted: null });
     void send();
   }
 
@@ -234,9 +273,9 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     enqueue([{ op: "text", id: edit.id, text: edit.text, rev: edit.rev }], edit.el);
   }
 
-  function open(id: string, readOnly: boolean) {
+  function open(id: string, readOnly: boolean, touched = false) {
     const el = find(view.elements, id);
-    if (el) set({ edit: { id, el, text: el.text, saved: el.text, rev: el.textRev, readOnly } });
+    if (el) set({ edit: { id, el, text: el.text, saved: el.text, rev: el.textRev, readOnly, touched } });
   }
 
   function create(fields: Fields) {
@@ -244,7 +283,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     const top = view.elements.reduce((z, e) => (e.z > z ? e.z : z), "a0");
     view.selected = new Set([id]);
     enqueue([{ op: "create", id, z: above(top), ...fields }]);
-    if (fields.type !== "sticker" && !fields.text) open(id, false);
+    if (fields.type !== "sticker" && !fields.text) open(id, false, true);
     return id;
   }
 
@@ -263,9 +302,14 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       const server = (next.state as unknown as BoardState).elements;
       if (server === view.server && next.version === view.version) return;
       const isDone = (b: Batch) => (b.version !== undefined && b.version <= next.version) || shows(server, b);
-      const done = view.batches.filter(isDone);
+      // They land in order, so one that is not done yet hides every later one.
+      const first = view.batches.findIndex((b) => !isDone(b));
+      const done = first < 0 ? view.batches : view.batches.slice(0, first);
+      const isAnswered = done.some((b) => b.version === undefined);
       for (const batch of done) advance(batch, (id) => find(server, id)?.textRev);
-      set({ version: next.version, server, batches: view.batches.filter((b) => !isDone(b)) });
+      if (isAnswered) clearTimeout(retryTimer);
+      set({ version: next.version, server, batches: view.batches.slice(done.length), halted: isAnswered ? null : view.halted });
+      void send();
     },
     changed(changes: NodeChangeset<BoardNode>) {
       const held = new Map(view.held);
@@ -302,7 +346,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     open,
     type(text: string) {
       if (!view.edit) return;
-      set({ edit: { ...view.edit, text } });
+      set({ edit: { ...view.edit, text, touched: true } });
       clearTimeout(idle);
       idle = window.setTimeout(commit, IDLE_MS);
     },
@@ -310,17 +354,17 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       const { edit } = view;
       if (!edit) return;
       // Text with no words in it would be left behind unseen.
-      const isBlank = !edit.readOnly && edit.el.type === "text" && !edit.text.trim();
+      const isBlank = edit.touched && edit.el.type === "text" && !edit.text.trim();
       if (!isBlank) commit();
       set({ edit: null });
-      if (isBlank) remove([edit.id]);
+      if (isBlank) enqueue([{ op: "delete", id: edit.id, textRev: edit.rev }]);
     },
     create,
     remove,
-    retry,
+    retry: () => retry(),
     discard() {
-      clearTimeout(retryTimer);
-      set({ halted: "", batches: view.batches.filter((b) => b.version !== undefined) });
+      [retryTimer, idle, nudge].forEach((timer) => clearTimeout(timer));
+      set({ halted: null, edit: null, held: new Map(), batches: view.batches.filter((b) => b.version !== undefined) });
     },
     /** Keeps the draft, over the version on screen or as a new element, or lets it go. */
     settle(clash: Clash, text: string | null) {
@@ -331,11 +375,16 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       if (el) enqueue([{ op: "text", id: el.id, text, rev: el.textRev }], el);
       else create({ type, props, x, y, w, h, text });
     },
-    stop() {
-      clearTimeout(retryTimer);
-      clearTimeout(nudge);
-      flush();
-      commit();
+    /** Returns how to stop: what is held goes out, and nothing is tried again. */
+    start() {
+      isStopped = false;
+      return () => {
+        isStopped = true;
+        clearTimeout(retryTimer);
+        clearTimeout(nudge);
+        flush();
+        commit();
+      };
     },
   };
 

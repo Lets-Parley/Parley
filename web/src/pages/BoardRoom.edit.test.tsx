@@ -26,10 +26,10 @@ const el = (id: string, over: Partial<BoardElement> = {}): BoardElement => ({
 });
 type Snapshot = { version: number; elements: BoardElement[]; frozen?: boolean; facilitatorId?: string; endedAt?: string | null };
 const envelope = ({ version, elements, frozen = false, facilitatorId = "lead", endedAt = null }: Snapshot, since?: object) => ({
-  id: "b1", kind: "core.board", version, facilitatorId, endedAt, participants: [], state: { frozen, elements, ...since },
+  id: "b1", kind: "core.board", version, facilitatorId, endedAt, participants: [{ userId: "derek", name: "Derek", avatarHue: 1, spectator: false }], state: { frozen, elements, ...since },
 });
 
-type Op = { op: string; id: string; rev?: number } & Partial<BoardElement>;
+type Op = { op: string; id: string; rev?: number; textRev?: number } & Partial<BoardElement>;
 type Post = { batch_id: string; ops: Op[]; answer: (status: number, body?: object, headers?: Record<string, string>) => Promise<void>; drop: () => Promise<void> };
 let posts: Post[];
 let snapshot: Snapshot;
@@ -74,6 +74,17 @@ async function drag(name: string, dx: number, dy: number) {
   mouse(window, "mouseup", 205 + dx, 200 + dy);
   await tick(5);
 }
+async function pressDelete() {
+  await user.keyboard("{Delete}");
+  await tick();
+  await user.keyboard("{Delete}");
+  await tick();
+}
+async function discard() {
+  fireEvent.click(button("Discard changes"));
+  fireEvent.click(button("Discard all of them?"));
+  await tick();
+}
 async function edit(name: string, text: string) {
   fireEvent.doubleClick(node(name));
   await tick();
@@ -106,6 +117,7 @@ beforeEach(() => {
     expect(url).toBe("/api/sessions/b1/actions/apply");
     return new Promise((resolve, reject) => {
       const settled = async (run: () => void) => { run(); await tick(); };
+      init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
       posts.push({
         ...JSON.parse(init.body as string) as Post,
         answer: (status, body, headers) => settled(() => resolve(reply(status, body, headers))),
@@ -253,7 +265,7 @@ describe("text", () => {
     // I was typing, and still can.
     expect(document.activeElement).toBe(field("Your draft"));
     fireEvent.change(field("Your draft"), { target: { value: "both of ours" } });
-    fireEvent.click(button("Keep mine"));
+    fireEvent.click(button("Replace with mine"));
     await tick();
     expect(posts[1].ops).toEqual([{ op: "text", id: "a", text: "both of ours", rev: 2 }]);
     expect(node("Yellow note: both of ours")).toBeTruthy();
@@ -266,7 +278,7 @@ describe("text", () => {
     fireEvent.blur(field());
     await delta(10, 11, [el("a", { text: "their words", textRev: 2 })]);
     await posts[0].answer(409, { error: "that element has changed", code: "stale", op: 0 });
-    expect(button("Keep mine")).toBeTruthy();
+    expect(button("Replace with mine")).toBeTruthy();
     vi.useRealTimers();
     await expectNoViolations(container);
   });
@@ -277,10 +289,10 @@ describe("text", () => {
     fireEvent.blur(field());
     await tick();
     await posts[0].answer(409, { error: "that element has changed", code: "stale", op: 0 });
-    expect(button("Keep mine").disabled).toBe(true);
+    expect(button("Replace with mine").disabled).toBe(true);
     await delta(10, 11, [el("a", { text: "their words", textRev: 2 })]);
-    expect(button("Keep mine").disabled).toBe(false);
-    fireEvent.click(button("Use theirs"));
+    expect(button("Replace with mine").disabled).toBe(false);
+    fireEvent.click(button("Keep theirs"));
     await tick();
     expect(node("Yellow note: their words")).toBeTruthy();
     expect(posts).toHaveLength(1);
@@ -329,7 +341,10 @@ describe("a change the board has not confirmed", () => {
     await open();
     await drag("Yellow note: a", 100, 60);
     await posts[0].answer(429, { error: "too many changes", limit: "user" }, { "Retry-After": "2" });
-    expect(alerts()).toContain("Not confirmed.");
+    // It clears by itself: said, but not in the way.
+    expect(alerts()).toBe("");
+    expect(screen.getAllByText("Saving is slow. Retrying…")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(within(node("Yellow note: a")).getByText("Not confirmed")).toBeTruthy();
     expect(at("Yellow note: a")).toEqual([100, 60]);
     await tick(1900);
@@ -345,7 +360,7 @@ describe("a change the board has not confirmed", () => {
     await open();
     await drag("Yellow note: a", 100, 60);
     await posts[0].drop();
-    expect(alerts()).toContain("Not confirmed.");
+    expect(alerts()).toContain("Not saved yet");
     await tick(60_000);
     expect(posts).toHaveLength(1);
     fireEvent.click(button("Try again"));
@@ -353,6 +368,9 @@ describe("a change the board has not confirmed", () => {
     expect(posts[1].batch_id).toBe(posts[0].batch_id);
     await posts[1].drop();
     fireEvent.click(button("Discard changes"));
+    await tick();
+    expect(at("Yellow note: a")).toEqual([100, 60]);
+    fireEvent.click(button("Discard all of them?"));
     await tick();
     expect(alerts()).toBe("");
     expect(at("Yellow note: a")).toEqual([0, 0]);
@@ -362,7 +380,7 @@ describe("a change the board has not confirmed", () => {
     await open();
     await drag("Yellow note: a", 100, 60);
     act(() => FakeSocket.last.onclose?.({ code: 1006 }));
-    expect(alerts()).toContain("Not confirmed.");
+    expect(alerts()).toContain("Not saved yet");
     expect(button("Add a note").disabled).toBe(true);
     expect(node("Yellow note: a").matches(".draggable")).toBe(false);
     // It had landed after all: the room says so when it is back.
@@ -380,7 +398,7 @@ describe("the keyboard", () => {
   it("adds each kind of element", async () => {
     await open({ elements: [] });
     expect(screen.getByRole("heading", { name: "Nothing on the board yet" }).parentElement!.textContent).not.toMatch(/view only/i);
-    button("Add a note").focus();
+    within(screen.getByRole("group", { name: "Board tools" })).getByRole("button", { name: "Add a note" }).focus();
     await user.keyboard("{Enter}");
     // Straight into its text.
     expect(document.activeElement).toBe(field());
@@ -435,8 +453,7 @@ describe("the keyboard", () => {
     expect(posts[2].ops).toEqual([{ op: "text", id: "a", text: "b", rev: 1 }]);
     await posts[2].answer(200, receipt(13, "a", { geoRev: 3, textRev: 2 }));
 
-    await user.keyboard("{Delete}");
-    await tick();
+    await pressDelete();
     expect(posts[3].ops).toEqual([{ op: "delete", id: "a" }]);
     expect(screen.queryByRole("group", { name: "Yellow note: b" })).toBeNull();
     // The focus is not lost with it.
@@ -450,6 +467,8 @@ describe("the keyboard", () => {
     expect(document.activeElement).toBe(field());
     await user.keyboard("{Escape}");
     await user.click(button("Delete"));
+    expect(posts).toHaveLength(0);
+    await user.click(button("Delete?"));
     expect(posts[0].ops).toEqual([{ op: "delete", id: "a" }]);
   });
 });
@@ -498,6 +517,305 @@ describe("what each person may do", () => {
     expect(posts).toHaveLength(0);
     expect(document.getElementById("board-help")!.textContent).toContain("not change it");
   });
+});
+
+describe("a change that waits its turn", () => {
+  it("is not taken for one the board has made, because the board looks like it", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 0);
+    await drag("Yellow note: a", -100, 0);
+    await delta(10, 11, [el("a", { text: "theirs", textRev: 2 })]);
+    await posts[0].answer(200, receipt(12, "a", { geoRev: 2, textRev: 2 }));
+    expect(posts.map((p) => p.ops[0].x)).toEqual([100, 0]);
+    // Nor is it once it is sent, while the one before it is still to be shown.
+    await delta(11, 12, [el("a", { x: 100, geoRev: 2, text: "theirs", textRev: 2 })]);
+    expect(at("Yellow note: theirs")).toEqual([0, 0]);
+  });
+
+  it("is sent when it puts a text back as it was", async () => {
+    await open();
+    await edit("Yellow note: a", "b");
+    fireEvent.blur(field());
+    await tick();
+    await edit("Yellow note: b", "a");
+    fireEvent.blur(field());
+    await tick();
+    await delta(10, 11, [el("a", { x: 7, geoRev: 2 })]);
+    await posts[0].answer(200, receipt(12, "a", { geoRev: 2, textRev: 2 }));
+    expect(posts[1].ops).toEqual([{ op: "text", id: "a", text: "a", rev: 2 }]);
+  });
+
+  it("goes out once the board shows the one before it, whose answer was lost", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 60);
+    await posts[0].drop();
+    await drag("Yellow note: a", 10, 0);
+    expect(alerts()).not.toBe("");
+    await delta(10, 11, [el("a", { x: 100, y: 60, geoRev: 2 })]);
+    expect(alerts()).toBe("");
+    expect(posts[1].ops[0].x).toBe(110);
+  });
+});
+
+describe("someone else's text", () => {
+  it("is not overwritten unseen when it lands on top of a save still waiting for its receipt", async () => {
+    await open();
+    await edit("Yellow note: a", "X");
+    await tick(3000);
+    // The board took mine, then theirs, and tells me both at once.
+    await delta(10, 12, [el("a", { text: "Y", textRev: 3 })]);
+    fireEvent.change(field(), { target: { value: "X and more" } });
+    await tick(3000);
+    await posts[0].answer(200, receipt(11, "a", { textRev: 2 }));
+    expect(posts[1].ops[0].rev).toBe(2);
+    await posts[1].answer(409, { error: "that element has changed", code: "stale", op: 0 });
+    expect(within(screen.getByRole("region", { name: "Someone else changed this text" })).getByText("Y")).toBeTruthy();
+    expect(field("Your draft").value).toBe("X and more");
+  });
+
+  it("is not deleted with a text box I left blank", async () => {
+    await open({ elements: [el("a", { type: "text", props: { size: "m" }, text: "old" })] });
+    await edit("Text: old", "");
+    await delta(10, 11, [el("a", { type: "text", props: { size: "m" }, text: "theirs", textRev: 2 })]);
+    fireEvent.blur(field());
+    await tick();
+    expect(posts[0].ops).toEqual([{ op: "delete", id: "a", textRev: 1 }]);
+    await posts[0].answer(409, { error: "that element has changed", code: "stale", op: 0 });
+    expect(node("Text: theirs")).toBeTruthy();
+  });
+
+  it("is not deleted when I only looked into a new, empty box of theirs", async () => {
+    await open({ facilitatorId: "me", elements: [el("a", { type: "text", props: { size: "m" }, text: "", authorId: "derek" })] });
+    fireEvent.doubleClick(node("Text: empty"));
+    await tick();
+    fireEvent.blur(field());
+    await tick();
+    expect(posts).toHaveLength(0);
+    expect(node("Text: empty")).toBeTruthy();
+  });
+
+  it("leaves one draft when the delete and the refusal both arrive", async () => {
+    await open();
+    await edit("Yellow note: a", "worth keeping");
+    await tick(3000);
+    await delta(10, 11, [], ["a"]);
+    await posts[0].answer(409, { error: "that element is not on the board", code: "gone", op: 0 });
+    expect(screen.getAllByRole("region", { name: /was deleted/ })).toHaveLength(1);
+    fireEvent.click(button("Discard draft"));
+    await tick();
+    expect(screen.queryByRole("region", { name: /was deleted/ })).toBeNull();
+  });
+
+  it("leaves no draft of a deleted note I had not typed in", async () => {
+    await open();
+    fireEvent.doubleClick(node("Yellow note: a"));
+    await delta(10, 11, [], ["a"]);
+    expect(screen.queryByRole("region", { name: /was deleted/ })).toBeNull();
+  });
+});
+
+describe("a refusal", () => {
+  const three = { elements: ["a", "b", "c"].map((id, i) => el(id, { x: i * 200 })) };
+  async function selectAll() {
+    fireEvent.click(node("Yellow note: a"));
+    fireEvent.keyDown(document, { key: "Control", code: "Control" });
+    for (const id of ["b", "c"]) fireEvent.click(node(`Yellow note: ${id}`), { ctrlKey: true });
+    fireEvent.keyUp(document, { key: "Control", code: "Control" });
+    await tick();
+  }
+
+  it("for one element already gone still deletes the others", async () => {
+    await open(three);
+    await selectAll();
+    await pressDelete();
+    expect(posts[0].ops.map((op) => op.id)).toEqual(["a", "b", "c"]);
+    await delta(10, 11, [], ["b"]);
+    await posts[0].answer(409, { error: "that element is not on the board", code: "gone", op: 1 });
+    expect(posts[1].ops.map((op) => op.id)).toEqual(["a", "c"]);
+    expect(posts[1].batch_id).not.toBe(posts[0].batch_id);
+    expect(screen.queryAllByRole("group", { name: /^Yellow note/ })).toEqual([]);
+  });
+
+  it("of a whole batch brings everything back, and says why", async () => {
+    await open(three);
+    await selectAll();
+    await pressDelete();
+    await posts[0].answer(409, { error: "only the author or the facilitator can do that", code: "forbidden", op: 2 });
+    expect(screen.getAllByRole("group", { name: /^Yellow note/ })).toHaveLength(3);
+    expect(screen.getByText("Only its author or the facilitator can change that.")).toBeTruthy();
+  });
+
+  it("of a note already deleted again on this screen still leaves its text", async () => {
+    await open();
+    await edit("Yellow note: a", "worth keeping");
+    await delta(10, 11, [], ["a"]);
+    fireEvent.click(button("Add as a new note"));
+    await tick();
+    fireEvent.click(node("Yellow note: worth keeping"));
+    await pressDelete();
+    await posts[0].answer(409, { error: "there is no room for another element", code: "full", op: 0 });
+    expect(field("Your draft").value).toBe("worth keeping");
+  });
+});
+
+describe("a send that does not get through", () => {
+  it("is given up on when no answer comes at all", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 60);
+    await tick(14_000);
+    expect(alerts()).toBe("");
+    await tick(2000);
+    expect(alerts()).toContain("Not saved yet");
+    fireEvent.click(button("Try again"));
+    await tick();
+    expect(posts[1].batch_id).toBe(posts[0].batch_id);
+  });
+
+  it("can be sent again after a server error", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 60);
+    await posts[0].answer(503, { error: "try later" });
+    expect(alerts()).toContain("Not saved yet");
+    fireEvent.click(button("Try again"));
+    await tick();
+    await posts[1].answer(200, receipt(11, "a", { geoRev: 2 }));
+    expect(alerts()).toBe("");
+    expect(at("Yellow note: a")).toEqual([100, 60]);
+  });
+
+  it("cannot be sent again when the board has forgotten whether it took it", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 60);
+    await posts[0].drop();
+    await tick(3_600_000);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(button("Discard changes")).toBeTruthy();
+    expect(posts).toHaveLength(1);
+  });
+
+  it("waits longer each time the board is busy and does not say how long", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 60);
+    const waits: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      await posts[i].answer(429, { error: "too many changes", limit: "room" });
+      let waited = 0;
+      while (posts.length === i + 1 && waited < 120) { await tick(1000); waited++; }
+      waits.push(waited);
+    }
+    expect(waits).toEqual([1, 2, 4, 8, 16, 30, 30, 30]);
+  });
+
+  it("stops with the room, though its last answer is a rate limit", async () => {
+    const { unmount } = await open();
+    await drag("Yellow note: a", 100, 60);
+    unmount();
+    await posts[0].answer(429, { error: "too many changes", limit: "user" }, { "Retry-After": "1" });
+    await tick(60_000);
+    expect(posts).toHaveLength(1);
+  });
+
+  it("closes an open text when it is let go, and leaves the focus on the board", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 60);
+    await posts[0].drop();
+    await edit("Yellow note: a", "not kept");
+    await discard();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await tick(4000);
+    expect(posts).toHaveLength(1);
+    expect(node("Yellow note: a")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("application", { name: "Board canvas" }));
+  });
+
+  it("leaves the focus on the board when it is tried again", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 60);
+    await posts[0].drop();
+    await user.click(button("Try again"));
+    expect(document.activeElement).toBe(screen.getByRole("application", { name: "Board canvas" }));
+  });
+});
+
+it("sends what is still held when the room closes", async () => {
+  const { unmount } = await open();
+  node("Yellow note: a").focus();
+  await user.keyboard("{Enter}{ArrowRight}{Enter}");
+  fireEvent.change(field(), { target: { value: "last words" } });
+  unmount();
+  await tick();
+  await posts[0].answer(200, receipt(11, "a", { geoRev: 2 }));
+  expect(posts.map((p) => p.ops)).toEqual([[{ op: "move", id: "a", x: 5, y: 0 }], [{ op: "text", id: "a", text: "last words", rev: 1 }]]);
+});
+
+it("keeps everything on the part of the board the server has", async () => {
+  await open({ elements: [el("a", { x: 99_990 })] });
+  await drag("Yellow note: a", 5000, 0);
+  expect(posts[0].ops[0].x).toBeLessThanOrEqual(100_000);
+});
+
+describe("deleting", () => {
+  it("asks first, says so, and forgets the question after a while", async () => {
+    await open();
+    fireEvent.click(node("Yellow note: a"));
+    await user.keyboard("{Delete}");
+    await tick();
+    expect(button("Delete?").textContent).toBe("Delete?");
+    expect(screen.getByText("Press again to delete it.")).toBeTruthy();
+    await tick(3100);
+    await user.keyboard("{Backspace}");
+    await tick();
+    expect(posts).toHaveLength(0);
+    // The question is about what was selected then.
+    await user.click(button("Delete?"));
+    expect(posts[0].ops).toEqual([{ op: "delete", id: "a" }]);
+  });
+});
+
+describe("a new element", () => {
+  it("lands where nothing is", async () => {
+    const taken = [el("a", { x: 0, y: 0 }), el("b", { x: 200, y: 0 }), el("c", { x: 0, y: 160 })];
+    await open({ elements: taken });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 1000));
+    for (let i = 0; i < 4; i++) {
+      fireEvent.click(button("Add a note"));
+      await tick();
+      fireEvent.blur(field());
+      await posts[i].answer(200, receipt(11 + i, posts[i].ops[0].id));
+    }
+    const boxes = [...taken, ...posts.map((p) => p.ops[0] as BoardElement)];
+    const overlaps = boxes.flatMap((p, i) => boxes.slice(i + 1).filter((q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h));
+    expect(overlaps).toEqual([]);
+  });
+
+  it("is a note where the empty canvas is double-clicked", async () => {
+    const { container } = await open({ elements: [] });
+    fireEvent.doubleClick(container.querySelector(".react-flow__pane")!, { clientX: 300, clientY: 200 });
+    await tick();
+    expect(posts[0].ops).toMatchObject([{ op: "create", type: "note", x: 210, y: 130 }]);
+    expect(document.activeElement).toBe(field());
+  });
+});
+
+it("says whose element is selected, unless it is mine", async () => {
+  await open({ elements: [el("a"), el("b", { authorId: "derek", x: 300 })] });
+  fireEvent.click(node("Yellow note: a"));
+  expect(screen.queryByText(/'s note$/)).toBeNull();
+  fireEvent.click(node("Yellow note: b"));
+  expect(within(node("Yellow note: b")).getByText("Derek's note")).toBeTruthy();
+});
+
+it("counts the drafts that wait for a choice", async () => {
+  await open({ elements: [el("a"), el("b", { x: 300 })] });
+  for (const [i, id] of ["a", "b"].entries()) {
+    await edit(`Yellow note: ${id}`, `draft ${id}`);
+    await delta(10 + i, 11 + i, [], [id]);
+  }
+  expect(screen.getByText("1 of 2")).toBeTruthy();
+  fireEvent.click(button("Discard draft"));
+  await tick();
+  expect(field("Your draft").value).toBe("draft b");
+  expect(screen.queryByText(/ of 2/)).toBeNull();
 });
 
 describe("two fingers on a note", () => {

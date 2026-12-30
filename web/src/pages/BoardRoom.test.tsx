@@ -157,7 +157,7 @@ describe("the whiteboard room", () => {
 
   it("says when the board is frozen, and who can still change it", () => {
     const { rerender } = render(room([el("n")]));
-    const banner = screen.getByRole("status");
+    const [banner] = screen.getAllByRole("status");
     expect(banner.textContent).toBe("");
     rerender(room([el("n")], { frozen: true }));
     expect(banner.textContent).toBe("This board is frozen. Only the facilitator can change it.");

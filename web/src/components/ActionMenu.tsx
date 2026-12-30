@@ -28,6 +28,7 @@ export function ActionMenu({
   heading,
   footer,
   anchorRef,
+  beside = false,
 }: {
   /** Accessible name of the trigger and of the list. */
   label: string;
@@ -46,6 +47,8 @@ export function ActionMenu({
   footer?: ReactNode;
   /** Place the list against this element (a card) instead of the trigger. */
   anchorRef?: RefObject<HTMLElement | null>;
+  /** Open to the right of the trigger, for one in a column. */
+  beside?: boolean;
 }) {
   const id = useId();
   const triggerId = `${id}-trigger`;
@@ -82,10 +85,15 @@ export function ActionMenu({
     // trigger near the left of a phone): then left-aligned.
     const x = r.right - w < 8 ? r.left : r.right - w;
     el.style.left = `${Math.max(8, Math.min(x, window.innerWidth - w - 8))}px`;
+    if (beside) {
+      el.style.maxHeight = `${window.innerHeight - 16}px`;
+      el.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - el.offsetHeight - 8))}px`;
+      el.style.left = `${r.right + 8}px`;
+    }
     const items = enabledItems(el);
     (focusLast.current ? items[items.length - 1] : items[0])?.focus({ preventScroll: true });
     focusLast.current = false;
-  }, [isOpen]);
+  }, [isOpen, beside]);
 
   // Every render, so items the caller renders later get the role too. Roving
   // focus: no item is in the tab order, so Tab leaves the menu (and closes it).

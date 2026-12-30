@@ -45,6 +45,7 @@ function Piece({ data: { el, open, mayEdit, mark }, selected, style, className, 
     <>
       <div className={className} data-color={el.props.color} data-open={open || undefined}>
         {children}
+        {open && mayEdit && <small className="board-hint" aria-hidden>Enter to finish</small>}
         {style && (open ? <Editor style={{ fontSize: style.fontSize, lineHeight: style.lineHeight, width: style.width }} /> : <p dir="auto" style={style}>{el.text}</p>)}
         <Ends />
       </div>
@@ -82,31 +83,30 @@ export const Text = memo(({ data, selected }: Props) => {
 });
 Text.displayName = "Text";
 
+export const Outline = ({ kind }: { kind: string }) => (
+  <svg aria-hidden>
+    {kind === "ellipse" ? <ellipse cx="50%" cy="50%" rx="50%" ry="50%" />
+      : kind === "diamond" ? <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 0 100 50 50 100 0 50z" /></svg>
+      : <rect width="100%" height="100%" />}
+  </svg>
+);
 export const Shape = memo(({ data, selected }: Props) => {
   const { kind } = data.el.props;
   return (
     <Piece className="board-shape" data={data} selected={selected} style={fit(data.el, { share: kind === "diamond" ? 0.5 : kind === "ellipse" ? 0.7 : 1 })}>
-      <svg aria-hidden>
-        {kind === "ellipse" ? <ellipse cx="50%" cy="50%" rx="50%" ry="50%" />
-          : kind === "diamond" ? <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 0 100 50 50 100 0 50z" /></svg>
-          : <rect width="100%" height="100%" />}
-      </svg>
+      <Outline kind={kind} />
     </Piece>
   );
 });
 Shape.displayName = "Shape";
 
-export const Sticker = memo(({ data, selected }: Props) => {
-  const { name } = data.el.props;
-  return (
-    <Piece className="board-sticker" data={data} selected={selected}>
-      {SEAT_EMOTES.includes(name as SeatEmote)
-        ? <Vinyl kind={name === "heart" ? "thanks" : name} />
-        // Blank, for a name this build cannot draw. The focus ring needs an svg.
-        : <svg aria-hidden viewBox="0 0 40 40"><rect x="4" y="4" width="32" height="32" rx="6" fill="var(--tt-card-face)" /></svg>}
-    </Piece>
-  );
-});
+export const Art = ({ name }: { name: string }) => SEAT_EMOTES.includes(name as SeatEmote)
+  ? <Vinyl kind={name === "heart" ? "thanks" : name} />
+  // Blank, for a name this build cannot draw. The focus ring needs an svg.
+  : <svg aria-hidden viewBox="0 0 40 40"><rect x="4" y="4" width="32" height="32" rx="6" fill="var(--tt-card-face)" /></svg>;
+export const Sticker = memo(({ data, selected }: Props) => (
+  <Piece className="board-sticker" data={data} selected={selected}><Art name={data.el.props.name} /></Piece>
+));
 Sticker.displayName = "Sticker";
 
 export const Section = memo(({ data: { el } }: Props) => (
