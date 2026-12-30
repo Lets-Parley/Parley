@@ -1,6 +1,7 @@
 import { createContext } from "react";
 import type { NodeChangeset } from "@xyflow/react";
 import { api, ApiError, errorCode, errorText, NetworkError, type Envelope } from "../lib/api";
+import { hash32 } from "../lib/face";
 import type { BoardElement, BoardState } from "../lib/socket";
 import type { BoardNode } from "./BoardRoomFlow";
 
@@ -68,6 +69,11 @@ export function above(z: string): string {
   while (i >= 0 && z[i] === "z") i--;
   return i < 0 ? (z + "V").slice(0, 64) : z.slice(0, i) + Z[Z.indexOf(z[i]) + 1];
 }
+
+// The note colors the server takes: `colors` in internal/board/ops.go.
+const COLORS = ["yellow", "orange", "red", "pink", "purple", "blue", "green", "gray"];
+/** The color of someone's notes: always the same one, and shared once there are more people than colors. */
+export const colorOf = (userId: string) => COLORS[hash32(userId) % COLORS.length];
 
 const find = (elements: BoardElement[], id: string) => elements.find((e) => e.id === id);
 const fieldsOf = ({ op: _op, id: _id, rev: _rev, textRev: _textRev, ...fields }: Op): Fields => fields;
@@ -143,8 +149,9 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       // A save still on its way has nothing left to land on.
       const next = view.batches.find(isUnanswered);
       view.batches = view.batches.filter((b) => !isTextOf(edit.id)(b));
-      if (view.halted && next && !view.batches.includes(next)) {
-        // It was what the rest waited for.
+      // It was what the rest waited for. A busy board still wants its wait, and what is too old stays unsent.
+      const isFree = view.halted?.kind === "lost" || (view.halted?.kind === "old" && !view.batches.some(isUnanswered));
+      if (isFree && next && !view.batches.includes(next)) {
         clearTimeout(retryTimer);
         view.halted = null;
         void send();
@@ -270,8 +277,9 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     clearTimeout(retryTimer);
     const next = view.batches.find(isUnanswered);
     if (next?.sentAt && Date.now() - next.sentAt >= RESEND_MS) {
-      const hasText = view.batches.some((b) => isUnanswered(b) && b.ops.some((o) => o.text));
-      set({ halted: { kind: "old", why: `It is too late to send these again: the board may have moved on.${hasText ? " To keep your text, open the note and copy it first." : ""}` } });
+      const written = view.batches.find((b) => isUnanswered(b) && b.ops.some((o) => o.text));
+      const type = written?.el?.type ?? written?.ops[0].type;
+      set({ halted: { kind: "old", why: `It is too late to send these again: the board may have moved on.${type ? ` To keep your text, open the ${type} and copy it first.` : ""}` } });
       return;
     }
     if (isWaiting) return;

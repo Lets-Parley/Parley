@@ -7,7 +7,7 @@ import { ToastProvider } from "../lib/ui";
 import { useSession } from "../lib/useSession";
 import { expectNoViolations } from "../test/axe";
 import { BoardRoom } from "./BoardRoom";
-import { above } from "./BoardRoomEdits";
+import { above, colorOf } from "./BoardRoomEdits";
 
 // The room as it runs: real session hook, real socket module, real request
 // layer. Only the wire is faked, and each test answers it by hand.
@@ -413,7 +413,7 @@ describe("the keyboard", () => {
     button("Add a sticker").focus();
     await user.keyboard("{Enter}{ArrowDown}{Enter}");
     await tick(10);
-    for (const name of ["Yellow note: Hi", "Text: Title", "Blue diamond: Ready?"]) expect(node(name)).toBeTruthy();
+    for (const name of ["Gray note: Hi", "Text: Title", "Blue diamond: Ready?"]) expect(node(name)).toBeTruthy();
     expect(document.activeElement).toBe(node(/^Sticker: /));
 
     for (let i = 0; i < 7; i++) await posts[i].answer(200, receipt(11 + i, posts[i].ops[0].id));
@@ -805,6 +805,117 @@ describe("a new element", () => {
   });
 });
 
+describe("the focus on the board, after what had it has gone", () => {
+  const canvas = () => screen.getByRole("application", { name: "Board canvas" });
+  it.each(["Delete key", "button"])("is not drawn around all of it for someone who picked with the pointer and used the %s", async (way) => {
+    await open();
+    fireEvent.pointerDown(node("Yellow note: a"));
+    fireEvent.click(node("Yellow note: a"));
+    if (way === "button") {
+      await user.click(button("Delete"));
+      await user.click(button("Delete?"));
+    } else await pressDelete();
+    expect(posts[0].ops).toEqual([{ op: "delete", id: "a" }]);
+    expect(document.activeElement).toBe(canvas());
+    expect(canvas().hasAttribute("data-quiet")).toBe(true);
+  });
+
+  it("is drawn for someone who came by keyboard", async () => {
+    await open({ elements: [el("a"), el("b", { x: 300 })] });
+    fireEvent.pointerDown(node("Yellow note: a"));
+    fireEvent.click(node("Yellow note: a"));
+    await pressDelete();
+    await user.tab();
+    node("Yellow note: b").focus();
+    await user.keyboard("{Enter}");
+    await pressDelete();
+    expect(document.activeElement).toBe(canvas());
+    expect(canvas().hasAttribute("data-quiet")).toBe(false);
+  });
+});
+
+describe("a tool picked with the pointer", () => {
+  const pane = () => document.querySelector(".react-flow__pane")!;
+  const preview = () => document.querySelector<HTMLElement>(".board-preview");
+  const point = (x: number, y: number, on: Element = pane()) => fireEvent(on, new MouseEvent("pointermove", { bubbles: true, clientX: x, clientY: y }));
+  const drop = async (x: number, y: number) => { fireEvent.click(pane(), { clientX: x, clientY: y }); await tick(5); };
+  const pick = async (menu: string, item: string) => {
+    await user.click(button(menu));
+    await user.click(screen.getByRole("menuitem", { name: item }));
+  };
+
+  it("shows what it adds at the pointer, puts it there once, and opens its text", async () => {
+    await open({ elements: [] });
+    await user.click(within(screen.getByRole("group", { name: "Board tools" })).getByRole("button", { name: "Add a note" }));
+    expect(preview()!.hidden).toBe(true);
+    point(300, 200);
+    expect(preview()!.hidden).toBe(false);
+    expect(preview()!.style.translate).toBe("300px 200px");
+    point(320, 240);
+    expect(preview()!.style.translate).toBe("320px 240px");
+    fireEvent.pointerLeave(document.querySelector(".react-flow")!);
+    expect(preview()!.hidden).toBe(true);
+    // It is nothing on the board yet.
+    expect(posts).toHaveLength(0);
+    expect(document.querySelector(".react-flow__node")).toBeNull();
+
+    await drop(400, 300);
+    expect(posts.flatMap((p) => p.ops)).toMatchObject([{ op: "create", type: "note", x: 310, y: 230 }]);
+    expect(document.activeElement).toBe(field());
+    expect(preview()).toBeNull();
+    await drop(600, 600);
+    expect(posts).toHaveLength(1);
+  });
+
+  it("can be any kind of element", async () => {
+    await open({ elements: [] });
+    await user.click(button("Add text"));
+    await drop(400, 300);
+    await pick("Add a shape", "Ellipse");
+    expect(preview()!.querySelector("ellipse")).toBeTruthy();
+    await drop(400, 300);
+    await pick("Add a sticker", "Party");
+    await drop(400, 300);
+    for (let i = 0; i < posts.length; i++) await posts[i].answer(200, receipt(11 + i, posts[i].ops[0].id));
+    expect(posts.flatMap((p) => p.ops).filter((op) => op.op === "create")).toMatchObject([
+      { type: "text", x: 280, y: 270 }, { type: "shape", props: { kind: "ellipse" }, x: 315, y: 230 }, { type: "sticker", props: { name: "party" }, x: 364, y: 264 },
+    ]);
+  });
+
+  it("is put back by Escape, or by picking it again", async () => {
+    await open();
+    await user.click(button("Add a note"));
+    expect(screen.getByText(/Escape puts it back/)).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(preview()).toBeNull();
+    await user.click(button("Add a note"));
+    await user.click(button("Add text"));
+    expect(preview()!.querySelector(".board-text")).toBeTruthy();
+    await user.click(button("Add text"));
+    expect(preview()).toBeNull();
+    await pick("Add a sticker", "Party");
+    await pick("Add a sticker", "Party");
+    expect(preview()).toBeNull();
+    await drop(400, 300);
+    expect(posts).toHaveLength(0);
+  });
+
+  it("is put back when the board is frozen", async () => {
+    await open();
+    await user.click(button("Add a note"));
+    await delta(10, 11, [], [], { frozen: true });
+    expect(preview()).toBeNull();
+    await drop(400, 300);
+    expect(posts).toHaveLength(0);
+  });
+});
+
+it("gives each person one color for their notes, out of those the server takes", () => {
+  const people = Array.from({ length: 200 }, (_, i) => `7d1f0c3e-52a4-4b0e-9c55-${String(i).padStart(12, "0")}`);
+  expect(people.map(colorOf)).toEqual(people.map(colorOf));
+  expect([...new Set(people.map(colorOf))].toSorted()).toEqual(["blue", "gray", "green", "orange", "pink", "purple", "red", "yellow"]);
+});
+
 it("says whose element is selected, unless it is mine", async () => {
   await open({ elements: [el("a"), el("b", { authorId: "derek", x: 300 })] });
   fireEvent.click(node("Yellow note: a"));
@@ -848,6 +959,34 @@ describe("changes that cross on the wire", () => {
     await delta(10, 11, [], ["a"]);
     expect(alerts()).not.toContain("Not saved yet");
     expect(field("Your draft").value).toBe("worth keeping");
+    expect(posts[1].ops).toEqual([{ op: "move", id: "b", x: 350, y: 0 }]);
+  });
+
+  it("are not sent late, when the note whose save was too old to send again is deleted", async () => {
+    await open({ elements: [el("a"), el("b", { x: 300 })] });
+    await edit("Yellow note: a", "worth keeping");
+    await tick(3000);
+    await posts[0].drop();
+    await drag("Yellow note: b", 50, 0);
+    await tick(3_600_000);
+    expect(alerts()).toContain("It is too late to send these again");
+    await delta(10, 11, [], ["a"]);
+    expect(posts).toHaveLength(1);
+    expect(alerts()).toContain("It is too late to send these again");
+    await discard();
+    expect(at("Yellow note: b")).toEqual([300, 0]);
+  });
+
+  it("still wait as long as the board asked, when the note they waited behind is deleted", async () => {
+    await open({ elements: [el("a"), el("b", { x: 300 })] });
+    await edit("Yellow note: a", "worth keeping");
+    await tick(3000);
+    await posts[0].answer(429, { error: "too many changes", limit: "user" }, { "Retry-After": "10" });
+    await drag("Yellow note: b", 50, 0);
+    await delta(10, 11, [], ["a"]);
+    await tick(9000);
+    expect(posts).toHaveLength(1);
+    await tick(1000);
     expect(posts[1].ops).toEqual([{ op: "move", id: "b", x: 350, y: 0 }]);
   });
 
@@ -902,15 +1041,17 @@ describe("a draft", () => {
     expect(posts[1].ops).toMatchObject([{ op: "create", type: "note", text: "no room" }]);
   });
 
-  it("too old to send can be copied from its note first", async () => {
-    await open();
-    await edit("Yellow note: a", "copy me");
+  it.each([
+    ["note", "Yellow note", { color: "yellow" }], ["text", "Text", { size: "m" }], ["shape", "Blue diamond", { kind: "diamond", color: "blue" }],
+  ])("too old to send can be copied from its %s first", async (type, name, props) => {
+    await open({ elements: [el("a", { type, props })] });
+    await edit(`${name}: a`, "copy me");
     fireEvent.blur(field());
     await tick();
     await posts[0].drop();
     await tick(3_600_000);
-    expect(alerts()).toContain("To keep your text, open the note and copy it first.");
-    fireEvent.doubleClick(node("Yellow note: copy me"));
+    expect(alerts()).toContain(`To keep your text, open the ${type} and copy it first.`);
+    fireEvent.doubleClick(node(`${name}: copy me`));
     await tick();
     expect(field().value).toBe("copy me");
   });
@@ -926,6 +1067,19 @@ it("asks again when the selection has changed since the first press", async () =
   fireEvent.click(button("Delete"));
   await tick();
   expect(posts).toHaveLength(0);
+});
+
+it("does not ask again because the board is still busy", async () => {
+  await open({ elements: [el("a"), el("b", { x: 300 })] });
+  await drag("Yellow note: b", 50, 0);
+  await posts[0].answer(429, { error: "too many changes", limit: "user" }, { "Retry-After": "1" });
+  fireEvent.click(node("Yellow note: a"));
+  fireEvent.click(button("Delete"));
+  await tick(1000);
+  await posts[1].answer(429, { error: "too many changes", limit: "user" }, { "Retry-After": "1" });
+  fireEvent.click(button("Delete?"));
+  await tick();
+  expect(screen.queryByRole("group", { name: "Yellow note: a" })).toBeNull();
 });
 
 it("asks again when another card has come since the first press", async () => {
@@ -1004,10 +1158,22 @@ describe("the view", () => {
     layOut();
     fireEvent.doubleClick(node("Yellow note: a"));
     await tick(5);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
-    act(() => resized.forEach((report) => report()));
+    const resize = async (height: number) => {
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(height);
+      act(() => resized.forEach((report) => report()));
+      await tick(5);
+    };
+    await resize(600);
+    expect(zoom()).toBe(1);
+
+    // Left by a press elsewhere, nobody has moved the view themselves yet.
+    fireEvent.pointerDown(node("Yellow note: b"));
+    fireEvent.blur(field());
     await tick(5);
     expect(zoom()).toBe(1);
+    await resize(700);
+    await tick(50);
+    expect(zoom()).toBeLessThan(0.75);
   });
 });
 

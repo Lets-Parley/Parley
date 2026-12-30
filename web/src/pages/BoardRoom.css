@@ -16,6 +16,17 @@
 .board-empty button { margin-top: var(--tt-s2); pointer-events: auto; }
 
 .board .react-flow { --xy-background-color: transparent; --xy-edge-stroke: var(--tt-felt-ink); --xy-edge-stroke-width: 2; }
+.board .react-flow { --xy-background-pattern-color: color-mix(in oklab, var(--tt-felt-ink) 42%, transparent); }
+/* A layer of its own: a pan would paint the felt under the dots again on every frame. */
+.board .react-flow__background { will-change: transform; }
+/* Focus came here from something that went, and not by keyboard: a ring around the whole board would read as all of it picked. */
+[data-world="tabletop"] .board .react-flow[data-quiet]:focus-visible { box-shadow: none; }
+/* A picked tool goes down wherever the press lands, also on top of something. */
+.board [data-picking] .react-flow__pane { cursor: crosshair; }
+.board [data-picking] :is(.react-flow__node, .react-flow__edge, .react-flow__nodesselection-rect) { pointer-events: none !important; }
+.board-preview { position: absolute; z-index: 4; top: 0; left: 0; transform-origin: 0 0; opacity: 0.85; pointer-events: none; }
+.board-preview[hidden] { display: none; }
+@media (hover: hover) { .board-tap { display: none; } }
 .board .react-flow__node { border-radius: var(--tt-r-card); }
 [data-world="tabletop"] .board .react-flow__node:focus-visible { box-shadow: 0 0 0 2px var(--tt-felt-deep), 0 0 0 5px var(--tt-focus-felt); }
 /* A round, pointed or die-cut piece is ringed along its own edge. */
@@ -58,6 +69,7 @@
 .board-rail hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--tt-line); }
 [data-world="tabletop"] .board-rail > .tt-btn { border-radius: var(--tt-r-badge); }
 [data-world="tabletop"] .board-rail > [data-tip]::after { top: 50%; right: auto; left: calc(100% + 8px); transform: translateY(-50%); }
+[data-world="tabletop"] .board-rail > .board-picked { background: var(--tt-ink); color: var(--tt-raised); }
 .board-rail > .board-delete { margin-top: var(--tt-s3); }
 [data-world="tabletop"] .board-rail > .board-delete[data-armed] { width: max-content; padding: 0 var(--tt-s2); background: var(--tt-raised); box-shadow: inset 0 0 0 2px var(--tt-stop); color: var(--tt-stop); font: 650 var(--tt-t-small) var(--tt-font-sans); }
 /* Pictures of what they add. */

@@ -124,7 +124,7 @@ export function faceSrc(t: Face, view: string): string {
  * skin and hair live. Light hair darkens the disc so the head does not melt in.
  */
 export const discHues = [150, 175, 200, 225, 250, 275, 305, 335];
-function hash32(s: string): number {
+export function hash32(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);

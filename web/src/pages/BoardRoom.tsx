@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type RefObject, type TouchEvent } from "react";
-import { Controls, ReactFlow, useReactFlow, useViewportStore, type AriaLabelConfig, type CoordinateExtent, type FitViewOptions, type ReactFlowInstance, type Viewport } from "@xyflow/react";
+import { Background, Controls, ReactFlow, useReactFlow, useViewportStore, type AriaLabelConfig, type CoordinateExtent, type FitViewOptions, type ReactFlowInstance, type Viewport } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import "./BoardRoom.css";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
@@ -10,9 +10,9 @@ import type { RoomProps } from "../lib/kinds";
 import { SEAT_EMOTES, type BoardElement, type BoardState } from "../lib/socket";
 import { EMOTE_LABELS } from "../lib/throws";
 import { useMediaQuery, useToast } from "../lib/ui";
-import { createEdits, EditContext, MAX_COORD, MAX_TEXT, type Clash } from "./BoardRoomEdits";
+import { colorOf, createEdits, EditContext, MAX_COORD, MAX_TEXT, type Clash } from "./BoardRoomEdits";
 import { createFlow, type BoardEdge, type BoardNode } from "./BoardRoomFlow";
-import { Arrow, Art, Note, Outline, Section, Shape, Sticker, Text } from "./BoardRoomNodes";
+import { Arrow, Art, Note, Outline, Preview, Section, Shape, Sticker, Text } from "./BoardRoomNodes";
 
 // Outside the component: React Flow rebuilds every node when these change identity.
 const nodeTypes = { note: Note, text: Text, shape: Shape, sticker: Sticker, section: Section };
@@ -51,15 +51,46 @@ function Refit({ moved, back, fit }: { moved: RefObject<boolean>; back: RefObjec
   return null;
 }
 
+/** Dots a step apart, a wider step the farther out: at any zoom they are 20 to 40 pixels apart. */
+function Grid() {
+  const gap = useViewportStore((s) => 20 * 2 ** Math.ceil(-Math.log2(s.transform[2])));
+  return <Background gap={gap} size={gap / 11} />;
+}
+
 const TOOLS = {
-  note: { type: "note", w: 180, h: 140, props: { color: "yellow" } },
+  note: { type: "note", w: 180, h: 140 },
   text: { type: "text", w: 240, h: 60, props: { size: "m" } },
   shape: { type: "shape", w: 170, h: 140 },
   sticker: { type: "sticker", w: 72, h: 72 },
 };
+type Tool = { tool: keyof typeof TOOLS; props?: Record<string, string> };
 const KINDS = [["rect", "Rectangle"], ["ellipse", "Ellipse"], ["diamond", "Diamond"]];
 const railButton = "tt-btn tt-btn-ghost tt-btn-icon";
 const ALT_ARROWS: Record<string, [number, number]> = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] };
+
+/** What the picked tool adds, at the pointer. It is moved by hand: nothing else is drawn again for it. */
+function Held({ tool, props }: Tool) {
+  const zoom = useViewportStore((s) => s.transform[2]);
+  const piece = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const canvas = piece.current!.parentElement!;
+    const follow = ({ target, clientX, clientY }: PointerEvent) => {
+      const { x, y } = canvas.getBoundingClientRect();
+      piece.current!.hidden = !(target as Element).matches(".react-flow__pane");
+      piece.current!.style.translate = `${clientX - x}px ${clientY - y}px`;
+    };
+    const leave = () => { piece.current!.hidden = true; };
+    canvas.addEventListener("pointermove", follow);
+    canvas.addEventListener("pointerleave", leave);
+    return () => { canvas.removeEventListener("pointermove", follow); canvas.removeEventListener("pointerleave", leave); };
+  }, []);
+  const { type, w, h, props: own } = TOOLS[tool] as { type: string; w: number; h: number; props?: Record<string, string> };
+  return (
+    <div ref={piece} className="board-preview" aria-hidden hidden style={{ width: w, height: h, transform: `scale(${zoom}) translate(-50%, -50%)` }}>
+      <Preview type={type} props={{ ...own, ...props }} />
+    </div>
+  );
+}
 
 /** A touch on a note is a drag to the library, which keeps it from the canvas. Two fingers are a pinch wherever they land. */
 function passPinch(e: TouchEvent<HTMLElement>) {
@@ -105,10 +136,18 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   const root = useRef<HTMLElement>(null);
   const flow = useRef<ReactFlowInstance<BoardNode, BoardEdge>>(null);
   const moved = useRef(false);
+  // On an empty board the library would keep its first fit for whatever is put down first, and move the view under it.
+  const [hadAny] = useState(elements.length > 0);
   /** Where the view was before an open text or a draft moved it. */
   const back = useRef<Viewport>(null);
+  /** Whether the board was last worked by pointer: a key pressed then is no sign of someone finding their way by keyboard. */
+  const byPointer = useRef(false);
   const onMoved = () => { moved.current = true; back.current = null; };
   const focus = (selector: string) => root.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+  function focusBoard() {
+    root.current?.querySelector(".react-flow")?.toggleAttribute("data-quiet", byPointer.current);
+    focus(".react-flow");
+  }
 
   const picked = elements.filter((el) => selected.has(el.id));
   const [one] = picked;
@@ -130,8 +169,9 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   }
   const deletion = (ids: string[]) => `delete ${ids.toSorted().join(" ")}`;
   const question = deletion(doomed.map((el) => el.id));
+  const hasCard = isUnconfirmed && halted?.kind !== "busy";
   // It was asked about something else.
-  useEffect(() => setArmed(""), [question, halted]);
+  useEffect(() => setArmed(""), [question, hasCard]);
   const isDeleting = armed === question;
 
   /** Moves the view, if it has to, until this is near enough to read and clear of the cards. */
@@ -152,7 +192,6 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
     back.current ??= now;
     void setViewport({ x: canvas.width / 2 - x * zoom, y: top - y * zoom, zoom });
   }
-  const hasCard = isUnconfirmed && halted?.kind !== "busy";
   const [unsaved] = hasCard ? waiting : [];
   const about = clashes[0]?.id ?? unsaved;
   const shown = edit ? "[data-open]" : about ? `[data-id="${about}"]` : "";
@@ -190,23 +229,49 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
     while (elements.some((el) => el.x === x && el.y === y)) [x, y] = [x + 24, y + 24];
     return { x, y };
   }
-  function add(tool: keyof typeof TOOLS, props?: Record<string, string>, at?: { x: number; y: number }) {
+  function add({ tool, props }: Tool, at?: { x: number; y: number }) {
+    // Put by hand on an empty board, it stays there.
+    if (at && !elements.length) moved.current = true;
     const { w, h, ...rest } = TOOLS[tool];
     const { x, y } = at ? { x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2) } : findRoom(w, h);
     const id = edits.create({ props, ...rest, x, y, w, h });
     // An editor takes the focus itself.
     if (tool === "sticker") setTimeout(() => focus(`[data-id="${id}"]`));
   }
+
+  const [picking, setPicking] = useState<Tool | null>(null);
+  const held = isActive ? picking : null;
+  /** By keyboard it goes on the board at once. By pointer it is put down with a second press, or picked again to put it back. */
+  function pick(e: MouseEvent, next: Tool) {
+    const isSame = held?.tool === next.tool && Object.values(held.props ?? {}).join() === Object.values(next.props ?? {}).join();
+    setPicking(e.detail === 0 || isSame ? null : next);
+    if (e.detail === 0) add(next);
+  }
+  useEffect(() => {
+    if (!isActive) setPicking(null);
+    if (!held) return;
+    const onEscape = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setPicking(null); };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [held, isActive]);
+  function onPaneClick(e: MouseEvent) {
+    if (!held) return;
+    setPicking(null);
+    add(held, flow.current!.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+  }
+  const note: Tool = { tool: "note", props: { color: colorOf(me.id) } };
+  const toolClass = (tool: Tool["tool"]) => `${railButton}${held?.tool === tool ? " board-picked" : ""}`;
+
   function open(el: BoardElement) {
     if (el.type === "sticker" || el.type === "section") return;
     edits.open(el.id, !isMine(el));
   }
   function onPaneDoubleClick(e: MouseEvent) {
-    if (isActive && (e.target as Element).matches(".react-flow__pane")) add("note", undefined, flow.current!.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+    if (isActive && (e.target as Element).matches(".react-flow__pane")) add(note, flow.current!.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
   }
   function remove(ids: string[]) {
     // What had the focus goes with them.
-    focus(".react-flow");
+    focusBoard();
     edits.remove(ids);
   }
   function onKeys(e: KeyboardEvent) {
@@ -225,7 +290,9 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   }
 
   return (
-    <section className="board" aria-label="Whiteboard" ref={root}>
+    <section className="board" aria-label="Whiteboard" ref={root}
+      onPointerDownCapture={() => { byPointer.current = true; }}
+      onKeyDownCapture={(e) => { if (e.key === "Tab") byPointer.current = false; }}>
       <p className="board-frozen" role="status">
         {frozen && env.endedAt === null && (
           <><strong>This board is frozen.</strong> {lead ? "Only you can change it." : "Only the facilitator can change it."}</>
@@ -233,24 +300,24 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
       </p>
       <Felt className="board-felt">
         {seats && <div className="board-seats" role="group" aria-label="People in the room">{seats}</div>}
-        <div className="board-canvas"
+        <div className="board-canvas" data-picking={held ? "" : undefined}
           // The view keeps still under a press that closes an open text.
-          onPointerDownCapture={(e) => { if (back.current && !(e.target as Element).closest("[data-open], .board-card")) onMoved(); }}
+          onPointerDownCapture={(e) => { if (back.current && !(e.target as Element).closest("[data-open], .board-card")) back.current = null; }}
           onTouchStartCapture={passPinch} onTouchMoveCapture={passPinch} onTouchEndCapture={passPinch} onTouchCancelCapture={passPinch}>
           {(mayChange || isWordy) && (
             <div className="board-rail" role="group" aria-label="Board tools">
               {mayChange && <>
-                <button type="button" className={railButton} data-tip="Note" aria-label="Add a note" disabled={!isActive} onClick={() => add("note")}><TtIcon name="note" /></button>
-                <button type="button" className={railButton} data-tip="Text" aria-label="Add text" disabled={!isActive} onClick={() => add("text")}><TtIcon name="text" /></button>
+                <button type="button" className={toolClass("note")} data-tip="Note" aria-label="Add a note" disabled={!isActive} onClick={(e) => pick(e, note)}><TtIcon name="note" /></button>
+                <button type="button" className={toolClass("text")} data-tip="Text" aria-label="Add text" disabled={!isActive} onClick={(e) => pick(e, { tool: "text" })}><TtIcon name="text" /></button>
                 {isActive && <>
-                  <ActionMenu menu beside={!isPhone} label="Add a shape" triggerTip="Shape" triggerClassName={railButton} trigger={<TtIcon name="shapes" />}>
+                  <ActionMenu menu beside={!isPhone} label="Add a shape" triggerTip="Shape" triggerClassName={toolClass("shape")} trigger={<TtIcon name="shapes" />}>
                     {(close) => KINDS.map(([kind, name]) => (
-                      <button key={kind} type="button" className={menuItem} aria-label={name} onClick={() => { close(); add("shape", { kind, color: "blue" }); }}><Outline kind={kind} /></button>
+                      <button key={kind} type="button" className={menuItem} aria-label={name} onClick={(e) => { close(); pick(e, { tool: "shape", props: { kind, color: "blue" } }); }}><Outline kind={kind} /></button>
                     ))}
                   </ActionMenu>
-                  <ActionMenu menu beside={!isPhone} label="Add a sticker" triggerTip="Sticker" triggerClassName={railButton} trigger={<TtIcon name="sticker" />}>
+                  <ActionMenu menu beside={!isPhone} label="Add a sticker" triggerTip="Sticker" triggerClassName={toolClass("sticker")} trigger={<TtIcon name="sticker" />}>
                     {(close) => SEAT_EMOTES.map((name) => (
-                      <button key={name} type="button" className={menuItem} aria-label={EMOTE_LABELS[name]} onClick={() => { close(); add("sticker", { name }); }}><Art name={name} /></button>
+                      <button key={name} type="button" className={menuItem} aria-label={EMOTE_LABELS[name]} onClick={(e) => { close(); pick(e, { tool: "sticker", props: { name } }); }}><Art name={name} /></button>
                     ))}
                   </ActionMenu>
                 </>}
@@ -281,7 +348,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
               zoomOnDoubleClick={false}
               minZoom={0.05}
               maxZoom={2.5}
-              fitView
+              fitView={hadAny}
               fitViewOptions={fit}
               nodeExtent={EXTENT}
               defaultMarkerColor={null}
@@ -291,6 +358,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
               onNodeDragStop={(_, _node, dragged) => edits.dropped(dragged)}
               onSelectionDragStop={(_, dragged) => edits.dropped(dragged)}
               onNodeDoubleClick={(_, node) => { if (edit?.id !== node.id) open(node.data.el); }}
+              onPaneClick={onPaneClick}
               onDoubleClick={onPaneDoubleClick}
               onBeforeDelete={async ({ nodes: gone }) => gone.length > 0 && isSure(deletion(gone.map((node) => node.id)))}
               onNodesDelete={(gone) => remove(gone.map((node) => node.id))}
@@ -305,29 +373,32 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                   ? "Arrow keys move what is selected, farther with Shift. On what you made, or anything if you are the facilitator, Alt and an arrow key change its size, and Delete pressed twice deletes it. The board tools before the canvas add elements."
                   : "You can look at this board, but not change it."}
               </p>
+              <Grid />
+              {held && <Held key={JSON.stringify(held)} {...held} />}
               {nodes.length > 0 && <Refit moved={moved} back={back} fit={fit} />}
               <Controls showInteractive={false} fitViewOptions={fit} onZoomIn={onMoved} onZoomOut={onMoved} onFitView={() => { onMoved(); moved.current = false; }} />
             </ReactFlow>
           </EditContext>
-          {elements.length === 0 && (
+          {elements.length === 0 && !held && (
             <div className="board-empty">
               <h2>Nothing on the board yet</h2>
               <p>{mayChange ? "Double-click anywhere to add a note, or use the board tools." : "Nobody added anything to this board."}</p>
-              {isActive && <button type="button" className={buttonPrimary} onClick={() => add("note")}>Add a note</button>}
+              {isActive && <button type="button" className={buttonPrimary} onClick={() => add(note)}>Add a note</button>}
             </div>
           )}
           <p className="sr-only" role="status">
-            {halted?.kind === "busy" ? SLOW : armed === "discard" ? "Press again to discard your changes." : isDeleting && doomed.length > 0 ? `Press again to delete ${doomed.length > 1 ? `${doomed.length} elements` : "it"}.` : ""}
+            {held ? `Click the board to put the ${held.tool} there. Escape puts it back.` : halted?.kind === "busy" ? SLOW : armed === "discard" ? "Press again to discard your changes." : isDeleting && doomed.length > 0 ? `Press again to delete ${doomed.length > 1 ? `${doomed.length} elements` : "it"}.` : ""}
           </p>
           <div className="board-tray">
+            {held && <p className="board-notice board-tap" aria-hidden>Tap the board to put it there</p>}
             {halted?.kind === "busy" ? <p className="board-notice" aria-hidden>{SLOW}</p> : hasCard && (
               <div className="board-card" role="alert">
                 <h2>Not saved yet</h2>
                 <p>{halted?.why ?? "The connection dropped before the board answered."} Your changes are only on this screen.</p>
                 {halted && (
                   <div className="board-row">
-                    {halted.kind === "lost" && <button type="button" className={buttonPrimary} onClick={() => { edits.retry(); focus(".react-flow"); }}>Try again</button>}
-                    <button type="button" className={armed === "discard" ? buttonDanger : buttonQuiet} onClick={() => { if (isSure("discard")) { edits.discard(); focus(".react-flow"); } }}>
+                    {halted.kind === "lost" && <button type="button" className={buttonPrimary} onClick={() => { edits.retry(); focusBoard(); }}>Try again</button>}
+                    <button type="button" className={armed === "discard" ? buttonDanger : buttonQuiet} onClick={() => { if (isSure("discard")) { edits.discard(); focusBoard(); } }}>
                       {armed === "discard" ? "Discard all of them?" : "Discard changes"}
                     </button>
                   </div>
@@ -336,7 +407,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
             )}
             {clashes.length > 0 && (
               <DraftCard key={clashes[0].seq} clash={clashes[0]} count={clashes.length} now={elements.find((el) => el.id === clashes[0].id)} disabled={!isActive}
-                settle={(text) => { edits.settle(clashes[0], text); focus(".react-flow"); }} />
+                settle={(text) => { edits.settle(clashes[0], text); focusBoard(); }} />
             )}
           </div>
         </div>

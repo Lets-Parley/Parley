@@ -109,6 +109,15 @@ export const Sticker = memo(({ data, selected }: Props) => (
 ));
 Sticker.displayName = "Sticker";
 
+/** An element before it is on the board. */
+export const Preview = ({ type, props }: { type: string; props: Record<string, string> }) => (
+  <div className={`board-${type}`} data-color={props.color}>
+    {type === "sticker" && <Art name={props.name} />}
+    {type === "shape" && <Outline kind={props.kind} />}
+    {type === "text" && <p style={{ fontSize: TEXT_SIZES[props.size], lineHeight: LINE }}>Text</p>}
+  </div>
+);
+
 export const Section = memo(({ data: { el } }: Props) => (
   <div className="board-section">
     <p dir="auto">{el.text}</p>
