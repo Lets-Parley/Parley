@@ -17,9 +17,17 @@
 .board .react-flow { --xy-background-color: transparent; --xy-edge-stroke: var(--tt-felt-ink); --xy-edge-stroke-width: 2; }
 .board .react-flow__node { border-radius: var(--tt-r-card); }
 [data-world="tabletop"] .board .react-flow__node:focus-visible { box-shadow: 0 0 0 2px var(--tt-felt-deep), 0 0 0 5px var(--tt-focus-felt); }
+/* A round, pointed or die-cut piece is ringed along its own edge. */
+[data-world="tabletop"] .board .react-flow__node:has(.board-shape, .board-sticker):focus-visible { box-shadow: none; }
+.board .react-flow__node:focus-visible :is(.board-shape, .board-sticker) > svg {
+  --gap: var(--tt-felt-deep);
+  --ring: var(--tt-focus-felt);
+  filter: drop-shadow(1.5px 0 var(--gap)) drop-shadow(-1.5px 0 var(--gap)) drop-shadow(0 1.5px var(--gap)) drop-shadow(0 -1.5px var(--gap))
+    drop-shadow(2px 0 var(--ring)) drop-shadow(-2px 0 var(--ring)) drop-shadow(0 2px var(--ring)) drop-shadow(0 -2px var(--ring));
+}
 .board .react-flow__edge:focus-visible { --xy-edge-stroke: var(--tt-focus-felt); --xy-edge-stroke-width: 4; }
 .board .board-end { opacity: 0; }
-.board .react-flow__node p { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+.board .react-flow__node p { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Paper, by the element's color. */
 .board [data-color] { --paper: var(--tt-card-face); }
@@ -47,12 +55,13 @@
 }
 .board-text { color: var(--tt-felt-ink); font-weight: 600; }
 .board-shape { position: relative; display: grid; place-items: center; padding: var(--tt-s3); color: var(--tt-card-ink); text-align: center; }
-.board-shape svg { position: absolute; inset: 1px; width: calc(100% - 2px); height: calc(100% - 2px); overflow: visible; fill: var(--paper, var(--tt-card-face)); stroke: var(--tt-card-ink); stroke-width: 2; }
-.board-shape svg > * { vector-effect: non-scaling-stroke; }
+.board-shape > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: var(--paper, var(--tt-card-face)); filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.28)); }
+.board-shape rect { rx: var(--tt-r-card); }
 .board-shape p { position: relative; }
-.board-sticker { display: grid; place-items: center; border-radius: var(--tt-r-round); background: var(--tt-card-face); color: var(--tt-card-ink); box-shadow: inset 0 0 0 2px var(--tt-card-ink); }
-.board-sticker svg { width: 64%; height: 64%; }
-.board-section { padding: var(--tt-s2) var(--tt-s3); border: 1px dashed color-mix(in oklab, var(--tt-felt-ink) 55%, transparent); border-radius: var(--tt-r-card); background: rgb(0 0 0 / 0.12); color: var(--tt-felt-ink-soft); font-weight: 650; }
+.board-sticker { display: grid; place-items: center; }
+.board-sticker > svg { width: 100%; height: 100%; fill: none; filter: drop-shadow(0 1px 1px rgb(20 23 31 / 0.35)); }
+.board-section { padding: var(--tt-s2) var(--tt-s3); border-radius: calc(var(--tt-r-card) + var(--tt-s2)); background: var(--tt-felt-deep); color: var(--tt-felt-ink); font-weight: 650; }
+.board-section p { -webkit-line-clamp: 1; }
 
 .board .react-flow__controls { flex-direction: row; gap: 2px; margin: var(--tt-s3); padding: 2px; border-radius: var(--tt-r-control); background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); }
 .board .react-flow__controls-button { width: var(--tt-tap-sm); height: var(--tt-tap-sm); border: 0; border-radius: var(--tt-r-badge); background: none; color: var(--tt-ink); cursor: pointer; }

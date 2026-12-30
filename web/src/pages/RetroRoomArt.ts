@@ -17,6 +17,10 @@ export const VINYL: Record<string, string[]> = {
   "quick-win": ["M23.5 6L9.5 22.2h8l-3.2 11.8L30 17.8h-8.2z", "p", "M20.6 11.6l-5.4 6.4"],
   chat: ["M10.5 7.5h19a4.5 4.5 0 0 1 4.5 4.5v10.5a4.5 4.5 0 0 1-4.5 4.5H19.5l-7.5 7V27h-1.5a4.5 4.5 0 0 1-4.5-4.5V12a4.5 4.5 0 0 1 4.5-4.5z", "q", "M11.4 17.3a2 2 0 1 0 4 0a2 2 0 1 0-4 0zM18 17.3a2 2 0 1 0 4 0a2 2 0 1 0-4 0zM24.6 17.3a2 2 0 1 0 4 0a2 2 0 1 0-4 0z"],
   blocker: ["M14.2 6h11.6l8.2 8.2v11.6L25.8 34H14.2L6 25.8V14.2z", "q", "M11.5 17.2h17v5.6h-17z"],
+  // Whiteboard only: its set is the seat emotes, and shares the laugh and the heart.
+  "thumbs-up": ["M7 18.5h7l5.2-11.3c2.6 0 4.6 1.9 4.6 4.6v4.7h6.6a3.6 3.6 0 0 1 3.5 4.3l-2 9.6a3.8 3.8 0 0 1-3.7 3.1H7z", "s", "M14 18.5v15"],
+  party: ["M6.5 34 13.2 13.8 26.7 27.3zM23 5.5l3 3-3 3-3-3zM33 14l2.8 2.8-2.8 2.8-2.8-2.8zM30.5 5.6a2.4 2.4 0 1 0 .1 0z", "p", "M11.6 22.6l6.4 6.4M9.3 29.4l2 2"],
+  thinking: ["M20 6a14 14 0 1 0 0 28a14 14 0 0 0 0-28z", "s", "M11.6 14.6l4.4-1M23.4 11.8l4.8 1.2M14.6 18.6v.1M25.2 18.6v.1M15.4 26.6l8.8-2"],
   laugh: ["M20 6a14 14 0 1 0 0 28a14 14 0 0 0 0-28z", "s", "M11.8 17.2l3.2-2.8 3.2 2.8M21.8 17.2l3.2-2.8 3.2 2.8", "f", "M12.4 21.2h15.2a7.6 7.6 0 0 1-15.2 0z"],
 };
 // Pixel: rows of at most eleven cells, top to bottom. # is the sticker's
@@ -39,6 +43,9 @@ export const colors = new Map<string, string>([
   ["chat", "#474F5E"],
   ["blocker", "#B8301F"],
   ["laugh", "#F0B429"],
+  ["thumbs-up", "#F0B429"],
+  ["party", "#14594B"],
+  ["thinking", "#F0B429"],
 ]);
 
 export function stickerName(kind: string) {

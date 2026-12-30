@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Envelope } from "../lib/api";
 import type { BoardElement } from "../lib/socket";
@@ -32,24 +32,83 @@ const room = (elements: BoardElement[], state = {}, env = {}) => (
 describe("the whiteboard room", () => {
   it("puts every element in the tab order, named by its type and text", async () => {
     const { container } = render(room([
-      el("s", { type: "section", text: "Payments" }),
+      el("s", { type: "section", text: "Payments", props: {} }),
       el("n", { text: "Retry the queue" }),
       el("t", { type: "text", text: "Heading", props: { size: "l" } }),
       el("d", { type: "shape", text: "Ready?", props: { kind: "diamond", color: "blue" } }),
       el("k", { type: "sticker", text: "", props: { name: "thumbs-up" } }),
       el("blank", { text: " " }),
+      el("link-to-future", { type: "arrow", text: "", props: {}, sourceId: "n", targetId: "future" }),
       el("future", { type: "hologram", text: "Later" }),
       el("a", { type: "arrow", text: "", props: {}, sourceId: "n", targetId: "d" }),
       el("dangling", { type: "arrow", text: "", props: {}, sourceId: "n", targetId: "gone" }),
       el("unlinked", { type: "arrow", text: "", props: {} }),
     ]));
-    for (const name of ["Section: Payments", "Note: Retry the queue", "Text: Heading", "Diamond: Ready?", "Sticker: Thumbs up", "Note: empty", "Hologram: Later"]) {
+    for (const name of ["Section: Payments", "Yellow note: Retry the queue", "Text: Heading", "Blue diamond: Ready?", "Sticker: Thumbs up", "Yellow note: empty"]) {
       expect(screen.getByRole("group", { name }).tabIndex, name).toBe(0);
     }
     const arrows = () => [...container.querySelectorAll(".react-flow__edge")].map((a) => [a.getAttribute("aria-label"), a.getAttribute("tabindex")]);
     await waitFor(() => expect(arrows()).toHaveLength(1));
-    expect(arrows()).toEqual([["Arrow from Note: Retry the queue to Diamond: Ready?", "0"]]);
+    expect(arrows()).toEqual([["Arrow from Yellow note: Retry the queue to Blue diamond: Ready?", "0"]]);
+    expect(screen.queryByText("Later")).toBeNull();
+    const canvas = screen.getByRole("application", { name: "Board canvas" });
+    expect(document.getElementById(canvas.getAttribute("aria-describedby")!)!.textContent).toMatch(/Tab .* view only/);
     await expectNoViolations(container);
+  });
+
+  it("draws elements that lack their text, properties or type", () => {
+    const bare = ({ type, ...rest }: Partial<BoardElement>) => ({ ...el("x", rest), id: type ?? "none", type, text: undefined, props: null }) as unknown as BoardElement;
+    render(room([...["note", "text", "shape", "sticker", "section"].map((type) => bare({ type })), bare({})]));
+    expect(screen.getAllByRole("group").filter((n) => n.matches(".react-flow__node")).map((n) => n.getAttribute("aria-label")))
+      .toEqual(["Note: empty", "Text: empty", "Shape: empty", "Sticker: unknown", "Section: empty"]);
+  });
+
+  it("stops at a readable size, and cuts long text at a whole line", () => {
+    const style = (over: Partial<BoardElement>) => {
+      const { container, unmount } = render(room([el("n", over)]));
+      const { fontSize, webkitLineClamp } = container.querySelector<HTMLElement>(".react-flow__node p")!.style;
+      unmount();
+      return { size: parseFloat(fontSize), lines: Number(webkitLineClamp) };
+    };
+    expect(style({ text: "Short" }).size).toBe(15);
+    // 116px of the note is text: six lines at 12px.
+    expect(style({ text: "long ".repeat(100) })).toEqual({ size: 12, lines: 6 });
+    // Seventy Latin letters fit at full size, seventy wide glyphs do not.
+    const [latin, cjk, emoji] = ["a", "漢", "🎉"].map((c) => style({ text: c.repeat(70) }).size);
+    expect(latin).toBe(15);
+    expect(cjk).toBeLessThan(15);
+    expect(emoji).toBeLessThan(15);
+    // A text element keeps the size it was given.
+    expect(style({ type: "text", h: 60, text: "long ".repeat(100), props: { size: "m" } })).toEqual({ size: 22, lines: 1 });
+  });
+
+  it("fits the board again when the canvas changes size, until someone zooms", async () => {
+    const reports: (() => void)[] = [];
+    const Observer = ResizeObserver;
+    vi.stubGlobal("ResizeObserver", class extends Observer {
+      observe(target: Element) { super.observe(target); reports.push(() => super.observe(target)); }
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
+    const { container } = render(room([el("n", { h: 2000 })]));
+    const view = () => container.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+    const resize = async (h: number) => {
+      height.mockReturnValue(h);
+      await act(async () => reports.forEach((report) => report()));
+      await act(() => new Promise((done) => setTimeout(done, 50)));
+    };
+    await resize(600);
+    const before = view();
+    await resize(400);
+    const after = view();
+    expect(after).not.toBe(before);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    const zoomed = view();
+    await resize(700);
+    expect(view()).toBe(zoomed);
+    fireEvent.click(screen.getByRole("button", { name: "Show the whole board" }));
+    await resize(400);
+    expect(view()).toBe(after);
   });
 
   it("offers nothing to drag, connect or select", () => {
@@ -66,7 +125,7 @@ describe("the whiteboard room", () => {
     await expectNoViolations(container);
     rerender(room([el("n")]));
     expect(screen.queryByRole("heading", { name: "Nothing on the board yet" })).toBeNull();
-    expect(screen.getByRole("group", { name: "Note: n" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Yellow note: n" })).toBeTruthy();
   });
 
   it("says when the board is frozen, and who can still change it", () => {
@@ -106,7 +165,7 @@ describe("the element adapter", () => {
     const [before] = toFlow([el("a")]).nodes;
     const [after] = toFlow([el("a", { [rev]: 2, text: "new" })]).nodes;
     expect(after).not.toBe(before);
-    expect(after.ariaLabel).toBe("Note: new");
+    expect(after.ariaLabel).toBe("Yellow note: new");
   });
 
   it("follows the stacking order and drops what was removed", () => {
@@ -123,6 +182,6 @@ describe("the element adapter", () => {
     const link = el("link", { type: "arrow", sourceId: "a", targetId: "b" });
     toFlow([el("a"), el("b"), link]);
     const { edges } = toFlow([el("a"), el("b", { text: "Billing", textRev: 2 }), link]);
-    expect(edges[0].ariaLabel).toBe("Arrow from Note: a to Note: Billing");
+    expect(edges[0].ariaLabel).toBe("Arrow from Yellow note: a to Yellow note: Billing");
   });
 });

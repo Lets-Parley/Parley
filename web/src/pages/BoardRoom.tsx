@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Controls, ReactFlow, type AriaLabelConfig, type FitViewOptions } from "@xyflow/react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Controls, ReactFlow, useReactFlow, useViewportStore, type AriaLabelConfig, type FitViewOptions } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import "./BoardRoom.css";
 import { Felt } from "../components/Felt";
@@ -22,11 +22,24 @@ const LABELS: Partial<AriaLabelConfig> = {
   "controls.fitView.ariaLabel": "Show the whole board",
 };
 
+/** Keeps the whole board in view as the canvas changes size, until someone moves it themselves. */
+function Refit({ moved }: { moved: RefObject<boolean> }) {
+  const { fitView } = useReactFlow();
+  const width = useViewportStore((s) => s.width);
+  const height = useViewportStore((s) => s.height);
+  useEffect(() => {
+    if (width && height && !moved.current) void fitView(FIT);
+  }, [width, height, moved, fitView]);
+  return null;
+}
+
 /** The whiteboard, to look at: nothing on it can be changed from here yet. */
 export function BoardRoom({ env, me, seats }: RoomProps) {
   const { elements, frozen } = env.state as unknown as BoardState;
   const [toFlow] = useState(createFlow);
   const { nodes, edges } = toFlow(elements);
+  const moved = useRef(false);
+  const onMoved = () => { moved.current = true; };
   return (
     <section className="board" aria-label="Whiteboard">
       <p className="board-frozen" role="status">
@@ -40,10 +53,12 @@ export function BoardRoom({ env, me, seats }: RoomProps) {
           {elements.length === 0 ? (
             <div className="board-empty">
               <h2>Nothing on the board yet</h2>
-              <p>Notes, shapes and stickers appear here for everyone in the room as they are added.</p>
+              <p>Boards are view only for now.</p>
             </div>
           ) : (
             <ReactFlow
+              aria-label="Board canvas"
+              aria-describedby="board-help"
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
@@ -59,8 +74,12 @@ export function BoardRoom({ env, me, seats }: RoomProps) {
               fitViewOptions={FIT}
               defaultMarkerColor={null}
               ariaLabelConfig={LABELS}
+              // The library's own moves carry no event.
+              onMoveStart={(event) => { if (event) onMoved(); }}
             >
-              <Controls showInteractive={false} fitViewOptions={FIT} />
+              <p id="board-help" className="sr-only">Press Tab to move between elements. The zoom buttons zoom in, zoom out and show the whole board. The board is view only for now.</p>
+              <Refit moved={moved} />
+              <Controls showInteractive={false} fitViewOptions={FIT} onZoomIn={onMoved} onZoomOut={onMoved} onFitView={() => { moved.current = false; }} />
             </ReactFlow>
           )}
         </div>

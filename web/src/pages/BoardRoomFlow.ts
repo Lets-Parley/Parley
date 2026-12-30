@@ -9,13 +9,15 @@ export type BoardEdge = Edge<{ el: BoardElement }>;
 type Flow = { nodes: BoardNode[]; edges: BoardEdge[] };
 
 const TYPES = ["note", "text", "shape", "sticker", "section"];
-const SHAPES: Record<string, string> = { rect: "Rectangle", ellipse: "Ellipse", diamond: "Diamond" };
+const SHAPES: Record<string, string> = { rect: "rectangle", ellipse: "ellipse", diamond: "diamond" };
+
+const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
 
 /** What an element is and says, for someone who cannot see it. */
 export function describe(el: BoardElement): string {
-  if (el.type === "sticker") return `Sticker: ${EMOTE_LABELS[el.props.name as SeatEmote] ?? el.props.name}`;
-  const kind = el.type === "shape" ? (SHAPES[el.props.kind] ?? "Shape") : el.type[0].toUpperCase() + el.type.slice(1);
-  return `${kind}: ${el.text.trim() || "empty"}`;
+  if (el.type === "sticker") return `Sticker: ${EMOTE_LABELS[el.props.name as SeatEmote] ?? "unknown"}`;
+  const kind = el.type === "shape" ? (SHAPES[el.props.kind] ?? "shape") : el.type;
+  return `${capital(el.props.color ? `${el.props.color} ${kind}` : kind)}: ${el.text.trim() || "empty"}`;
 }
 
 const isUnchanged = (a: BoardElement, b: BoardElement) =>
@@ -29,7 +31,11 @@ const isSameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((ite
  */
 export function createFlow(): (elements: BoardElement[]) => Flow {
   let flow: Flow = { nodes: [], edges: [] };
-  return (elements) => {
+  return (received) => {
+    // A newer server may send a type this build cannot draw, or leave a field out.
+    const elements = received
+      .filter((el) => el.type === "arrow" || TYPES.includes(el.type))
+      .map((el) => ({ ...el, text: el.text ?? "", props: el.props ?? {} }));
     const byId = new Map(elements.map((el) => [el.id, el]));
     const oldNodes = new Map(flow.nodes.map((n) => [n.id, n]));
     const oldEdges = new Map(flow.edges.map((e) => [e.id, e]));
@@ -53,7 +59,7 @@ export function createFlow(): (elements: BoardElement[]) => Flow {
       const old = oldNodes.get(el.id);
       nodes.push(old && isUnchanged(old.data.el, el) ? old : {
         id: el.id,
-        type: TYPES.includes(el.type) ? el.type : "text",
+        type: el.type,
         // Absolute, for an element in a section too: nothing here moves with its parent.
         position: { x: el.x, y: el.y },
         width: el.w,

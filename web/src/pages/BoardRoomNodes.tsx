@@ -1,8 +1,8 @@
 import { memo } from "react";
 import { BaseEdge, getStraightPath, Handle, Position, useInternalNode, type EdgeProps, type InternalNode, type NodeProps } from "@xyflow/react";
-import { TableIcon } from "../components/TableIcon";
-import { SEAT_EMOTES, type BoardElement, type SeatEmote } from "../lib/socket";
+import type { BoardElement } from "../lib/socket";
 import type { BoardEdge, BoardNode } from "./BoardRoomFlow";
+import { Sticker as Vinyl } from "./RetroRoomStickers";
 
 type Props = NodeProps<BoardNode>;
 
@@ -14,62 +14,66 @@ const Ends = () => (
   </>
 );
 
+const WIDE = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|[\u3000-\u303f\uff01-\uff60]|\p{Extended_Pictographic}/u;
+const LINE = 1.4;
+
 /**
- * The largest size, up to `max`, at which the text should fit its box: a note
- * takes 500 characters at any size, and zooming in must be enough to read it.
- * An estimate from the average glyph, so the box still clips what overflows.
+ * The largest size from `max` down to `min` at which the text should fit its
+ * box, and how many whole lines the box holds: what is left over ends in an
+ * ellipsis. An estimate from the average glyph, never measured.
  */
-function fit(el: BoardElement, max: number, share = 1): number {
-  const width = Math.max(8, (el.w - 24) * share);
-  const height = Math.max(8, (el.h - 24) * share);
-  const rows = (size: number) => el.text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil((line.length * size * 0.58) / width)), 0);
-  let size = max;
-  while (size > 4 && rows(size) * size * 1.4 > height) size -= 0.5;
-  return size;
+function fit(el: BoardElement, { max = 15, min = 12, pad = 24, share = 1 }) {
+  const width = Math.max(8, (el.w - pad) * share);
+  const height = Math.max(8, (el.h - pad) * share);
+  const ems = el.text.split("\n").map((line) => [...line].reduce((n, glyph) => n + (WIDE.test(glyph) ? 1 : 0.58), 0));
+  const rows = (size: number) => ems.reduce((n, em) => n + Math.max(1, Math.ceil((em * size) / width)), 0);
+  let fontSize = max;
+  while (fontSize > min && rows(fontSize) * fontSize * LINE > height) fontSize -= 0.5;
+  return { fontSize, lineHeight: LINE, WebkitLineClamp: Math.max(1, Math.floor(height / (fontSize * LINE))), width: `${share * 100}%` };
 }
 
 export const Note = memo(({ data: { el } }: Props) => (
   <div className="board-note" data-color={el.props.color}>
-    <p dir="auto" style={{ fontSize: fit(el, 15) }}>{el.text}</p>
+    <p dir="auto" style={fit(el, {})}>{el.text}</p>
     <Ends />
   </div>
 ));
 Note.displayName = "Note";
 
 const TEXT_SIZES: Record<string, number> = { s: 15, m: 22, l: 36 };
-export const Text = memo(({ data: { el } }: Props) => (
-  <div className="board-text">
-    <p dir="auto" style={{ fontSize: TEXT_SIZES[el.props.size] ?? 15 }}>{el.text}</p>
-    <Ends />
-  </div>
-));
+export const Text = memo(({ data: { el } }: Props) => {
+  const size = TEXT_SIZES[el.props.size] ?? 15;
+  return (
+    <div className="board-text">
+      <p dir="auto" style={fit(el, { max: size, min: size, pad: 0 })}>{el.text}</p>
+      <Ends />
+    </div>
+  );
+});
 Text.displayName = "Text";
 
 export const Shape = memo(({ data: { el } }: Props) => {
   const { kind, color } = el.props;
   return (
     <div className="board-shape" data-color={color}>
-      <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none">
-        {kind === "ellipse" ? <ellipse cx="50" cy="50" rx="50" ry="50" />
-          : kind === "diamond" ? <path d="M50 0 100 50 50 100 0 50z" />
-          : <rect width="100" height="100" />}
+      <svg aria-hidden>
+        {kind === "ellipse" ? <ellipse cx="50%" cy="50%" rx="50%" ry="50%" />
+          : kind === "diamond" ? <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 0 100 50 50 100 0 50z" /></svg>
+          : <rect width="100%" height="100%" />}
       </svg>
-      <p dir="auto" style={{ fontSize: fit(el, 15, kind === "diamond" ? 0.5 : kind === "ellipse" ? 0.7 : 1) }}>{el.text}</p>
+      <p dir="auto" style={fit(el, { share: kind === "diamond" ? 0.5 : kind === "ellipse" ? 0.7 : 1 })}>{el.text}</p>
       <Ends />
     </div>
   );
 });
 Shape.displayName = "Shape";
 
-export const Sticker = memo(({ data: { el } }: Props) => {
-  const name = el.props.name as SeatEmote;
-  return (
-    <div className="board-sticker">
-      {SEAT_EMOTES.includes(name) && <TableIcon name={name} />}
-      <Ends />
-    </div>
-  );
-});
+export const Sticker = memo(({ data: { el } }: Props) => (
+  <div className="board-sticker">
+    <Vinyl kind={el.props.name === "heart" ? "thanks" : el.props.name ?? ""} />
+    <Ends />
+  </div>
+));
 Sticker.displayName = "Sticker";
 
 export const Section = memo(({ data: { el } }: Props) => (
