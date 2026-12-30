@@ -105,6 +105,9 @@ type config struct {
 	// JoinCodeLookup serves POST /api/join-codes/lookup (JOIN_CODE_LOOKUP,
 	// default on).
 	JoinCodeLookup bool
+	// WhiteboardEnabled offers the whiteboard room (WHITEBOARD_ENABLED,
+	// default off).
+	WhiteboardEnabled bool
 	// EmbedProviders are the meeting clients Parley may run inside. Empty,
 	// the default, means the embedded session does not exist.
 	EmbedProviders []api.EmbedProvider
@@ -333,6 +336,12 @@ func loadConfig() (config, error) {
 		return cfg, fmt.Errorf("JOIN_CODE_LOOKUP %q is not a boolean — use true or false", os.Getenv("JOIN_CODE_LOOKUP"))
 	}
 	cfg.JoinCodeLookup = joinCodeLookup
+
+	whiteboard, err := strconv.ParseBool(envOr("WHITEBOARD_ENABLED", "false"))
+	if err != nil {
+		return cfg, fmt.Errorf("WHITEBOARD_ENABLED %q is not a boolean — use true or false", os.Getenv("WHITEBOARD_ENABLED"))
+	}
+	cfg.WhiteboardEnabled = whiteboard
 
 	if raw := os.Getenv("PARLEY_MAX_ORGS_PER_USER"); raw != "" {
 		value, err := strconv.Atoi(raw)
@@ -599,6 +608,7 @@ func apiOptions(ctx context.Context, cfg config, secureCookies bool, plugins *pl
 		PluginHost:            pluginHost,
 		MetricsEnabled:        cfg.MetricsEnabled,
 		DisableJoinCodeLookup: !cfg.JoinCodeLookup,
+		WhiteboardEnabled:     cfg.WhiteboardEnabled,
 		EmbedProviders:        cfg.EmbedProviders,
 		// Scheduled async standups open from this ticker. Every replica runs
 		// it; the slot's primary key keeps a slot from opening twice.

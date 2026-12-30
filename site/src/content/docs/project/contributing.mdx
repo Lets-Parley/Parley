@@ -53,7 +53,7 @@ nothing else — no router surgery, no constraint change, no frontend ternaries.
    `internal/api/router.go`:
 
    ```go
-   for _, k := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind()} {
+   for _, k := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind(), board.Kind(opts.WhiteboardEnabled, boards.allow)} {
    ```
 
    Actions are resolved against the session's own kind, so two kinds may name an

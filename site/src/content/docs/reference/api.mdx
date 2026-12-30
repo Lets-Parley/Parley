@@ -6,7 +6,7 @@ description: "Every route in Parley's HTTP API, who may call it, and what it doe
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import RouteTable from "../../../components/RouteTable.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/api/authz.go", "internal/api/passcode.go", "internal/api/principal.go", "internal/api/embed.go", "internal/store/orgs.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/emote.go", "internal/api/join_codes.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/httprequest/json.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/board/board.go", "internal/board/ops.go", "internal/board/routes.go", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/api/authz.go", "internal/api/passcode.go", "internal/api/principal.go", "internal/api/embed.go", "internal/store/orgs.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/emote.go", "internal/api/join_codes.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/httprequest/json.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
 
 There is no API token scheme. Everything authenticates with the `parley_session`
 cookie, so the API is usable from a script only by reusing a browser session's
@@ -497,6 +497,52 @@ All 23 [board actions](/features/retrospective/#actions-and-limits) use
 the same field.
 A successful action returns **204**. Use the room state to read the result.
 Signed-link guests cannot use `set-follow-up` or facilitator actions.
+
+### Whiteboard
+
+Create a room with `{"kind":"core.board","title":"Mapping"}`. This needs
+[`WHITEBOARD_ENABLED`](/reference/configuration/); without it creation is
+**400**, and a change to an existing board is **403** with code `disabled`.
+
+`POST .../actions/apply` accepts `{batch_id, ops}` and applies all of the
+operations or none. `batch_id` and every element `id` are lowercase UUIDs the
+client chooses.
+
+| `op` | Fields besides `id` | Who |
+| --- | --- | --- |
+| `create` | `type`, `x`, `y`, `w`, `h`, `z`, `props`, optional `text` | anyone in the room |
+| `move` | `x`, `y` | anyone in the room |
+| `reorder` | `z` | anyone in the room |
+| `resize` | `x`, `y`, `w`, `h` | author or facilitator |
+| `style` | `props` | author or facilitator |
+| `text` | `text`, `rev` | author or facilitator |
+| `delete` | none | author or facilitator |
+
+`props` is exactly `{color}` for a `note`, `{size}` for `text`, `{kind, color}`
+for a `shape` and `{name}` for a `sticker`. `text` must send the element's
+`textRev` as `rev`. The other operations may send `rev` to be refused if the
+element changed: `gen` for `delete`, `styleRev` for `style`, `geoRev` otherwise.
+A `delete` may also send `geoRev`, `textRev` and `styleRev`, and is refused if
+any of them is out of date. An unknown field is a **400**.
+
+Success is **200** with `{batch_id, version, elements}`, the new revisions of
+each element touched. Retrying the same batch returns the same receipt.
+
+| Refusal | Body |
+| --- | --- |
+| **409** `stale`, `full`, `forbidden`, `gone` | `{error, code, op}`, where `op` is the index of the operation at fault |
+| **409** `frozen`, `batch_reused` (the id was used for different operations) | `{error, code}` |
+| **400** `invalid` | `{error, code}`, with `op` when one operation is at fault |
+| **400** for a body that is not JSON | `{error}` |
+| **413** `too_large`, over 100 operations | `{error, code}` |
+| **413** for a body over the request cap | `{error}` |
+| **429** | `{error, limit}`, where `limit` is `user` or `room`, with `Retry-After` |
+| **403** without access, **409** when the session has ended | `{error}` |
+
+See the [limits](/reference/limits-and-defaults/#whiteboard).
+
+`freeze` and `unfreeze` are the facilitator's and return **204**. A frozen board
+refuses every batch except the facilitator's.
 
 ### Planning poker
 

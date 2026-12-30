@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lets-parley/parley/internal/board"
 	"github.com/lets-parley/parley/internal/poker"
 	"github.com/lets-parley/parley/internal/retro"
 	"github.com/lets-parley/parley/internal/session"
@@ -49,6 +50,11 @@ type linkGuestVerb struct {
 // TestLinkGuestRouteTable covers the *route* `/api/sessions/{id}/actions/
 // {action}` with one representative verb; this test covers the verbs behind it.
 var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
+	"core.board": {
+		"apply":    {body: `{"batch_id":"00000000-0000-4000-8000-000000000001","ops":[{"op":"create","id":"00000000-0000-4000-8000-000000000002","type":"text","x":0,"y":0,"w":100,"h":50,"z":"a0","props":{"size":"m"}}]}`},
+		"freeze":   {facilitatorOnly: true, refused: true},
+		"unfreeze": {facilitatorOnly: true, refused: true},
+	},
 	"core.retro": {
 		"add-card":        {body: `{"columnId":"puzzles","text":"new"}`},
 		"delete-card":     {body: `{"cardId":"c1"}`},
@@ -145,9 +151,9 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 // selected), so pinning one number here would make the guard flaky in exchange
 // for telling us nothing extra about authorization.
 func TestLinkGuestActionVerbs(t *testing.T) {
-	for _, kind := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind()} {
+	for _, kind := range []session.Kind{poker.Kind(), standup.Kind(), retro.Kind(), board.Kind(true, nil)} {
 		t.Run(kind.Name, func(t *testing.T) {
-			srv := testServer(t)
+			srv := testServerWith(t, testPool(t), Options{AllowedOrigin: testOrigin, WhiteboardEnabled: true})
 			fac, id, guest := mintAndRedeemKind(t, srv, "Verb Table "+kind.Name, kind.Name)
 			if kind.Name == retro.Name {
 				seed := func(name, body string) {

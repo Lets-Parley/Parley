@@ -339,6 +339,10 @@ func (a *app) handleGetSpace(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, `{"error":"could not load space"}`, http.StatusInternalServerError)
 				return
 			}
+			// A core kind that is switched off keeps its seeded row.
+			kindOpts = slices.DeleteFunc(kindOpts, func(o store.KindOption) bool {
+				return !o.Plugin && !a.kinds.KnownInOrg(org.ID, o.Kind)
+			})
 			kinds := make([]string, len(kindOpts))
 			for i, o := range kindOpts {
 				kinds[i] = o.Kind

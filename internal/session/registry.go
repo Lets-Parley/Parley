@@ -42,6 +42,9 @@ type Kind struct {
 	// Actions is the kind's dispatch table, keyed by the {action} segment of
 	// POST /sessions/{id}/actions/{action}.
 	Actions map[string]Action
+	// Disabled refuses new sessions of the kind. It stays registered, so a
+	// session that already exists still loads.
+	Disabled bool
 	// OrgID scopes the kind to one org. Empty means instance-wide, which is
 	// what a core kind is; a kind a plugin provides carries the org of the
 	// install that provides it, because an install belongs to one org and a
@@ -112,8 +115,11 @@ func (r *Registry) read() map[string]Kind { return *r.kinds.Load() }
 
 // visible reports whether a kind is offered to an org. A kind with no OrgID is
 // instance-wide — that is what the core kinds are — and a kind a plugin
-// provides belongs to the org whose install provides it.
-func visible(k Kind, orgID string) bool { return k.OrgID == "" || k.OrgID == orgID }
+// provides belongs to the org whose install provides it. A disabled kind is
+// offered to nobody.
+func visible(k Kind, orgID string) bool {
+	return !k.Disabled && (k.OrgID == "" || k.OrgID == orgID)
+}
 
 // Register wires a session kind into the dispatcher. A duplicate name is a
 // wiring mistake and returns an error rather than overwriting the first

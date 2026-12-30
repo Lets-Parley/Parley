@@ -70,38 +70,39 @@ func (b *bucket) refill(r bucketRule, now time.Time) {
 	b.at = now
 }
 
-// emoteLimiter holds the emote buckets.
+// bucketLimiter holds token buckets, one map per rule.
 //
-// Per pod, in memory. With N replicas every ceiling is N times higher; an
-// emote is a cosmetic, unstored frame, so that is accepted. Move it to
-// Postgres (like attemptLimiter) if it ever matters.
-type emoteLimiter struct {
+// Per pod, in memory. With N replicas every ceiling is N times higher, which
+// is accepted for what it bounds: cosmetic emotes, and whiteboard batches that
+// are also bounded by the board's own caps. Move it to Postgres (like
+// attemptLimiter) if it ever matters.
+type bucketLimiter struct {
 	mu        sync.Mutex
-	maps      [4]map[string]*bucket
+	maps      []map[string]*bucket
 	nextSweep time.Time
 }
 
-// allow spends one token from each bucket that applies, or none if any is
-// empty. It returns the refusing bucket's name and how long until it has a
-// token; an empty name means allowed.
-func (l *emoteLimiter) allow(session, from, to string, now time.Time) (string, time.Duration) {
+// spend takes one token from the bucket each key names, or none if any is
+// empty. keys line up with rules; an empty key skips its rule. The last rule
+// is the room's, and always applies. It returns the index of the refusing rule
+// and how long until it has a token; -1 means allowed.
+func (l *bucketLimiter) spend(rules []bucketRule, keys []string, now time.Time) (int, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.maps == nil {
+		l.maps = make([]map[string]*bucket, len(rules))
+	}
 	if !now.Before(l.nextSweep) {
 		l.nextSweep = now.Add(emoteSweepEvery)
 		for i, m := range l.maps {
 			for k, b := range m {
-				if b.refill(emoteRules[i], now); b.tokens >= emoteRules[i].burst {
+				if b.refill(rules[i], now); b.tokens >= rules[i].burst {
 					delete(m, k)
 				}
 			}
 		}
 	}
-	keys := [4]string{session + " " + from, "", "", session}
-	if to != "" {
-		keys[1], keys[2] = session+" "+from+" "+to, session+" "+to
-	}
-	got := make([]*bucket, 0, 4)
+	got := make([]*bucket, 0, len(rules))
 	for i, key := range keys {
 		if key == "" {
 			continue
@@ -112,22 +113,59 @@ func (l *emoteLimiter) allow(session, from, to string, now time.Time) (string, t
 		b, ok := l.maps[i][key]
 		if !ok {
 			if len(l.maps[i]) >= emoteBucketCap {
-				if i == 3 {
-					return "room", time.Second
+				if i == len(rules)-1 {
+					return i, time.Second
 				}
 				continue
 			}
-			b = &bucket{tokens: emoteRules[i].burst, at: now}
+			b = &bucket{tokens: rules[i].burst, at: now}
 			l.maps[i][key] = b
 		}
-		b.refill(emoteRules[i], now)
+		b.refill(rules[i], now)
 		if b.tokens < 1 {
-			return emoteLimitNames[i], time.Duration((1 - b.tokens) * float64(emoteRules[i].every))
+			return i, time.Duration((1 - b.tokens) * float64(rules[i].every))
 		}
 		got = append(got, b)
 	}
 	for _, b := range got {
 		b.tokens--
+	}
+	return -1, 0
+}
+
+// emoteLimiter spends the emote buckets.
+type emoteLimiter struct{ bucketLimiter }
+
+// allow returns the refusing bucket's name and how long until it has a token;
+// an empty name means allowed.
+func (l *emoteLimiter) allow(session, from, to string, now time.Time) (string, time.Duration) {
+	keys := []string{session + " " + from, "", "", session}
+	if to != "" {
+		keys[1], keys[2] = session+" "+from+" "+to, session+" "+to
+	}
+	if i, wait := l.spend(emoteRules[:], keys, now); i >= 0 {
+		return emoteLimitNames[i], wait
+	}
+	return "", 0
+}
+
+// The two whiteboard batch buckets: 10 a second per person after a burst of
+// 30, and 60 a second for the room.
+var boardRules = []bucketRule{
+	{30, time.Second / 10}, // user: session + user
+	{60, time.Second / 60}, // room: session
+}
+
+// boardLimiter spends the whiteboard batch buckets; allow is a board.Limiter.
+type boardLimiter struct{ bucketLimiter }
+
+func (l *boardLimiter) allow(session, user string) (string, time.Duration) {
+	return l.allowAt(session, user, time.Now())
+}
+
+func (l *boardLimiter) allowAt(session, user string, now time.Time) (string, time.Duration) {
+	if i, wait := l.spend(boardRules, []string{session + " " + user, session}, now); i >= 0 {
+		return [2]string{"user", "room"}[i], wait
 	}
 	return "", 0
 }
