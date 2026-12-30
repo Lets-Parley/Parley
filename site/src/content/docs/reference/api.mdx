@@ -614,9 +614,14 @@ is a full snapshot.
 | `version` ≤ held | Ignore it |
 | `fromVersion` > held, or nothing held | Fetch `GET /api/sessions/{id}` once |
 
+Apply a full snapshot whatever its `version`, including one equal to the version
+held. Only a delta is ever ignored.
+
 A client is sent a full snapshot when it connects. The room gets one when
-presence or the facilitator changed, when nothing on the board did, when a send
-is retried, and when the server cannot tell what changed since its last one. A
+presence or the facilitator changed, when the session's `version` has not moved
+since the last send, when a send is retried, and when the server cannot tell what
+changed since its last one. Freezing, renaming or closing the room does move
+`version`, so it sends a delta, with empty `elements` if nothing else changed. A
 signed-link guest's delta is redacted like its snapshot.
 
 ### Planning poker
