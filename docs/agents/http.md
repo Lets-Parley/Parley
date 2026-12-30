@@ -28,6 +28,8 @@ A new route is also classified for an embedded (meeting-client) session in `embe
 
 Seat emotes, throws (`POST .../emote` with `to`) and `PUT .../throw-pref` are allowed for both: participation that writes only the caller's own row.
 
+The board cursor frame on `/ws` is a message type, not a route, so neither table walks it. Members, link guests and embedded sessions may all send it, and `TestCursorPrincipals` checks each. A new inbound message type needs the same decision and test.
+
 <a id="link-expiry"></a>
 
 ## A signed link's expiry lives on the session token it mints
@@ -43,6 +45,8 @@ Every hub callback that reaches the database from its own goroutine goes through
 `Hub.Shutdown` waits on a `WaitGroup` covering `OnDisconnect`, `OnPresenceChange`, `OnFacilitatorSeen`, and the validation goroutines, because the caller closes the pgx pool the instant it returns. A `go h.Whatever(...)` added outside `track` shows up as `closed pool` errors in an unrelated test.
 
 A callback invoked synchronously on a goroutine the hub already owns needs no `track`. The attach-time `OnFacilitatorSeen` is one of these: `AttachAuthenticated` must not return until it has run. It calls `confirmMembership`, then `OnFacilitatorSeen`, then `releaseInitial`, in that order. The re-check comes first because a connection it rejects must leave no presence row behind for another client's roster. Presence still comes before the frame, so a client holding its first state frame may assume its own presence row exists. `Envelope.RedactForGuest` filters participants to presence ∪ facilitator, so reordering those two turns every guest-visibility assertion into a coin flip.
+
+Board cursors are the one inbound WebSocket message (`internal/hub/cursors.go`). They make no database call. `OfferRoomState` reads frozen and ended out of the snapshot it is sending, and the room closes before that snapshot is delivered. A room starts closed and waits for the snapshot that a join triggers, because the initial frame can predate the registration. Cursor frames use their own one-frame slot, never `send`.
 
 A registered connection is not a broadcast recipient until that first frame has been delivered. Broadcasts carry one shared guest payload redacted with no self id, so one fired inside that window would tell a link guest it is not in its own room. Dropping those frames loses nothing, because the initial frame lands after them and would have overwritten them.
 

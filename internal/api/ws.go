@@ -5,9 +5,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gorilla/websocket"
 
+	"github.com/lets-parley/parley/internal/board"
 	"github.com/lets-parley/parley/internal/hub"
 	"github.com/lets-parley/parley/internal/store"
 )
@@ -109,7 +111,19 @@ func (a *app) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	a.hub.AttachAuthenticated(ws, sess.ID, p.UserID, initial, hub.SessionAuth{
 		TokenID: string(p.TokenID), SpaceID: sess.SpaceID, ExpiresAt: tokenSession.ExpiresAt,
-		Guest: p.IsLinkGuest(), TokenReserved: true,
+		Guest: p.IsLinkGuest(), TokenReserved: true, Cursors: sess.Kind == board.Name,
 	})
 	owned = true
+}
+
+// cursorsOpen is hub.CursorsOpen: a board that is live and not frozen. A
+// payload that does not say so is closed.
+func cursorsOpen(state []byte) bool {
+	var env struct {
+		EndedAt *time.Time `json:"endedAt"`
+		State   struct {
+			Frozen *bool `json:"frozen"`
+		} `json:"state"`
+	}
+	return json.Unmarshal(state, &env) == nil && env.EndedAt == nil && env.State.Frozen != nil && !*env.State.Frozen
 }

@@ -129,4 +129,7 @@ limit until its session is deleted. Eviction arrives in the next phase.
   { name: "Element order key and props", value: "≤64 characters and ≤1 KiB", note: "Props take only the keys and values of the element's type" },
   { name: "Operations per batch", value: "1–100", note: "Over 100 is a 413, as is a body over the 64 KiB request cap" },
   { name: "Batches per person", value: "30, then 10 per second", note: "Per room. The room allows 60, then 60 per second. Over either is a 429 with Retry-After. Counted per replica (not shared)" },
+  { name: "Live cursors", value: "20 per second per person", note: "After a burst of 4. The room allows 400 per second after a burst of 40. Extra frames are dropped silently" },
+  { name: "Live cursor delivery", value: "every 50 ms", note: "Only entries that changed. Never counts toward the 16-frame send buffer, and pauses for a client that stops answering. Not shared between replicas: live cursors need replicaCount 1" },
+  { name: "Live cursor expiry", value: "10s", note: "Without a new frame from that person" },
 ]} />
