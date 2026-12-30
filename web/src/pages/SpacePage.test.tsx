@@ -1336,10 +1336,10 @@ describe("SpacePage session badge", () => {
     expect(row("Sprint 12 grooming").getByText(/· 3 here$/)).toBeTruthy();
   });
 
-  it("still shows the dead end when the very first read fails", async () => {
+  it("offers a read retry when the first request fails", async () => {
     failSpace = true;
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
-    expect(await screen.findByText("No space here, or it isn't open to you.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to your spaces" }).getAttribute("href")).toBe("/");
   });
@@ -1759,7 +1759,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     const seen: unknown[][] = [];
     vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
       seen.push([method, path, body]);
-      if (path === "/api/me") return null;
+      if (path === "/api/me") throw new ApiError(401, "unauthorized");
       if (path === "/api/auth") return { mode: "oidc" };
       if (path === "/api/orgs/acme/spaces/platform-team/invite") return { handle: "HANDLE-1" };
       if (path.endsWith("/decks")) return decks;
@@ -1798,7 +1798,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     const seen: unknown[][] = [];
     vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
       seen.push([method, path, body]);
-      if (path === "/api/me") return null;
+      if (path === "/api/me") throw new ApiError(401, "unauthorized");
       if (path === "/api/auth") return mode;
       if (path === "/api/orgs/acme/spaces/platform-team/invite") return { handle: "HANDLE-1" };
       if (path.endsWith("/decks")) return decks;
@@ -1814,7 +1814,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     await waitFor(() => expect(window.location.hash).toBe(""));
     answerMode({ mode: "oidc" });
 
-    expect(await screen.findByText("Sign in to take a seat")).toBeTruthy();
+    expect(await screen.findByText("Sign in to join Platform Team")).toBeTruthy();
     await waitFor(() =>
       expect(JSON.parse(sessionStorage.getItem("parley:pending-invite") ?? "{}").handle).toBe("HANDLE-1"),
     );
@@ -1827,7 +1827,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
   it("parks the handle when the sign-in mode cannot be read", async () => {
     view = locked;
     vi.mocked(api).mockImplementation((async (_method: string, path: string) => {
-      if (path === "/api/me") return null;
+      if (path === "/api/me") throw new ApiError(401, "unauthorized");
       if (path === "/api/auth") throw new Error("auth read failed");
       if (path === "/api/orgs/acme/spaces/platform-team/invite") return { handle: "HANDLE-1" };
       if (path.endsWith("/decks")) return decks;
@@ -1851,9 +1851,9 @@ describe("SpacePage invite links across a sign-in round trip", () => {
   it("parks nothing when the passcode is refused at the mint door", async () => {
     view = locked;
     vi.mocked(api).mockImplementation((async (_m: string, path: string) => {
-      if (path === "/api/me") return null;
+      if (path === "/api/me") throw new ApiError(401, "unauthorized");
       if (path === "/api/auth") return { mode: "oidc" };
-      if (path === "/api/orgs/acme/spaces/platform-team/invite") throw new Error("that passcode doesn't match this space.");
+      if (path.endsWith("/invite")) throw new ApiError(403, "wrong code", undefined, undefined, { code: "join_code_mismatch" });
       if (path.endsWith("/decks")) return decks;
       if (/\/kudos(\?waiting=1)?$/.test(path)) return [];
       if (path.startsWith("/api/orgs/acme/spaces/")) return view;
@@ -1863,31 +1863,55 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     window.history.replaceState(null, "", "/o/acme/s/platform-team#c=WRONG1");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    await screen.findByText("Platform Team");
-    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    expect(await screen.findByText("This invite link is out of date")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(sessionStorage.getItem("parley:pending-invite")).toBeNull();
   });
 
-  // Open mode's gate is a modal — the component stays mounted, so there is
-  // nothing to park and no reason to mint a handle at all.
-  it("parks nothing in open mode, where the gate never leaves the page", async () => {
+  it("retries transient preparation only on request and warns before sign-in if storage is blocked", async () => {
     view = locked;
-    vi.mocked(api).mockImplementation((async (_m: string, path: string) => {
-      if (path === "/api/me") return null;
-      if (path === "/api/auth") return { mode: "open" };
-      if (path.endsWith("/decks")) return decks;
-      if (/\/kudos(\?waiting=1)?$/.test(path)) return [];
-      if (path.startsWith("/api/orgs/acme/spaces/")) return view;
-      if (path.includes("/plugins/panels")) return [];
-      throw new Error(`unexpected api call: ${path}`);
+    let attempts = 0;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me") throw new ApiError(401, "unauthorized");
+      if (path === "/api/auth") return { mode: "oidc" };
+      if (path.endsWith("/invite")) {
+        if (++attempts === 1) throw new ApiError(503, "offline");
+        return { handle: "retry" };
+      }
+      return defaultApi(method, path, body);
     }) as typeof defaultApi);
     window.history.replaceState(null, "", "/o/acme/s/platform-team#c=TEAM49");
     renderApp(routed, { route: "/o/acme/s/platform-team" });
-
-    await screen.findByText("Platform Team");
-    // Give the effect and the auth probe a chance to land before concluding.
-    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    const retry = await screen.findByRole("button", { name: "Retry invite" });
+    expect(attempts).toBe(1);
+    await userEvent.click(retry);
+    expect(await screen.findByText(/Open the original link again after signing in/)).toBeTruthy();
+    expect(attempts).toBe(2);
     expect(sessionStorage.getItem("parley:pending-invite")).toBeNull();
+  });
+
+  it("resumes an open-mode invitation after reload without retaining the passcode", async () => {
+    view = locked;
+    vi.mocked(api).mockImplementation((async (_method: string, path: string) => {
+      if (path === "/api/me") throw new ApiError(401, "unauthorized");
+      if (path === "/api/auth") return { mode: "open" };
+      if (path.endsWith("/invite")) return { handle: "fresh" };
+      return view;
+    }) as typeof defaultApi);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=TEAM49");
+    const first = renderApp(routed, { route: "/o/acme/s/platform-team" });
+    await screen.findByRole("dialog");
+    const record = sessionStorage.getItem("parley:pending-invite")!;
+    expect(record).toContain("fresh");
+    expect(record).not.toContain("TEAM49");
+    first.unmount();
+    renderApp(routed, { route: "/o/acme/s/platform-team" });
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("button", { name: "Continue with your invite" })).toBe(document.activeElement);
+    expect(screen.queryByLabelText("Join code")).toBeNull();
+    expect(sessionStorage.getItem("parley:pending-invite")).toBe(record);
   });
 
   it("joins with the parked handle on the way back, with no fragment left", async () => {
@@ -1938,7 +1962,7 @@ describe("SpacePage invite links across a sign-in round trip", () => {
     view = locked;
     sessionStorage.setItem(
       "parley:pending-invite",
-      JSON.stringify({ handle: "HANDLE-OTHER", slug: "another-team", at: Date.now() }),
+      JSON.stringify({ handle: "HANDLE-OTHER", org: "acme", slug: "another-team", at: Date.now() }),
     );
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
@@ -1958,14 +1982,17 @@ describe("SpacePage invite links across a sign-in round trip", () => {
       "parley:pending-invite",
       JSON.stringify({
         handle: "HANDLE-1",
+        org: "acme",
         slug: "platform-team",
-        at: Date.now() - 16 * 60 * 1000,
+        at: Date.now() - 5 * 60 * 1000,
       }),
     );
     window.history.replaceState(null, "", "/o/acme/s/platform-team");
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
+    expect(await screen.findByText(/This invite timed out/)).toBeTruthy();
+    expect(sessionStorage.getItem("parley:pending-invite")).toBeNull();
     expect(await screen.findByLabelText("Join code")).toBeTruthy();
     expect(
       (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
@@ -2037,9 +2064,8 @@ describe("SpacePage invite links, a link guest", () => {
     const before = (api as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
     renderApp(routed, { route: "/o/acme/s/platform-team" });
 
-    // The gate comes up asking for a name, same as a signed-out visitor —
-    // never straight into a join under the guest's identity.
-    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(await screen.findByText("You’re visiting as a room guest")).toBeTruthy();
+    expect(vi.mocked(api).mock.calls.filter(([method]) => method === "POST")).toEqual([]);
     expect(
       (api as unknown as { mock: { calls: unknown[][] } }).mock.calls
         .slice(before)
@@ -3249,7 +3275,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
     throw new Error(`unexpected api call: ${method} ${path}`);
   }) as typeof api;
 
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => { localStorage.clear(); window.history.replaceState(null, "", "/"); });
 
   it("offers the face strip, names the space, can be canceled, and saves the face after the seat", async () => {
     view = { slug: "platform-team", name: "Platform Team", protected: false } as SpaceView;
@@ -3259,7 +3285,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Take a seat" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByText("Pick a name to join Platform Team")).toBeTruthy();
+    expect(dialog.getByText("You’re invited to Platform Team")).toBeTruthy();
     expect(dialog.getByRole("radiogroup", { name: "Choose your face" })).toBeTruthy();
     expect(dialog.getByRole("radio", { checked: true }).getAttribute("aria-label")).toBe("Face 10 of 30: curls, wayfarers");
 
@@ -3269,7 +3295,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
     await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
     const again = within(await screen.findByRole("dialog"));
     await userEvent.type(again.getByLabelText("Your name"), "Ada");
-    await userEvent.click(again.getByRole("button", { name: "Take a seat" }));
+    await userEvent.click(again.getByRole("button", { name: "Join space" }));
 
     await waitFor(() => expect(calls).toHaveLength(3));
     expect(calls).toEqual([
@@ -3290,7 +3316,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Character 1 of 8" }), "ACDEFGHJ");
     const dialog = within(await screen.findByRole("dialog"));
     await userEvent.type(dialog.getByLabelText("Your name"), "Ada");
-    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Join space" }));
     await waitFor(() => expect(calls.map((c) => c[1])).toContain("/api/orgs/acme/spaces/platform-team/join"));
     expect(calls.find((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join")).toEqual([
       "POST",
@@ -3311,7 +3337,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Take a seat" }));
     const dialog = within(await screen.findByRole("dialog"));
     await userEvent.type(dialog.getByLabelText("Your name"), "Ada");
-    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Join space" }));
     await waitFor(() => expect(calls.map((c) => c[1])).toEqual(["/api/me", "/api/orgs/acme/spaces/platform-team/join"]));
     expect(await screen.findByText("Your face did not save. You are seated with your initials.")).toBeTruthy();
   });
@@ -3335,7 +3361,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
     await userEvent.click(resume);
     const dialog = within(await screen.findByRole("dialog"));
     await userEvent.type(dialog.getByLabelText("Your name"), "Ada");
-    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Join space" }));
     expect(await screen.findByText("That join code doesn’t match this space. Check for a typo, or ask whoever invited you.")).toBeTruthy();
     expect(screen.queryByText(/room code/i)).toBeNull();
   });
@@ -3353,7 +3379,7 @@ describe("SpacePage, a stranger joining in open mode", () => {
   const seatAs = async (name: string) => {
     const dialog = within(await screen.findByRole("dialog"));
     await userEvent.type(dialog.getByLabelText("Your name"), name);
-    await userEvent.click(dialog.getByRole("button", { name: "Take a seat" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Join space" }));
   };
 
   it("says a throttled join in its own words and puts focus back on the cells", async () => {
@@ -3374,9 +3400,23 @@ describe("SpacePage, a stranger joining in open mode", () => {
     vi.mocked(api).mockImplementation(failingJoin(calls, 403, "that room code doesn't match this space. room codes are 8 characters"));
     renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
     await seatAs("Ada");
-    expect(await screen.findByText("That join code needs entering again. Type it in the boxes.")).toBeTruthy();
+    expect(await screen.findByText("Open the original invite link again, or paste it below.")).toBeTruthy();
     expect(calls.find((c) => c[1] === "/api/orgs/acme/spaces/platform-team/join")?.[2]).toEqual({ handle: "HANDLE-OLD" });
     expect(screen.queryByText(/room code/i)).toBeNull();
+  });
+
+  it("uses a pasted replacement after canceling the name prompt", async () => {
+    view = { slug: "platform-team", name: "Platform Team", protected: true };
+    const calls: unknown[][] = [];
+    vi.mocked(api).mockImplementation(strangerApi(calls));
+    renderApp(<SpacePage />, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    const first = await screen.findByLabelText("Character 1 of 8");
+    await userEvent.type(first, "ACDEFGHJ");
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    await userEvent.click(first);
+    await userEvent.paste("MNPQRTUV");
+    await seatAs("Ada");
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/orgs/acme/spaces/platform-team/join", { passcode: "MNPQRTUV" }]));
   });
 
   it("drops the held code once the cells change, and joins with what they show", async () => {
@@ -3536,17 +3576,231 @@ describe("SpacePage a join refused late, and the parked invite", () => {
     expect((first as HTMLInputElement).value).toBe("");
   });
 
+  it("shows a throttle refusal after a failed invite retry", async () => {
+    localStorage.clear();
+    view = locked;
+    let tries = 0;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me") throw new ApiError(401, "unauthorized");
+      if (path.endsWith("/invite")) throw new ApiError(++tries === 1 ? 503 : 429, "failed");
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=TEAM49");
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: "Retry invite" }));
+    expect(await screen.findByText(/Too many tries/)).toBeTruthy();
+    expect(screen.queryByText("Continue with your invite")).toBeNull();
+    expect(tries).toBe(2);
+  });
+
+  it("waits for fresh membership before discarding a parked invitation", async () => {
+    view = locked;
+    parkInviteHandle("acme", "platform-team", "saved");
+    let finish!: (value: SpaceView) => void;
+    const fresh = new Promise<SpaceView>(done => { finish = done; });
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
+      path.endsWith("/platform-team") ? fresh : defaultApi(method, path, body)) as typeof defaultApi);
+    const { queryClient, rerender } = renderApp(<></>, { route: "/o/acme/s/platform-team", path: "/o/:org/s/:slug" });
+    queryClient.setQueryData(["space", "acme", "platform-team"], space);
+    rerender(<SpacePage />);
+    expect(parked()).toContain("saved");
+    await act(async () => finish(locked));
+    await waitFor(() => expect(joins()).toEqual([{ handle: "saved" }]));
+  });
+
+  it("holds manual input until identity discovery finishes", async () => {
+    view = locked;
+    let finish!: (value: Me) => void;
+    const identity = new Promise<Me>(done => { finish = done; });
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
+      path === "/api/me" ? identity : defaultApi(method, path, body)) as typeof defaultApi);
+    const { queryClient } = page();
+    await waitFor(() => expect(queryClient.getQueryData(["space", "acme", "platform-team"])).toBeTruthy());
+    expect(screen.queryByLabelText("Join code")).toBeNull();
+    await act(async () => finish(me));
+    await userEvent.click(await screen.findByLabelText("Character 1 of 8"));
+    await userEvent.paste("ACDEFG");
+    await waitFor(() => expect(joins()).toEqual([{ passcode: "ACDEFG" }]));
+  });
+
+  it("retires the name form when a full identity arrives during registration", async () => {
+    localStorage.clear();
+    view = locked;
+    parkInviteHandle("acme", "platform-team", "saved");
+    vi.mocked(api).mockImplementation(strangerish(defaultApi as typeof api));
+    const { queryClient } = page();
+    await screen.findByRole("dialog");
+    act(() => { queryClient.setQueryData(["me"], me); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(joins()).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Continue with your invite" }));
+    await waitFor(() => expect(joins()).toEqual([{ handle: "saved" }]));
+    expect(vi.mocked(api).mock.calls.some(([m, p]) => m === "POST" && p === "/api/me")).toBe(false);
+  });
+
+  it("resumes an expired seat once, even if the visitor submits again while saving", async () => {
+    rememberOpenSession("Sam");
+    view = locked;
+    let finish!: () => void;
+    const saving = new Promise<void>(done => { finish = done; });
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me" && method === "GET") throw new ApiError(401, "unauthorized");
+      if (path === "/api/me") await saving;
+      if (path === "/api/me/avatar") return me;
+      if (path.endsWith("/join")) view = { ...space, sessions: [] };
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    parkInviteHandle("acme", "platform-team", "saved");
+    page();
+    const submit = await screen.findByRole("button", { name: "Take a seat as a new guest" });
+    await userEvent.click(submit);
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(submit.closest("form")!);
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    await act(async () => finish());
+    expect(await screen.findByText("You’re in")).toBeTruthy();
+    expect(vi.mocked(api).mock.calls.filter(([method, path]) => method === "POST" && path === "/api/me")).toHaveLength(1);
+    expect(vi.mocked(api).mock.calls.filter(([, path]) => path === "/api/me/avatar")).toHaveLength(1);
+    expect(joins()).toEqual([{ handle: "saved" }]);
+  });
+
+  it("shows progress without taking a manual code away during a slow join", async () => {
+    view = locked;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
+      path.endsWith("/join") ? new Promise(() => {}) : defaultApi(method, path, body)) as typeof defaultApi);
+    page();
+    const first = await screen.findByLabelText("Character 1 of 8");
+    await userEvent.type(first, "ACDEFG");
+    expect(joins()).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Use six-character code" }));
+    expect(await screen.findByText("Joining Platform Team…")).toBeTruthy();
+    expect(screen.getByLabelText("Character 1 of 8")).toBe(first);
+    expect(joins()).toEqual([{ passcode: "ACDEFG" }]);
+  });
+
+  it("explains missing organization access for a space with no code", async () => {
+    view = { ...locked, protected: false };
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/auth") return { mode: "oidc" };
+      if (path.endsWith("/join")) throw new ApiError(404, "no such org", undefined, undefined, { code: "not_org_member" });
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: "Take a seat" }));
+    expect(await screen.findByText(/Ask the sender for an organization invitation/)).toBeTruthy();
+    expect(joins()).toEqual([{}]);
+    expect(vi.mocked(api).mock.calls.some(([, path]) => path.endsWith("/enroll"))).toBe(false);
+  });
+
+  it("discards an obsolete mint response when a new link replaces it", async () => {
+    localStorage.clear();
+    view = locked;
+    let resolve!: (value: { handle: string }) => void;
+    const old = new Promise<{ handle: string }>(done => { resolve = done; });
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me") throw new ApiError(401, "unauthorized");
+      if (path.endsWith("/invite")) return (body as { passcode: string }).passcode === "TEAM49" ? old : { handle: "new" };
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=TEAM49");
+    page();
+    await waitFor(() => expect(vi.mocked(api).mock.calls.some(([, path]) => path.endsWith("/invite"))).toBe(true));
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
+    act(() => { window.dispatchEvent(new Event("hashchange")); });
+    await screen.findByRole("dialog");
+    await act(async () => resolve({ handle: "old" }));
+    expect(JSON.parse(parked()!).handle).toBe("new");
+  });
+
+  it("lets a nonmember return to manual entry after an uncertain write", async () => {
+    view = locked;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path.endsWith("/join")) throw new Error("offline");
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    page();
+    await userEvent.type(await screen.findByLabelText("Character 1 of 8"), "ACDEFGHJ");
+    await userEvent.click(await screen.findByRole("button", { name: "Back to join" }));
+    expect(await screen.findByLabelText("Join code")).toBeTruthy();
+    expect(joins()).toEqual([{ passcode: "ACDEFGHJ" }]);
+  });
+
+  it("checks an uncertain join without submitting a second write", async () => {
+    view = locked;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path.endsWith("/join")) throw new Error("lost response");
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    parkInviteHandle("acme", "platform-team", "single-use");
+    page();
+    const retry = await screen.findByRole("button", { name: "Check membership" });
+    expect(screen.queryByLabelText("Join code")).toBeNull();
+    view = { ...space, sessions: [] };
+    await userEvent.click(retry);
+    expect(await screen.findByText("You’re in")).toBeTruthy();
+    expect(screen.queryByText("Start a poker room")).toBeNull();
+    expect(joins()).toEqual([{ handle: "single-use" }]);
+  });
+
+  it("does not join before a slow read identifies an existing member", async () => {
+    let resolve!: (value: SpaceView) => void;
+    const waiting = new Promise<SpaceView>(done => { resolve = done; });
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) =>
+      path.endsWith("/platform-team") ? waiting : defaultApi(method, path, body)) as typeof defaultApi);
+    parkInviteHandle("acme", "platform-team", "unused");
+    page();
+    await screen.findByText("Finding the space…");
+    await act(async () => resolve(space));
+    await findSessionsHeading();
+    expect(joins()).toEqual([]);
+  });
+
+  it("wipes malformed invitation fragments and offers manual recovery", async () => {
+    view = locked;
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=%EF%");
+    page();
+    expect(await screen.findByText(/Check the invite link/)).toBeTruthy();
+    expect(window.location.hash).toBe("");
+    expect(joins()).toEqual([]);
+  });
+
+  it("accepts an invite reopened in the same tab", async () => {
+    view = locked;
+    page();
+    await screen.findByLabelText("Join code");
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=ACDEFGHJ");
+    act(() => { window.dispatchEvent(new Event("hashchange")); });
+    await waitFor(() => expect(joins()).toEqual([{ passcode: "ACDEFGHJ" }]));
+    expect(window.location.hash).toBe("");
+  });
+
+  it("retries identity discovery without offering registration on a failed read", async () => {
+    view = locked;
+    let failed = true;
+    vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
+      if (path === "/api/me" && failed) throw new ApiError(500, "failed");
+      return defaultApi(method, path, body);
+    }) as typeof defaultApi);
+    window.history.replaceState(null, "", "/o/acme/s/platform-team#c=ACDEFGHJ");
+    page();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    failed = false;
+    await userEvent.click(retry);
+    await waitFor(() => expect(joins()).toEqual([{ passcode: "ACDEFGHJ" }]));
+  });
+
   it("keeps a parked invite across a reload of the sign-in gate", async () => {
     view = locked;
     vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
-      if (path === "/api/me") return null;
+      if (path === "/api/me") throw new ApiError(401, "unauthorized");
       if (path === "/api/auth") return { mode: "oidc" };
       return defaultApi(method, path, body);
     }) as typeof defaultApi);
     parkInviteHandle("acme", "platform-team", "HANDLE-1");
     const before = parked();
     const first = page();
-    expect(await screen.findByText("Sign in to take a seat")).toBeTruthy();
+    expect(await screen.findByText("Sign in to join Platform Team")).toBeTruthy();
     first.unmount();
 
     // The reload, then back from the provider: same handle, same timestamp.
@@ -3557,16 +3811,17 @@ describe("SpacePage a join refused late, and the parked invite", () => {
     expect(parked()).toBeNull();
   });
 
-  it("drops the spare handle once a passcode join succeeds", async () => {
+  it("retries authentication discovery before submitting a name", async () => {
     view = locked;
     let named = false;
+    let offline = true;
     vi.mocked(api).mockImplementation((async (method: string, path: string, body?: unknown) => {
       if (path === "/api/me") {
         named ||= method === "POST";
-        return named ? me : null;
+        return named ? me : Promise.reject(new ApiError(401, "unauthorized"));
       }
       if (path === "/api/me/avatar") return me;
-      if (path === "/api/auth") throw new Error("auth read failed");
+      if (path === "/api/auth" && offline) throw new Error("auth read failed");
       if (path.endsWith("/invite")) return { handle: "HANDLE-1" };
       if (path.endsWith("/join")) return undefined;
       return defaultApi(method, path, body);
@@ -3574,8 +3829,10 @@ describe("SpacePage a join refused late, and the parked invite", () => {
     window.history.replaceState(null, "", "/o/acme/s/platform-team#c=K7M2QXPA");
     page();
     await waitFor(() => expect(parked()).not.toBeNull());
+    offline = false;
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
     await userEvent.type(await screen.findByLabelText(/name/i, { selector: "input" }), "Marcus{Enter}");
-    await waitFor(() => expect(joins()).toEqual([{ passcode: "K7M2QXPA" }]));
+    await waitFor(() => expect(joins()).toEqual([{ handle: "HANDLE-1" }]));
     await waitFor(() => expect(parked()).toBeNull());
   });
 });

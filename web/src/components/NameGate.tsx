@@ -94,6 +94,7 @@ export function NameGate({
   because,
   opaque = true,
   signIn,
+  spaceName,
 }: {
   beforePublish?: () => Promise<void>;
   onDone?: (me: Me, faceSaved: boolean) => void;
@@ -108,7 +109,7 @@ export function NameGate({
   // The solid cover hides what sits behind the gate. A caller with nothing
   // secret behind it (a space's own door) passes false.
   opaque?: boolean;
-  /** The provider dialog's own words, for a visitor who is not taking a seat. */
+  spaceName?: string;
   signIn?: { title: string; body: string };
 }) {
   const qc = useQueryClient();
@@ -123,12 +124,15 @@ export function NameGate({
   // The same preset the signed-link door starts from: a face, not a blank disc.
   const [icon, setIcon] = useState(presets[9].id);
   const toast = useToast();
+  const [busy, setBusy] = useState(false);
   const fieldId = useId();
   const errorId = useId();
 
   if (mode.data?.mode === "oidc") return <SigninGate onCancel={onCancel} because={because} {...signIn} />;
 
   async function submit() {
+    if (busy || !name.trim()) return;
+    setBusy(true);
     try {
       let me = await api<Me>("POST", "/api/me", { name });
       // The seat is taken first; a face that fails to save leaves initials,
@@ -147,15 +151,17 @@ export function NameGate({
       onDone?.(me, faceSaved);
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setBusy(false);
     }
   }
 
-  const title = lapsed ? "Your seat expired" : "What should we call you?";
-  const submitLabel = lapsed ? "Take a seat as a new guest" : "Take a seat";
+  const title = lapsed ? "Your seat expired" : spaceName ? `You’re invited to ${spaceName}` : "What should we call you?";
+  const submitLabel = lapsed ? "Take a seat as a new guest" : spaceName ? "Join space" : "Take a seat";
 
   return (
     <div data-world="tabletop" className="contents">
-    <Modal title={title} onClose={onCancel} opaque={opaque}>
+    <Modal title={title} onClose={busy ? undefined : onCancel} opaque={opaque}>
       <form onSubmit={(e: FormEvent) => {
         e.preventDefault();
         void submit();
@@ -172,7 +178,7 @@ export function NameGate({
             </>
           ) : (
             <>
-              It is the name your team sees at the table. Nothing leaves this
+              Your team will see this name at the table. Nothing leaves this
               server — no account, no email, just a cookie in this browser.
             </>
           )}
@@ -184,6 +190,7 @@ export function NameGate({
           <input
             id={fieldId}
             className={inputClass}
+            disabled={busy}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Your name"
@@ -193,19 +200,20 @@ export function NameGate({
             data-autofocus
           />
         </div>
-        <FaceStrip name={name.trim() || "You"} value={icon} onChange={setIcon} />
+        <fieldset disabled={busy} className="min-w-0"><FaceStrip name={name.trim() || "You"} value={icon} onChange={setIcon} /></fieldset>
         {error && (
           <p id={errorId} role="alert" className="tt-alert">
             {error}
           </p>
         )}
-        <button type="submit" data-lead="" className="tt-btn tt-btn-signal touch-hit" disabled={!name.trim()}>
-          {submitLabel}
+        <button type="submit" data-lead="" className="tt-btn tt-btn-signal touch-hit h-auto! min-h-11 py-2! whitespace-normal wrap-anywhere" disabled={busy || !name.trim()}>
+          {busy ? <span role="status">Saving your name…</span> : submitLabel}
         </button>
         {lapsed && (
           <button
             type="button"
             className="tt-link touch-hit self-center"
+            disabled={busy}
             onClick={() => {
               clearSessionMemory();
               setName("");

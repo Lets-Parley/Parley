@@ -84,6 +84,8 @@ export function CodeInput({
   const fired = useRef("");
   const labelId = useId();
   const errorId = useId();
+  const short = chars.slice(0, 6).every(Boolean) && !chars.slice(6).some(Boolean) && length > 6 && acceptLengths.includes(6);
+  const hintId = useId();
   const message = error ?? (badPaste || undefined);
   useImperativeHandle(ref, () => ({
     reset: () => {
@@ -170,7 +172,7 @@ export function CodeInput({
       <div
         role="group"
         aria-labelledby={labelledBy ?? labelId}
-        aria-describedby={message ? errorId : undefined}
+        aria-describedby={message ? errorId : hint ? hintId : undefined}
         data-code-cells=""
         data-state={found ? "ok" : undefined}
         className="flex gap-1.5"
@@ -213,7 +215,8 @@ export function CodeInput({
           </>
         )}
       </p>
-      {hint && !message && <p className="mt-2 text-[13px] text-(color:--tt-ink-soft)">{hint}</p>}
+      {short && <button type="button" disabled={disabled} className="tt-btn tt-btn-quiet touch-hit mt-2" onClick={() => submit(chars.join(""))}>Use six-character code</button>}
+      {hint && !message && <p id={hintId} className="mt-2 text-[13px] text-(color:--tt-ink-soft)">{hint}</p>}
     </div>
   );
 }
