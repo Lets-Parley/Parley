@@ -35,16 +35,19 @@ export function invitedRoom(search: string): string | undefined {
 export const pendingInviteKey = "parley:pending-invite";
 
 /** Parks a minted handle for the space page to spend on its next mount. */
-export function parkInviteHandle(org: string, slug: string, handle: string): void {
+export function parkInviteHandle(org: string, slug: string, handle: string): boolean {
   try {
     sessionStorage.setItem(pendingInviteKey, JSON.stringify({ handle, org, slug, at: Date.now() }));
+    return true;
   } catch {
-    // Storage off: the space page asks for the code instead.
+    return false;
   }
 }
 
-export function dropParkedInvite(): void {
+export function dropParkedInvite(org: string, slug: string, handle?: string): void {
   try {
+    const parked = JSON.parse(sessionStorage.getItem(pendingInviteKey) ?? "null");
+    if (parked?.org !== org || parked.slug !== slug || (handle && parked.handle !== handle)) return;
     sessionStorage.removeItem(pendingInviteKey);
   } catch {
     // Nothing was parked.

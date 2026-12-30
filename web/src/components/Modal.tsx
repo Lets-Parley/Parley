@@ -168,7 +168,7 @@ export function Modal({
         </>
       ) : (
         <>
-      <h2 id={titleId} className={`mb-1 text-[19px] font-bold tracking-tight ${onClose ? "pr-10" : ""}`}>
+      <h2 id={titleId} className={`wrap-anywhere mb-1 text-[19px] font-bold tracking-tight ${onClose ? "pr-10" : ""}`}>
         {title}
       </h2>
       {onClose && (

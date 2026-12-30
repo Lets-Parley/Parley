@@ -151,12 +151,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               (toast.fallback ? " flex items-center gap-2.5" : "")
             }
             style={{
-              bottom: "calc(1.5rem + var(--safe-bottom))",
+              bottom: "calc(1.5rem + var(--safe-bottom) + var(--toast-offset, 0px))",
               transform: "translate(-50%,0)",
               animation: "toast-up 220ms var(--ease-spring)",
             }}
           >
-            <span className="min-w-0">{toast.msg}</span>
+            <span className="min-w-0 wrap-anywhere">{toast.msg}</span>
             {toast.fallback && (
               <>
                 <code className="select-all whitespace-nowrap font-mono">{toast.fallback}</code>
