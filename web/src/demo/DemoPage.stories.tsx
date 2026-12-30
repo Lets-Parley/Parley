@@ -51,3 +51,26 @@ export const PhoneLandscape: Story = {
     await waitFor(() => expect(c.getByRole("region", { name: "Guide" })).toHaveStyle({ position: "static" }));
   },
 };
+
+/** On a laptop the reveal scrolls the page, and what to press next stops below the guide. */
+export const Laptop: Story = {
+  parameters: { viewport: { options: { laptop: { name: "Laptop 1366×650", styles: { width: "1366px", height: "650px" }, type: "desktop" } } } },
+  globals: { viewport: { value: "laptop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    window.scrollTo(0, 0);
+    await userEvent.click(await c.findByRole("button", { name: "5" }));
+    await userEvent.click(c.getByRole("button", { name: "Reveal" }));
+    const save = await c.findByRole("button", { name: "Save 5 to story" });
+    // The room scrolls more than once as the cards turn, so wait until it has stopped.
+    let last = -1;
+    await waitFor(() => {
+      const before = last;
+      last = window.scrollY;
+      expect(last).toBeGreaterThan(0);
+      expect(last).toBe(before);
+    }, { timeout: 5000, interval: 700 });
+    const guide = c.getByRole("region", { name: "Guide" }).getBoundingClientRect();
+    await expect(save.getBoundingClientRect().top).toBeGreaterThanOrEqual(guide.bottom);
+  },
+};

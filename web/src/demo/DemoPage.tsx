@@ -69,7 +69,7 @@ export function DemoPage() {
               </div>
               <a href="/quickstart/" className={buttonQuiet}>Set up your own</a>
             </header>
-            <section aria-label="Guide" data-demo-guide="">
+            <section aria-label="Guide" data-demo-guide="" data-covers-top="">
               <p ref={line} tabIndex={-1} role="status">{guide.text}</p>
               {guide.canVoteAgain && <button type="button" className={buttonPrimary} onClick={voteAgain}>Let them vote again</button>}
             </section>

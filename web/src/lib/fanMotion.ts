@@ -348,13 +348,16 @@ export function permittedScroll(wanted: number, keptInView: VerticalSpan[], area
 }
 
 export function trayFreeArea(): VerticalSpan {
+  // Only the demo page sticks anything above the room. The app has no such element, so its area starts at 0.
+  const cover = document.querySelector("[data-covers-top]");
+  const top = cover && getComputedStyle(cover).position === "sticky" ? cover.getBoundingClientRect().height : 0;
   const tray = document.querySelector("[data-poker-hand]");
-  if (!tray) return { top: 0, bottom: window.innerHeight };
+  if (!tray) return { top, bottom: window.innerHeight };
   const trayBox = tray.getBoundingClientRect();
-  if (trayBox.top >= 0 && trayBox.top <= window.innerHeight) return { top: 0, bottom: trayBox.top };
+  if (trayBox.top >= 0 && trayBox.top <= window.innerHeight) return { top, bottom: trayBox.top };
   const position = getComputedStyle(tray).position;
   const isHeldToViewport = position === "fixed" || position === "sticky";
-  return { top: 0, bottom: window.innerHeight - (isHeldToViewport ? trayBox.height : 0) };
+  return { top, bottom: window.innerHeight - (isHeldToViewport ? trayBox.height : 0) };
 }
 
 export function roundScroll(area: VerticalSpan, target: VerticalSpan, roundTop: VerticalSpan | null): number {
