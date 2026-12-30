@@ -64,11 +64,11 @@ export const Laptop: Story = {
     const save = await c.findByRole("button", { name: "Save 5 to story" });
     // The room scrolls more than once as the cards turn, so wait until it has stopped.
     let last = -1;
-    await waitFor(() => {
+    await waitFor(async () => {
       const before = last;
       last = window.scrollY;
-      expect(last).toBeGreaterThan(0);
-      expect(last).toBe(before);
+      await expect(last).toBeGreaterThan(0);
+      await expect(last).toBe(before);
     }, { timeout: 5000, interval: 700 });
     const guide = c.getByRole("region", { name: "Guide" }).getBoundingClientRect();
     await expect(save.getBoundingClientRect().top).toBeGreaterThanOrEqual(guide.bottom);
