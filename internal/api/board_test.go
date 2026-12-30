@@ -798,7 +798,7 @@ func TestBoardSectionMoveCarriesChildren(t *testing.T) {
 		t.Fatalf("geoRev = %d, want 5: one for each explicit move", e.GeoRev)
 	}
 	r.apply(fac, 200, "", op("resize", 3, `,"x":7,"y":7,"w":50,"h":50`), op("move", 1, `,"x":99980,"y":-10`),
-		op("move", 2, `,"x":101,"y":-8`)) // neither child is shifted, so neither can pass the edge
+		op("move", 2, `,"x":101,"y":-8`)) // neither child is shifted by the section
 	at(3, 7, 7)
 	r.apply(fac, 200, "", op("move", 1, `,"x":100,"y":-10`), op("move", 3, `,"x":130,"y":30`), op("move", 2, `,"x":101,"y":-8`))
 

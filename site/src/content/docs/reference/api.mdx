@@ -551,8 +551,8 @@ Within one batch, a `delete` of an element the batch has already deleted, or a
 `restore` of one it has already restored, changes nothing. This is so a batch can
 name both a note and its arrow. The `rev` is still checked, and names the `gen`
 from before the batch did it. The repeated `delete` is allowed even if someone
-else made the arrow; the repeated `restore` is not. Any other operation on an
-element the batch has deleted is `gone`.
+else made the arrow; the repeated `restore` is not. A `restore` brings back an
+element the batch has deleted; any other operation on it is `gone`.
 
 **Restore.** `restore` works for 15 minutes after the delete and counts against
 the same limits as a `create`. It also brings back the attached arrows that the
