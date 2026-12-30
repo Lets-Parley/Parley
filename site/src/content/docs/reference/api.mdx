@@ -614,8 +614,9 @@ is a full snapshot.
 | `version` ≤ held | Ignore it |
 | `fromVersion` > held, or nothing held | Fetch `GET /api/sessions/{id}` once |
 
-Apply a full snapshot whatever its `version`, including one equal to the version
-held. Only a delta is ever ignored.
+Apply a full snapshot whose `version` is at or above the version held, including
+one equal to it: that is how a change in who is present arrives. Ignore an older
+one, which can still be in flight after a fetch.
 
 A client is sent a full snapshot when it connects. The room gets one when
 presence or the facilitator changed, when the session's `version` has not moved
