@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Envelope } from "./api";
-import { connectSession, type ConnectionStatus, type Reaction } from "./socket";
+import { api, ApiError, type Envelope } from "./api";
+import { connectSession, mergeFrame, type ConnectionStatus, type Reaction } from "./socket";
 
 /** How long a received reaction is kept for a stage that mounts late; older ones never replay. */
 export const REACTION_TTL_MS = 3000;
 
 export type ReceivedReaction = Reaction & { at: number };
+
+/** First wait before a failed catch-up fetch is tried again; doubles up to the maximum. */
+const REFETCH_STEP_MS = 250;
+const REFETCH_BASE_MS = 500;
+const REFETCH_MAX_MS = 15_000;
 
 /** The reactions the stage subscribes to: held outside React state, so an emote never re-renders the room. */
 export type ReactionFeed = { get: () => ReceivedReaction[]; subscribe: (on: () => void) => () => void };
@@ -118,10 +123,48 @@ export function useSession(
     let reconnecting = false;
     resyncing.current = false;
     catchUp.current = null;
+    const queryKey = ["session", id];
+    // The newest version a skipped delta promised. One loop fetches until the
+    // room has it: frames that arrive meanwhile only raise the target.
+    let wanted = 0;
+    let fetching = false;
+    let stopped = false;
+    const shown = () => qc.getQueryData<Envelope>(queryKey)?.version ?? -1;
+    const isBehind = () => !stopped && shown() < wanted;
+    const fillGap = async (version: number) => {
+      wanted = Math.max(wanted, version);
+      if (fetching) return;
+      fetching = true;
+      let wait = REFETCH_BASE_MS;
+      while (isBehind()) {
+        const before = shown();
+        // Joins a fetch already under way. A failure lands in the query's state.
+        await qc.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false });
+        const { error } = qc.getQueryState(queryKey) ?? {};
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) break;
+        if (!isBehind()) break;
+        if (shown() > before) {
+          // Moved on, though not far enough: no reason to slow down, but a busy
+          // board must not be fetched back to back.
+          wait = REFETCH_BASE_MS;
+          await new Promise((done) => setTimeout(done, REFETCH_STEP_MS));
+        } else {
+          // Jittered, so a room that missed the same frame does not retry as one.
+          await new Promise((done) => setTimeout(done, wait / 2 + Math.random() * (wait / 2)));
+          wait = Math.min(REFETCH_MAX_MS, wait * 2);
+        }
+      }
+      fetching = false;
+    };
     const connection = connectSession({
       sessionId: id,
-      onState: (env) => {
-        const current = qc.getQueryData<Envelope>(["session", id]);
+      onState: (frame) => {
+        const current = qc.getQueryData<Envelope>(queryKey);
+        const env = mergeFrame(current, frame);
+        if (env === "gap") void fillGap(frame.version);
+        // A delta at the version shown says the room is current.
+        if (env === "stale") return frame.version === current?.version;
+        if (env === "gap") return false;
         if (current && current.version > env.version) return false;
         if (!previousFrame) {
           previousFrame = env;
@@ -160,6 +203,7 @@ export function useSession(
     });
     retrySocket.current = connection.retry;
     return () => {
+      stopped = true;
       retrySocket.current = null;
       connection.stop();
     };

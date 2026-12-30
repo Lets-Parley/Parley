@@ -732,6 +732,26 @@ describe("SessionPage wiring", () => {
     expect(document.querySelector("[data-room-actions] [data-room-tools]")).not.toBeNull();
   });
 
+  it("gives a whiteboard its seats, its toolbar without an export, and its way out", async () => {
+    mockKind = "core.board";
+    mockFacilitatorId = "marcus";
+    mockStatus = "live";
+    mockData = { ...envelope, kind: "core.board", facilitatorId: "marcus", presence: ["dana"], state: { frozen: false, elements: [] } } as unknown as Envelope;
+    const { unmount } = renderApp(<SessionPage />);
+    await screen.findByRole("heading", { name: "Nothing on the board yet" });
+    const people = screen.getAllByRole("group", { name: "People in the room" });
+    expect(people).toHaveLength(1);
+    expect(people[0].textContent).toContain("Dana");
+    expect(document.querySelectorAll("[data-room-actions] [data-room-tools]")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
+    expect(screen.queryByRole("menuitem", { name: "Export CSV" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
+    unmount();
+    mockStatus = "removed";
+    renderApp(<SessionPage />);
+    expect(await screen.findByText("You no longer have access to this whiteboard.")).toBeTruthy();
+  });
+
   it("gives a plugin room the header toolbar", async () => {
     mockKind = "acme-retro";
     mockData = {

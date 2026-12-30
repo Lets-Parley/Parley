@@ -10,6 +10,9 @@ const PokerRoom = lazy(() =>
 const RetroRoom = lazy(() =>
   import("../pages/RetroRoom").then((m) => ({ default: m.RetroRoom })),
 );
+const BoardRoom = lazy(() =>
+  import("../pages/BoardRoom").then((m) => ({ default: m.BoardRoom })),
+);
 const StandupRoom = lazy(() =>
   import("../pages/StandupRoom").then((m) => ({ default: m.StandupRoom })),
 );
@@ -247,6 +250,12 @@ export const KINDS: KindDef[] = [
     label: "Retrospective",
     titlePlaceholder: "Sprint 43 retrospective",
     Room: RetroRoom,
+  },
+  {
+    id: "core.board",
+    label: "Whiteboard",
+    titlePlaceholder: "Service map",
+    Room: BoardRoom,
   },
 ];
 
