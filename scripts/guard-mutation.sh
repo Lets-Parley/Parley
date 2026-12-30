@@ -1737,7 +1737,7 @@ mutate "split view closing when no draft remains" \
 restore_all
 mutate "round reached from far down the page when the tray is out of view" \
     'src/lib/fanMotion.test.ts::reaches the round from far down the page when the sticky tray has itself scrolled out of view' \
-    lib/fanMotion.ts 'if (trayBox.top >= 0 && trayBox.top <= window.innerHeight) return { top: 0, bottom: trayBox.top };' 'if (trayBox.top <= window.innerHeight) return { top: 0, bottom: trayBox.top };'
+    lib/fanMotion.ts 'if (trayBox.top >= 0 && trayBox.top <= window.innerHeight) return { top, bottom: trayBox.top };' 'if (trayBox.top <= window.innerHeight) return { top, bottom: trayBox.top };'
 
 restore_all
 mutate "upward scroll not held back by something off-screen" \
