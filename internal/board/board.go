@@ -55,8 +55,9 @@ type State struct {
 	// Delta marks a state cut down to what changed. Nil means a full snapshot.
 	Delta *Delta `json:"delta,omitempty"`
 
-	// rows is every stored row, tombstones included, and evictedThrough the
-	// newest change among those dropped. Neither is ever sent to a client.
+	// rows is every stored row, with only the id and version of a tombstone, and
+	// evictedThrough the newest change among those dropped. Neither is ever sent
+	// to a client.
 	rows           []row
 	evictedThrough int64
 }
@@ -143,26 +144,29 @@ type reader interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-// load reads the version, the board and every element, tombstones included, in
-// one statement, so a board is never paired with another version's envelope.
+// load reads the version, the board and every row in one statement, so a board is
+// never paired with another version's envelope. Unless content is set, a
+// tombstone comes back as its id and version alone.
 //
 // Expiry uses the statement's clock. The transaction's may date from before a
 // wait for the session lock, during which the text could have been erased.
-func load(ctx context.Context, db reader, sess store.Session) (frozen bool, evictedThrough int64, rows []row, err error) {
+func load(ctx context.Context, db reader, sess store.Session, content bool) (frozen bool, evictedThrough int64, rows []row, err error) {
 	var version int64
 	err = db.QueryRow(ctx, `
 		select s.version, b.frozen, b.evicted_through, coalesce((
-			select jsonb_agg(jsonb_build_object(
+			select jsonb_agg(case when e.deleted_at is not null and not $4 then
+				jsonb_build_object('id', e.id, 'changedVersion', e.changed_version, 'deleted', true)
+			else jsonb_build_object(
 				'id', e.id, 'type', e.type, 'authorId', e.author_id, 'linkId', e.link_id,
 				'parentId', e.parent_id, 'sourceId', e.source_id, 'targetId', e.target_id,
 				'x', e.x, 'y', e.y, 'w', e.w, 'h', e.h, 'z', e.z, 'text', e.text, 'props', e.props,
 				'geoRev', e.geo_rev, 'textRev', e.text_rev, 'styleRev', e.style_rev, 'gen', e.gen,
 				'changedVersion', e.changed_version, 'deleted', e.deleted_at is not null,
 				'deletedBy', e.deleted_by, 'deletedBatch', e.deleted_batch,
-				'expired', coalesce(e.deleted_at <= statement_timestamp() - $3::interval, false)) order by e.z, e.id)
+				'expired', coalesce(e.deleted_at <= statement_timestamp() - $3::interval, false)) end order by e.z, e.id)
 			from board_elements e where e.session_id = s.id), '[]')
 		from sessions s join boards b on b.session_id = s.id
-		where s.id = $1 and s.kind = $2`, sess.ID, Name, store.BoardRestoreWindow).Scan(&version, &frozen, &evictedThrough, &rows)
+		where s.id = $1 and s.kind = $2`, sess.ID, Name, store.BoardRestoreWindow, content).Scan(&version, &frozen, &evictedThrough, &rows)
 	if err != nil {
 		return false, 0, nil, fmt.Errorf("reading whiteboard: %w", err)
 	}
@@ -173,7 +177,7 @@ func load(ctx context.Context, db reader, sess store.Session) (frozen bool, evic
 }
 
 func state(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (any, error) {
-	frozen, evictedThrough, rows, err := load(ctx, pool, sess)
+	frozen, evictedThrough, rows, err := load(ctx, pool, sess, false)
 	if err != nil {
 		return nil, err
 	}

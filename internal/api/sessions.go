@@ -168,11 +168,14 @@ func (a *app) broadcastNow(ctx context.Context, sessionID string, retry bool) bo
 		return false
 	}
 	whole, tracked := env.State.(session.DeltaState)
-	now := delivery{version: env.Version, presence: slices.Sorted(slices.Values(env.Presence)), facilitator: env.FacilitatorID}
-	if last, ok := a.casts.last(sessionID); ok && tracked && !retry && last.version < now.version &&
-		last.facilitator == now.facilitator && slices.Equal(last.presence, now.presence) {
-		if delta, ok := whole.Since(last.version); ok {
-			env.State = delta
+	var now delivery
+	if tracked {
+		now = delivery{version: env.Version, presence: slices.Sorted(slices.Values(env.Presence)), facilitator: env.FacilitatorID}
+		if last, ok := a.casts.last(sessionID); ok && !retry && last.version < now.version &&
+			last.facilitator == now.facilitator && slices.Equal(last.presence, now.presence) {
+			if delta, ok := whole.Since(last.version); ok {
+				env.State = delta
+			}
 		}
 	}
 	start = a.metrics.deliveryStart()

@@ -10,7 +10,9 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -103,6 +105,11 @@ func (r *deltaBoard) broadcast(retry bool) {
 	if got := r.app.broadcastLocal(r.t.Context(), r.id, retry); got != roomDeliverySent {
 		r.t.Fatalf("broadcast = %v", got)
 	}
+}
+
+// secondApp reaches the same sockets with delivery state of its own.
+func (r *deltaBoard) secondApp() *app {
+	return &app{pool: r.pool, kinds: r.app.kinds, presence: r.app.presence, sessions: r.app.sessions, hub: r.app.hub}
 }
 
 func (f boardFrame) ids() (changed []string) {
@@ -320,7 +327,7 @@ func TestBoardDeltaCoversARefusedSend(t *testing.T) {
 	// The same room through an app whose hub can be swapped without a race.
 	live, stopped := r.app.hub, hub.New()
 	stopped.Shutdown()
-	r.app = &app{pool: r.pool, kinds: r.app.kinds, presence: r.app.presence, sessions: r.app.sessions, hub: live}
+	r.app = r.secondApp()
 	r.broadcast(false)
 	r.next(ws)
 	r.bump(touch(1))
@@ -335,18 +342,26 @@ func TestBoardDeltaCoversARefusedSend(t *testing.T) {
 	r.wantDelta(f, first.Version, []string{boardID(1), boardID(2)}, nil)
 }
 
-// Fifty commits at once share broadcasts. Each delta still starts where the
-// frame before it ended, and a reader that keeps up misses nothing.
+// Commits that arrive together share broadcasts. Each delta still starts where
+// the frame before it ended, and the last one leaves nothing out.
 func TestBoardDeltasChainUnderConcurrentCommits(t *testing.T) {
+	const commits, held = 50, 5
 	r := newDeltaBoard(t, "Board burst")
 	ws := r.join(r.fac)
 	c := r.client(r.fac)
-	last := c.version + 50
+	last := c.version + commits
+	// Until this many broadcasts wait for the gate, so that they share a frame.
+	cast := r.app.casts.enter(r.id)
+	cast.gate <- struct{}{}
+	release := sync.OnceFunc(func() {
+		<-cast.gate
+		r.app.casts.leave(r.id, cast)
+	})
+	defer release()
 	var wg sync.WaitGroup
-	began := time.Now()
-	for i := range 50 {
+	for i := range commits {
 		who := r.fac
-		if i >= 25 {
+		if i%2 == 1 {
 			who = r.guest
 		}
 		wg.Go(func() {
@@ -356,6 +371,12 @@ func TestBoardDeltasChainUnderConcurrentCommits(t *testing.T) {
 			}
 		})
 	}
+	for deadline := time.Now().Add(10 * time.Second); cast.asked.Load() < held; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the commits never reached their broadcasts")
+		}
+	}
+	release()
 	frames := 0
 	for c.version < last {
 		_, f := r.next(ws)
@@ -366,9 +387,136 @@ func TestBoardDeltasChainUnderConcurrentCommits(t *testing.T) {
 		frames++
 	}
 	wg.Wait()
-	t.Logf("50 commits in %d frames, %s", frames, time.Since(began).Round(time.Millisecond))
-	if fresh := r.client(r.fac); len(fresh.elements) != 50 || !reflect.DeepEqual(c, fresh) {
+	if frames > commits-held+1 {
+		t.Errorf("%d frames for %d commits, %d of which waited together", frames, commits, held)
+	}
+	if fresh := r.client(r.fac); len(fresh.elements) != commits || !reflect.DeepEqual(c, fresh) {
 		t.Fatalf("ended with %d elements, a fresh read has %d", len(c.elements), len(fresh.elements))
+	}
+}
+
+// What was undone between two sends reaches the room as it ended up.
+func TestBoardDeltaAfterChangesThatCancelOut(t *testing.T) {
+	r := newDeltaBoard(t, "Board undone")
+	ws := r.join(r.fac)
+	commit := func(ops ...string) {
+		t.Helper()
+		r.apply(r.fac, 200, "", ops...)
+		r.next(ws) // the server's own broadcast of it
+	}
+	commit(noteOp(1), noteOp(2))
+	quiet := *r
+	quiet.app = r.secondApp()
+	quiet.broadcast(false)
+	_, f := r.next(ws)
+	for _, c := range []struct {
+		first, second    string
+		changed, removed []string
+	}{
+		{op("delete", 1, ``), restoreOp(1, 2), []string{boardID(1)}, nil},
+		{noteOp(3), op("delete", 3, ``), nil, []string{boardID(3)}},
+	} {
+		from := f.Version
+		commit(c.first)
+		commit(c.second)
+		quiet.broadcast(false)
+		_, f = r.next(ws)
+		if f.Version != from+2 {
+			t.Fatalf("version %d, want both commits after %d", f.Version, from)
+		}
+		r.wantDelta(f, from, c.changed, c.removed)
+	}
+}
+
+// A tab that connects while a commit goes out misses that frame and holds the
+// state from before it. The next delta shows the gap, or, with no other commit,
+// the snapshot that joining triggers closes it.
+func TestBoardTabThatMissesACommit(t *testing.T) {
+	for _, another := range []bool{true, false} {
+		t.Run(fmt.Sprintf("another commit %t", another), func(t *testing.T) {
+			r := newDeltaBoard(t, "Board seam")
+			var armed atomic.Bool
+			registered, attach, presence := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			finishAttach, sendPresence := sync.OnceFunc(func() { close(attach) }), sync.OnceFunc(func() { close(presence) })
+			defer sendPresence()
+			defer finishAttach()
+			seen, changed := r.app.hub.OnFacilitatorSeen, r.app.hub.OnPresenceChange
+			r.app.hub.OnFacilitatorSeen = func(sessionID, userID string) {
+				if armed.Load() { // registered, but not yet sent its first frame
+					close(registered)
+					<-attach
+				}
+				seen(sessionID, userID)
+			}
+			r.app.hub.OnPresenceChange = func(sessionID string) {
+				if armed.Load() {
+					<-presence
+				}
+				changed(sessionID)
+			}
+			ws := r.join(r.fac)
+			armed.Store(true)
+			tab, _, err := dialWS(t, r.srv, r.id, r.fac, testOrigin) // the same person, so presence stays as it was
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tab.Close()
+			select {
+			case <-registered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the second tab never registered")
+			}
+			r.apply(r.fac, 200, "", noteOp(1))
+			_, missed := r.next(ws)
+			finishAttach()
+
+			held := &boardClient{}
+			_, f := r.next(tab)
+			held.apply(t, f)
+			if held.version != missed.Version-1 || len(held.elements) != 0 {
+				t.Fatalf("the tab holds %+v, want the state before version %d", held, missed.Version)
+			}
+			if another {
+				r.apply(r.fac, 200, "", noteOp(2))
+				_, f = r.next(tab)
+				r.wantDelta(f, missed.Version, []string{boardID(2)}, nil)
+				if f.State.Delta.FromVersion <= held.version {
+					t.Fatalf("a delta from %d hides the gap after version %d", f.State.Delta.FromVersion, held.version)
+				}
+				return
+			}
+			sendPresence()
+			_, f = r.next(tab)
+			if f.State.Delta != nil || f.Version != missed.Version {
+				t.Fatalf("got version %d with delta %+v, want a full snapshot at %d", f.Version, f.State.Delta, missed.Version)
+			}
+			held.apply(t, f)
+			if fresh := r.client(r.fac); !reflect.DeepEqual(held, fresh) {
+				t.Fatalf("the tab ended at %+v, want %+v", held, fresh)
+			}
+		})
+	}
+}
+
+// Deleted text stays in the database: a state build does not read it.
+func TestBoardStateLeavesDeletedTextBehind(t *testing.T) {
+	r := newDeltaBoard(t, "Board tombstones")
+	r.apply(r.fac, 200, "", noteOp(1), op("create", 2, `,"type":"note","x":0,"y":0,"w":50,"h":50,"z":"a","text":"erase me","props":{"color":"purple"}`))
+	r.apply(r.fac, 200, "", op("delete", 2, ``))
+	env, err := r.app.kinds.BuildEnvelope(t.Context(), r.pool, r.app.presence, r.app.sessions, r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := fmt.Sprintf("%+v", env.State) // unexported fields too
+	if !strings.Contains(held, "note 1") || !strings.Contains(held, boardID(2)) {
+		t.Fatalf("the state lacks the live note or the deleted one's id: %s", held)
+	}
+	if strings.Contains(held, "erase me") || strings.Contains(held, "purple") {
+		t.Fatalf("the state holds a deleted element's content: %s", held)
+	}
+	// The facilitator can still list it in full.
+	if out := r.send(r.fac, "list-deleted", "{}", 200, ""); !strings.Contains(fmt.Sprint(out), "erase me") {
+		t.Fatalf("list-deleted = %v", out)
 	}
 }
 
