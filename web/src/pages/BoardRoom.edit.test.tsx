@@ -64,10 +64,11 @@ const alerts = () => screen.queryAllByRole("alert").map((n) => n.textContent).jo
 
 /** jsdom will not take the test's own window as a view, and the library drags by it. */
 const inView = <E extends Event>(event: E) => Object.defineProperty(event, "view", { value: window });
-async function drag(name: string, dx: number, dy: number) {
-  const mouse = (target: Element | Window, type: string, x: number, y: number) =>
-    fireEvent(target as Element, inView(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y })));
-  mouse(node(name), "mousedown", 200, 200);
+const drag = (name: string, dx: number, dy: number) => dragFrom(node(name), dx, dy);
+async function dragFrom(target: Element, dx: number, dy: number) {
+  const mouse = (on: Element | Window, type: string, x: number, y: number) =>
+    fireEvent(on as Element, inView(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y })));
+  mouse(target, "mousedown", 200, 200);
   // The first step only starts the drag, and moves nothing.
   mouse(window, "mousemove", 205, 200);
   mouse(window, "mousemove", 205 + dx, 200 + dy);
@@ -823,6 +824,191 @@ it("counts the drafts that wait for a choice", async () => {
   await tick();
   expect(field("Your draft").value).toBe("draft b");
   expect(screen.queryByText(/ of 2/)).toBeNull();
+});
+
+describe("changes that cross on the wire", () => {
+  it("go in the order they were made, though the board looks like the last one already", async () => {
+    await open();
+    await drag("Yellow note: a", 100, 0);
+    await posts[0].answer(200, receipt(12, "a", { geoRev: 3 }));
+    await drag("Yellow note: a", -100, 0);
+    expect(posts).toHaveLength(2);
+    // Someone else's move from before both of mine, to where the last one goes.
+    await delta(10, 11, [el("a", { geoRev: 2 })]);
+    expect(at("Yellow note: a")).toEqual([0, 0]);
+  });
+
+  it("go on after a lost save, when its note is deleted under the open text", async () => {
+    await open({ elements: [el("a"), el("b", { x: 300 })] });
+    await edit("Yellow note: a", "worth keeping");
+    await tick(3000);
+    await posts[0].drop();
+    await drag("Yellow note: b", 50, 0);
+    expect(alerts()).toContain("Not saved yet");
+    await delta(10, 11, [], ["a"]);
+    expect(alerts()).not.toContain("Not saved yet");
+    expect(field("Your draft").value).toBe("worth keeping");
+    expect(posts[1].ops).toEqual([{ op: "move", id: "b", x: 350, y: 0 }]);
+  });
+
+  it("do not bring back an element the board says is gone", async () => {
+    await open({ elements: ["a", "b"].map((id, i) => el(id, { x: i * 200 })) });
+    fireEvent.click(node("Yellow note: a"));
+    fireEvent.keyDown(document, { key: "Control", code: "Control" });
+    fireEvent.click(node("Yellow note: b"), { ctrlKey: true });
+    fireEvent.keyUp(document, { key: "Control", code: "Control" });
+    await pressDelete();
+    await posts[0].answer(409, { error: "that element is not on the board", code: "gone", op: 1 });
+    expect(posts[1].ops.map((op) => op.id)).toEqual(["a"]);
+    expect(screen.queryByRole("group", { name: "Yellow note: b" })).toBeNull();
+  });
+
+  it("keep a resize on the part of the board the server has", async () => {
+    const { container } = await open({ elements: [el("a", { x: -99_990 })] });
+    fireEvent.click(node("Yellow note: a"));
+    await dragFrom(container.querySelector(".react-flow__resize-control.top.left.handle")!, -500, 0);
+    expect(posts[0].ops).toMatchObject([{ op: "resize", id: "a", x: -100_000 }]);
+  });
+});
+
+describe("a draft", () => {
+  it("shows the newest text when it is refused again", async () => {
+    await open();
+    await edit("Yellow note: a", "first");
+    fireEvent.blur(field());
+    await tick();
+    await posts[0].answer(409, { error: "forbidden", code: "forbidden", op: 0 });
+    expect(field("Your draft").value).toBe("first");
+    await edit("Yellow note: a", "second");
+    fireEvent.blur(field());
+    await tick();
+    await posts[1].answer(409, { error: "forbidden", code: "forbidden", op: 0 });
+    expect(field("Your draft").value).toBe("second");
+  });
+
+  it.each([["still open", false], ["already closed", true]])("of a new note there was no room for says so, with its text %s", async (_, isClosed) => {
+    await open();
+    fireEvent.click(button("Add a note"));
+    await tick();
+    fireEvent.change(field(), { target: { value: "no room" } });
+    if (isClosed) fireEvent.blur(field());
+    await tick();
+    await posts[0].answer(409, { error: "there is no room for another element", code: "full", op: 0 });
+    expect(screen.getByRole("region", { name: "No room for this note" }).textContent).toContain("Delete one of yours first.");
+    expect(field("Your draft").value).toBe("no room");
+    expect(posts).toHaveLength(1);
+    fireEvent.click(button("Try again"));
+    await tick();
+    expect(posts[1].ops).toMatchObject([{ op: "create", type: "note", text: "no room" }]);
+  });
+
+  it("too old to send can be copied from its note first", async () => {
+    await open();
+    await edit("Yellow note: a", "copy me");
+    fireEvent.blur(field());
+    await tick();
+    await posts[0].drop();
+    await tick(3_600_000);
+    expect(alerts()).toContain("To keep your text, open the note and copy it first.");
+    fireEvent.doubleClick(node("Yellow note: copy me"));
+    await tick();
+    expect(field().value).toBe("copy me");
+  });
+});
+
+it("asks again when the selection has changed since the first press", async () => {
+  await open({ elements: [el("a"), el("b", { x: 300 })] });
+  fireEvent.click(node("Yellow note: a"));
+  fireEvent.click(button("Delete"));
+  fireEvent.click(node("Yellow note: b"));
+  fireEvent.click(node("Yellow note: a"));
+  await tick();
+  fireEvent.click(button("Delete"));
+  await tick();
+  expect(posts).toHaveLength(0);
+});
+
+it("asks again when another card has come since the first press", async () => {
+  await open();
+  await drag("Yellow note: a", 100, 60);
+  await posts[0].drop();
+  fireEvent.click(button("Discard changes"));
+  fireEvent.click(button("Try again"));
+  await tick();
+  await posts[1].drop();
+  expect(button("Discard changes")).toBeTruthy();
+});
+
+describe("the view", () => {
+  const transform = () => document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+  const zoom = () => Number(/scale\((.+?)\)/.exec(transform())![1]);
+  /** Where things are on the screen, from the places the library gives them. */
+  function layOut() {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.matches(".board-card")) return new DOMRect(200, 700, 500, 200);
+      const of = this.closest<HTMLElement>(".react-flow__node");
+      if (!of) return new DOMRect(0, 0, 1000, 1000);
+      const numbers = (style: string) => /translate\((.+?)px, ?(.+?)px\)/.exec(style)!.slice(1).map(Number);
+      const [[x, y], [vx, vy], z] = [numbers(of.style.transform), numbers(transform()), zoom()];
+      return new DOMRect(vx + x * z, vy + y * z, 180 * z, 140 * z);
+    });
+  }
+  const isInView = (name: string) => {
+    const { left, right, top, bottom } = node(name).getBoundingClientRect();
+    return left >= 0 && right <= 1000 && top >= 0 && bottom <= 1000;
+  };
+  // Too far apart to read both at once.
+  const wide = { elements: [el("a"), el("b", { x: 6000 })] };
+
+  it("goes to an open text, not to the draft that waits for another", async () => {
+    await open(wide);
+    layOut();
+    await edit("Yellow note: a", "mine");
+    fireEvent.blur(field());
+    await delta(10, 11, [el("a", { text: "theirs", textRev: 2 })]);
+    await posts[0].answer(409, { error: "that element has changed", code: "stale", op: 0 });
+    await tick(5);
+    expect(isInView("Yellow note: theirs")).toBe(true);
+    fireEvent.doubleClick(node("Yellow note: b"));
+    await tick(5);
+    expect(isInView("Yellow note: b")).toBe(true);
+  });
+
+  it("goes back when a text is closed by key, and stays put under a press on something else", async () => {
+    await open(wide);
+    layOut();
+    const before = transform();
+    fireEvent.doubleClick(node("Yellow note: a"));
+    await tick(5);
+    expect(zoom()).toBe(1);
+    await user.keyboard("{Escape}");
+    await tick(5);
+    expect(transform()).toBe(before);
+
+    fireEvent.doubleClick(node("Yellow note: a"));
+    await tick(5);
+    const near = transform();
+    fireEvent.pointerDown(node("Yellow note: b"));
+    fireEvent.blur(field());
+    await tick(5);
+    expect(transform()).toBe(near);
+  });
+
+  it("stays on an open text when the canvas changes size", async () => {
+    const resized: (() => void)[] = [];
+    const Observer = ResizeObserver;
+    vi.stubGlobal("ResizeObserver", class extends Observer {
+      constructor(report: ResizeObserverCallback) { super(report); resized.push(() => report([], this)); }
+    });
+    await open(wide);
+    layOut();
+    fireEvent.doubleClick(node("Yellow note: a"));
+    await tick(5);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
+    act(() => resized.forEach((report) => report()));
+    await tick(5);
+    expect(zoom()).toBe(1);
+  });
 });
 
 describe("two fingers on a note", () => {

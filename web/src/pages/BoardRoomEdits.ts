@@ -25,8 +25,8 @@ type Batch = {
 type Receipt = { version: number; elements: Revs[] };
 /** The element being read or edited. `rev` guards `saved`, the text last sent. `touched` if I made it or typed in it. */
 export type Edit = { id: string; el: BoardElement; text: string; saved: string; rev: number; readOnly: boolean; touched: boolean };
-/** A draft the board did not take. `why` is unset when the element changed or went. */
-export type Clash = { id: string; el: BoardElement; text: string; rev: number; why?: string; focus: boolean };
+/** A draft the board did not take. `why` is unset when the element changed or went. `seq` tells one from the next. */
+export type Clash = { seq: number; isFull?: boolean; id: string; el: BoardElement; text: string; rev: number; why?: string; focus: boolean };
 type View = {
   version: number;
   server: BoardElement[];
@@ -73,6 +73,7 @@ const find = (elements: BoardElement[], id: string) => elements.find((e) => e.id
 const fieldsOf = ({ op: _op, id: _id, rev: _rev, textRev: _textRev, ...fields }: Op): Fields => fields;
 const made = (op: Op, me: string) =>
   ({ id: op.id, authorId: me, text: "", geoRev: 1, textRev: 1, styleRev: 1, gen: 1, ...fieldsOf(op) }) as BoardElement;
+const isUnanswered = (b: Batch) => b.version === undefined;
 const isTextOf = (id: string) => ({ ops: [op] }: Batch) => op.op === "text" && op.id === id;
 
 function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held">, me: string): BoardElement[] {
@@ -121,6 +122,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
   /** Refusals for being busy, in a row. */
   let tries = 0;
   let isStopped = false;
+  let drafts = 0;
 
   function set(next: Partial<View>) {
     view = { ...view, ...next };
@@ -139,7 +141,14 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       clearTimeout(idle);
       view.edit = null;
       // A save still on its way has nothing left to land on.
+      const next = view.batches.find(isUnanswered);
       view.batches = view.batches.filter((b) => !isTextOf(edit.id)(b));
+      if (view.halted && next && !view.batches.includes(next)) {
+        // It was what the rest waited for.
+        clearTimeout(retryTimer);
+        view.halted = null;
+        void send();
+      }
       if (!edit.readOnly && edit.text.trim() && (isSaving || edit.text !== edit.saved)) keep({ ...edit, focus: true });
     // While mine is on its way, a newer revision is someone else's text underneath it.
     } else if (!isSaving && edit.text === edit.saved && el.textRev !== edit.rev) {
@@ -148,8 +157,8 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
   }
 
   /** One draft for each element, the last one written. */
-  function keep(draft: Clash) {
-    view.clashes = [...view.clashes.filter((c) => c.id !== draft.id), draft];
+  function keep(draft: Omit<Clash, "seq">) {
+    view.clashes = [...view.clashes.filter((c) => c.id !== draft.id), { ...draft, seq: ++drafts }];
   }
 
   /** My own save moved a text on: whatever was done on top of it is not stale. */
@@ -194,7 +203,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
 
   // One at a time, in the order they were made: the last move is the one that counts.
   async function send() {
-    const batch = view.batches.find((b) => b.version === undefined);
+    const batch = view.batches.find(isUnanswered);
     if (isSending || view.halted || !batch) return;
     isSending = true;
     batch.before ??= view.server;
@@ -231,33 +240,38 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     const code = errorCode(err) ?? "";
     const why = WHY[code] ?? errorText(err);
     const lost = batch.ops[(err.body as { op?: number } | null | undefined)?.op ?? -1];
+    const [op] = batch.ops;
+    // Ahead of the change that says so.
+    const server = code === "gone" ? view.server.filter((e) => e.id !== (lost ?? op).id) : view.server;
     if (code === "gone" && lost && batch.ops.length > 1) {
       // The rest still stands. Other ops are another batch to the server.
-      set({ batches: view.batches.map((b) => b.id !== batch.id ? b : { id: crypto.randomUUID(), ops: b.ops.filter((o) => o !== lost) }) });
+      set({ server, batches: view.batches.map((b) => b.id !== batch.id ? b : { id: crypto.randomUUID(), ops: b.ops.filter((o) => o !== lost) }) });
       return;
     }
-    const [op] = batch.ops;
-    const rest = view.batches.filter((b) => b.id !== batch.id);
-    if (op.text === undefined) {
-      set({ batches: rest });
-      if (op.op !== "delete" || code !== "gone" || batch.ops.length > 1) say(why);
-      return;
-    }
+    const isCreate = op.op === "create";
+    // What was done to an element that was never made goes with it.
+    const rest = view.batches.filter((b) => b.id !== batch.id && !(isCreate && !isTextOf(op.id)(b) && b.ops.every((o) => o.id === op.id)));
     // Later saves of the same text were written on this one. The newest is the draft.
     const isSame = isTextOf(op.id);
     const editing = view.edit?.id === op.id && !view.edit.readOnly ? view.edit : null;
     const text = editing?.text ?? rest.findLast(isSame)?.ops[0].text ?? op.text;
+    if (op.text === undefined && !(isCreate && text?.trim())) {
+      set({ server, batches: rest });
+      if (op.op !== "delete" || code !== "gone" || batch.ops.length > 1) say(why);
+      return;
+    }
     const el = find(view.elements, op.id) ?? batch.el ?? made(op, me);
     if (editing) clearTimeout(idle);
-    keep({ id: op.id, el, text, rev: op.rev ?? 0, focus: !!editing, why: code === "stale" || code === "gone" ? undefined : why });
-    set({ batches: rest.filter((b) => !isSame(b)), edit: editing ? null : view.edit });
+    keep({ id: op.id, el, text: text!, isFull: code === "full", rev: op.rev ?? 0, focus: !!editing, why: code === "stale" || code === "gone" ? undefined : why });
+    set({ server, batches: rest.filter((b) => !isSame(b)), edit: editing ? null : view.edit });
   }
 
   function retry(isWaiting = false) {
     clearTimeout(retryTimer);
-    const next = view.batches.find((b) => b.version === undefined);
+    const next = view.batches.find(isUnanswered);
     if (next?.sentAt && Date.now() - next.sentAt >= RESEND_MS) {
-      set({ halted: { kind: "old", why: "It is too late to send these again: the board may have moved on." } });
+      const hasText = view.batches.some((b) => isUnanswered(b) && b.ops.some((o) => o.text));
+      set({ halted: { kind: "old", why: `It is too late to send these again: the board may have moved on.${hasText ? " To keep your text, open the note and copy it first." : ""}` } });
       return;
     }
     if (isWaiting) return;

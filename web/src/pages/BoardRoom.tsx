@@ -38,14 +38,14 @@ const LABELS: Partial<AriaLabelConfig> = {
   "node.a11yDescription.ariaLiveMessage": ({ direction }) => `Moved ${direction}`,
 };
 
-/** Keeps the whole board in view as the canvas changes size, until someone moves it themselves. */
-function Refit({ moved, fit }: { moved: RefObject<boolean>; fit: FitViewOptions }) {
+/** Keeps the whole board in view as the canvas changes size, until someone moves it themselves or while it is on an open text. */
+function Refit({ moved, back, fit }: { moved: RefObject<boolean>; back: RefObject<Viewport | null>; fit: FitViewOptions }) {
   const { fitView } = useReactFlow();
   const width = useViewportStore((s) => s.width);
   const height = useViewportStore((s) => s.height);
   useEffect(() => {
-    if (width && height && !moved.current) void fitView(fit);
-  }, [width, height, moved, fit, fitView]);
+    if (width && height && !moved.current && !back.current) void fitView(fit);
+  }, [width, height, moved, back, fit, fitView]);
   // Unmounted when the board is emptied: the next element starts a fresh view.
   useEffect(() => () => { moved.current = false; }, [moved]);
   return null;
@@ -129,7 +129,10 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
     return armed === what;
   }
   const deletion = (ids: string[]) => `delete ${ids.toSorted().join(" ")}`;
-  const isDeleting = armed === deletion(doomed.map((el) => el.id));
+  const question = deletion(doomed.map((el) => el.id));
+  // It was asked about something else.
+  useEffect(() => setArmed(""), [question, halted]);
+  const isDeleting = armed === question;
 
   /** Moves the view, if it has to, until this is near enough to read and clear of the cards. */
   function show(selector: string) {
@@ -152,7 +155,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   const hasCard = isUnconfirmed && halted?.kind !== "busy";
   const [unsaved] = hasCard ? waiting : [];
   const about = clashes[0]?.id ?? unsaved;
-  const shown = clashes.length || (about && !edit) ? `[data-id="${about}"]` : edit ? "[data-open]" : "";
+  const shown = edit ? "[data-open]" : about ? `[data-id="${about}"]` : "";
   const shownId = `${about ?? ""} ${edit?.id ?? ""}`;
   useEffect(() => {
     // Once it has grown to its text.
@@ -230,7 +233,10 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
       </p>
       <Felt className="board-felt">
         {seats && <div className="board-seats" role="group" aria-label="People in the room">{seats}</div>}
-        <div className="board-canvas" onTouchStartCapture={passPinch} onTouchMoveCapture={passPinch} onTouchEndCapture={passPinch} onTouchCancelCapture={passPinch}>
+        <div className="board-canvas"
+          // The view keeps still under a press that closes an open text.
+          onPointerDownCapture={(e) => { if (back.current && !(e.target as Element).closest("[data-open], .board-card")) onMoved(); }}
+          onTouchStartCapture={passPinch} onTouchMoveCapture={passPinch} onTouchEndCapture={passPinch} onTouchCancelCapture={passPinch}>
           {(mayChange || isWordy) && (
             <div className="board-rail" role="group" aria-label="Board tools">
               {mayChange && <>
@@ -257,7 +263,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
               )}
               {doomed.length > 0 && (
                 <button type="button" className={`${railButton} board-delete`} data-armed={isDeleting || undefined} data-tip={isDeleting ? undefined : "Delete"} aria-label={`Delete${doomed.length > 1 ? ` ${doomed.length} elements` : ""}${isDeleting ? "?" : ""}`}
-                  onClick={() => { if (isSure(deletion(doomed.map((el) => el.id)))) remove(doomed.map((el) => el.id)); }}>{isDeleting ? "Delete?" : <TtIcon name="trash" />}</button>
+                  onClick={() => { if (isSure(question)) remove(doomed.map((el) => el.id)); }}>{isDeleting ? "Delete?" : <TtIcon name="trash" />}</button>
               )}
             </div>
           )}
@@ -299,7 +305,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                   ? "Arrow keys move what is selected, farther with Shift. On what you made, or anything if you are the facilitator, Alt and an arrow key change its size, and Delete pressed twice deletes it. The board tools before the canvas add elements."
                   : "You can look at this board, but not change it."}
               </p>
-              {nodes.length > 0 && <Refit moved={moved} fit={fit} />}
+              {nodes.length > 0 && <Refit moved={moved} back={back} fit={fit} />}
               <Controls showInteractive={false} fitViewOptions={fit} onZoomIn={onMoved} onZoomOut={onMoved} onFitView={() => { onMoved(); moved.current = false; }} />
             </ReactFlow>
           </EditContext>
@@ -329,7 +335,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
               </div>
             )}
             {clashes.length > 0 && (
-              <DraftCard key={`${clashes[0].id} ${clashes[0].rev}`} clash={clashes[0]} count={clashes.length} now={elements.find((el) => el.id === clashes[0].id)} disabled={!isActive}
+              <DraftCard key={clashes[0].seq} clash={clashes[0]} count={clashes.length} now={elements.find((el) => el.id === clashes[0].id)} disabled={!isActive}
                 settle={(text) => { edits.settle(clashes[0], text); focus(".react-flow"); }} />
             )}
           </div>
@@ -356,7 +362,7 @@ function DraftCard({ clash, count, now, disabled, settle }: { clash: Clash; coun
   return (
     <section className="board-card" aria-labelledby="board-draft">
       <div role="alert">
-        <h2 id="board-draft">{why ? "Your text was not saved" : now ? "Someone else changed this text" : `This ${kind} was deleted`}</h2>
+        <h2 id="board-draft">{why ? (clash.isFull ? `No room for this ${kind}` : "Your text was not saved") : now ? "Someone else changed this text" : `This ${kind} was deleted`}</h2>
         {count > 1 && <small>1 of {count}</small>}
         <p>{why ?? (now ? "Keep your draft or their version. You can edit yours first." : "Your draft is still here.")}</p>
       </div>
