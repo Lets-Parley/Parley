@@ -1,40 +1,45 @@
 /* The frame around the demo's room: header, guide and room. The page is what
    scrolls, because the room scrolls it to bring each result into view. The guide
    sticks to the top, so its button stays on screen. */
-[data-demo] {
+[data-demo-page] {
   min-height: 100dvh;
   background: var(--tt-ground); color: var(--tt-ink); font-family: var(--tt-font-sans);
 }
-[data-demo] > header {
+[data-demo-page] > header {
   display: flex; align-items: center; gap: var(--tt-s3);
   padding: var(--tt-s2) max(var(--tt-s4), var(--safe-right)) var(--tt-s2) max(var(--tt-s4), var(--safe-left));
   background: var(--tt-surface); box-shadow: inset 0 -1px 0 var(--tt-line);
 }
-[data-demo] [data-demo-home] { display: inline-flex; align-items: center; gap: var(--tt-s2); min-height: 44px; border-radius: var(--tt-r-control); color: inherit; font: 700 var(--tt-t-ui) var(--tt-font-display); text-decoration: none; }
-[data-demo] > header > a { flex: none; }
-[data-demo] [data-demo-title] { min-width: 0; margin-right: auto; font: 500 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-soft); }
-[data-demo] [data-demo-title] > :first-child { font: 600 var(--tt-t-ui) var(--tt-font-sans); }
-[data-demo] [data-demo-guide] {
+[data-demo-page] [data-demo-home] { display: inline-flex; align-items: center; gap: var(--tt-s2); min-height: 44px; border-radius: var(--tt-r-control); color: inherit; font: 700 var(--tt-t-ui) var(--tt-font-display); text-decoration: none; }
+[data-demo-page] > header > a { flex: none; }
+[data-demo-page] [data-demo-title] { min-width: 0; margin-right: auto; font: 500 var(--tt-t-micro) var(--tt-font-sans); color: var(--tt-ink-soft); }
+[data-demo-page] [data-demo-title] > :first-child { font: 600 var(--tt-t-ui) var(--tt-font-sans); }
+[data-demo-page] [data-demo-guide] {
   position: sticky; top: 0; z-index: 15;
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--tt-s2) var(--tt-s4); min-height: 60px;
   padding: var(--tt-s2) max(var(--tt-s4), var(--safe-right)) var(--tt-s2) max(var(--tt-s4), var(--safe-left));
   background: var(--tt-sunken); font: 500 var(--tt-t-ui) var(--tt-font-sans);
 }
-[data-demo] [data-demo-guide] p { max-width: 70ch; }
-[data-demo] > main { position: relative; min-width: 0; }
-/* What the keyboard moves to must not stop beneath the guide. */
-html:has([data-demo]) { scroll-padding-top: 9rem; }
-[data-demo] [data-demo-next] { margin: 0 var(--tt-s5) var(--tt-s6); padding: var(--tt-s5); border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card); }
-[data-demo] [data-demo-next] h2 { font: 700 20px/26px var(--tt-font-display); }
-[data-demo] [data-demo-next] p { margin-top: var(--tt-s1); color: var(--tt-ink-soft); }
-[data-demo] [data-demo-next] div { display: flex; flex-wrap: wrap; gap: var(--tt-s2); margin-top: var(--tt-s4); }
+[data-demo-page] [data-demo-guide] p { max-width: 70ch; }
+[data-demo-page] > main { position: relative; min-width: 0; }
+/* What the keyboard moves to in the room must not stop beneath the guide. The space is on
+   those controls and not on the page, so that focusing the guide itself scrolls nothing. */
+[data-demo-page] > main :is(a, button, [tabindex]) { scroll-margin-top: 7rem; }
+html:has([data-demo-page]) { scroll-padding-top: 0; }
+[data-demo-page] [data-demo-next] { margin: 0 var(--tt-s5) var(--tt-s6); padding: var(--tt-s5); border-radius: var(--tt-r-card); background: var(--tt-surface); box-shadow: var(--tt-edge-card); }
+[data-demo-page] [data-demo-next] h2 { font: 700 20px/26px var(--tt-font-display); }
+[data-demo-page] [data-demo-next] p { margin-top: var(--tt-s1); color: var(--tt-ink-soft); }
+[data-demo-page] [data-demo-next] div { display: flex; flex-wrap: wrap; gap: var(--tt-s2); margin-top: var(--tt-s4); }
 /* A phone has no width for the name beside the logo; the link keeps it for screen readers. */
 @media (max-width: 479px) {
-  [data-demo] [data-demo-home] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  [data-demo] [data-demo-guide] { justify-content: flex-start; }
+  [data-demo-page] [data-demo-home] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  [data-demo-page] [data-demo-guide] { justify-content: flex-start; }
 }
-/* A short screen, or a page zoomed far in, has no room for a guide that stays. */
+/* A short screen has no room to spare, so the guide stays only while it has a button. */
 @media (max-height: 560px) {
-  [data-demo] [data-demo-guide] { position: static; }
-  html:has([data-demo]) { scroll-padding-top: 0; }
+  [data-demo-page] [data-demo-guide]:not(:has(button)) { position: static; }
+}
+/* A page zoomed as far as it goes would be half guide. */
+@media (max-height: 320px) {
+  [data-demo-page] [data-demo-guide] { position: static; }
 }

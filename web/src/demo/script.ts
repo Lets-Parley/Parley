@@ -37,7 +37,7 @@ export type Guide = { text: string; canVoteAgain: boolean };
 const line = (text: string, canVoteAgain = false): Guide => ({ text, canVoteAgain });
 
 export const GUIDE = {
-  start: line("You’re running this round. Pick a card, then reveal. Nothing you play leaves this page."),
+  start: line("Your four teammates are simulated. Pick a card, then reveal. Nothing you play leaves this page."),
   next: line("Pick a card, then reveal when everyone has played."),
   reason: line("Yolanda: “A retry can deliver the same event twice, so we’d have to remove duplicates.”", true),
   early: line("You revealed early. Let them vote again to hear from everyone.", true),

@@ -59,7 +59,7 @@ export function DemoPage() {
     <QueryClientProvider client={queries}>
       <MemoryRouter>
         <ToastProvider>
-          <div data-world="tabletop" data-demo="">
+          <div data-world="tabletop" data-demo-page="">
             <header>
               <a href="/" data-demo-home=""><Logo size={20} /><span>Parley</span></a>
               <div data-demo-title="">

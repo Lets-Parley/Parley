@@ -68,6 +68,7 @@ it("plays from the first vote to the install link, and asks nothing outside the 
   await press("5");
   await finish();
   expect(guide()).toBe(GUIDE.ended.text);
+  expect(screen.getByText("Teammates are simulated")).toBeTruthy();
   expect(screen.getByText("11 points across 2 stories")).toBeTruthy();
   expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["Sprint planning"]);
   expect(screen.getByRole("link", { name: "Set up your own table" }).getAttribute("href")).toBe("/quickstart/");

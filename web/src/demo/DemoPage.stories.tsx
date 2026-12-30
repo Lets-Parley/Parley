@@ -32,3 +32,22 @@ export const Phone: Story = {
     await expect(c.getByRole("region", { name: "Guide" }).contains(document.activeElement)).toBe(true);
   },
 };
+
+/** On its side, a phone has no room for the guide to stay, except while its button is wanted. */
+export const PhoneLandscape: Story = {
+  parameters: { viewport: { options: { landscape: { name: "Phone 844×390", styles: { width: "844px", height: "390px" }, type: "mobile" } } } },
+  globals: { viewport: { value: "landscape", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    window.scrollTo(0, 0);
+    await userEvent.click(await c.findByRole("button", { name: "5" }));
+    await userEvent.click(c.getByRole("button", { name: "Reveal" }));
+    const again = await c.findByRole("button", { name: "Let them vote again" });
+    await waitFor(() => expect(canvasElement.querySelector(".hand-card")).toBeNull(), { timeout: 3000 });
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await expect(window.innerHeight).toBe(390);
+    await expect(again.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+    await userEvent.click(again);
+    await waitFor(() => expect(c.getByRole("region", { name: "Guide" })).toHaveStyle({ position: "static" }));
+  },
+};
