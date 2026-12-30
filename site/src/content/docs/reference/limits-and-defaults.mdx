@@ -118,12 +118,15 @@ integers and are validated at boot.
 Whiteboards are off unless `WHITEBOARD_ENABLED=true`. None of these limits is
 configurable.
 
-**Leave the switch off for now.** Deleted elements and batch receipts are kept
-in the database and are not yet bounded per board, so a busy board grows without
-limit until its session is deleted. Eviction arrives in the next phase.
+Deleted elements and batch receipts are cleaned up by the next successful change
+to the board, not by a timer. On a board nobody changes, they stay until then or
+until the session is deleted.
 
 <SpecTable rows={[
   { name: "Live elements", value: "150 per board", note: "Also 50 per author and 75 per signed link, shared by everyone who redeemed it. Over a cap is a 409 with code full" },
+  { name: "Stored elements", value: "300 per board", note: "Live and deleted together. Over the cap the oldest deleted elements are dropped, and can no longer be restored" },
+  { name: "Restoring a deleted element", value: "15 minutes", note: "Then its text and props are erased" },
+  { name: "Batch receipts", value: "1 hour", note: "A retry within the hour gets the stored receipt. Later, the same batch id is a new batch" },
   { name: "Element text", value: "≤500", note: "UTF-16 units, as a browser counts them; an emoji is usually two" },
   { name: "Element position and size", value: "±100,000 and 16–4,000", note: "x and y, then width and height" },
   { name: "Element order key and props", value: "≤64 characters and ≤1 KiB", note: "Props take only the keys and values of the element's type" },

@@ -2,6 +2,7 @@ package board
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -9,10 +10,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lets-parley/parley/internal/httprequest"
 	"github.com/lets-parley/parley/internal/session"
@@ -25,6 +26,8 @@ type receipt struct {
 	BatchID  string `json:"batch_id"`
 	Version  int64  `json:"version"`
 	Elements []revs `json:"elements"`
+	// Skipped is the arrows that stayed deleted when their element came back.
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 type revs struct {
@@ -99,6 +102,11 @@ func apply(limiter Limiter) session.ActionFunc {
 				if err != nil {
 					return err
 				}
+				// A batch id is honored for an hour. After that it is a new batch.
+				if _, err := tx.Exec(ctx, "delete from board_batches where session_id = $1 and created_at < now() - $2::interval",
+					sess.ID, receiptWindow); err != nil {
+					return fmt.Errorf("pruning whiteboard batches: %w", err)
+				}
 				var stored []byte
 				err = tx.QueryRow(ctx, `
 					select request_hash, result from board_batches
@@ -114,14 +122,14 @@ func apply(limiter Limiter) session.ActionFunc {
 				if !errors.Is(err, pgx.ErrNoRows) {
 					return fmt.Errorf("reading a whiteboard batch: %w", err)
 				}
-				frozen, rows, err := load(ctx, tx, sess)
+				frozen, rows, err := load(ctx, tx, sess, true)
 				if err != nil {
 					return err
 				}
 				if frozen && !by.facilitator {
 					return conflict("frozen", "the whiteboard is frozen", -1)
 				}
-				d := newDraft(rows)
+				d := newDraft(body.BatchID, rows)
 				for i, o := range body.Ops {
 					if err := d.apply(i, o, by); err != nil {
 						return err
@@ -168,30 +176,38 @@ func save(ctx context.Context, tx pgx.Tx, sess store.Session, by actor, d *draft
 	var batch pgx.Batch
 	for _, e := range d.touched {
 		out.Elements = append(out.Elements, revs{e.ID, e.GeoRev, e.TextRev, e.StyleRev, e.Gen})
-		// Every live row was loaded under the session lock, so the only row
-		// this can fail to write is a create that names a tombstone's id.
 		batch.Queue(`
-			insert into board_elements (session_id, id, type, author_id, link_id, x, y, w, h, z, text, props,
+			insert into board_elements (session_id, id, type, author_id, link_id, parent_id, source_id, target_id, x, y, w, h, z, text, props,
 				geo_rev, text_rev, style_rev, gen, changed_version, deleted_at, deleted_by, deleted_batch)
-			values ($1, $2, $3, nullif($4, '')::uuid, nullif($5, '')::uuid, $6, $7, $8, $9, $10, $11, $12,
-				$13, $14, $15, $16, $17,
-				case when $18 then now() end, case when $18 then $19::uuid end, case when $18 then $20::uuid end)
+			values ($1, $2, $3, nullif($4, '')::uuid, nullif($5, '')::uuid, nullif($6, '')::uuid, nullif($7, '')::uuid,
+				nullif($8, '')::uuid, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
+				case when $21 then now() end, nullif($22, '')::uuid, nullif($23, '')::uuid)
 			on conflict (session_id, id) do update set
-				x = excluded.x, y = excluded.y, w = excluded.w, h = excluded.h, z = excluded.z,
+				parent_id = excluded.parent_id, source_id = excluded.source_id, target_id = excluded.target_id, x = excluded.x, y = excluded.y, w = excluded.w, h = excluded.h, z = excluded.z,
 				text = excluded.text, props = excluded.props, geo_rev = excluded.geo_rev,
 				text_rev = excluded.text_rev, style_rev = excluded.style_rev, gen = excluded.gen,
 				changed_version = excluded.changed_version, deleted_at = excluded.deleted_at,
-				deleted_by = excluded.deleted_by, deleted_batch = excluded.deleted_batch
-			where board_elements.deleted_at is null`,
-			sess.ID, e.ID, e.Type, e.AuthorID, e.LinkID, e.X, e.Y, e.W, e.H, e.Z, e.Text, e.Props,
-			e.GeoRev, e.TextRev, e.StyleRev, e.Gen, out.Version, e.deleted, by.id, out.BatchID,
-		).Exec(func(tag pgconn.CommandTag) error {
-			if tag.RowsAffected() == 0 {
-				return gone(e.op)
-			}
-			return nil
-		})
+				deleted_by = excluded.deleted_by, deleted_batch = excluded.deleted_batch`,
+			sess.ID, e.ID, e.Type, e.AuthorID, e.LinkID, e.ParentID, e.SourceID, e.TargetID, e.X, e.Y, e.W, e.H, e.Z, e.Text, e.Props,
+			e.GeoRev, e.TextRev, e.StyleRev, e.Gen, out.Version, e.Deleted, e.DeletedBy, e.DeletedBatch)
 	}
+	for _, a := range d.skipped {
+		// A later op in the batch may have brought it back after all.
+		if a.Deleted && !slices.Contains(out.Skipped, a.ID) {
+			out.Skipped = append(out.Skipped, a.ID)
+		}
+	}
+	batch.Queue(`update board_elements set text = '', props = '{}'
+		where session_id = $1 and deleted_at <= now() - $2::interval and (text <> '' or props <> '{}')`, sess.ID, restoreWindow)
+	batch.Queue(`
+		with evicted as (
+			delete from board_elements where session_id = $1 and id in (
+				select id from board_elements where session_id = $1 and deleted_at is not null
+				order by changed_version, id
+				limit greatest((select count(*) from board_elements where session_id = $1) - $2, 0))
+			returning changed_version)
+		update boards set evicted_through = greatest(evicted_through, (select max(changed_version) from evicted))
+		where session_id = $1 and exists (select 1 from evicted)`, sess.ID, maxRows)
 	batch.Queue(`insert into board_batches (session_id, actor_id, batch_id, request_hash, result)
 		values ($1, $2, $3, $4, $5)`, sess.ID, by.id, out.BatchID, hash, out)
 	batch.Queue("update sessions set version = $2 where id = $1", sess.ID, out.Version)
@@ -227,6 +243,34 @@ func setFrozen(frozen bool) session.ActionFunc {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// listDeleted answers with what the facilitator can still restore, latest first.
+func listDeleted(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
+	var rows []row
+	ctx := r.Context()
+	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(ctx, ac.Session.ID, ac.UserID, true,
+		func(tx pgx.Tx, sess store.Session) error {
+			if _, err := authorize(ctx, tx, sess, ac.UserID); err != nil {
+				return err
+			}
+			var err error
+			_, rows, err = load(ctx, tx, sess, true)
+			return err
+		})
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	slices.SortStableFunc(rows, func(a, b row) int { return cmp.Compare(b.ChangedVersion, a.ChangedVersion) })
+	elements := []Element{}
+	for _, e := range rows {
+		if e.Deleted && !e.Expired {
+			elements = append(elements, e.Element)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"elements": elements})
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
