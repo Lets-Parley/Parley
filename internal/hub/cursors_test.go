@@ -73,12 +73,15 @@ func (h *cursorHub) join(user string) *websocket.Conn {
 	return ws
 }
 
+// setOpen returns once the owner loop has applied the state. OfferRoomState
+// returns when the loop accepts it, and a frame sent before then is refused.
 func (h *cursorHub) setOpen(open bool) {
 	h.t.Helper()
 	msg := []byte(fmt.Sprintf(`{"open":%t}`, open))
 	if !h.OfferRoomState(h.t.Context(), "board", msg, msg) {
 		h.t.Fatal("room state refused")
 	}
+	h.Connected("board") // the loop answers only after it has applied the state
 }
 
 // send writes one frame and returns once the server has dealt with it.
