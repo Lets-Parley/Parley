@@ -1,6 +1,6 @@
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { progressText } from "../lib/derive";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -388,6 +388,7 @@ function SpaceVisit() {
     void doJoin(invite);
   }
 
+  const startInvite = useEffectEvent(() => { void attemptJoin(invited); });
   // An invite link seats you without a second step. It runs at most once — a
   // refused code leaves the gate up with the error on it rather than looping.
   useEffect(() => {
@@ -395,7 +396,7 @@ function SpaceVisit() {
     if (!freshVisit || space.isError || (!invited.passcode && !invited.handle) || started.current || isMember || !space.data || !me.isSuccess || authMode.isLoading) return;
     started.current = true;
     setAutoJoined(true);
-    void attemptJoin(invited);
+    startInvite();
   }, [invited, freshVisit, isMember, space.data, space.isError, me.isSuccess, authMode.isLoading]);
 
   async function confirmMembership() {
