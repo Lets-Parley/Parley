@@ -88,6 +88,8 @@ type row struct {
 	DeletedBatch   string `json:"deletedBatch"`
 	// Expired is a tombstone past its restore window, purged yet or not.
 	Expired bool `json:"expired"`
+	// settled is set once the batch being applied has deleted or restored it.
+	settled bool
 }
 
 // ForGuest hides who made an element unless the guest's roster shows them.
@@ -107,6 +109,9 @@ type reader interface {
 
 // load reads the version, the frozen flag and every live element, with the
 // tombstones too if asked, in one statement, so a board is never paired with another version's envelope.
+//
+// Expiry uses the statement's clock. The transaction's may date from before a
+// wait for the session lock, during which the text could have been erased.
 func load(ctx context.Context, db reader, sess store.Session, tombstones bool) (frozen bool, rows []row, err error) {
 	var version int64
 	err = db.QueryRow(ctx, `
@@ -118,10 +123,10 @@ func load(ctx context.Context, db reader, sess store.Session, tombstones bool) (
 				'geoRev', e.geo_rev, 'textRev', e.text_rev, 'styleRev', e.style_rev, 'gen', e.gen,
 				'changedVersion', e.changed_version, 'deleted', e.deleted_at is not null,
 				'deletedBy', e.deleted_by, 'deletedBatch', e.deleted_batch,
-				'expired', coalesce(e.deleted_at <= now() - $4::interval, false)) order by e.z, e.id)
+				'expired', coalesce(e.deleted_at <= statement_timestamp() - $4::interval, false)) order by e.z, e.id)
 			from board_elements e where e.session_id = s.id and ($3 or e.deleted_at is null)), '[]')
 		from sessions s join boards b on b.session_id = s.id
-		where s.id = $1 and s.kind = $2`, sess.ID, Name, tombstones, restoreWindow).Scan(&version, &frozen, &rows)
+		where s.id = $1 and s.kind = $2`, sess.ID, Name, tombstones, store.BoardRestoreWindow).Scan(&version, &frozen, &rows)
 	if err != nil {
 		return false, nil, fmt.Errorf("reading whiteboard: %w", err)
 	}

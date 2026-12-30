@@ -24,9 +24,11 @@ const (
 
 	// maxRows counts tombstones too. It must stay above maxElements, so that
 	// there is always a tombstone to evict.
-	maxRows       = 300
-	restoreWindow = 15 * time.Minute
+	maxRows = 300
+
+	// A receipt is kept for the window, or until this many newer ones exist.
 	receiptWindow = time.Hour
+	maxReceipts   = 1000
 )
 
 var (
@@ -220,13 +222,14 @@ func (d *draft) apply(i int, o Op, by actor) error {
 	case "restore":
 		return d.restore(i, o, by)
 	}
-	if !d.live(o.ID) {
+	e := d.rows[o.ID]
+	again := e != nil && e.Deleted && e.settled && o.Op == "delete"
+	if !d.live(o.ID) && !again {
 		return gone(i)
 	}
-	e := d.rows[o.ID]
 	rev, shared := &e.GeoRev, false
 	switch o.Op {
-	case "move", "reorder", "connect":
+	case "move", "reorder":
 		shared = true
 	case "text":
 		rev = &e.TextRev
@@ -239,7 +242,11 @@ func (d *draft) apply(i int, o Op, by actor) error {
 		return conflict("forbidden", "only the author or the facilitator can do that", i)
 	}
 	stale := func(guard *int64, current int64) bool { return guard != nil && *guard != current }
-	if stale(o.Rev, *rev) || stale(o.GeoRev, e.GeoRev) || stale(o.TextRev, e.TextRev) || stale(o.StyleRev, e.StyleRev) {
+	current := *rev
+	if again {
+		current-- // the caller saw it before this batch deleted it
+	}
+	if stale(o.Rev, current) || stale(o.GeoRev, e.GeoRev) || stale(o.TextRev, e.TextRev) || stale(o.StyleRev, e.StyleRev) {
 		return conflict("stale", "that element has changed", i)
 	}
 	if (o.Op == "move" || o.Op == "resize") && e.Type == "arrow" || o.Op == "connect" && e.Type != "arrow" {
@@ -250,6 +257,11 @@ func (d *draft) apply(i int, o Op, by actor) error {
 		if o.ParentID != nil {
 			e.ParentID = *o.ParentID
 			if err := d.related(i, e); err != nil {
+				return err
+			}
+		}
+		if e.Type == "section" {
+			if err := d.shift(i, e, *o.X-e.X, *o.Y-e.Y); err != nil {
 				return err
 			}
 		}
@@ -275,7 +287,9 @@ func (d *draft) apply(i int, o Op, by actor) error {
 		}
 		e.Props = p
 	case "delete":
-		d.delete(e, by)
+		if !again {
+			d.delete(e, by)
+		}
 		return nil
 	}
 	*rev++
@@ -283,10 +297,30 @@ func (d *draft) apply(i int, o Op, by actor) error {
 	return nil
 }
 
-// related checks that an arrow joins two live elements that are not arrows, and
-// that a parent is a live section. Sections do not nest.
+// shift moves everything in a section by the distance the section moved.
+func (d *draft) shift(i int, section *row, dx, dy float64) error {
+	for _, e := range d.sorted() {
+		if e.Deleted || e.ParentID != section.ID {
+			continue
+		}
+		e.X += dx
+		e.Y += dy
+		if !within(&e.X, -maxCoord, maxCoord) || !within(&e.Y, -maxCoord, maxCoord) {
+			return invalid(i)
+		}
+		e.GeoRev++
+		d.touch(e)
+	}
+	return nil
+}
+
+// related checks that an arrow joins two different live elements that are not
+// arrows, and that a parent is a live section. Sections do not nest.
 func (d *draft) related(i int, e *row) error {
 	if e.Type == "arrow" {
+		if e.SourceID == e.TargetID {
+			return invalid(i)
+		}
 		for _, end := range []string{e.SourceID, e.TargetID} {
 			if !d.live(end) {
 				return gone(i)
@@ -376,6 +410,7 @@ func (d *draft) delete(e *row, by actor) {
 		switch {
 		case other == e, !other.Deleted && other.attached(e.ID):
 			other.Deleted, other.DeletedBy, other.DeletedBatch = true, by.id, d.batch
+			other.settled = true
 			other.Gen++
 			d.touch(other)
 		case !other.Deleted && other.ParentID == e.ID:
@@ -386,13 +421,15 @@ func (d *draft) delete(e *row, by actor) {
 	}
 }
 
-// restore brings back a tombstone, and the arrows that went in the same batch
-// because they were attached to it.
+// restore brings back a tombstone, and the arrows the same person's batch
+// deleted that are attached to it.
 func (d *draft) restore(i int, o Op, by actor) error {
 	e := d.rows[o.ID]
 	switch {
 	case e == nil || e.Expired:
 		return gone(i)
+	case !e.Deleted && e.settled && *o.Rev == e.Gen-1:
+		return nil // an earlier op in the batch brought it back
 	case !e.Deleted:
 		return conflict("stale", "that element is already on the board", i)
 	case !by.facilitator && (e.AuthorID != by.id || e.DeletedBy != by.id):
@@ -409,10 +446,10 @@ func (d *draft) restore(i int, o Op, by actor) error {
 	if err := d.related(i, e); err != nil {
 		return err
 	}
-	batch := e.DeletedBatch
+	batch, deleter := e.DeletedBatch, e.DeletedBy
 	d.revive(e)
 	for _, a := range d.sorted() {
-		if !a.Deleted || a.Expired || a.DeletedBatch != batch || !a.attached(e.ID) {
+		if !a.Deleted || a.Expired || a.DeletedBatch != batch || a.DeletedBy != deleter || !a.attached(e.ID) {
 			continue
 		}
 		if d.related(i, a) != nil || d.full(a) {
@@ -426,6 +463,7 @@ func (d *draft) restore(i int, o Op, by actor) error {
 
 func (d *draft) revive(e *row) {
 	e.Deleted, e.DeletedBy, e.DeletedBatch = false, "", ""
+	e.settled = true
 	e.Gen++
 	d.touch(e)
 }

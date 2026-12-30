@@ -581,12 +581,15 @@ func TestBoardArrows(t *testing.T) {
 	r.apply(fac, 409, "gone", arrowOp(12, 1, 99))
 	r.apply(fac, 400, "invalid", arrowOp(12, 1, 10))
 	r.apply(fac, 400, "invalid", op("move", 10, `,"x":0,"y":0`))
-	r.apply(guest, 409, "stale", op("connect", 10, ends(1, 3)+`,"rev":2`))
-	r.apply(guest, 200, "", op("connect", 10, ends(1, 3)+`,"rev":1`))
+	r.apply(guest, 409, "forbidden", op("connect", 10, ends(1, 3))) // or a guest could aim it at their own note and delete that
+	r.apply(fac, 409, "stale", op("connect", 10, ends(1, 3)+`,"rev":2`))
+	r.apply(fac, 200, "", op("connect", 10, ends(1, 3)+`,"rev":1`))
 	if e := r.elements(fac)[10]; e.SourceID != boardID(1) || e.TargetID != boardID(3) || e.GeoRev != 2 {
 		t.Fatalf("connected arrow = %+v", e)
 	}
-	r.apply(guest, 200, "", op("connect", 10, ends(1, 2)))
+	r.apply(fac, 200, "", op("connect", 10, ends(1, 2)))
+	r.apply(fac, 400, "invalid", op("connect", 10, ends(2, 2)))
+	r.apply(fac, 400, "invalid", arrowOp(12, 1, 1))
 
 	// Deleting an element takes its arrows with it, in the same batch.
 	before, _ := r.read(fac)
@@ -757,5 +760,176 @@ func TestBoardCSV(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("export = %v, want %v", got, want)
+	}
+}
+
+func TestBoardSectionMoveCarriesChildren(t *testing.T) {
+	r, fac, guest := newBoard(t, "Board section move")
+	r.apply(fac, 200, "", sectionOp(1), strings.Replace(noteOp(2), `"x":1`, `"x":1`+parent(1), 1), noteOp(3))
+	before, _ := r.read(fac)
+	r.apply(guest, 200, "", op("move", 3, `,"x":30,"y":40`+parent(1))) // someone else's, just before
+	r.receipt(r.apply(guest, 200, "", op("move", 1, `,"x":100,"y":-10,"rev":1`)), before+2,
+		[5]int{2, 2, 1, 1, 1}, [5]int{3, 3, 1, 1, 1}, [5]int{1, 2, 1, 1, 1})
+	at := func(n int, x, y float64) {
+		t.Helper()
+		if e := r.elements(fac)[n]; e.X != x || e.Y != y {
+			t.Fatalf("element %d is at %v,%v, want %v,%v", n, e.X, e.Y, x, y)
+		}
+	}
+	at(1, 100, -10)
+	at(2, 101, -8)
+	at(3, 130, 30)
+	if n := r.count("select count(*) from board_elements where session_id = $1 and changed_version = $2", int64(before)+2); n != 3 {
+		t.Fatalf("%d rows carry the new version, want 3", n)
+	}
+	r.apply(fac, 400, "invalid", op("move", 1, `,"x":99980,"y":0`)) // 3 would pass the edge
+	at(1, 100, -10)
+	r.apply(fac, 200, "", op("resize", 1, `,"x":0,"y":0,"w":600,"h":600`))
+	at(2, 101, -8)
+
+	// Restoring a section does not regroup what was in it.
+	r.apply(fac, 200, "", op("delete", 1, ``))
+	r.apply(fac, 200, "", restoreOp(1, 2))
+	if e := r.elements(fac); e[1].ID == "" || e[2].ParentID != "" || e[3].ParentID != "" {
+		t.Fatalf("after restoring the section = %+v", e)
+	}
+}
+
+// A cascade may already have done what a later op in the batch asks for.
+func TestBoardBatchOrder(t *testing.T) {
+	r, fac, _ := newBoard(t, "Board batch order")
+	r.apply(fac, 200, "", noteOp(1), noteOp(2), arrowOp(10, 1, 2))
+	before, _ := r.read(fac)
+	r.apply(fac, 409, "stale", op("delete", 1, ``), op("delete", 10, `,"geoRev":7`))
+	r.apply(fac, 409, "stale", op("delete", 1, ``), op("delete", 10, `,"rev":7`))
+	r.receipt(r.apply(fac, 200, "", op("delete", 1, ``), op("delete", 10, `,"rev":1`)), before+1,
+		[5]int{1, 1, 1, 1, 2}, [5]int{10, 1, 1, 1, 2})
+	r.apply(fac, 409, "stale", restoreOp(1, 2), restoreOp(10, 7))
+	r.receipt(r.apply(fac, 200, "", restoreOp(1, 2), restoreOp(10, 2)), before+2,
+		[5]int{1, 1, 1, 1, 3}, [5]int{10, 1, 1, 1, 3})
+	r.apply(fac, 409, "gone", op("delete", 2, ``), op("move", 2, `,"x":0,"y":0`))
+	r.apply(fac, 409, "stale", op("move", 1, `,"x":0,"y":0`), restoreOp(1, 2)) // live all along
+
+	// An arrow made or re-pointed in the batch goes with the end it now has.
+	r.apply(fac, 200, "", noteOp(3), arrowOp(11, 2, 3), op("connect", 10, ends(3, 2)), op("delete", 3, ``))
+	if e := r.elements(fac); len(e) != 2 || e[1].ID == "" || e[2].ID == "" {
+		t.Fatalf("live elements = %+v", e)
+	}
+}
+
+// A batch id is unique only per actor, so it cannot link two people's deletes.
+func TestBoardReusedBatchIDsDoNotLinkDeletes(t *testing.T) {
+	r, fac, guest := newBoard(t, "Board batch ids")
+	r.apply(fac, 200, "", noteOp(1), noteOp(2))
+	r.apply(guest, 200, "", arrowOp(10, 1, 2))
+	r.send(guest, "apply", fmt.Sprintf(`{"batch_id":%q,"ops":[%s]}`, boardID(700), op("delete", 10, ``)), 200, "")
+	r.send(fac, "apply", fmt.Sprintf(`{"batch_id":%q,"ops":[%s]}`, boardID(700), op("delete", 1, ``)), 200, "")
+	r.apply(fac, 200, "", restoreOp(1, 2))
+	if e := r.elements(fac); e[1].ID == "" || e[10].ID != "" {
+		t.Fatalf("live elements = %+v", e)
+	}
+}
+
+func TestBoardRestoreLinkCap(t *testing.T) {
+	r, fac, guest := newBoard(t, "Board restore link cap")
+	r.apply(guest, 200, "", noteOp(1))
+	r.apply(guest, 200, "", op("delete", 1, ``))
+	r.exec(`with other as (insert into users (name, link_id) select 'Other', id from session_links where session_id = $1 returning id, link_id)
+		insert into board_elements (session_id, id, type, author_id, link_id, x, y, w, h, z, props, changed_version)
+		select $1, gen_random_uuid(), 'note', id, link_id, 0, 0, 50, 50, 'a', '{"color":"red"}', 1 from other, generate_series(1, 75)`)
+	r.apply(guest, 409, "full", restoreOp(1, 2))
+	r.apply(fac, 409, "full", restoreOp(1, 2))
+}
+
+func TestBoardEvictsTheBusiestDeleterFirst(t *testing.T) {
+	r, fac, guest := newBoard(t, "Board fair eviction")
+	r.apply(fac, 200, "", noteOp(1), noteOp(2))
+	r.apply(fac, 200, "", op("delete", 1, ``)) // the oldest tombstone of all
+	for round := 1; round <= 8; round++ {
+		var ops []string
+		for i := range 50 {
+			ops = append(ops, noteOp(round*100+i), op("delete", round*100+i, ``))
+		}
+		r.apply(guest, 200, "", ops...)
+	}
+	if n := r.count("select count(*) from board_elements where session_id = $1"); n != 300 {
+		t.Fatalf("%d rows, want 300", n)
+	}
+	r.apply(guest, 409, "gone", restoreOp(100, 2))
+	r.apply(fac, 200, "", restoreOp(1, 2))
+}
+
+// The sweep does not depend on the board changing, or being changeable.
+func TestSweepErasesDeletedBoardText(t *testing.T) {
+	r, fac, _ := newBoard(t, "Board sweep")
+	r.apply(fac, 200, "", noteOp(1), noteOp(2), noteOp(3))
+	r.apply(fac, 200, "", op("delete", 1, ``), op("delete", 2, ``))
+	r.exec("update board_elements set deleted_at = now() - interval '15 minutes' where session_id = $1 and id = $2", boardID(1))
+	r.exec("update sessions set ended_at = now() where id = $1")
+	if _, err := (&store.Users{Pool: r.pool}).SweepExpiredTokens(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.count("select count(*) from board_elements where session_id = $1 and id = $2 and text = '' and props = '{}' and gen = 2", boardID(1)); n != 1 {
+		t.Fatal("the sweep left an expired tombstone's text")
+	}
+	if n := r.count("select count(*) from board_elements where session_id = $1 and text <> '' and props <> '{}'"); n != 2 {
+		t.Fatalf("%d elements kept their text, want the fresh tombstone and the live one", n)
+	}
+}
+
+func TestBoardReceiptCap(t *testing.T) {
+	r, fac, _ := newBoard(t, "Board receipt cap")
+	r.apply(fac, 200, "", noteOp(1))
+	r.exec(`insert into board_batches (session_id, actor_id, batch_id, request_hash, result, created_at)
+		select $1, facilitator_id, gen_random_uuid(), '', '{}', now() - n * interval '1 second'
+		from sessions, generate_series(1, 1200) n where id = $1`)
+	r.apply(fac, 200, "", op("move", 1, `,"x":0,"y":0`))
+	if n := r.count("select count(*) from board_batches where session_id = $1"); n != 1000 {
+		t.Fatalf("%d receipts, want 1000", n)
+	}
+	if n := r.count("select count(*) from board_batches where session_id = $1 and batch_id = $2", boardID(r.batch)); n != 1 {
+		t.Fatal("the newest receipt was dropped")
+	}
+}
+
+// A restore that waits for the board while the element expires and is erased
+// must not bring back a blank one.
+func TestBoardRestoreAfterWaitingPastTheWindow(t *testing.T) {
+	r, fac, _ := newBoard(t, "Board restore wait")
+	r.apply(fac, 200, "", noteOp(1))
+	r.apply(fac, 200, "", op("delete", 1, ``))
+	lock, err := r.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback(context.WithoutCancel(t.Context()))
+	if _, err := lock.Exec(t.Context(), "select 1 from sessions where id = $1 for update", r.id); err != nil {
+		t.Fatal(err)
+	}
+	r.exec("update board_elements set deleted_at = clock_timestamp() - interval '15 minutes' + interval '2 seconds' where session_id = $1")
+	status := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest("POST", r.srv.URL+"/api/sessions/"+r.id+"/actions/apply",
+			strings.NewReader(fmt.Sprintf(`{"batch_id":%q,"ops":[%s]}`, boardID(700), restoreOp(1, 2))))
+		req.Header.Set("Origin", testOrigin)
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(fac)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			status <- 0
+			return
+		}
+		resp.Body.Close()
+		status <- resp.StatusCode
+	}()
+	time.Sleep(2500 * time.Millisecond)
+	if _, err := (&store.Users{Pool: r.pool}).SweepExpiredTokens(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-status; got != http.StatusConflict {
+		t.Fatalf("restore = %d, want 409", got)
 	}
 }

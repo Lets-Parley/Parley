@@ -347,6 +347,9 @@ func (s *Users) SweepExpiredTokens(ctx context.Context) (int64, error) {
 			if _, err := s.Pool.Exec(ctx, "delete from embed_handoffs where expires_at <= now()"); err != nil {
 				return total, fmt.Errorf("sweeping expired embed handoffs: %w", err)
 			}
+			if err := eraseDeletedBoardText(ctx, s.Pool); err != nil {
+				return total, err
+			}
 			return total, nil
 		}
 	}

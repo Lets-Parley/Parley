@@ -514,7 +514,7 @@ client chooses.
 | `create` with `type` `arrow` | `sourceId`, `targetId`, `z`, `props`, optional `text` | none | anyone in the room |
 | `move` | `x`, `y`, optional `parentId` | `rev` = `geoRev` | anyone in the room |
 | `reorder` | `z` | `rev` = `geoRev` | anyone in the room |
-| `connect` | `sourceId`, `targetId` | `rev` = `geoRev` | anyone in the room |
+| `connect` | `sourceId`, `targetId` | `rev` = `geoRev` | author or facilitator |
 | `resize` | `x`, `y`, `w`, `h` | `rev` = `geoRev` | author or facilitator |
 | `style` | `props` | `rev` = `styleRev` | author or facilitator |
 | `text` | `text` | `rev` = `textRev`, required | author or facilitator |
@@ -531,26 +531,36 @@ for a `shape`, `{name}` for a `sticker`, and `{color}` for a `section` or an
 
 **Sections.** `parentId` names a live section. On a `move`, `""` takes the
 element out of its section and leaving the field out changes nothing. Sections
-and arrows cannot be inside a section. `x` and `y` are always board coordinates:
-moving a section does not move its elements, so a client sends their moves in
-the same batch. Deleting a section leaves its elements where they are,
-ungrouped.
+and arrows cannot be inside a section. `x` and `y` are always board coordinates.
+Moving a section moves everything in it by the same distance, so a client sends
+no moves for its elements. The move is a **400** if any of them would leave the
+board's coordinate range. `resize` changes only the section. Deleting a section
+leaves its elements where they are, ungrouped, and restoring it does not put
+them back. To undo the delete, send the `restore` and the elements' moves, each
+with `parentId`, in one batch.
 
-**Arrows.** Both ends must be live elements that are not arrows. An arrow has no
+**Arrows.** Both ends must be live elements that are not arrows, and not the
+same one. Anyone can draw an arrow, but only its author or the facilitator can
+`connect` it to something else. An arrow has no
 position of its own, so `move` and `resize` refuse it. Deleting an element
 deletes the arrows attached to it.
 
+A batch can name an element that an earlier operation in it already deleted or
+restored, such as a note's own arrow. That operation then changes nothing. Its
+`rev` still names the `gen` from before the batch.
+
 **Restore.** `restore` works for 15 minutes after the delete and counts against
-the same limits as a `create`. It also brings back the arrows that the same batch
-deleted with the element. An arrow that has no live element at its other end, or
+the same limits as a `create`. It also brings back the attached arrows that the
+same batch deleted. An arrow that has no live element at its other end, or
 no room under the limits, stays deleted and is listed in `skipped`. An element
 whose section is gone comes back ungrouped. After 15 minutes, or if the board
 dropped the element sooner to stay under its row cap, the answer is `gone`.
 
 Success is **200** with `{batch_id, version, elements}`, the new revisions of
 each element touched, and `skipped` if a restore left arrows out. Retrying the
-same batch within an hour returns the same receipt. After that the id counts as
-a new batch, so do not retry one that old.
+same batch within an hour returns the same receipt, unless the board has applied
+1,000 newer batches since. After that the id counts as a new batch, so do not
+retry one that old.
 
 | Refusal | Body |
 | --- | --- |

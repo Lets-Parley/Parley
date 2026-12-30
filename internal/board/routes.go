@@ -102,7 +102,7 @@ func apply(limiter Limiter) session.ActionFunc {
 				if err != nil {
 					return err
 				}
-				// A batch id is honored for an hour. After that it is a new batch.
+				// A batch id is honored for an hour at most. After that it is a new batch.
 				if _, err := tx.Exec(ctx, "delete from board_batches where session_id = $1 and created_at < now() - $2::interval",
 					sess.ID, receiptWindow); err != nil {
 					return fmt.Errorf("pruning whiteboard batches: %w", err)
@@ -201,18 +201,26 @@ func save(ctx context.Context, tx pgx.Tx, sess store.Session, by actor, d *draft
 		}
 	}
 	batch.Queue(`update board_elements set text = '', props = '{}'
-		where session_id = $1 and deleted_at <= now() - $2::interval and (text <> '' or props <> '{}')`, sess.ID, restoreWindow)
+		where session_id = $1 and deleted_at <= now() - $2::interval and (text <> '' or props <> '{}')`, sess.ID, store.BoardRestoreWindow)
+	// n counts back from each person's newest tombstone, so the highest n is the
+	// oldest one of whoever holds the most. Nobody can push out another's by
+	// creating and deleting.
 	batch.Queue(`
 		with evicted as (
 			delete from board_elements where session_id = $1 and id in (
-				select id from board_elements where session_id = $1 and deleted_at is not null
-				order by changed_version, id
+				select id from (
+					select id, changed_version,
+						row_number() over (partition by deleted_by order by changed_version desc, id desc) n
+					from board_elements where session_id = $1 and deleted_at is not null) t
+				order by n desc, changed_version, id
 				limit greatest((select count(*) from board_elements where session_id = $1) - $2, 0))
 			returning changed_version)
 		update boards set evicted_through = greatest(evicted_through, (select max(changed_version) from evicted))
 		where session_id = $1 and exists (select 1 from evicted)`, sess.ID, maxRows)
 	batch.Queue(`insert into board_batches (session_id, actor_id, batch_id, request_hash, result)
 		values ($1, $2, $3, $4, $5)`, sess.ID, by.id, out.BatchID, hash, out)
+	batch.Queue(`delete from board_batches where ctid = any (array(
+		select ctid from board_batches where session_id = $1 order by created_at desc offset $2))`, sess.ID, maxReceipts)
 	batch.Queue("update sessions set version = $2 where id = $1", sess.ID, out.Version)
 	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
 		return fmt.Errorf("saving whiteboard: %w", err)
