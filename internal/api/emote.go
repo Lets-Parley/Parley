@@ -170,6 +170,25 @@ func (l *boardLimiter) allowAt(session, user string, now time.Time) (string, tim
 	return "", 0
 }
 
+// The two board cursor buckets: 20 frames a second per person and 400 for the
+// room. The bursts absorb frames that the network delivered together.
+var cursorRules = []bucketRule{
+	{4, time.Second / 20},   // user: session + user
+	{40, time.Second / 400}, // room: session
+}
+
+// cursorLimiter spends the board cursor buckets; allow is hub.AllowCursor.
+type cursorLimiter struct{ bucketLimiter }
+
+func (l *cursorLimiter) allow(session, user string) bool {
+	return l.allowAt(session, user, time.Now())
+}
+
+func (l *cursorLimiter) allowAt(session, user string, now time.Time) bool {
+	refused, _ := l.spend(cursorRules, []string{session + " " + user, session}, now)
+	return refused < 0
+}
+
 // notInRoom is the one answer for an absent, unknown, spectating or malformed
 // target, byte for byte, so the cause cannot be told apart.
 const notInRoom = `{"error":"not in this room"}`

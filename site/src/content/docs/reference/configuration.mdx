@@ -159,7 +159,8 @@ behind a proxy that cannot set `TRUST_PROXY_HEADERS`. See
 Whether whiteboard rooms can be created and changed. Must parse as a boolean;
 anything else stops the process. The whiteboard is still being built and has no
 room in the browser yet, so leave it off. Turning it off again keeps existing
-boards readable and refuses every change to them. See
+boards readable and refuses every change to them. Live cursors are not shared
+between replicas, so they need `replicaCount: 1`. See
 [the whiteboard limits](/reference/limits-and-defaults/#whiteboard).
 </EnvVar>
 

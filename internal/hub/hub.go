@@ -125,11 +125,30 @@ type Conn struct {
 	// tokenReserved marks that this connection holds a slot in the hub's
 	// per-token socket count. It is cleared exactly once, on teardown.
 	tokenReserved atomic.Bool
-	removed       atomic.Bool
-	stop          chan struct{}
-	writerDone    chan struct{}
-	writeMessage  func(messageType int, data []byte) error
-	readMessage   func() (messageType int, p []byte, err error)
+
+	// wantsCursors marks a connection to a kind of room that has live cursors,
+	// with the switch on.
+	wantsCursors bool
+	// cursorRoom is nil in every other room, and set before broadcastReady.
+	cursorRoom *cursorRoom
+	// cursors is the one-frame slot for cursor frames. It is apart from send, so
+	// it never counts toward the overflow that disconnects a slow client.
+	cursors chan []byte
+	// cursorAck reports the pong that reopens the writer's cursor window.
+	cursorAck chan struct{}
+	// cursorBusy is set by the owner loop when it fills the slot, and cleared by
+	// the writer once that frame is written and the window is open. Until then
+	// no frame is built for this connection.
+	cursorBusy atomic.Bool
+	// cursorSeen maps each person whose cursor this connection has been sent to
+	// that entry's seq. Only the owner loop uses it.
+	cursorSeen map[string]uint64
+
+	removed      atomic.Bool
+	stop         chan struct{}
+	writerDone   chan struct{}
+	writeMessage func(messageType int, data []byte) error
+	readMessage  func() (messageType int, p []byte, err error)
 }
 
 func (c *Conn) Close() {
@@ -168,6 +187,15 @@ type Hub struct {
 	// serving, and keep it nonblocking with respect to the application.
 	OnTextWrite func(guest bool, elapsed time.Duration, err error)
 
+	// CursorsOpen reports whether a room state payload describes a live, unfrozen
+	// board. Nil turns live cursors off. Set both cursor hooks before serving.
+	CursorsOpen func(state []byte) bool
+	// AllowCursor spends one frame from the sender's and the room's budgets.
+	AllowCursor func(sessionID, userID string) bool
+	// cursorRooms maps a session id to its *cursorRoom. Only the owner loop
+	// writes it.
+	cursorRooms sync.Map
+
 	// OnPresenceChange fires (debounced) after connects/disconnects settle.
 	OnPresenceChange func(sessionID string)
 	// OnJoin records durable session belonging. It runs on attach after
@@ -200,6 +228,9 @@ type Hub struct {
 	// leaves it nil and every connection reads from its websocket.
 	wrapReader func(c *Conn, next func() (int, []byte, error)) func() (int, []byte, error)
 
+	// pingEvery and pongWait are pingInterval and pongDeadline, except in tests.
+	pingEvery, pongWait time.Duration
+
 	timersMu sync.Mutex
 	timers   map[string]*time.Timer
 }
@@ -218,7 +249,9 @@ type broadcastEvent struct {
 	sessionID string
 	msg       []byte
 	guestMsg  []byte
-	done      chan struct{}
+	// cursorsOpen is what a board's snapshot says about cursors, else nil.
+	cursorsOpen *bool
+	done        chan struct{}
 }
 
 type connectedEvent struct {
@@ -311,6 +344,8 @@ type SessionAuth struct {
 	// with ReserveToken. The connection then owns that slot and gives it back
 	// on teardown.
 	TokenReserved bool
+	// Cursors says the session's kind has live cursors.
+	Cursors bool
 }
 
 func New() *Hub {
@@ -321,6 +356,9 @@ func New() *Hub {
 		pending: make(map[*Conn]registerEvent),
 		timers:  make(map[string]*time.Timer),
 		tokens:  make(map[string]int),
+
+		pingEvery: pingInterval,
+		pongWait:  pongDeadline,
 	}
 	go h.run()
 	return h
@@ -343,7 +381,14 @@ func (h *Hub) run() {
 				h.remove(e.conn, websocket.CloseNormalClosure, "")
 			}
 			close(e.done)
+		case cursorEvent:
+			h.storeCursor(e)
+		case cursorTickEvent:
+			h.flushCursors(e)
 		case broadcastEvent:
+			if e.cursorsOpen != nil {
+				h.setCursorsOpen(e.sessionID, *e.cursorsOpen)
+			}
 			for c := range h.rooms[e.sessionID] {
 				if !c.broadcastReady.Load() {
 					continue
@@ -504,6 +549,9 @@ func (h *Hub) register(e registerEvent) {
 		h.rooms[e.conn.SessionID] = room
 	}
 	room[e.conn] = struct{}{}
+	if e.conn.wantsCursors {
+		h.joinCursors(e.conn)
+	}
 	h.conns.Add(1)
 	h.armExpiry(e.conn)
 	e.accepted <- true
@@ -615,6 +663,7 @@ func (h *Hub) remove(c *Conn, closeCode int, closeReason string) <-chan struct{}
 	close(c.send)
 	delete(room, c)
 	h.conns.Add(-1)
+	h.leaveCursors(c, len(room) == 0)
 	if len(room) == 0 {
 		delete(h.rooms, c.SessionID)
 	}
@@ -654,6 +703,9 @@ func (h *Hub) AttachAuthenticated(ws *websocket.Conn, sessionID, userID string, 
 		ctx:       ctx, cancel: cancel, stop: make(chan struct{}), writerDone: make(chan struct{}),
 		writeMessage: ws.WriteMessage,
 		readMessage:  ws.ReadMessage,
+		wantsCursors: auth.Cursors && h.CursorsOpen != nil,
+		cursors:      make(chan []byte, 1),
+		cursorAck:    make(chan struct{}, 1),
 	}
 	c.closeCode.Store(websocket.CloseNormalClosure)
 	c.tokenReserved.Store(auth.TokenReserved)
@@ -894,10 +946,18 @@ func (h *Hub) writer(c *Conn) {
 	// panicking, and this recovers once the socket is closed and detached.
 	// One socket's write pump dying costs that socket and nothing else.
 	defer recovery.Handle("hub write pump", "session", c.SessionID, "user", c.UserID)
-	ticker := time.NewTicker(pingInterval)
+	ticker := time.NewTicker(h.pingEvery)
 	defer ticker.Stop()
 	defer close(c.writerDone)
 	defer c.ws.Close()
+	cursorBytes := 0 // sent since the client last answered a cursor ping
+	// A cursor ping is on top of the ordinary one, and is sent again until it is
+	// answered: a client may skip a ping that a later one overtook.
+	var cursorPingDue <-chan time.Time
+	pingCursors := func() error {
+		cursorPingDue = time.After(cursorPingEvery)
+		return c.writeMessage(websocket.PingMessage, []byte(cursorPing))
+	}
 	for {
 		select {
 		case <-c.stop:
@@ -905,10 +965,49 @@ func (h *Hub) writer(c *Conn) {
 			return
 		default:
 		}
+		// Room frames go first.
+		var cursors <-chan []byte
+		if len(c.send) == 0 {
+			cursors = c.cursors
+		}
 		select {
 		case <-c.stop:
 			h.writeClose(c)
 			return
+		case <-c.cursorAck:
+			// Only a shut window is reopened: while it is shut the slot is
+			// empty, so clearing cursorBusy cannot let a second frame in.
+			if cursorBytes >= cursorWindow {
+				cursorBytes, cursorPingDue = 0, nil
+				c.cursorBusy.Store(false)
+			}
+		case msg := <-cursors:
+			if !c.beginWrite() {
+				continue
+			}
+			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
+			err := c.writeMessage(websocket.TextMessage, msg)
+			if cursorBytes += len(msg); cursorBytes < cursorWindow {
+				c.cursorBusy.Store(false)
+			} else if err == nil {
+				err = pingCursors()
+			}
+			c.finishWrite()
+			if err != nil {
+				h.detach(c)
+				return
+			}
+		case <-cursorPingDue:
+			if !c.beginWrite() {
+				continue
+			}
+			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
+			err := pingCursors()
+			c.finishWrite()
+			if err != nil {
+				h.detach(c)
+				return
+			}
 		case msg, ok := <-c.send:
 			if !ok {
 				h.writeClose(c)
@@ -1029,9 +1128,18 @@ func (h *Hub) reader(c *Conn) {
 	defer recovery.Handle("hub read pump", "session", c.SessionID, "user", c.UserID)
 	defer h.detach(c)
 	c.ws.SetReadLimit(4096)
-	c.ws.SetReadDeadline(time.Now().Add(pongDeadline))
-	c.ws.SetPongHandler(func(string) error {
-		c.ws.SetReadDeadline(time.Now().Add(pongDeadline))
+	c.ws.SetReadDeadline(time.Now().Add(h.pongWait))
+	c.ws.SetPongHandler(func(data string) error {
+		// The answer to a cursor ping opens the cursor window and does nothing
+		// else. Only an ordinary pong keeps the socket and its presence alive.
+		if c.wantsCursors && data == cursorPing {
+			select {
+			case c.cursorAck <- struct{}{}:
+			default:
+			}
+			return nil
+		}
+		c.ws.SetReadDeadline(time.Now().Add(h.pongWait))
 		if c.authState.Load() != authAccepted || !c.membershipConfirmed.Load() {
 			return nil
 		}
@@ -1044,10 +1152,14 @@ func (h *Hub) reader(c *Conn) {
 		return nil
 	})
 	for {
-		// Clients mutate over REST; inbound messages are ignored, but the read
-		// loop drives pong handling and disconnect detection.
-		if _, _, err := c.readMessage(); err != nil {
+		// Clients mutate over REST. The one message read here is a board cursor;
+		// otherwise the loop drives pong handling and disconnect detection.
+		kind, msg, err := c.readMessage()
+		if err != nil {
 			return
+		}
+		if kind == websocket.TextMessage {
+			h.receiveCursor(c, msg)
 		}
 	}
 }
@@ -1071,7 +1183,13 @@ func (h *Hub) BroadcastGuest(sessionID string, msg, guestMsg []byte) {
 // snapshot. The event channel is unbuffered. Once accepted, the owner handles
 // the snapshot before it can accept the next room event, even if ctx expires.
 func (h *Hub) OfferRoomState(ctx context.Context, sessionID string, msg, guestMsg []byte) bool {
-	return h.submitContext(ctx, broadcastEvent{sessionID: sessionID, msg: msg, guestMsg: guestMsg})
+	event := broadcastEvent{sessionID: sessionID, msg: msg, guestMsg: guestMsg}
+	if _, ok := h.cursorRooms.Load(sessionID); ok {
+		// Read here rather than on the owner loop, which serves every room.
+		open := h.CursorsOpen(msg)
+		event.cursorsOpen = &open
+	}
+	return h.submitContext(ctx, event)
 }
 
 // Len is the number of WebSocket connections this process currently holds.
