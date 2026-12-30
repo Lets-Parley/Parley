@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { BaseEdge, getStraightPath, Handle, Position, useInternalNode, type EdgeProps, type InternalNode, type NodeProps } from "@xyflow/react";
-import type { BoardElement } from "../lib/socket";
+import { SEAT_EMOTES, type BoardElement, type SeatEmote } from "../lib/socket";
 import type { BoardEdge, BoardNode } from "./BoardRoomFlow";
 import { Sticker as Vinyl } from "./RetroRoomStickers";
 
@@ -68,9 +68,12 @@ export const Shape = memo(({ data: { el } }: Props) => {
 });
 Shape.displayName = "Shape";
 
-export const Sticker = memo(({ data: { el } }: Props) => (
+export const Sticker = memo(({ data: { el: { props: { name } } } }: Props) => (
   <div className="board-sticker">
-    <Vinyl kind={el.props.name === "heart" ? "thanks" : el.props.name ?? ""} />
+    {SEAT_EMOTES.includes(name as SeatEmote)
+      ? <Vinyl kind={name === "heart" ? "thanks" : name} />
+      // Blank, for a name this build cannot draw. The focus ring needs an svg.
+      : <svg aria-hidden viewBox="0 0 40 40"><rect x="4" y="4" width="32" height="32" rx="6" fill="var(--tt-card-face)" /></svg>}
     <Ends />
   </div>
 ));

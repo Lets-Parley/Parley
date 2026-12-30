@@ -9,6 +9,7 @@ export const REACTION_TTL_MS = 3000;
 export type ReceivedReaction = Reaction & { at: number };
 
 /** First wait before a failed catch-up fetch is tried again; doubles up to the maximum. */
+const REFETCH_STEP_MS = 250;
 const REFETCH_BASE_MS = 500;
 const REFETCH_MAX_MS = 15_000;
 
@@ -141,9 +142,13 @@ export function useSession(
         await qc.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false });
         const { error } = qc.getQueryState(queryKey) ?? {};
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) break;
-        // An answer that moved the room on, though not far enough, is no reason to slow down.
-        if (shown() > before) wait = REFETCH_BASE_MS;
-        else if (isBehind()) {
+        if (!isBehind()) break;
+        if (shown() > before) {
+          // Moved on, though not far enough: no reason to slow down, but a busy
+          // board must not be fetched back to back.
+          wait = REFETCH_BASE_MS;
+          await new Promise((done) => setTimeout(done, REFETCH_STEP_MS));
+        } else {
           // Jittered, so a room that missed the same frame does not retry as one.
           await new Promise((done) => setTimeout(done, wait / 2 + Math.random() * (wait / 2)));
           wait = Math.min(REFETCH_MAX_MS, wait * 2);

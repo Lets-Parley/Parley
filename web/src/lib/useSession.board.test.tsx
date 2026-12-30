@@ -109,7 +109,7 @@ describe("whiteboard deltas", () => {
     expect(fetched).toHaveBeenCalledTimes(3);
   });
 
-  it("does not wait between answers that move the room on, while others keep editing", async () => {
+  it("fetches at a steady pace while answers move the room on and others keep editing", async () => {
     const v = await open();
     // Each answer is a version behind by the time it lands: an edit arrived during the fetch.
     const during = (version: number) => async () => {
@@ -118,7 +118,10 @@ describe("whiteboard deltas", () => {
     };
     answers = [during(44), during(45), during(46), during(47), async () => json(board(48, [el("current")]))];
     await frame(board(44, [], { fromVersion: 43, removed: [] }));
-    await tick(50);
+    await tick(200);
+    expect(fetched).toHaveBeenCalledTimes(2);
+    // Four pauses of a quarter second, none longer than the last.
+    await tick(850);
     expect(v.texts()).toEqual(["current"]);
     expect(fetched).toHaveBeenCalledTimes(6);
   });

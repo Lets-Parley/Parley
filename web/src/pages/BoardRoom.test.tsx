@@ -82,14 +82,27 @@ describe("the whiteboard room", () => {
     expect(style({ type: "text", h: 60, text: "long ".repeat(100), props: { size: "m" } })).toEqual({ size: 22, lines: 1 });
   });
 
-  it("fits the board again when the canvas changes size, until someone zooms", async () => {
+  it.each(["thumbs-up", "party", "laugh", "thinking", "heart"])("draws the %s sticker", (name) => {
+    const { container } = render(room([el("k", { type: "sticker", props: { name } })]));
+    expect(container.querySelector(".board-sticker > svg > path")).not.toBeNull();
+  });
+
+  it.each(["p-thumbs-up", "p-laugh", "idea"])("draws a blank for a sticker it does not know: %s", (name) => {
+    const { container } = render(room([el("k", { type: "sticker", props: { name } })]));
+    // The focus ring is drawn around the svg.
+    expect(container.querySelector(".board-sticker > svg > rect")).not.toBeNull();
+    expect(container.querySelector(".board-sticker path")).toBeNull();
+    expect(screen.getByRole("group", { name: "Sticker: unknown" })).toBeTruthy();
+  });
+
+  it("fits the board again when the canvas changes size, until someone zooms or pans", async () => {
     const reports: (() => void)[] = [];
     const Observer = ResizeObserver;
     vi.stubGlobal("ResizeObserver", class extends Observer {
       observe(target: Element) { super.observe(target); reports.push(() => super.observe(target)); }
     });
     const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
-    const { container } = render(room([el("n", { h: 2000 })]));
+    const { container, rerender } = render(room([el("n", { h: 2000 })]));
     const view = () => container.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
     const resize = async (h: number) => {
       height.mockReturnValue(h);
@@ -107,6 +120,20 @@ describe("the whiteboard room", () => {
     await resize(700);
     expect(view()).toBe(zoomed);
     fireEvent.click(screen.getByRole("button", { name: "Show the whole board" }));
+    await resize(400);
+    expect(view()).toBe(after);
+
+    fireEvent.wheel(container.querySelector(".react-flow__pane")!, { deltaY: -100 });
+    await act(() => new Promise((done) => setTimeout(done, 200)));
+    const wheeled = view();
+    expect(wheeled).not.toBe(after);
+    await resize(700);
+    expect(view()).toBe(wheeled);
+
+    // A board that was emptied starts over.
+    rerender(room([]));
+    rerender(room([el("n", { h: 2000 })]));
+    await resize(600);
     await resize(400);
     expect(view()).toBe(after);
   });

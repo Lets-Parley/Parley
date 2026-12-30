@@ -30,6 +30,8 @@ function Refit({ moved }: { moved: RefObject<boolean> }) {
   useEffect(() => {
     if (width && height && !moved.current) void fitView(FIT);
   }, [width, height, moved, fitView]);
+  // Unmounted when the board is emptied: the next element starts a fresh view.
+  useEffect(() => () => { moved.current = false; }, [moved]);
   return null;
 }
 
