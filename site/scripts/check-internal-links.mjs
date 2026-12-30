@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +40,10 @@ for (const entry of await readdir(dist, { recursive: true, withFileTypes: true }
     pages.set(path, readAnchors(await readFile(file, "utf8")));
   }
 }
+
+// site.yml builds the demo from web/ and adds it after the docs, then runs this
+// again. Until then there is no demo/ folder, and links to it are let through.
+if (!existsSync(join(dist, "demo"))) files.add("/demo/index.html");
 
 if (!pages.has("/index.html")) throw new Error("No docs homepage found in " + dist);
 

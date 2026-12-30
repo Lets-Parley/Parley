@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-function check(t, links) {
+function check(t, links, emptyFolder) {
   const dist = mkdtempSync(join(tmpdir(), "parley-links-"));
   t.after(() => rmSync(dist, { recursive: true, force: true }));
   mkdirSync(join(dist, "guide"));
+  if (emptyFolder) mkdirSync(join(dist, emptyFolder));
   writeFileSync(join(dist, "index.html"), '<h1 id="home">Home</h1>');
   writeFileSync(join(dist, "guide", "index.html"), '<h1 id="café">Guide</h1>' + links);
   writeFileSync(join(dist, "download.txt"), "example download");
@@ -57,4 +58,11 @@ test("checks both branded hosts while ignoring unrelated hosts", (t) => {
   assert.match(result.stderr, /missing-on-www.*missing path/);
   assert.match(result.stderr, /missing-on-apex.*missing fragment/);
   assert.doesNotMatch(result.stderr, /external-only/);
+});
+
+test("lets links to the demo through only until its folder is added", (t) => {
+  const link = '<a href="/demo/">Demo</a>';
+  assert.equal(check(t, link).status, 0);
+  assert.equal(check(t, '<a href="/demos/">Not the demo</a>').status, 1);
+  assert.match(check(t, link, "demo").stderr, /\/demo\/ \(missing path\)/);
 });

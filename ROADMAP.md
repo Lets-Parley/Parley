@@ -32,20 +32,6 @@ and its dependencies on its siblings.
 - Status: In Progress
 - Tracking: [#788](https://github.com/lets-parley/parley/issues/788)
 
-### Play a round before installing
-
-A planning poker round anyone can play on the docs site, with no signup and no
-server. The visitor runs the table for four simulated teammates: vote, reveal,
-hear why one of them disagrees, vote again, and save the estimate. It ends on
-the room's own summary with a link to the quickstart.
-
-The page runs the app's own poker room against a simulated server in the
-browser, so nothing a visitor plays leaves the page. It is two short stories,
-not a hosted Parley.
-
-- Status: In Progress
-- Tracking: [#1630](https://github.com/lets-parley/parley/issues/1630)
-
 ## Next
 
 Accepted work, likely to be picked up after current priorities.
@@ -214,6 +200,12 @@ Ideas under consideration, not committed to.
   ([#727](https://github.com/lets-parley/parley/issues/727))
 
 ## Completed
+
+### On the docs site
+
+- A planning poker round to play in the browser, with four simulated teammates,
+  at [letsparley.io/demo](https://www.letsparley.io/demo/)
+  ([#1630](https://github.com/lets-parley/parley/issues/1630))
 
 ### v0.34.0
 
