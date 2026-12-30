@@ -157,9 +157,9 @@ behind a proxy that cannot set `TRUST_PROXY_HEADERS`. See
 
 <EnvVar name="WHITEBOARD_ENABLED" compose="App override" helm="extraEnv" default="false" fatal>
 Whether whiteboard rooms can be created and changed. Must parse as a boolean;
-anything else stops the process. The whiteboard is still being built: its room
-shows a board live but cannot change one yet, so leave it off. Turning it off again keeps existing
-boards readable and refuses every change to them. Live cursors are not shared
+anything else stops the process. The whiteboard is still being built: people can
+add and edit notes, text, shapes and stickers, but its room has no undo, arrows
+or sections yet, so leave it off. Turning it off again keeps existing boards readable and refuses every change to them. Live cursors are not shared
 between replicas, so they need `replicaCount: 1`. See
 [the whiteboard limits](/reference/limits-and-defaults/#whiteboard).
 </EnvVar>

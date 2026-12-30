@@ -733,6 +733,7 @@ describe("SessionPage wiring", () => {
   });
 
   it("gives a whiteboard its seats, its toolbar without an export, and its way out", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     mockKind = "core.board";
     mockFacilitatorId = "marcus";
     mockStatus = "live";
