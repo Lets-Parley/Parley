@@ -52,9 +52,45 @@ func Kind(enabled bool, limiter Limiter) session.Kind {
 type State struct {
 	Frozen   bool      `json:"frozen"`
 	Elements []Element `json:"elements"`
+	// Delta marks a state cut down to what changed. Nil means a full snapshot.
+	Delta *Delta `json:"delta,omitempty"`
+
+	// rows is every stored row, tombstones included, and evictedThrough the
+	// newest change among those dropped. Neither is ever sent to a client.
+	rows           []row
+	evictedThrough int64
 }
 
-var _ session.GuestRedactor = State{}
+// Delta names the version a cut-down state starts from and the elements deleted
+// since then. It may name elements the client never had.
+type Delta struct {
+	FromVersion int64    `json:"fromVersion"`
+	Removed     []string `json:"removed"`
+}
+
+var (
+	_ session.GuestRedactor = State{}
+	_ session.DeltaState    = State{}
+)
+
+// Since cuts the board down to the rows changed after version. It reports false
+// if a row deleted since then has been evicted, so its removal is unknown.
+func (s State) Since(version int64) (any, bool) {
+	if version < s.evictedThrough {
+		return nil, false
+	}
+	d := State{Frozen: s.Frozen, Elements: []Element{}, Delta: &Delta{FromVersion: version, Removed: []string{}}}
+	for _, r := range s.rows {
+		switch {
+		case r.ChangedVersion <= version:
+		case r.Deleted:
+			d.Delta.Removed = append(d.Delta.Removed, r.ID)
+		default:
+			d.Elements = append(d.Elements, r.Element)
+		}
+	}
+	return d, true
+}
 
 // Element is the client-safe half of a row. X and Y are board coordinates even
 // inside a section, so ungrouping never moves anything.
@@ -107,15 +143,15 @@ type reader interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-// load reads the version, the frozen flag and every live element, with the
-// tombstones too if asked, in one statement, so a board is never paired with another version's envelope.
+// load reads the version, the board and every element, tombstones included, in
+// one statement, so a board is never paired with another version's envelope.
 //
 // Expiry uses the statement's clock. The transaction's may date from before a
 // wait for the session lock, during which the text could have been erased.
-func load(ctx context.Context, db reader, sess store.Session, tombstones bool) (frozen bool, rows []row, err error) {
+func load(ctx context.Context, db reader, sess store.Session) (frozen bool, evictedThrough int64, rows []row, err error) {
 	var version int64
 	err = db.QueryRow(ctx, `
-		select s.version, b.frozen, coalesce((
+		select s.version, b.frozen, b.evicted_through, coalesce((
 			select jsonb_agg(jsonb_build_object(
 				'id', e.id, 'type', e.type, 'authorId', e.author_id, 'linkId', e.link_id,
 				'parentId', e.parent_id, 'sourceId', e.source_id, 'targetId', e.target_id,
@@ -123,27 +159,29 @@ func load(ctx context.Context, db reader, sess store.Session, tombstones bool) (
 				'geoRev', e.geo_rev, 'textRev', e.text_rev, 'styleRev', e.style_rev, 'gen', e.gen,
 				'changedVersion', e.changed_version, 'deleted', e.deleted_at is not null,
 				'deletedBy', e.deleted_by, 'deletedBatch', e.deleted_batch,
-				'expired', coalesce(e.deleted_at <= statement_timestamp() - $4::interval, false)) order by e.z, e.id)
-			from board_elements e where e.session_id = s.id and ($3 or e.deleted_at is null)), '[]')
+				'expired', coalesce(e.deleted_at <= statement_timestamp() - $3::interval, false)) order by e.z, e.id)
+			from board_elements e where e.session_id = s.id), '[]')
 		from sessions s join boards b on b.session_id = s.id
-		where s.id = $1 and s.kind = $2`, sess.ID, Name, tombstones, store.BoardRestoreWindow).Scan(&version, &frozen, &rows)
+		where s.id = $1 and s.kind = $2`, sess.ID, Name, store.BoardRestoreWindow).Scan(&version, &frozen, &evictedThrough, &rows)
 	if err != nil {
-		return false, nil, fmt.Errorf("reading whiteboard: %w", err)
+		return false, 0, nil, fmt.Errorf("reading whiteboard: %w", err)
 	}
 	if version != sess.Version {
-		return false, nil, session.ErrStateSuperseded
+		return false, 0, nil, session.ErrStateSuperseded
 	}
-	return frozen, rows, nil
+	return frozen, evictedThrough, rows, nil
 }
 
 func state(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (any, error) {
-	frozen, rows, err := load(ctx, pool, sess, false)
+	frozen, evictedThrough, rows, err := load(ctx, pool, sess)
 	if err != nil {
 		return nil, err
 	}
-	s := State{Frozen: frozen, Elements: make([]Element, len(rows))}
-	for i, r := range rows {
-		s.Elements[i] = r.Element
+	s := State{Frozen: frozen, Elements: []Element{}, rows: rows, evictedThrough: evictedThrough}
+	for _, r := range rows {
+		if !r.Deleted {
+			s.Elements = append(s.Elements, r.Element)
+		}
 	}
 	return s, nil
 }

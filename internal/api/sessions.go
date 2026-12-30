@@ -64,7 +64,7 @@ func (a *app) broadcastLocal(ctx context.Context, sessionID string, retry bool) 
 		return roomDeliveryFailed
 	}
 	began := c.asked.Load()
-	if !a.broadcastNow(ctx, sessionID) {
+	if !a.broadcastNow(ctx, sessionID, retry) {
 		return roomDeliveryFailed
 	}
 	c.sent = began
@@ -83,6 +83,45 @@ type roomCast struct {
 type roomCasts struct {
 	mu    sync.Mutex
 	rooms map[string]*roomCast
+	// delivered is what each room was last sent, for the kinds that send
+	// deltas. A room reads and writes its own entry only while holding its
+	// gate; another room may push the entry out.
+	delivered map[string]delivery
+}
+
+// maxDeliveries bounds roomCasts.delivered. A room pushed out of it is sent one
+// full snapshot more.
+const maxDeliveries = 1024
+
+// delivery is what the last state offered to a room was built from. Whom a
+// guest may see depends on the presence set and the facilitator, so a change to
+// either can alter elements that did not change themselves.
+type delivery struct {
+	version     int64
+	presence    []string // sorted
+	facilitator string
+}
+
+func (r *roomCasts) last(sessionID string) (delivery, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, ok := r.delivered[sessionID]
+	return d, ok
+}
+
+func (r *roomCasts) record(sessionID string, d delivery) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.delivered[sessionID]; !ok && len(r.delivered) >= maxDeliveries {
+		for other := range r.delivered {
+			delete(r.delivered, other)
+			break
+		}
+	}
+	if r.delivered == nil {
+		r.delivered = map[string]delivery{}
+	}
+	r.delivered[sessionID] = d
 }
 
 func (r *roomCasts) enter(sessionID string) *roomCast {
@@ -109,8 +148,10 @@ func (r *roomCasts) leave(sessionID string, c *roomCast) {
 }
 
 // broadcastNow builds the room's envelope and sends it, and reports whether
-// it did.
-func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
+// it did. A state that can be cut down to what changed since the last send is,
+// unless this is a retry or something the unchanged part depends on moved. The
+// caller holds the room's gate.
+func (a *app) broadcastNow(ctx context.Context, sessionID string, retry bool) bool {
 	start := a.metrics.deliveryStart()
 	env, err := a.kinds.BuildEnvelope(ctx, a.pool, a.presence, a.sessions, sessionID)
 	a.metrics.observeDeliverySince("state_build", "shared", start, err)
@@ -125,6 +166,14 @@ func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
 	if err != nil {
 		slog.Error("could not build session state for broadcast", "session", sessionID, "error", err)
 		return false
+	}
+	whole, tracked := env.State.(session.DeltaState)
+	now := delivery{version: env.Version, presence: slices.Sorted(slices.Values(env.Presence)), facilitator: env.FacilitatorID}
+	if last, ok := a.casts.last(sessionID); ok && tracked && !retry && last.version < now.version &&
+		last.facilitator == now.facilitator && slices.Equal(last.presence, now.presence) {
+		if delta, ok := whole.Since(last.version); ok {
+			env.State = delta
+		}
 	}
 	start = a.metrics.deliveryStart()
 	payload, err := json.Marshal(env)
@@ -144,7 +193,13 @@ func (a *app) broadcastNow(ctx context.Context, sessionID string) bool {
 		slog.Error("could not marshal redacted session state", "session", sessionID, "error", err)
 		return false
 	}
-	return a.hub.OfferRoomState(ctx, sessionID, payload, guestPayload)
+	if !a.hub.OfferRoomState(ctx, sessionID, payload, guestPayload) {
+		return false
+	}
+	if tracked {
+		a.casts.record(sessionID, now)
+	}
+	return true
 }
 
 // unknownKindMessage names the kinds the server actually has registered, so
