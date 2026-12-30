@@ -3,13 +3,14 @@ name: site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "plugins/*/manifest.json", ".github/workflows/site.yml"]
+    paths: ["site/**", "web/demo/**", "web/src/demo/**", "web/vite.demo.config.ts", "plugins/*/manifest.json", ".github/workflows/site.yml"]
   pull_request:
-    paths: ["site/**", "plugins/*/manifest.json", ".github/workflows/site.yml"]
+    paths: ["site/**", "web/demo/**", "web/src/demo/**", "web/vite.demo.config.ts", "plugins/*/manifest.json", ".github/workflows/site.yml"]
   # The landing page's star count is read from the GitHub API at build time, so
   # it only moves when the site is rebuilt. Nothing about a star triggers a
   # build, so without this the number is frozen at whatever the last site
-  # change happened to see. 06:00 UTC keeps it at most a day stale.
+  # change happened to see. 06:00 UTC keeps it at most a day stale. The demo at
+  # /demo/ runs the app's own poker room, so it picks up the rest of web/ then too.
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
@@ -35,9 +36,21 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: site/package-lock.json
+          cache-dependency-path: |
+            site/package-lock.json
+            web/package-lock.json
       - run: npm ci
       - run: npm run build
+      # Added after the site is built, which keeps it out of the docs search and
+      # the sitemap. The second link check covers the links in the demo's HTML,
+      # not the ones it draws while it runs. mkdir fails if the docs have a
+      # /demo page of their own.
+      - name: Add the playable demo at /demo/
+        run: |
+          (cd ../web && npm ci --ignore-scripts && npm run build:demo)
+          mkdir dist/demo
+          cp -r ../web/dist-demo/demo/. dist/demo
+          node scripts/check-internal-links.mjs
       # A broken substitution doesn't fail the build, it just ships the raw
       # token. Match any %TOKEN%, not only %VERSION%: a placeholder misspelled
       # in a page survives substitution, and a grep for the correct spelling

@@ -10,7 +10,7 @@ from the repository root. Use these commands in `web/` during frontend work.
 ```sh
 npm ci
 npm run build     # required before `go build` / `go test ./...`
-npm run build:demo   # the playable demo page, into dist-demo/; not part of the app
+npm run build:demo   # the playable demo page, into dist-demo/; the docs site publishes it at /demo/
 npm run dev       # Vite dev server, proxies /api and /ws to :8080
 npm test -- --maxWorkers=2   # Vitest
 npm run lint      # Oxlint
