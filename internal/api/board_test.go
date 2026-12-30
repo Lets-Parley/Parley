@@ -784,6 +784,24 @@ func TestBoardSectionMoveCarriesChildren(t *testing.T) {
 	if n := r.count("select count(*) from board_elements where session_id = $1 and changed_version = $2", int64(before)+2); n != 3 {
 		t.Fatalf("%d rows carry the new version, want 3", n)
 	}
+	// Moving nowhere leaves the children alone.
+	r.receipt(r.apply(guest, 200, "", op("move", 1, `,"x":100,"y":-10`)), before+3, [5]int{1, 3, 1, 1, 1})
+
+	// A position the batch gives a child is where it ends up, in either order.
+	r.apply(guest, 200, "", op("move", 3, `,"x":5,"y":6`), op("move", 1, `,"x":110,"y":0`))
+	at(2, 111, 2)
+	at(3, 5, 6)
+	r.apply(guest, 200, "", op("move", 1, `,"x":100,"y":-10`), op("move", 3, `,"x":130,"y":30`))
+	at(2, 101, -8)
+	at(3, 130, 30)
+	if e := r.elements(fac)[3]; e.GeoRev != 5 {
+		t.Fatalf("geoRev = %d, want 5: one for each explicit move", e.GeoRev)
+	}
+	r.apply(fac, 200, "", op("resize", 3, `,"x":7,"y":7,"w":50,"h":50`), op("move", 1, `,"x":99980,"y":-10`),
+		op("move", 2, `,"x":101,"y":-8`)) // neither child is shifted, so neither can pass the edge
+	at(3, 7, 7)
+	r.apply(fac, 200, "", op("move", 1, `,"x":100,"y":-10`), op("move", 3, `,"x":130,"y":30`), op("move", 2, `,"x":101,"y":-8`))
+
 	r.apply(fac, 400, "invalid", op("move", 1, `,"x":99980,"y":0`)) // 3 would pass the edge
 	at(1, 100, -10)
 	r.apply(fac, 200, "", op("resize", 1, `,"x":0,"y":0,"w":600,"h":600`))
@@ -799,7 +817,7 @@ func TestBoardSectionMoveCarriesChildren(t *testing.T) {
 
 // A cascade may already have done what a later op in the batch asks for.
 func TestBoardBatchOrder(t *testing.T) {
-	r, fac, _ := newBoard(t, "Board batch order")
+	r, fac, guest := newBoard(t, "Board batch order")
 	r.apply(fac, 200, "", noteOp(1), noteOp(2), arrowOp(10, 1, 2))
 	before, _ := r.read(fac)
 	r.apply(fac, 409, "stale", op("delete", 1, ``), op("delete", 10, `,"geoRev":7`))
@@ -809,6 +827,22 @@ func TestBoardBatchOrder(t *testing.T) {
 	r.apply(fac, 409, "stale", restoreOp(1, 2), restoreOp(10, 7))
 	r.receipt(r.apply(fac, 200, "", restoreOp(1, 2), restoreOp(10, 2)), before+2,
 		[5]int{1, 1, 1, 1, 3}, [5]int{10, 1, 1, 1, 3})
+
+	// The cascade has already taken someone else's arrow, so naming it is
+	// harmless. Deleting one the batch has not taken is still refused, and so is
+	// restoring one.
+	r.apply(guest, 200, "", noteOp(4), noteOp(5))
+	r.apply(fac, 200, "", arrowOp(12, 4, 1), arrowOp(13, 1, 2))
+	r.apply(guest, 409, "forbidden", op("delete", 4, ``), op("delete", 13, ``))
+	r.apply(guest, 409, "forbidden", op("delete", 12, ``), op("delete", 4, ``))
+	r.receipt(r.apply(guest, 200, "", op("delete", 4, ``), op("delete", 12, `,"rev":1`)), before+5,
+		[5]int{4, 1, 1, 1, 2}, [5]int{12, 1, 1, 1, 2})
+	r.apply(guest, 409, "forbidden", restoreOp(4, 2), restoreOp(12, 2))
+	r.apply(guest, 200, "", arrowOp(14, 5, 1))
+	r.apply(guest, 200, "", op("delete", 5, ``))
+	r.apply(guest, 200, "", restoreOp(5, 2), restoreOp(14, 2)) // their own arrow
+	r.apply(fac, 200, "", op("delete", 13, ``), op("delete", 14, ``), op("delete", 5, ``))
+
 	r.apply(fac, 409, "gone", op("delete", 2, ``), op("move", 2, `,"x":0,"y":0`))
 	r.apply(fac, 409, "stale", op("move", 1, `,"x":0,"y":0`), restoreOp(1, 2)) // live all along
 

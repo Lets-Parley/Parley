@@ -129,7 +129,7 @@ func apply(limiter Limiter) session.ActionFunc {
 				if frozen && !by.facilitator {
 					return conflict("frozen", "the whiteboard is frozen", -1)
 				}
-				d := newDraft(body.BatchID, rows)
+				d := newDraft(body.BatchID, rows, body.Ops)
 				for i, o := range body.Ops {
 					if err := d.apply(i, o, by); err != nil {
 						return err

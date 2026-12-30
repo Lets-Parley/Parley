@@ -202,11 +202,17 @@ type draft struct {
 	batch   string
 	rows    map[string]*row
 	touched []*row
-	skipped []*row // arrows a restore could not bring back with their element
+	placed  map[string]bool // what the batch itself moves or resizes
+	skipped []*row          // arrows a restore could not bring back with their element
 }
 
-func newDraft(batch string, rows []row) *draft {
-	d := &draft{batch: batch, rows: make(map[string]*row, len(rows))}
+func newDraft(batch string, rows []row, ops []Op) *draft {
+	d := &draft{batch: batch, rows: make(map[string]*row, len(rows)), placed: map[string]bool{}}
+	for _, o := range ops {
+		if o.Op == "move" || o.Op == "resize" {
+			d.placed[o.ID] = true
+		}
+	}
 	for _, r := range rows {
 		d.rows[r.ID] = &r
 	}
@@ -238,7 +244,8 @@ func (d *draft) apply(i int, o Op, by actor) error {
 	case "delete":
 		rev = &e.Gen
 	}
-	if !shared && !by.facilitator && e.AuthorID != by.id {
+	// again needs no permission: this actor's batch already deleted the row.
+	if !shared && !again && !by.facilitator && e.AuthorID != by.id {
 		return conflict("forbidden", "only the author or the facilitator can do that", i)
 	}
 	stale := func(guard *int64, current int64) bool { return guard != nil && *guard != current }
@@ -297,10 +304,14 @@ func (d *draft) apply(i int, o Op, by actor) error {
 	return nil
 }
 
-// shift moves everything in a section by the distance the section moved.
+// shift moves everything in a section by the distance the section moved, except
+// what the batch gives a position of its own.
 func (d *draft) shift(i int, section *row, dx, dy float64) error {
+	if dx == 0 && dy == 0 {
+		return nil
+	}
 	for _, e := range d.sorted() {
-		if e.Deleted || e.ParentID != section.ID {
+		if e.Deleted || e.ParentID != section.ID || d.placed[e.ID] {
 			continue
 		}
 		e.X += dx
@@ -428,12 +439,12 @@ func (d *draft) restore(i int, o Op, by actor) error {
 	switch {
 	case e == nil || e.Expired:
 		return gone(i)
+	case !by.facilitator && (e.AuthorID != by.id || e.Deleted && e.DeletedBy != by.id):
+		return conflict("forbidden", "only the author who deleted it or the facilitator can do that", i)
 	case !e.Deleted && e.settled && *o.Rev == e.Gen-1:
 		return nil // an earlier op in the batch brought it back
 	case !e.Deleted:
 		return conflict("stale", "that element is already on the board", i)
-	case !by.facilitator && (e.AuthorID != by.id || e.DeletedBy != by.id):
-		return conflict("forbidden", "only the author who deleted it or the facilitator can do that", i)
 	case *o.Rev != e.Gen:
 		return conflict("stale", "that element has changed", i)
 	case d.full(e):

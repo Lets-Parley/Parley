@@ -533,8 +533,10 @@ for a `shape`, `{name}` for a `sticker`, and `{color}` for a `section` or an
 element out of its section and leaving the field out changes nothing. Sections
 and arrows cannot be inside a section. `x` and `y` are always board coordinates.
 Moving a section moves everything in it by the same distance, so a client sends
-no moves for its elements. The move is a **400** if any of them would leave the
-board's coordinate range. `resize` changes only the section. Deleting a section
+no moves for its elements. If the batch also has a `move` or `resize` for one of
+them, before or after, that position is final and the section's move does not
+shift it. The move is a **400** if any element it shifts would leave the board's
+coordinate range. `resize` changes only the section. Deleting a section
 leaves its elements where they are, ungrouped, and restoring it does not put
 them back. To undo the delete, send the `restore` and the elements' moves, each
 with `parentId`, in one batch.
@@ -545,9 +547,12 @@ same one. Anyone can draw an arrow, but only its author or the facilitator can
 position of its own, so `move` and `resize` refuse it. Deleting an element
 deletes the arrows attached to it.
 
-A batch can name an element that an earlier operation in it already deleted or
-restored, such as a note's own arrow. That operation then changes nothing. Its
-`rev` still names the `gen` from before the batch.
+Within one batch, a `delete` of an element the batch has already deleted, or a
+`restore` of one it has already restored, changes nothing. This is so a batch can
+name both a note and its arrow. The `rev` is still checked, and names the `gen`
+from before the batch did it. The repeated `delete` is allowed even if someone
+else made the arrow; the repeated `restore` is not. Any other operation on an
+element the batch has deleted is `gone`.
 
 **Restore.** `restore` works for 15 minutes after the delete and counts against
 the same limits as a `create`. It also brings back the attached arrows that the
