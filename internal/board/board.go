@@ -25,9 +25,10 @@ type Limiter func(sessionID, userID string) (limit string, wait time.Duration)
 // while they were on stays readable. Off, it cannot be created or changed.
 func Kind(enabled bool, limiter Limiter) session.Kind {
 	actions := map[string]session.Action{
-		"apply":    {Verb: http.MethodPost, Do: apply(limiter)},
-		"freeze":   {Verb: http.MethodPost, FacilitatorOnly: true, Do: setFrozen(true)},
-		"unfreeze": {Verb: http.MethodPost, FacilitatorOnly: true, Do: setFrozen(false)},
+		"apply":        {Verb: http.MethodPost, Do: apply(limiter)},
+		"freeze":       {Verb: http.MethodPost, FacilitatorOnly: true, Do: setFrozen(true)},
+		"unfreeze":     {Verb: http.MethodPost, FacilitatorOnly: true, Do: setFrozen(false)},
+		"list-deleted": {Verb: http.MethodPost, FacilitatorOnly: true, Do: listDeleted},
 	}
 	if !enabled {
 		for name, a := range actions {
@@ -42,6 +43,7 @@ func Kind(enabled bool, limiter Limiter) session.Kind {
 		Disabled:  !enabled,
 		State:     state,
 		NewConfig: func() any { return &struct{}{} },
+		CSV:       exportCSV,
 		Actions:   actions,
 	}
 }
@@ -54,11 +56,15 @@ type State struct {
 
 var _ session.GuestRedactor = State{}
 
-// Element is the client-safe half of a row.
+// Element is the client-safe half of a row. X and Y are board coordinates even
+// inside a section, so ungrouping never moves anything.
 type Element struct {
 	ID       string            `json:"id"`
 	Type     string            `json:"type"`
 	AuthorID string            `json:"authorId,omitempty"`
+	ParentID string            `json:"parentId,omitempty"`
+	SourceID string            `json:"sourceId,omitempty"`
+	TargetID string            `json:"targetId,omitempty"`
 	X        float64           `json:"x"`
 	Y        float64           `json:"y"`
 	W        float64           `json:"w"`
@@ -77,6 +83,13 @@ type row struct {
 	Element
 	LinkID         string `json:"linkId"`
 	ChangedVersion int64  `json:"changedVersion"`
+	Deleted        bool   `json:"deleted"`
+	DeletedBy      string `json:"deletedBy"`
+	DeletedBatch   string `json:"deletedBatch"`
+	// Expired is a tombstone past its restore window, purged yet or not.
+	Expired bool `json:"expired"`
+	// settled is set once the batch being applied has deleted or restored it.
+	settled bool
 }
 
 // ForGuest hides who made an element unless the guest's roster shows them.
@@ -94,20 +107,26 @@ type reader interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-// load reads the version, the frozen flag and every live element in one
-// statement, so a board is never paired with another version's envelope.
-func load(ctx context.Context, db reader, sess store.Session) (frozen bool, rows []row, err error) {
+// load reads the version, the frozen flag and every live element, with the
+// tombstones too if asked, in one statement, so a board is never paired with another version's envelope.
+//
+// Expiry uses the statement's clock. The transaction's may date from before a
+// wait for the session lock, during which the text could have been erased.
+func load(ctx context.Context, db reader, sess store.Session, tombstones bool) (frozen bool, rows []row, err error) {
 	var version int64
 	err = db.QueryRow(ctx, `
 		select s.version, b.frozen, coalesce((
 			select jsonb_agg(jsonb_build_object(
 				'id', e.id, 'type', e.type, 'authorId', e.author_id, 'linkId', e.link_id,
+				'parentId', e.parent_id, 'sourceId', e.source_id, 'targetId', e.target_id,
 				'x', e.x, 'y', e.y, 'w', e.w, 'h', e.h, 'z', e.z, 'text', e.text, 'props', e.props,
 				'geoRev', e.geo_rev, 'textRev', e.text_rev, 'styleRev', e.style_rev, 'gen', e.gen,
-				'changedVersion', e.changed_version) order by e.z, e.id)
-			from board_elements e where e.session_id = s.id and e.deleted_at is null), '[]')
+				'changedVersion', e.changed_version, 'deleted', e.deleted_at is not null,
+				'deletedBy', e.deleted_by, 'deletedBatch', e.deleted_batch,
+				'expired', coalesce(e.deleted_at <= statement_timestamp() - $4::interval, false)) order by e.z, e.id)
+			from board_elements e where e.session_id = s.id and ($3 or e.deleted_at is null)), '[]')
 		from sessions s join boards b on b.session_id = s.id
-		where s.id = $1 and s.kind = $2`, sess.ID, Name).Scan(&version, &frozen, &rows)
+		where s.id = $1 and s.kind = $2`, sess.ID, Name, tombstones, store.BoardRestoreWindow).Scan(&version, &frozen, &rows)
 	if err != nil {
 		return false, nil, fmt.Errorf("reading whiteboard: %w", err)
 	}
@@ -118,7 +137,7 @@ func load(ctx context.Context, db reader, sess store.Session) (frozen bool, rows
 }
 
 func state(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (any, error) {
-	frozen, rows, err := load(ctx, pool, sess)
+	frozen, rows, err := load(ctx, pool, sess, false)
 	if err != nil {
 		return nil, err
 	}

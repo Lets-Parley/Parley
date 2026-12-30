@@ -118,12 +118,18 @@ integers and are validated at boot.
 Whiteboards are off unless `WHITEBOARD_ENABLED=true`. None of these limits is
 configurable.
 
-**Leave the switch off for now.** Deleted elements and batch receipts are kept
-in the database and are not yet bounded per board, so a busy board grows without
-limit until its session is deleted. Eviction arrives in the next phase.
+The next successful change to a board erases the text of its expired deleted
+elements and drops its old receipts. An hourly sweep also erases that text on
+boards nobody is changing, including ended ones and ones made before whiteboards
+were turned off, so it can stay in the database for up to about 75 minutes after
+the delete. Old receipts hold no text, and stay until the next change or until
+the session is deleted.
 
 <SpecTable rows={[
   { name: "Live elements", value: "150 per board", note: "Also 50 per author and 75 per signed link, shared by everyone who redeemed it. Over a cap is a 409 with code full" },
+  { name: "Stored elements", value: "300 per board", note: "Live and deleted together. Over the cap, deleted elements are dropped, starting with the oldest from whoever has deleted the most. They can no longer be restored, and their ids can be used again" },
+  { name: "Restoring a deleted element", value: "15 minutes", note: "Then its text and props are erased, by the next change or the hourly sweep" },
+  { name: "Batch receipts", value: "1 hour, newest 1,000 per board", note: "A retry inside both bounds gets the stored receipt. Later, the same batch id is a new batch" },
   { name: "Element text", value: "≤500", note: "UTF-16 units, as a browser counts them; an emoji is usually two" },
   { name: "Element position and size", value: "±100,000 and 16–4,000", note: "x and y, then width and height" },
   { name: "Element order key and props", value: "≤64 characters and ≤1 KiB", note: "Props take only the keys and values of the element's type" },

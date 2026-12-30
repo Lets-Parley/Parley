@@ -508,25 +508,64 @@ Create a room with `{"kind":"core.board","title":"Mapping"}`. This needs
 operations or none. `batch_id` and every element `id` are lowercase UUIDs the
 client chooses.
 
-| `op` | Fields besides `id` | Who |
-| --- | --- | --- |
-| `create` | `type`, `x`, `y`, `w`, `h`, `z`, `props`, optional `text` | anyone in the room |
-| `move` | `x`, `y` | anyone in the room |
-| `reorder` | `z` | anyone in the room |
-| `resize` | `x`, `y`, `w`, `h` | author or facilitator |
-| `style` | `props` | author or facilitator |
-| `text` | `text`, `rev` | author or facilitator |
-| `delete` | none | author or facilitator |
+| `op` | Fields besides `id` | Guards | Who |
+| --- | --- | --- | --- |
+| `create` | `type`, `x`, `y`, `w`, `h`, `z`, `props`, optional `text`, `parentId` | none | anyone in the room |
+| `create` with `type` `arrow` | `sourceId`, `targetId`, `z`, `props`, optional `text` | none | anyone in the room |
+| `move` | `x`, `y`, optional `parentId` | `rev` = `geoRev` | anyone in the room |
+| `reorder` | `z` | `rev` = `geoRev` | anyone in the room |
+| `connect` | `sourceId`, `targetId` | `rev` = `geoRev` | author or facilitator |
+| `resize` | `x`, `y`, `w`, `h` | `rev` = `geoRev` | author or facilitator |
+| `style` | `props` | `rev` = `styleRev` | author or facilitator |
+| `text` | `text` | `rev` = `textRev`, required | author or facilitator |
+| `delete` | none | `rev` = `gen`, `geoRev`, `textRev`, `styleRev` | author or facilitator |
+| `restore` | none | `rev` = `gen`, required | the author who deleted it, or facilitator |
+
+A guard names the revision the client last saw. If the element has a different
+one, the batch is refused as `stale`. A field the operation does not list is a
+**400**.
 
 `props` is exactly `{color}` for a `note`, `{size}` for `text`, `{kind, color}`
-for a `shape` and `{name}` for a `sticker`. `text` must send the element's
-`textRev` as `rev`. The other operations may send `rev` to be refused if the
-element changed: `gen` for `delete`, `styleRev` for `style`, `geoRev` otherwise.
-A `delete` may also send `geoRev`, `textRev` and `styleRev`, and is refused if
-any of them is out of date. An unknown field is a **400**.
+for a `shape`, `{name}` for a `sticker`, and `{color}` for a `section` or an
+`arrow`.
+
+**Sections.** `parentId` names a live section. On a `move`, `""` takes the
+element out of its section and leaving the field out changes nothing. Sections
+and arrows cannot be inside a section. `x` and `y` are always board coordinates.
+Moving a section moves everything in it by the same distance, so a client sends
+no moves for its elements. If the batch also has a `move` or `resize` for one of
+them, before or after, that position is final and the section's move does not
+shift it. The move is a **400** if any element it shifts would leave the board's
+coordinate range. `resize` changes only the section. Deleting a section
+leaves its elements where they are, ungrouped, and restoring it does not put
+them back. To undo the delete, send the `restore` and the elements' moves, each
+with `parentId`, in one batch.
+
+**Arrows.** Both ends must be live elements that are not arrows, and not the
+same one. Anyone can draw an arrow, but only its author or the facilitator can
+`connect` it to something else. An arrow has no
+position of its own, so `move` and `resize` refuse it. Deleting an element
+deletes the arrows attached to it.
+
+Within one batch, a `delete` of an element the batch has already deleted, or a
+`restore` of one it has already restored, changes nothing. This is so a batch can
+name both a note and its arrow. The `rev` is still checked, and names the `gen`
+from before the batch did it. The repeated `delete` is allowed even if someone
+else made the arrow; the repeated `restore` is not. A `restore` brings back an
+element the batch has deleted; any other operation on it is `gone`.
+
+**Restore.** `restore` works for 15 minutes after the delete and counts against
+the same limits as a `create`. It also brings back the attached arrows that the
+same batch deleted. An arrow that has no live element at its other end, or
+no room under the limits, stays deleted and is listed in `skipped`. An element
+whose section is gone comes back ungrouped. After 15 minutes, or if the board
+dropped the element sooner to stay under its row cap, the answer is `gone`.
 
 Success is **200** with `{batch_id, version, elements}`, the new revisions of
-each element touched. Retrying the same batch returns the same receipt.
+each element touched, and `skipped` if a restore left arrows out. Retrying the
+same batch within an hour returns the same receipt, unless the board has applied
+1,000 newer batches since. After that the id counts as a new batch, so do not
+retry one that old.
 
 | Refusal | Body |
 | --- | --- |
@@ -543,6 +582,9 @@ See the [limits](/reference/limits-and-defaults/#whiteboard).
 
 `freeze` and `unfreeze` are the facilitator's and return **204**. A frozen board
 refuses every batch except the facilitator's.
+
+`list-deleted` is the facilitator's too. It returns **200** with `{elements}`,
+the deleted elements that can still be restored, latest first.
 
 ### Planning poker
 

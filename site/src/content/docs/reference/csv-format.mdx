@@ -5,7 +5,7 @@ description: "Parley's CSV export: the exact columns for each session kind, and 
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp version="unreleased" source={["internal/poker/csv.go", "internal/poker/state.go", "internal/standup/csv.go", "internal/standup/state.go", "internal/standup/away.go", "internal/retro/csv.go", "internal/retro/board/state.go", "internal/plugin/csv.go", "internal/session/csv.go"]} />
+<VerifiedStamp version="unreleased" source={["internal/poker/csv.go", "internal/poker/state.go", "internal/standup/csv.go", "internal/standup/state.go", "internal/standup/away.go", "internal/retro/csv.go", "internal/retro/board/state.go", "internal/board/csv.go", "internal/plugin/csv.go", "internal/session/csv.go"]} />
 
 ```
 GET /api/sessions/{id}/export.csv
@@ -81,6 +81,19 @@ Each row carries the room ID, title, creation date (UTC), optional end time
 Sticker kinds and source IDs use a semicolon and space between entries.
 Voter and sticker owner identities stay private. This format is for reporting
 only. Parley cannot import it or roll a room back from it.
+
+## Whiteboard
+
+```csv
+id,type,text,author,x,y,w,h,props,parent_id,source_id,target_id
+```
+
+One row per element on the board. Deleted elements are never included.
+`parent_id` is the section an element is in, `source_id` and `target_id` are the
+ends of an arrow, and each matches another row's `id`. `props` is a JSON object.
+An arrow has no position, so its `x`, `y`, `w` and `h` are `0`. `author` is empty
+for someone no longer on the room's roster. A negative coordinate is prefixed
+like any other cell, as [described below](#formula-injection).
 
 ## Plugin-provided kinds
 

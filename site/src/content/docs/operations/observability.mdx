@@ -188,7 +188,8 @@ the listener's reconnects and room delivery attempts also have counters.
   next tick"` at `ERROR`.
 - **Session token sweeper** (`cmd/parley/main.go`, `sessionSweeper`) — deletes
   expired `session_tokens` on the same hourly cadence. A row stops resolving
-  the moment it lapses; the sweep is what actually removes it. Stuck:
+  the moment it lapses; the sweep is what actually removes it. The same pass
+  erases the text of whiteboard elements deleted more than 15 minutes ago. Stuck:
   `"session token sweep failed"` at `ERROR` (`"session token sweep failed;
   will retry on the next tick"`).
 - **Audit prune** (`cmd/parley/main.go`, `auditPruner`) — hourly, deletes
