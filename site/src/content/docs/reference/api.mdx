@@ -886,8 +886,9 @@ authorized as the signed-in user exactly as any other — and is recorded in
   { method: "WS", path: "/ws?session={id}", auth: "member", purpose: "Live session state. Membership is checked before the upgrade; a non-member gets 404." },
 ]} />
 
-The socket is push-only in practice: clients send effectively nothing (frames are
-capped at 4096 bytes) and make changes over HTTP. On attach, and after every
+Clients make changes over HTTP. The one message the server reads from the socket
+is a whiteboard [cursor](#live-cursors); it discards every other frame, and a
+frame over 4096 bytes closes the socket that sent it. On attach, and after every
 mutation, the server pushes the **whole session envelope**, redacted for that
 viewer — there are no incremental patches, and an unrevealed vote is absent from
 the payload rather than hidden by the client.
@@ -915,10 +916,55 @@ that room, with the application close code `4001` and the facilitator's message
 as the close reason. It is a distinct code from `1008` on purpose: `1008` means
 the space is gone for them, `4001` means this meeting is, and they may rejoin.
 
-Two event frames are not envelopes and carry no version: `{kick: {userId}}`
+Three event frames are not envelopes and carry no version: `{kick: {userId}}`
 when someone is removed, and `{emote: {id, userId, emote, to, throwsOn}}` when someone
 reacts on their seat or throws at someone. `throwsOn` is the room's throws
-switch as the server read it when it accepted the emote. Neither is stored.
+switch as the server read it when it accepted the emote. The third is
+`{cursors: [...]}`, below. None of them is stored.
+
+### Live cursors
+
+In a [whiteboard](#whiteboard) room, a client may send its pointer as a text
+frame:
+
+```json
+{"cursor": {"x": 120, "y": -40, "drag": {"ids": ["…"], "dx": 15, "dy": 0}}}
+```
+
+`drag` is optional and previews a move in progress. It names 1–50 element
+`ids`, or for a larger selection a `box` of `{x, y, w, h}`, never both. Element
+ids are lowercase UUIDs, every number is within ±200,000 and a box's `w` and `h`
+are not negative. The server drops a frame with an unknown field or a value
+outside those rules, and says nothing.
+
+The server takes the sender and the room from the connection. Everyone
+connected to the room, the sender included, gets the entries that changed, at
+most every 50 ms. A frame is at most 16 KiB; entries that do not fit come in the
+next ones:
+
+```json
+{"cursors": [{"userId": "…", "x": 120, "y": -40}, {"userId": "…", "gone": true}]}
+```
+
+`gone` means that person's cursor was cleared: they left, or sent nothing for 10
+seconds. Send an unchanged position again to keep a resting cursor. When the board
+is frozen or the session ends, every cursor is dropped without a `gone`, so clear
+them all when an envelope says so. Cursors stop when that state reaches the hub,
+a moment after the change commits, so a few may still arrive in between.
+
+Space members, signed-link guests and embedded sessions may all send cursors.
+Frames are dropped until the connection has its first envelope, while the board is
+frozen or ended, and everywhere while
+[`WHITEBOARD_ENABLED`](/reference/configuration/) is off. The first person into a
+room may wait about two seconds before theirs is accepted. Frames over the
+[limits](/reference/limits-and-defaults/#whiteboard) are dropped too, without a
+reply. The room shares one budget, so when many people move at once some of
+everyone's frames are lost.
+
+**Cursors need a single replica.** They are held in memory and never cross
+replicas, so two people on different replicas do not see each other's. Run one
+(`replicaCount: 1`) if you want live cursors. Board changes reach every replica
+either way.
 
 ## Anything else
 

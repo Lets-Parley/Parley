@@ -10,9 +10,11 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lets-parley/parley/internal/board"
@@ -932,4 +934,191 @@ func TestBoardRestoreAfterWaitingPastTheWindow(t *testing.T) {
 	if got := <-status; got != http.StatusConflict {
 		t.Fatalf("restore = %d, want 409", got)
 	}
+}
+
+func TestCursorRateBuckets(t *testing.T) {
+	var l cursorLimiter
+	t0 := time.Unix(1000, 0)
+	allowed := 0
+	for i := range 2000 { // ten seconds at 200 Hz
+		if l.allowAt("s", "a", t0.Add(time.Duration(i)*5*time.Millisecond)) {
+			allowed++
+		}
+	}
+	if allowed < 200 || allowed > 204 {
+		t.Fatalf("%d frames in 10s, want 20 a second after a burst of 4", allowed)
+	}
+	allowed = 0
+	for user := range 50 {
+		if l.allowAt("s2", fmt.Sprint(user), t0) {
+			allowed++
+		}
+	}
+	if allowed != 40 {
+		t.Fatalf("the room took %d frames at once, want 40", allowed)
+	}
+}
+
+// The router is what gives the hub its cursor budgets.
+func TestCursorBurstIsLimitedOverTheSocket(t *testing.T) {
+	handler := Router(testPool(t), Options{AllowedOrigin: testOrigin, WhiteboardEnabled: true, Context: testContext(t)})
+	allow := handler.hub.AllowCursor
+	if allow == nil {
+		t.Fatal("the hub has no cursor limiter")
+	}
+	var admitted, refused atomic.Int32
+	handler.hub.AllowCursor = func(sessionID, userID string) bool {
+		ok := allow(sessionID, userID)
+		if ok {
+			admitted.Add(1)
+		} else {
+			refused.Add(1)
+		}
+		return ok
+	}
+	srv := httptest.NewServer(handler)
+	t.Cleanup(func() { handler.Shutdown(); srv.Close() })
+	fac, id, _ := mintAndRedeemKind(t, srv, "Cursor burst", board.Name)
+	ws, _, err := dialWS(t, srv, id, fac, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	for range 2 { // the initial frame, then the snapshot that opens the room
+		if _, ok := readEnvelope(t, ws, 10*time.Second); !ok {
+			t.Fatal("no envelope")
+		}
+	}
+	const burst = 200
+	began := time.Now()
+	for i := range burst {
+		if err := ws.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"cursor":{"x":%d,"y":0}}`, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for deadline := time.Now().Add(10 * time.Second); admitted.Load()+refused.Load() < burst; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d of %d frames were counted", admitted.Load()+refused.Load(), burst)
+		}
+	}
+	if most := 5 + int32(time.Since(began)/(time.Second/20)); admitted.Load() < 4 || admitted.Load() > most {
+		t.Fatalf("%d of %d frames were admitted, want 4 to %d", admitted.Load(), burst, most)
+	}
+}
+
+func TestCursorsOpen(t *testing.T) {
+	for state, want := range map[string]bool{
+		`{"endedAt":null,"state":{"frozen":false}}`:                   true,
+		`{"endedAt":null,"state":{"frozen":true}}`:                    false,
+		`{"endedAt":"2026-01-02T03:04:05Z","state":{"frozen":false}}`: false,
+		`{"endedAt":null,"state":{}}`:                                 false,
+		`{"endedAt":null,"state":null}`:                               false,
+		`x`:                                                           false,
+	} {
+		if got := cursorsOpen([]byte(state)); got != want {
+			t.Errorf("cursorsOpen(%s) = %t, want %t", state, got, want)
+		}
+	}
+}
+
+// A cursor is a message type, not a route, so the link-guest and embedded route
+// tables never see it. This is its classification: all three may send.
+func TestCursorPrincipals(t *testing.T) {
+	srv := testServerWith(t, testPool(t), Options{AllowedOrigin: testOrigin, WhiteboardEnabled: true, EmbedProviders: []EmbedProvider{testMeet}})
+	fac, id, guest := mintAndRedeemKind(t, srv, "Cursors", board.Name)
+	token := embedToken(t, srv, fac)
+	dial := func(who *http.Cookie) *websocket.Conn {
+		ws, _, err := dialWS(t, srv, id, who, testOrigin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ws.Close() })
+		return ws
+	}
+	member, link := dial(fac), dial(guest)
+	d := websocket.Dialer{Subprotocols: []string{embedWSProtocol, token}}
+	embedded, _, err := d.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/ws?session="+id, http.Header{"Origin": {testOrigin}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { embedded.Close() })
+	me := func(who *http.Cookie) string {
+		_, out := doJSON(t, srv, "GET", "/api/me", "", who)
+		userID, _ := out["id"].(string)
+		return userID
+	}
+	send := func(ws *websocket.Conn, x int) {
+		t.Helper()
+		if err := ws.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"cursor":{"x":%d,"y":0}}`, x)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// next reads ws up to the first frame that done accepts.
+	next := func(ws *websocket.Conn, what string, done func(map[string]any) bool) {
+		t.Helper()
+		for until := time.Now().Add(10 * time.Second); ; {
+			frame, ok := readEnvelope(t, ws, time.Until(until))
+			if !ok {
+				t.Fatalf("no %s", what)
+			}
+			if done(frame) {
+				return
+			}
+		}
+	}
+	has := func(frame map[string]any, userID string, x int) bool {
+		list, _ := frame["cursors"].([]any)
+		for _, c := range list {
+			if c := c.(map[string]any); c["userId"] == userID && c["x"] == float64(x) {
+				return true
+			}
+		}
+		return false
+	}
+	frozen := func(want bool) func(map[string]any) bool {
+		return func(frame map[string]any) bool {
+			st, _ := frame["state"].(map[string]any)
+			return st != nil && st["frozen"] == want
+		}
+	}
+
+	// The snapshot that a join triggers opens the room, a little after the
+	// initial frame.
+	next(link, "initial frame", frozen(false))
+	next(link, "snapshot after joining", frozen(false))
+	for i, sender := range []struct {
+		name, userID string
+		ws, watcher  *websocket.Conn
+	}{
+		{"member", me(fac), member, link},
+		{"link guest", me(guest), link, member},
+		{"embedded", me(fac), embedded, link},
+	} {
+		if sender.userID == "" {
+			t.Fatalf("no user id for the %s", sender.name)
+		}
+		send(sender.ws, i+1)
+		next(sender.watcher, "cursor from the "+sender.name, func(f map[string]any) bool { return has(f, sender.userID, i+1) })
+	}
+
+	r := &boardRoom{t: t, srv: srv, id: id}
+	r.send(fac, "freeze", "{}", 204, "")
+	next(member, "frozen board", frozen(true))
+	send(member, 99)
+	// The pong says the server has dealt with that frame.
+	member.SetPongHandler(func(string) error {
+		r.send(fac, "unfreeze", "{}", 204, "")
+		return nil
+	})
+	if err := member.WriteMessage(websocket.PingMessage, nil); err != nil {
+		t.Fatal(err)
+	}
+	next(member, "unfrozen board", frozen(false))
+	send(link, 5)
+	next(embedded, "cursor after the freeze", func(f map[string]any) bool {
+		if has(f, me(fac), 99) {
+			t.Fatal("a frozen board relayed a cursor")
+		}
+		return has(f, me(guest), 5)
+	})
 }

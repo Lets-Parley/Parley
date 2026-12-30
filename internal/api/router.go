@@ -473,6 +473,10 @@ func Router(pool *pgxpool.Pool, opts Options) *Handler {
 			slog.Error("could not clear presence", "session", sessionID, "user", userID, "error", err)
 		}
 	}
+	if opts.WhiteboardEnabled {
+		a.hub.CursorsOpen = cursorsOpen
+		a.hub.AllowCursor = new(cursorLimiter).allow
+	}
 	if opts.MetricsEnabled {
 		a.metrics = newMetrics(pool, a.hub)
 		a.passcodeAttempts.onThrottled = a.metrics.incPasscodeThrottled
