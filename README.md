@@ -16,6 +16,9 @@ Postgres. No account needed in open mode; sign in through OIDC when you want one
 [security](https://www.letsparley.io/security/), and a frank list of
 [known limitations](https://www.letsparley.io/known-limitations/).
 
+**[Play a demo round](https://www.letsparley.io/demo/)** in your browser, with four
+simulated teammates. No signup, and nothing to install.
+
 ![A revealed planning poker round in Parley](docs/screenshot-poker.png)
 
 ## Contents

@@ -35,7 +35,7 @@ See [Contributor architecture](/project/architecture/) for the request flow and 
 | `internal/store` | Postgres queries |
 | `internal/db/migrations` | numbered SQL, applied at boot |
 | `web` | Vite + React frontend, embedded into the binary |
-| `web/src/demo`, `web/demo` | the playable demo page and the poker room it simulates in the browser; `npm run build:demo` builds it apart from the app, and `internal/api` replays its `transcript.json` on the real handlers |
+| `web/src/demo`, `web/demo` | the playable demo page and the poker room it simulates in the browser; `npm run build:demo` builds it apart from the app, `site.yml` publishes it at [`/demo/`](/demo/), and `internal/api` replays its `transcript.json` on the real handlers |
 | `plugins` | Ceremony plugins that must not change the host |
 | `sdk` | `@parley/plugin-sdk`, `@parley/plugin-ui`, and the frozen ABI |
 | `site` | this documentation site |
