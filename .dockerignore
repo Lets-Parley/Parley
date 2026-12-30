@@ -32,6 +32,7 @@
 **/node_modules/**
 **/dist
 **/dist/**
+web/dist-demo
 **/build
 **/build/**
 **/coverage

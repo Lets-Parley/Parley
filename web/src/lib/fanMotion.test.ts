@@ -183,6 +183,21 @@ describe("moving the page for the round", () => {
       expect(scrolled).toHaveBeenCalledWith({ top: -829 });
     });
 
+    it("stops below what is stuck to the top of the page, and ignores it once it scrolls away", () => {
+      document.body.innerHTML = `<div data-covers-top style="position:sticky"></div><h2 id="title" tabindex="-1">Ticket</h2><span data-round-verdict><button>Save</button></span><div data-poker-hand></div>`;
+      const cover = document.querySelector<HTMLElement>("[data-covers-top]")!;
+      place(cover, 0, 60);
+      place(document.querySelector("[data-poker-hand]")!, 500, 200);
+      expect(trayFreeArea()).toEqual({ top: 60, bottom: 500 });
+      place(document.querySelector("#title")!, -40, 30);
+      place(document.querySelector("[data-round-verdict] button")!, 0, 44);
+      bringRoundIntoView(document.querySelector("#title"));
+      expect(scrolled).toHaveBeenLastCalledWith({ top: -112 });
+      cover.style.position = "static";
+      bringRoundIntoView(document.querySelector("#title"));
+      expect(scrolled).toHaveBeenLastCalledWith({ top: -52 });
+    });
+
     it("is not held back after a deal by the control that has focus further down the page", () => {
       document.body.innerHTML = `<h2 id="title" tabindex="-1">Ticket</h2><span data-round-verdict><button>Reveal</button></span><button id="deal">Deal</button>`;
       place(document.querySelector("#title")!, -817, 30);

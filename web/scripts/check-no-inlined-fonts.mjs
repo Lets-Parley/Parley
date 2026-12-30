@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const dist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const dist = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 
 function walk(dir) {
   if (!existsSync(dir)) {
@@ -27,7 +27,7 @@ const cssFiles = walk(dist).filter(
   (p) => extname(p).toLowerCase() === ".css",
 );
 if (cssFiles.length === 0) {
-  console.error("check-no-inlined-fonts: no CSS files in web/dist");
+  console.error("check-no-inlined-fonts: no CSS files in the build output");
   process.exit(1);
 }
 

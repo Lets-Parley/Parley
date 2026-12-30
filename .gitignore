@@ -1,6 +1,7 @@
 node_modules/
 web/dist/*
 !web/dist/.gitkeep
+web/dist-demo/
 .env
 /parley
 site/pnpm-lock.yaml

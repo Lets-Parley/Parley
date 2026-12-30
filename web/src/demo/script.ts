@@ -37,12 +37,15 @@ export type Guide = { text: string; canVoteAgain: boolean };
 const line = (text: string, canVoteAgain = false): Guide => ({ text, canVoteAgain });
 
 export const GUIDE = {
-  start: line("You’re running this round. Your four teammates are simulated, and nothing you play leaves this page."),
+  start: line("Your four teammates are simulated. Pick a card, then reveal. Nothing you play leaves this page."),
+  next: line("Pick a card, then reveal when everyone has played."),
   reason: line("Yolanda: “A retry can deliver the same event twice, so we’d have to remove duplicates.”", true),
   early: line("You revealed early. Let them vote again to hear from everyone.", true),
   moved: line("One good reason moved the estimate. Save it and deal the next story."),
   movedLast: line("One good reason moved the estimate. Save it, then end the room."),
-  unsure: line("“?” means unsure and the cup means a break. Neither counts toward the numbers."),
+  unsure: line("“?” means unsure, the cup means a break, and neither counts. Save an estimate to go on."),
+  saved: line("Saved. Deal the next story when you’re ready."),
+  savedLast: line("Saved. End the room to see its summary."),
   ended: line("That’s a whole round. In a real room, your server holds every vote back until the reveal."),
   endedUnplayed: line("In a real room, your server holds every vote back until the reveal."),
 };
@@ -77,11 +80,14 @@ export function createDemo() {
   /** The line for a story whose cards are up. */
   function readCards(storyId: string): Guide {
     hasRevealed = true;
-    const { stories } = room.snapshot().state;
-    const last = stories.find((s) => s.id === storyId)?.votes?.find((v) => v.userId === "yolanda")?.value;
+    const { stories, roundVersion } = room.snapshot().state;
+    const story = stories.find((s) => s.id === storyId);
+    const isLast = stories.every((s) => s.id === storyId || s.estimate);
+    if (story?.acceptedRoundVersion === roundVersion) return isLast ? GUIDE.savedLast : GUIDE.saved;
+    const last = story?.votes?.find((v) => v.userId === "yolanda")?.value;
     if (!last) return GUIDE.early;
     if (storyId === SECOND_STORY) return GUIDE.unsure;
-    if (last === AGREED.yolanda) return stories.every((s) => s.id === storyId || s.estimate) ? GUIDE.movedLast : GUIDE.moved;
+    if (last === AGREED.yolanda) return isLast ? GUIDE.movedLast : GUIDE.moved;
     isReasonHeard = true;
     return GUIDE.reason;
   }
@@ -97,9 +103,9 @@ export function createDemo() {
     }
     if (endedAt) guide = hasRevealed ? GUIDE.ended : GUIDE.endedUnplayed;
     else if (storyId && revealed) guide = readCards(storyId);
-    // Another story starts over, and so does a new round once its line is about cards no longer up.
-    else if (storyId && (storyId !== guidedStory || [GUIDE.early, GUIDE.moved, GUIDE.movedLast].includes(guide))) guide = GUIDE.start;
-    // Yolanda's reason stays up while the others vote on it; the button has done its work.
+    // A new round starts over, since the last line was about cards no longer up.
+    else if (storyId && (storyId !== guidedStory || guide.text !== GUIDE.reason.text)) guide = hasRevealed ? GUIDE.next : GUIDE.start;
+    // Except Yolanda's reason, which stays while the others vote on it. The button has done its work.
     else if (guide.canVoteAgain) guide = { ...guide, canVoteAgain: false };
     if (storyId) guidedStory = storyId;
   }
