@@ -51,9 +51,10 @@ type linkGuestVerb struct {
 // {action}` with one representative verb; this test covers the verbs behind it.
 var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 	"core.board": {
-		"apply":    {body: `{"batch_id":"00000000-0000-4000-8000-000000000001","ops":[{"op":"create","id":"00000000-0000-4000-8000-000000000002","type":"text","x":0,"y":0,"w":100,"h":50,"z":"a0","props":{"size":"m"}}]}`},
-		"freeze":   {facilitatorOnly: true, refused: true},
-		"unfreeze": {facilitatorOnly: true, refused: true},
+		"apply":        {body: `{"batch_id":"00000000-0000-4000-8000-000000000001","ops":[{"op":"create","id":"00000000-0000-4000-8000-000000000002","type":"text","x":0,"y":0,"w":100,"h":50,"z":"a0","props":{"size":"m"}}]}`},
+		"freeze":       {facilitatorOnly: true, refused: true},
+		"unfreeze":     {facilitatorOnly: true, refused: true},
+		"list-deleted": {facilitatorOnly: true, refused: true},
 	},
 	"core.retro": {
 		"add-card":        {body: `{"columnId":"puzzles","text":"new"}`},

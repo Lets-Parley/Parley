@@ -177,18 +177,21 @@ func save(ctx context.Context, tx pgx.Tx, sess store.Session, by actor, d *draft
 	for _, e := range d.touched {
 		out.Elements = append(out.Elements, revs{e.ID, e.GeoRev, e.TextRev, e.StyleRev, e.Gen})
 		batch.Queue(`
-			insert into board_elements (session_id, id, type, author_id, link_id, parent_id, source_id, target_id, x, y, w, h, z, text, props,
+			insert into board_elements (session_id, id, type, author_id, link_id, parent_id, source_id, target_id,
+				x, y, w, h, z, text, props,
 				geo_rev, text_rev, style_rev, gen, changed_version, deleted_at, deleted_by, deleted_batch)
 			values ($1, $2, $3, nullif($4, '')::uuid, nullif($5, '')::uuid, nullif($6, '')::uuid, nullif($7, '')::uuid,
 				nullif($8, '')::uuid, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
 				case when $21 then now() end, nullif($22, '')::uuid, nullif($23, '')::uuid)
 			on conflict (session_id, id) do update set
-				parent_id = excluded.parent_id, source_id = excluded.source_id, target_id = excluded.target_id, x = excluded.x, y = excluded.y, w = excluded.w, h = excluded.h, z = excluded.z,
+				parent_id = excluded.parent_id, source_id = excluded.source_id, target_id = excluded.target_id,
+				x = excluded.x, y = excluded.y, w = excluded.w, h = excluded.h, z = excluded.z,
 				text = excluded.text, props = excluded.props, geo_rev = excluded.geo_rev,
 				text_rev = excluded.text_rev, style_rev = excluded.style_rev, gen = excluded.gen,
 				changed_version = excluded.changed_version, deleted_at = excluded.deleted_at,
 				deleted_by = excluded.deleted_by, deleted_batch = excluded.deleted_batch`,
-			sess.ID, e.ID, e.Type, e.AuthorID, e.LinkID, e.ParentID, e.SourceID, e.TargetID, e.X, e.Y, e.W, e.H, e.Z, e.Text, e.Props,
+			sess.ID, e.ID, e.Type, e.AuthorID, e.LinkID, e.ParentID, e.SourceID, e.TargetID,
+			e.X, e.Y, e.W, e.H, e.Z, e.Text, e.Props,
 			e.GeoRev, e.TextRev, e.StyleRev, e.Gen, out.Version, e.Deleted, e.DeletedBy, e.DeletedBatch)
 	}
 	for _, a := range d.skipped {

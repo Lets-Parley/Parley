@@ -614,6 +614,22 @@ func TestBoardArrows(t *testing.T) {
 	if out := r.apply(fac, 200, "", restoreOp(2, 4), restoreOp(3, 4)); out["skipped"] != nil || len(r.elements(fac)) != 5 {
 		t.Fatalf("restoring both ends = %v", out)
 	}
+
+	// An arrow deleted on its own stays deleted when an end comes back.
+	r.apply(fac, 200, "", op("delete", 10, ``))
+	r.apply(fac, 200, "", op("delete", 2, ``))
+	if out := r.apply(fac, 200, "", restoreOp(2, 6)); out["skipped"] != nil || r.elements(fac)[10].ID != "" || r.elements(fac)[11].ID == "" {
+		t.Fatalf("restoring one end = %v", out)
+	}
+
+	// The last free place goes to the element, so its arrow is skipped.
+	r.apply(fac, 200, "", op("delete", 2, ``))
+	r.exec(`insert into board_elements (session_id, id, type, author_id, x, y, w, h, z, props, changed_version)
+		select $1, gen_random_uuid(), 'note', author_id, 0, 0, 50, 50, 'a', '{"color":"red"}', 1
+		from board_elements, generate_series(1, 47) where session_id = $1 and id = $2`, boardID(1))
+	if out := r.apply(fac, 200, "", restoreOp(2, 8)); !reflect.DeepEqual(out["skipped"], []any{boardID(11)}) {
+		t.Fatalf("restoring onto a nearly full board = %v", out)
+	}
 }
 
 func TestBoardRestore(t *testing.T) {
