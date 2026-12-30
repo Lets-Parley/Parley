@@ -4,8 +4,8 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import app from './vite.config.ts'
 
-// The playable demo on the docs site: its own page, never part of the app's build.
-// The site's build copies dist-demo/demo to /demo/.
+// The playable demo: its own page, never part of the app's build. Everything goes
+// into a demo/ folder because the page is made to be served from /demo/.
 export default defineConfig({
   plugins: [
     react(),

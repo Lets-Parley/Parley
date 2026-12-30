@@ -13,7 +13,7 @@ import "./demo.css";
 const ME = { id: VISITOR, name: SETUP.people[0].name, avatarHue: SETUP.people[0].avatarHue };
 const queries = new QueryClient();
 
-/** A `fetch` that only ever asks this room, so nothing the page requests can leave it. */
+/** A `fetch` that only ever asks this room. */
 const fetchFrom = (room: DemoRoom): typeof fetch => (input, init) => {
   const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
   const reply = room.answer(init?.method ?? "GET", String(input), body);
@@ -26,6 +26,7 @@ export function DemoPage() {
   const env = useSyncExternalStore(demo.room.subscribe, demo.room.snapshot);
   const guide = useSyncExternalStore(demo.room.subscribe, demo.guide);
   const title = useRef<HTMLHeadingElement>(null);
+  const line = useRef<HTMLParagraphElement>(null);
   const table = useRef<HTMLElement>(null);
 
   // A layout effect, so both are in place before anything in the room asks or listens.
@@ -41,9 +42,12 @@ export function DemoPage() {
 
   function voteAgain() {
     const { currentStoryId: storyId, roundVersion } = env.state;
-    flushSync(() => demo.room.answer("POST", `/api/sessions/${env.id}/actions/reset`, { storyId, expectedRoundVersion: roundVersion }));
-    // The button has gone, so focus moves to the story the new round is about.
-    table.current?.querySelector<HTMLElement>("h2[tabindex]")?.focus();
+    demo.room.answer("POST", `/api/sessions/${env.id}/actions/reset`, { storyId, expectedRoundVersion: roundVersion });
+    // The button is going, so focus moves to the story the new round is about,
+    // or to the guide when a phone is showing the queue in place of the table.
+    const story = table.current?.querySelector<HTMLElement>("h2[tabindex]");
+    story?.focus();
+    if (document.activeElement !== story) line.current?.focus();
   }
 
   function playAgain() {
@@ -57,13 +61,16 @@ export function DemoPage() {
         <ToastProvider>
           <div data-world="tabletop" data-demo="">
             <header>
-              <a href="/" data-demo-home=""><Logo size={20} />Parley</a>
-              {/* The room's summary brings its own h1. */}
-              {env.endedAt ? <p data-demo-title="">Planning poker demo</p> : <h1 ref={title} tabIndex={-1} data-demo-title="">Planning poker demo</h1>}
+              <a href="/" data-demo-home=""><Logo size={20} /><span>Parley</span></a>
+              <div data-demo-title="">
+                {/* The room's summary brings its own h1. */}
+                {env.endedAt ? <p>Planning poker demo</p> : <h1 ref={title} tabIndex={-1}>Planning poker demo</h1>}
+                <p>Teammates are simulated</p>
+              </div>
               <a href="/quickstart/" className={buttonQuiet}>Set up your own</a>
             </header>
             <section aria-label="Guide" data-demo-guide="">
-              <p role="status">{guide.text}</p>
+              <p ref={line} tabIndex={-1} role="status">{guide.text}</p>
               {guide.canVoteAgain && <button type="button" className={buttonPrimary} onClick={voteAgain}>Let them vote again</button>}
             </section>
             <main ref={table}>
