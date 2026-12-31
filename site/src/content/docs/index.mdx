@@ -5,9 +5,8 @@ template: splash
 hero:
   title: Self-hosted planning poker, standups and retros
   tagline: >-
-    For teams that already work together. Join with a name and a link, or sign
-    in through your identity provider. One Go binary and a Postgres database —
-    no seat count, no credit card. Votes stay on the server until the round is revealed, not just hidden in the browser.
+    Run meetings on your own infrastructure. Invite teammates with a link
+    and keep their estimates private until reveal.
   image:
     alt: A revealed planning poker round in Parley
     light: ../../assets/poker.png
@@ -16,8 +15,8 @@ hero:
     - text: Deploy with Docker Compose
       link: /quickstart/
       icon: right-arrow
-    - text: View on GitHub
-      link: https://github.com/lets-parley/parley
+    - text: See how it works
+      link: "#what-a-round-looks-like"
       variant: minimal
 head:
   - tag: title
@@ -28,239 +27,147 @@ head:
       content: "Self-hosted planning poker, standups and retros"
 ---
 
-import { CardGrid, Card, LinkCard, Tabs, TabItem } from "@astrojs/starlight/components";
+import { LinkButton } from "@astrojs/starlight/components";
 import Screenshot from "../../components/Screenshot.astro";
 import SoftwareJsonLd from "../../components/SoftwareJsonLd.astro";
 import hiddenLight from "../../assets/hidden-votes-light.png";
 import hiddenDark from "../../assets/hidden-votes-dark.png";
-import tshirtLight from "../../assets/tshirt-results-light.png";
-import tshirtDark from "../../assets/tshirt-results-dark.png";
-import standupLight from "../../assets/standup-round-light.png";
-import standupDark from "../../assets/standup-round-dark.png";
-import spaceLight from "../../assets/space-room-code-light.png";
-import spaceDark from "../../assets/space-room-code-dark.png";
-import linksLight from "../../assets/guest-links-light.png";
-import linksDark from "../../assets/guest-links-dark.png";
-import storyLight from "../../assets/story-queue-light.png";
-import storyDark from "../../assets/story-queue-dark.png";
-import landingLight from "../../assets/landing-light.png";
-import landingDark from "../../assets/landing-dark.png";
+import pokerLight from "../../assets/poker.png";
+import pokerDark from "../../assets/poker-dark.png";
 
 <SoftwareJsonLd />
+
+<span id="the-first-screen-and-the-whole-sign-up" />
+
+## What a round looks like
+
+<div class="home-columns">
+
+**Invite your team.** On a shared server, send a teammate invite from the room.
+People choose a display name in open mode or sign in through your identity provider with OIDC.
+
+**Vote privately.** Pick a card from your hand. You can see who has voted.
+The server keeps everyone else’s estimates out of your browser until reveal.
+
+**Reveal and decide.** The facilitator turns the cards over. Discuss why the
+estimates differ, then save the number you choose to the story.
+
+</div>
+
+<div class="round-pair">
+  <Screenshot fullSizeLabel="View voting at full size"
+    light={hiddenLight} dark={hiddenDark}
+    alt="Four face-down cards for PLAT-412. Carrie’s own 5 is raised in her hand."
+    caption="Four of six have voted. Kyle and Rafael have yet to play."
+  />
+  <Screenshot fullSizeLabel="View results at full size"
+    light={pokerLight} dark={pokerDark}
+    alt="Five votes on PLAT-412 show 5, 8, 8, 3 and 5. The facilitator can save 5 or choose another value."
+    caption="Five votes are in at reveal. Two people chose 5 and two chose 8. What extra work did the people who voted 8 see?"
+  />
+</div>
+
+<span id="whats-in-it" />
+
+## Meetings your team runs
+
+<div class="home-columns ceremonies">
+
+  <section>
+
+### [Planning poker](/features/planning-poker/)
+
+Deal stories from a queue, vote with a built-in or custom deck, and
+[split a story](/features/planning-poker/#inline-splitting-and-refinement) into smaller estimates.
+
+  </section>
+
+  <section>
+
+### [Daily standup](/features/daily-standup/)
+
+Take timed turns or [check in asynchronously](/features/async-standup-guide/).
+Today’s plans carry forward to tomorrow. Blockers collect in one list.
+
+  </section>
+
+  <section>
+
+### [Retrospectives](/features/retrospective/)
+
+Write notes with authors hidden, group related ideas, vote on what matters
+and carry action items into the next meeting.
+
+  </section>
+
+</div>
+
+### Working together
+
+- **Team access.** Set up [spaces and join codes](/features/spaces-and-passcodes/) for regulars. Give visitors [guest links](/features/guest-links/) to one room.
+- **Collaboration.** Send [kudos](/features/kudos/), [present a room](/features/presenting-a-room/) on a shared screen or deploy the [Google Meet add-on](/operations/google-meet/).
+- **Extensions.** Explore [Lean Coffee](/plugins/lean-coffee/) and review permissions in the [plugin marketplace](/plugins/).
+
+[Explore all features](/features/)
 
 <span id="share-a-link-and-start-the-round" />
 
 ## Choose how to deploy Parley
 
-<Tabs>
-  <TabItem label="Compose">
-    With Docker Engine, the Compose plugin (`docker compose`), `curl` and
-    `openssl`, [the short way](/quickstart/#the-short-way) starts Parley at
-    http://localhost:8080. The
-    [tagged Compose quickstart](/quickstart/#on-your-own-machine) also checks
-    the release digest, and needs `jq` and `shasum` as well.
-  </TabItem>
-  <TabItem label="One server">
-    Prerequisites are Docker Engine, the Compose plugin, and a public domain.
-    Compose, a domain, and a reverse proxy in front — one box your whole team
-    points at, no cluster. Parley is one process and a Postgres database.
-    Check it through the proxy your team will use:
-    `curl -fsS https://parley.example.com/readyz`.
-    [One server](/operations/single-server/)
-  </TabItem>
-  <TabItem label="Prebuilt image">
-    Use Docker Engine and `curl` to run the
-    [two-container local example](/quickstart/#try-docker-run-locally). For an
-    existing database, see the
-    [Postgres template](/quickstart/#template-for-your-own-postgres).
+The web app ships inside the Go binary. Parley runs migrations at startup.
+You need Postgres, with no separate frontend service to manage.
 
-    `curl -fsS http://localhost:8080/readyz` answers `ok` when it is ready. A 503
-    says which half is unhappy: `database unreachable`, or
-    `not listening for session changes` — this replica is serving, but has
-    stopped hearing the others.
-  </TabItem>
-  <TabItem label="Kubernetes">
-    You need a Kubernetes cluster, `kubectl` and Postgres.
-    The Helm chart, or the plain manifests in `deploy/k8s/` — a Deployment,
-    a Service, and a commented Ingress carrying the ingress-nginx read-timeout
-    annotations WebSockets need — other controllers ignore those and need their
-    own setting. (No PodDisruptionBudget there; the chart adds one.) One
-    replica by default. The readiness probe is `/readyz`, so a pod only goes
-    Ready once it can reach
-    Postgres and hear the other replicas: `kubectl rollout status deploy/parley`.
-    [Deploying to Kubernetes](/operations/kubernetes/)
-  </TabItem>
-  <TabItem label="Helm">
-    You need Helm, a Kubernetes cluster, `kubectl` and Postgres.
-    [Prepare the database, Secret and CA mounts](/operations/kubernetes/)
-    before installing the chart.
-    Pin `--version`. Scale up with `--set replicaCount=2`.
-    The chart refuses to render a release that cannot work —
-    a moving image tag, a fractional replica count, an unset database Secret name.
-    Watch it come up with `kubectl rollout status deploy/parley`.
-    [The chart](/operations/kubernetes/)
-  </TabItem>
-</Tabs>
+<div class="home-columns">
+  <section>
 
-The frontend ships inside the binary, so there is no second service, no Node
-runtime in production, and no way for the two halves to end up at different
-versions. Migrations run themselves at boot.
+### Try locally
 
-The things it does not do are on one page too, each with its workaround:
-[known limitations](/known-limitations/).
+Start on your machine with Docker Engine, Compose, `curl` and `openssl`.
+[Quick install](/quickstart/#the-short-way) trusts the downloaded file.
+[Verify release digests first](/quickstart/#on-your-own-machine) with `jq` and `shasum` too.
 
-## The first screen, and the whole sign-up
+[Use Docker run instead](/quickstart/#try-docker-run-locally)
 
-In open mode, the default, there is no account step to show. Name a space and
-you are in it; everyone else follows the link you paste into chat.
+  </section>
+  <section>
 
-<Screenshot
-  light={landingLight}
-  dark={landingDark}
-  alt="The Parley landing page: the heading 'Name a space. Share the link. Start the round.' above a join code field and a Name your space field with a Create a space button, beside a planning poker round as Carrie sees it, settling on 5 with Most 3 of 5, Median 5, Mean 5.2, Min 3 and Max 8, and a three-step From a link to a seat strip below."
-  caption="A round resolving, and one field. The cards deal and turn over once when the page loads, then rest on the number the room agreed — the product doing the thing the page is describing."
-/>
+### Host for your team
 
-## What a round looks like
+Give teammates a reachable address with Compose, a public domain and a reverse proxy.
+Use the bundled database or [connect your own Postgres](/quickstart/#template-for-your-own-postgres).
 
-Everyone votes at once, and nobody sees a number until the round opens. Your
-teammates don't install anything and don't sign up for anything — they open the
-link and type a name.
+[Set up one server](/operations/single-server/)
 
-<Screenshot
-  light={hiddenLight}
-  dark={hiddenDark}
-  alt="Four face-down cards at the table and two seats still to vote, with the line '4 / 6 voted' and the two names the table is waiting on between them, and the viewer's own 5 raised in their hand."
-  caption="Mid-round: the count reads 4 of 6. Everyone else's values are not merely hidden in your browser — the server leaves them out of what it sends you, so the only value on your machine is your own."
-/>
+  </section>
+  <section>
 
-<Screenshot
-  light={tshirtLight}
-  dark={tshirtDark}
-  alt="A revealed T-shirt round showing a large M labeled Most 4 of 6, with S marked Min and L marked Max."
-  caption="Revealed. A T-shirt round reports the most-picked size and the range, because averaging sizes gives you a number nobody can act on."
-/>
+### Kubernetes
 
-## What's in it
+Start with a cluster, `kubectl` and Postgres.
+[Prepare the database and secrets](/operations/kubernetes/) before deploying.
 
-<CardGrid>
-  <Card title="Planning poker">
-    A story queue with real ticket references. Four built-in decks —
-    Fibonacci, modified Fibonacci, T-shirt, powers of two — each carrying `?`
-    and a coffee card, plus any deck a space saves of its own.
-    [Split a story](/features/planning-poker/#inline-splitting-and-refinement) mid-session into
-    child stories with their own estimates and "blocked by" links.
-    <Screenshot
-      light={storyLight}
-      dark={storyDark}
-      alt="A poker room with ticket PLAT-412 on the table alongside its note, and a queue to the right with four more items behind it."
-    />
-    [What it does](/features/planning-poker/)
-  </Card>
-  <Card title="Daily standup">
-    Round-robin with a timer for each turn, 90 seconds by default, so the quiet
-    people get their turn.
-    Whatever you wrote under "today" is waiting under "yesterday" tomorrow, and
-    blockers collect into a list you can paste into a channel.
-    <Screenshot
-      light={standupLight}
-      dark={standupDark}
-      alt="A standup in progress: a countdown running down, a rail of seven speakers with one marked Skipped, and the current speaker's yesterday, today and blockers fields."
-    />
-    [What it does](/features/daily-standup/)
-  </Card>
-  <Card title="Spaces">
-    One memorable link per team, `/o/acme/s/platform-team`, and an 8-character join
-    code that throttles wrong guesses per address. The roster shows who is here
-    and which table they are sitting at.
-    <Screenshot
-      light={spaceLight}
-      dark={spaceDark}
-      alt="A space page for Platform Team: a sidebar of rooms and seven members with presence dots, one live room with five people sitting at it, a Standup rhythm chart of weekly participation, and the Logbook of ended rooms below."
-    />
-    [What it does](/features/spaces-and-passcodes/)
-  </Card>
-  <Card title="Guest links">
-    A guest link admits whoever opens it to one room, up to 25 redemptions,
-    for 24 hours, never as facilitator. Revoke it and whoever redeemed it is
-    out of the room in seconds.
-    <Screenshot
-      light={linksLight}
-      dark={linksDark}
-      alt="A Guest links dialog over a poker room, with a Create a guest link button and two live links showing 0 of 25 and 3 of 25 redemptions used, each with a Revoke button."
-    />
-    [What it does](/features/guest-links/)
-  </Card>
-  <Card title="Kudos">
-    Thank a teammate from the member list or at the close of standup, in 280
-    characters, onto the space's wall. No counts, no leaderboard.
-    [What it does](/features/kudos/)
-  </Card>
-  <Card title="Retrospective">
-    Columns, cards with authorship hidden until reveal, grouping, voting
-    and action items that carry forward to the next meeting.
-    [What it does](/features/retrospective/)
-  </Card>
-  <Card title="In the meeting">
-    A read-only presenter view for a shared screen, and a Google Meet add-on
-    you deploy in your own Workspace: vote on poker from the side panel, and the
-    facilitator can put the room on the main stage.
-    [Presenting](/features/presenting-a-room/) · [Google Meet](/operations/google-meet/)
-  </Card>
-  <Card title="Plugin marketplace">
-    Preview optional rooms like Lean Coffee and review their permissions.
-    [Browse plugins](/plugins/)
-  </Card>
-</CardGrid>
+[Install with Helm](/operations/kubernetes/#install-the-helm-chart) or [use plain manifests](/operations/kubernetes/#a-plain-manifest-if-you-do-not-run-helm)
 
-## What Parley doesn't do
+  </section>
+</div>
 
-- **Metrics are opt-in** ([`METRICS_ENABLED`](/operations/observability/), off by
-  default). The `/metrics` endpoint is unauthenticated; keep it off public
-  ingress. No tracing, no access log. JSON logs to stdout; probe `/readyz`.
-  `LOG_LEVEL=debug` adds one line per request with the resolved client address
-  and forwarding chain, for diagnosing a proxy — it is not an access log and is
-  not retained. Releases *do* ship an SPDX SBOM and digest-bound build
-  provenance; see [Supply chain](/security/supply-chain/).
-- **No roles beyond owner, member, and facilitator.** The owner role gates
-  member management and the join code: members can read and share the code,
-  and only owners can rotate, remove, or add it. Keep membership deliberate, or put an SSO proxy in front of it.
-- **Turning on OIDC signs everyone out.** Anonymous accounts are not linked to
-  federated ones. Switch on an instance whose history you are willing to leave
-  behind.
+<span id="what-parley-doesnt-do" />
 
-All of them are on one page, each with its workaround, because the gaps
-are the reason to believe the rest.
+## What to know before adopting
 
-[Known limitations](/known-limitations/)
+- **Identity.** Switching to OIDC signs everyone out. Existing open-mode identities stay separate from the new accounts.
+- **Access.** Spaces have owners and members. A facilitator runs a room. [Organization administration](/security/authorization/) is a separate responsibility.
+- **Monitoring.** [Metrics](/operations/observability/) are off by default. If you enable them, keep the unauthenticated endpoint off public ingress.
 
-[How Parley compares with Thunderdome, Parabol and Skrüm →](/compare/)
+[Read known limitations](/known-limitations/) · [Compare Parley with other tools](/compare/)
 
-## In production
+### In production
 
-- A Postgres blip does not restart the container and drop every socket in the
-  room — the health check never touches the database
-- The container is distroless and non-root, no shell, one static binary —
-  amd64 and arm64
-- CSV exports cannot run formulas in your spreadsheet, and never contain a vote
-  you were not allowed to see
+[Operations](/operations/) · [Security](/security/) · [Threat model](/security/threat-model/) · [Software supply chain](/security/supply-chain/)
 
-<CardGrid>
-  <LinkCard
-    title="Operations"
-    href="/operations/"
-    description="Architecture, deployment on one box or a cluster, backups, upgrades, and a runbook keyed by symptom."
-  />
-  <LinkCard
-    title="Security"
-    href="/security/"
-    description="Threat model, authentication, authorization, data and privacy, and a single-page review pack."
-  />
-  <LinkCard
-    title="Threat model"
-    href="/security/threat-model/"
-    description="What Parley assumes about its attacker, what it defends, and what it deliberately leaves to the network in front of it."
-  />
-</CardGrid>
+<div class="home-end">
+  <LinkButton href="/quickstart/" icon="right-arrow">Deploy with Docker Compose</LinkButton>
+  <a href="https://github.com/lets-parley/parley">View on GitHub</a>
+</div>
 
 The official Parley project is letsparley.io. The MIT license covers the code, not the name.

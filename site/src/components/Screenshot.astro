@@ -12,7 +12,7 @@ import { Image } from "astro:assets";
 // component never renders. The off-theme copy is fetched even though CSS hides
 // it, so both images default to lazy. `eager` stays as the escape hatch for a
 // shot that ever does land above the fold; it is deliberately unused today.
-const { light, dark, alt, caption, width = 1280, eager = false } = Astro.props;
+const { light, dark, alt, caption, width = 1280, eager = false, fullSizeLabel } = Astro.props;
 
 if (!light || !dark) {
   throw new Error(
@@ -25,6 +25,8 @@ if (!alt) throw new Error("Screenshot: 'alt' is required.");
 <figure class="shot">
   <Image class="light" src={light} alt={alt} width={width} densities={[1, 2]} loading={eager ? "eager" : "lazy"} />
   <Image class="dark" src={dark} alt={alt} width={width} densities={[1, 2]} loading={eager ? "eager" : "lazy"} />
+  {fullSizeLabel && <a class="light" href={light.src}>{fullSizeLabel}</a>}
+  {fullSizeLabel && <a class="dark" href={dark.src}>{fullSizeLabel}</a>}
   {caption && <figcaption>{caption}</figcaption>}
 </figure>
 
@@ -41,9 +43,9 @@ if (!alt) throw new Error("Screenshot: 'alt' is required.");
      shots showing whatever the OS prefers. Light is the default rather than a
      second attribute rule, so a reader whose data-theme never resolves still
      sees exactly one shot. */
-  .shot :global(img.dark) { display: none; }
-  :global([data-theme="dark"]) .shot :global(img.light) { display: none; }
-  :global([data-theme="dark"]) .shot :global(img.dark) { display: block; }
+  .shot :global(.dark) { display: none; }
+  :global([data-theme="dark"]) .shot :global(.light) { display: none; }
+  :global([data-theme="dark"]) .shot :global(.dark) { display: block; }
   figcaption {
     font-size: 0.875rem; color: var(--parley-muted);
     margin-top: 0.5rem;
