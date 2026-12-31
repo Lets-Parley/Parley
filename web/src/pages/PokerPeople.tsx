@@ -1,3 +1,4 @@
+import { spaceApi } from "../lib/paths";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, errorText, type Envelope, type Person, type SpaceView } from "../lib/api";
@@ -20,7 +21,11 @@ export function PokerPeople({ env, votes, handoffOnly, onRemove, onClose }: {
   const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
   // SessionPage keeps the space roster. The room also remembers former voters.
   const { data: space } = useQuery<SpaceView>({
-    queryKey: ["space", env.orgSlug, env.spaceSlug], enabled: false,
+    queryKey: ["space", env.orgSlug, env.spaceSlug],
+    queryFn: () => api<SpaceView>("GET", spaceApi(env.orgSlug, env.spaceSlug)),
+    enabled: Boolean(env.orgSlug && env.spaceSlug),
+    refetchOnMount: "always",
+    retry: false,
   });
   const candidates = env.participants.filter((p) => !p.guest && p.userId !== env.facilitatorId &&
     (!space?.members || space.members.some(member => member.userId === p.userId)));

@@ -55,3 +55,16 @@ it("excludes a former member retained in the voting record from handoff", async 
   expect(screen.getByText("Nobody else can take over yet.")).toBeTruthy();
   expect(screen.queryByRole("button", {name: /Hand off to/})).toBeNull();
 });
+
+it("refreshes stale membership when opening handoff for a new arrival", async () => {
+  const room = {...env, orgSlug: "org"};
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    String(url).endsWith("/spaces/team")
+      ? Response.json({members: room.participants.slice(0, 2)})
+      : new Response(null, {status:404}));
+  const { queryClient } = renderApp(<PokerRoom env={room} me={me} />);
+  queryClient.setQueryData(["space", room.orgSlug, room.spaceSlug], {members: [room.participants[0]]});
+  await userEvent.click(screen.getByRole("button", {name: /People ·/}));
+  expect(await screen.findByRole("button", {name:"Hand off to Alice"})).toBeTruthy();
+  expect(screen.queryByRole("button", {name:"Hand off to Alice (guest)"})).toBeNull();
+});
