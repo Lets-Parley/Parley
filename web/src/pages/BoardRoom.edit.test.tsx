@@ -566,12 +566,14 @@ describe("a change that waits its turn", () => {
 });
 
 describe("someone else's text", () => {
-  it("is not overwritten unseen when it lands on top of a save still waiting for its receipt", async () => {
+  it.each([false, true])("protects unseen text before the receipt, reopen=%s", async (reopen) => {
     await open();
     await edit("Yellow note: a", "X");
     await tick(3000);
+    if (reopen) fireEvent.blur(field());
     // The board took mine, then theirs, and tells me both at once.
     await delta(10, 12, [el("a", { text: "Y", textRev: 3 })]);
+    if (reopen) fireEvent.doubleClick(node("Yellow note: X"));
     fireEvent.change(field(), { target: { value: "X and more" } });
     await tick(3000);
     await posts[0].answer(200, receipt(11, "a", { textRev: 2 }));
@@ -1246,4 +1248,49 @@ it("warns before following a room link with unresolved work", async () => {
   } finally {
     link.remove();
   }
+});
+
+it("offers a fresh save on a batch-wide refusal without waiting for an unrelated text revision", async () => {
+  await open();
+  await edit("Yellow note: a", "keep it");
+  fireEvent.blur(field());
+  await tick();
+  await posts[0].drop();
+  await delta(10, 11, [el("b")]);
+  fireEvent.click(button("Try again"));
+  await posts[1].answer(409, { error: "board changed", code: "stale" });
+  expect(field("Your draft").value).toBe("keep it");
+  fireEvent.click(button("Try again"));
+  expect(posts[2].batch_id).not.toBe(posts[0].batch_id);
+  expect(posts[2].ops).toEqual([{ op: "text", id: "a", text: "keep it", rev: 1 }]);
+});
+
+it("explains why clearing an existing label does not delete it", async () => {
+  await open({ elements: [el("a", { type: "text", props: { size: "m" }, text: "Heading" })] });
+  await edit("Text: Heading", "");
+  fireEvent.blur(field());
+  await tick();
+  expect(posts).toHaveLength(0);
+  expect(screen.getByText(/Use Delete to remove/)).toBeTruthy();
+  expect(node("Text: Heading")).toBeTruthy();
+});
+
+it("does not adopt unseen text revisions from a move receipt", async () => {
+  await open();
+  await drag("Yellow note: a", 100, 60);
+  await posts[0].answer(200, receipt(12, "a", { geoRev: 2, textRev: 2 }));
+  await edit("Yellow note: a", "my words");
+  fireEvent.blur(field());
+  await tick();
+  expect(posts[1].ops[0].rev).toBe(1);
+});
+
+it("keeps the latest typing after freeze and a late refusal", async () => {
+  await open();
+  await edit("Yellow note: a", "first");
+  await tick(3100);
+  fireEvent.change(field(), { target: { value: "first and second" } });
+  await delta(10, 11, [], [], { frozen: true });
+  await posts[0].answer(409, { code: "frozen", error: "Frozen" });
+  expect(field("Your draft").value).toBe("first and second");
 });

@@ -18,6 +18,7 @@ type Batch = {
   before?: BoardElement[];
   sentAt?: number;
   originalVersion?: number;
+  draftSeq?: number;
   visible?: boolean;
   guard?: { version: number; elements: Revs[] };
   /** The element a text change belongs to, which may be deleted before it is answered. */
@@ -27,8 +28,8 @@ type Batch = {
   revs?: Map<string, Revs>;
 };
 type Receipt = { version: number; elements: Revs[] };
-/** The element being read or edited. `rev` guards `saved`, the text last sent. `touched` if I made it or typed in it. */
-export type Edit = { id: string; el: BoardElement; text: string; saved: string; rev: number; readOnly: boolean; touched: boolean };
+/** The element being read or edited. `rev` guards `saved`, the text last sent. `fresh` marks the initial editor for a new element. */
+export type Edit = { id: string; el: BoardElement; text: string; saved: string; rev: number; readOnly: boolean; fresh: boolean };
 /** A draft the board did not take. `why` is unset when the element changed or went. `seq` tells one from the next. */
 export type Clash = { seq: number; isFull?: boolean; id: string; el: BoardElement; text: string; rev: number; why?: string; focus: boolean };
 type View = {
@@ -93,7 +94,13 @@ function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held"
     for (const op of ops) {
       const row = rows.get(op.id);
       if (op.op === "delete") rows.delete(op.id);
-      else if (row || op.op === "create") rows.set(op.id, { ...made(op, me), ...row, ...fieldsOf(op), ...revs?.get(op.id) });
+      else if (row || op.op === "create") {
+        // Other fields in a receipt can describe values we have never seen.
+        const rev = revs?.get(op.id);
+        const written = op.op === "text" ? { textRev: rev?.textRev ?? op.rev! }
+          : !rev || op.op === "create" ? rev : { geoRev: rev.geoRev };
+        rows.set(op.id, { ...made(op, me), ...row, ...fieldsOf(op), ...written });
+      }
     }
   }
   for (const [id, at] of held) {
@@ -237,6 +244,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     }
     const retryAtVersion = batch.originalVersion;
     batch.originalVersion ??= view.version;
+    batch.draftSeq ??= drafts;
     isSending = true;
     batch.before ??= view.server;
     batch.sentAt ??= Date.now();
@@ -289,7 +297,8 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     }
     const el = find(view.elements, op.id) ?? batch.el ?? made(op, me);
     if (editing) clearTimeout(idle);
-    keep({ id: op.id, el, text: text!, isFull: code === "full", rev: op.rev ?? 0, focus: !!editing, why: code === "stale" || code === "gone" ? undefined : why });
+    const detached = view.clashes.some((c) => c.id === op.id && c.seq > (batch.draftSeq ?? drafts));
+    if (!detached || editing) keep({ id: op.id, el, text: text!, isFull: code === "full", rev: op.rev ?? 0, focus: !!editing, why: (code === "stale" && lost) || code === "gone" ? undefined : why });
     set({ server, batches: rest.filter((b) => !isSame(b)), edit: editing ? null : view.edit });
   }
 
@@ -315,9 +324,9 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     enqueue([{ op: "text", id: edit.id, text: edit.text, rev: edit.rev }], edit.el);
   }
 
-  function open(id: string, readOnly: boolean, touched = false) {
+  function open(id: string, readOnly: boolean, fresh = false) {
     const el = find(view.elements, id);
-    if (el) set({ edit: { id, el, text: el.text, saved: el.text, rev: el.textRev, readOnly, touched } });
+    if (el) set({ edit: { id, el, text: el.text, saved: el.text, rev: el.textRev, readOnly, fresh } });
   }
 
   function create(fields: Fields) {
@@ -398,7 +407,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     open,
     type(text: string, composing = false) {
       if (!view.edit) return;
-      set({ edit: { ...view.edit, text, touched: true } });
+      set({ edit: { ...view.edit, text } });
       clearTimeout(idle);
       if (!composing) idle = window.setTimeout(commit, IDLE_MS);
     },
@@ -413,6 +422,9 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       clearTimeout(idle);
       if (!edit.readOnly && edit.text.length > MAX_TEXT) {
         keep({ ...edit, focus: true, why: "Shorten your draft to 500 characters before saving." });
+      } else if (!edit.readOnly && edit.el.type === "text" && !edit.text.trim()) {
+        if (edit.saved.trim()) say("Use Delete to remove a text box.");
+        else if (edit.el.textRev === 1 && edit.fresh && edit.el.authorId === me && impact([edit.id]).length === 1) remove([edit.id]);
       } else commit();
       set({ edit: null });
     },
