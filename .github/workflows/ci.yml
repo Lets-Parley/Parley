@@ -47,10 +47,6 @@ jobs:
         run: test -z "$(gofmt -l $(git ls-files '*.go'))"
       - name: Vet
         run: go vet ./...
-      # Staticcheck SA trial. Inventory only: -fail=none prints findings and
-      # exits 0. A compile error still fails the step. Keep go vet; no S/ST/QF.
-      - name: Inventory staticcheck SA findings
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks='SA*' -fail=none ./...
       - name: Database-test opt-out must be unset
         run: test -z "${PARLEY_SKIP_DB_TESTS:-}"
       - name: Test with race detector
@@ -74,18 +70,6 @@ jobs:
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
       - name: Test plugin SDK
         run: node --test sdk/plugin-sdk/test/*.test.mjs sdk/plugin-ui/test/*.test.mjs
-      - name: Check WebSocket delivery sizes, SQL counts, and convergence
-        run: |
-          ulimit -v 6291456
-          export GOMAXPROCS=4
-          go build -p 1 -o "$RUNNER_TEMP/parley-votebench-app" ./cmd/parley
-          go run -p 1 ./internal/votebench -parley "$RUNNER_TEMP/parley-votebench-app" > "$RUNNER_TEMP/vote-delivery.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: vote-delivery
-          path: ${{ runner.temp }}/vote-delivery.json
-          if-no-files-found: ignore
       - name: Check known Go vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
@@ -193,6 +177,22 @@ jobs:
             | .Package + (if .Test then "." + .Test else " (whole package)" end)
           ' plugindev-test-output.json)
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
+      # Staticcheck SA trial. Inventory only: -fail=none prints findings and
+      # exits 0. A compile error still fails the step. Keep go vet; no S/ST/QF.
+      - name: Inventory staticcheck SA findings
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks='SA*' -fail=none ./...
+      - name: Check WebSocket delivery sizes, SQL counts, and convergence
+        run: |
+          ulimit -v 6291456
+          export GOMAXPROCS=4
+          go build -p 1 -o "$RUNNER_TEMP/parley-votebench-app" ./cmd/parley
+          go run -p 1 ./internal/votebench -parley "$RUNNER_TEMP/parley-votebench-app" > "$RUNNER_TEMP/vote-delivery.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: vote-delivery
+          path: ${{ runner.temp }}/vote-delivery.json
+          if-no-files-found: ignore
 
   guard-mutation:
     name: plugin guard mutation ${{ matrix.shard }}
