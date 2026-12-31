@@ -166,6 +166,19 @@ run || { cat "$tmp/errors" >&2; exit 1; }
 grep -qF "Verified inventory for" "$tmp/report"
 grep -qF 'Verified signed plugin' "$tmp/report"
 
+chart_hash=$(sha256sum "$tmp/chart.json")
+compose_hash=$(sha256sum "$tmp/assets/parley-$tag-compose.yml")
+kube_hash=$(sha256sum "$tmp/assets/parley-$tag-kubernetes.yml")
+jq -e --arg source "$(git -C "$root" rev-parse HEAD)" \
+  --arg standard "sha256:$standard" --arg fips "sha256:$fips" --arg chart "sha256:${chart_hash%% *}" \
+  --arg compose "sha256:${compose_hash%% *}" --arg kube "sha256:${kube_hash%% *}" '
+  .schemaVersion == 1 and .version == "0.27.0" and .publishedAt == "2026-12-11T23:37:40Z" and
+  .commit == $source and .images == {standard:$standard, fips:$fips} and .chartDigest == $chart and
+  .manifests == {"parley-v0.27.0-compose.yml":$compose,"parley-v0.27.0-kubernetes.yml":$kube} and
+  .migrationVersion >= 83 and (.operatorActions | length > 0) and
+  .documentation.releaseNotes == "https://github.com/Lets-Parley/Parley/releases/tag/v0.27.0"
+' "$tmp/verified/release.json" >/dev/null
+
 plugin="lean-coffee-$version.parley"
 key=parley-plugin-signing.pub
 cmp "$tmp/verified/$plugin" "$tmp/assets/$plugin"

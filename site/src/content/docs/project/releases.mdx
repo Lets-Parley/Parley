@@ -11,7 +11,9 @@ pullable.
 
 Publishing a GitHub Release for `vX.Y.Z` publishes `X.Y.Z` and `X.Y`, and moves
 `latest`. Creating or moving a tag without publishing a Release does not run
-the publication workflow.
+the publication workflow. A published release can still be undergoing
+verification. Check the [verified stable release descriptor](/security/supply-chain/#verified-stable-release-descriptor)
+and its provenance before selecting an upgrade.
 
 Beginning with the first release produced by the hardened workflow, each
 release includes two SPDX JSON SBOMs — one scanned from the published
