@@ -675,6 +675,11 @@ jobs:
           # actionlint is outside go.sum; caching here would publish an
           # actionlint-only module cache under the shared setup-go key.
           cache: false
+      - name: Test documentation change detection
+        run: python3 -B scripts/tests/ci-prose-test.py
+      - name: Observe documentation changes
+        if: github.event_name != 'push'
+        run: python3 scripts/ci_prose.py
       # Blocking actionlint. ubuntu-24.04 ships shellcheck, so an empty
       # -shellcheck= is load-bearing: the default would lint workflow
       # `run:` blocks. File scripts are the shellcheck step below.
