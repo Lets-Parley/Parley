@@ -113,11 +113,11 @@ jobs:
           cache: true
       - name: Database-test opt-out must be unset
         run: test -z "${PARLEY_SKIP_DB_TESTS:-}"
-      - name: FIPS WebSocket SHA-1 test must be in the suite
-        run: go test -list 'TestFIPSModeDoesNotEnforceBecauseWebSocketSHA1' ./internal/api/ | grep -q TestFIPSMode
       - name: Test under the frozen FIPS module
         run: |
           set -o pipefail
+          test "$GOFIPS140" = v1.0.0
+          test "$GODEBUG" = fips140=on
           go test -json -timeout 20m -p 1 ./... | tee test-output.json | jq -j 'select(.Action=="output") | .Output'
         env:
           TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
@@ -132,6 +132,9 @@ jobs:
             | .Package + (if .Test then "." + .Test else " (whole package)" end)
           ' test-output.json)
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
+          jq -es 'any(.[]; .Action == "pass" and
+            .Package == "github.com/lets-parley/parley/internal/api" and
+            .Test == "TestFIPSModeDoesNotEnforceBecauseWebSocketSHA1")' test-output.json >/dev/null
 
   # The dev-register route only exists under -tags plugindev, and the
   # route-table tests have to walk it. Its own job so the go job does not run
@@ -392,6 +395,7 @@ jobs:
         run: |
           sudo apt-get install --yes --no-install-recommends python3-yaml
           scripts/tests/verify-release-inventory-test.sh
+      - run: python3 -B scripts/tests/ci-policy-test.py
       - name: Test CI docker smoke uses hardened compose
         run: scripts/tests/ci-workflow-test.sh
       - name: Test Dockerfile FIPS target
