@@ -139,6 +139,24 @@ type cursorEvent struct {
 	data []byte
 }
 
+type cursorReadyEvent struct{ conn *Conn }
+
+// cursorReady runs on the writer. Only a room waiting solely on stalled
+// writers needs a wake-up, all other changes already have a tick scheduled.
+func (h *Hub) cursorReady(c *Conn) {
+	c.cursorBusy.Store(false)
+	if c.cursorWake.Swap(false) {
+		h.submitContext(c.ctx, cursorReadyEvent{c})
+	}
+}
+
+func (h *Hub) resumeDepartures(c *Conn) {
+	room := c.cursorRoom
+	if room.timer == nil && len(room.entries) > 0 {
+		h.armCursorTick(c.SessionID, room)
+	}
+}
+
 type cursorTickEvent struct {
 	sessionID string
 	room      *cursorRoom
@@ -227,13 +245,33 @@ func (h *Hub) flushCursors(e cursorTickEvent) {
 			c.cursors <- frame // empty: cursorBusy was clear
 		}
 	}
+	live := false
 	for userID, entry := range room.entries {
-		if entry.gone && !shownTo(conns, userID) {
+		if !entry.gone {
+			live = true
+		} else if !shownTo(conns, userID) {
 			delete(room.entries, userID)
 		}
 	}
-	if len(room.entries) > 0 {
+	if live {
 		h.armCursorTick(e.sessionID, room)
+		return
+	}
+	if len(room.entries) == 0 {
+		return
+	}
+	for c := range conns {
+		if len(c.cursorSeen) == 0 {
+			continue
+		}
+		// Subscribe before checking busy so a concurrent writer cannot
+		// reopen its window without either side scheduling a tick.
+		c.cursorWake.Store(true)
+		if !c.cursorBusy.Load() {
+			c.cursorWake.Store(false)
+			h.armCursorTick(e.sessionID, room)
+			return
+		}
 	}
 }
 
@@ -296,6 +334,7 @@ func (h *Hub) setCursorsOpen(sessionID string, open bool) {
 	clear(room.entries)
 	for c := range h.rooms[sessionID] {
 		clear(c.cursorSeen)
+		c.cursorWake.Store(false)
 		select {
 		case <-c.cursors:
 			c.cursorBusy.Store(false)
@@ -321,7 +360,11 @@ func (h *Hub) leaveCursors(c *Conn, last bool) {
 	if last {
 		room.stop()
 		h.cursorRooms.Delete(c.SessionID)
-	} else if entry := room.entries[c.UserID]; entry != nil && entry.conn == c {
-		room.clear(c.UserID)
+	} else {
+		if entry := room.entries[c.UserID]; entry != nil && entry.conn == c {
+			room.clear(c.UserID)
+		}
+		// This may be the last reader still owed a departure.
+		h.resumeDepartures(c)
 	}
 }

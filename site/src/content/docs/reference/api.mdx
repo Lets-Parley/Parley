@@ -6,7 +6,7 @@ description: "Every route in Parley's HTTP API, who may call it, and what it doe
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import RouteTable from "../../../components/RouteTable.astro";
 
-<VerifiedStamp source={["internal/board/board.go", "internal/board/ops.go", "internal/board/routes.go", "internal/api/sessions.go", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/api/authz.go", "internal/api/passcode.go", "internal/api/principal.go", "internal/api/embed.go", "internal/store/orgs.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/emote.go", "internal/api/join_codes.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/httprequest/json.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
+<VerifiedStamp source={["internal/board/board.go", "internal/board/ops.go", "internal/board/guard.go", "internal/board/routes.go", "internal/api/sessions.go", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/api/authz.go", "internal/api/passcode.go", "internal/api/principal.go", "internal/api/embed.go", "internal/store/orgs.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/custody/store.go", "internal/api/router.go", "internal/api/emote.go", "internal/api/join_codes.go", "internal/api/spaces.go", "internal/store/spaces.go", "internal/store/sessions.go", "internal/api/dispatch.go", "internal/api/me.go", "internal/httprequest/json.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/parent_estimate.go", "internal/poker/dependencies.go", "internal/standup/routes.go", "internal/api/links.go", "internal/api/kudos.go", "internal/api/plugins.go", "internal/api/catalog.go", "internal/api/pluginsettings.go", "internal/plugin/settings.go", "internal/plugin/grants.go", "internal/api/pluginpanels.go", "internal/api/pluginframe.go", "cmd/parley/main.go", "internal/api/plugindev.go", "internal/api/standup_schedule.go", "internal/api/standup_webhook.go", "internal/api/ics.go", "internal/api/standup_mentions.go", "internal/api/standup_suggestion.go", "internal/standup/suggestion.go", "internal/standup/mentions.go", "internal/api/standup_away.go", "internal/standup/away.go", "internal/standup/trend.go", "internal/store/standup_trend.go"]} />
 
 There is no API token scheme. Everything authenticates with the `parley_session`
 cookie, so the API is usable from a script only by reusing a browser session's
@@ -503,6 +503,7 @@ Signed-link guests cannot use `set-follow-up` or facilitator actions.
 Create a room with `{"kind":"core.board","title":"Mapping"}`. This needs
 [`WHITEBOARD_ENABLED`](/reference/configuration/); without it creation is
 **400**, and a change to an existing board is **403** with code `disabled`.
+Existing boards remain readable and their state includes `disabled: true`.
 
 `POST .../actions/apply` accepts `{batch_id, ops}` and applies all of the
 operations or none. `batch_id` and every element `id` are lowercase UUIDs the
@@ -538,8 +539,7 @@ them, before or after, that position is final and the section's move does not
 shift it. The move is a **400** if any element it shifts would leave the board's
 coordinate range. `resize` changes only the section. Deleting a section
 leaves its elements where they are, ungrouped, and restoring it does not put
-them back. To undo the delete, send the `restore` and the elements' moves, each
-with `parentId`, in one batch.
+them back. To undo the delete in one batch, see `guard.regroup` below.
 
 **Arrows.** Both ends must be live elements that are not arrows, and not the
 same one. Anyone can draw an arrow, but only its author or the facilitator can
@@ -564,12 +564,39 @@ dropped the element sooner to stay under its row cap, the answer is `gone`.
 Success is **200** with `{batch_id, version, elements}`, the new revisions of
 each element touched, and `skipped` if a restore left arrows out. Retrying the
 same batch within an hour returns the same receipt, unless the board has applied
-1,000 newer batches since. After that the id counts as a new batch, so do not
-retry one that old.
+1,000 newer batches since. After that the id counts as a new batch.
+
+**Retry after a lost response.** Include `retryAtVersion` at the top level of
+the request, set to the session version seen before the first send. The same
+actor gets the stored receipt if it still exists. Without a receipt, the server
+only runs the batch if the version still matches. Otherwise it returns **409**
+`stale`. Refresh and keep the draft for the user to review. Never advance the
+retry version or drop a guard to force a retry.
+
+**Guarded changes.** For confirmation or undo, add a top-level `guard` to
+`apply`. Its `version` is the snapshot or receipt version the change is based
+on. Its `elements` array contains the exact set of affected elements, including
+children and attached arrows changed indirectly. Give each one's current
+`id`, `gen`, `geoRev`, `textRev` and `styleRev` in the same format as a receipt.
+This applies to existing elements, including deleted ones being restored.
+The guard is part of the batch's identity. Keep it unchanged on retry.
+
+The server checks the guard under the session lock. If a revision or the set
+of affected elements changed, or an eviction at or after that version makes
+element identity uncertain, the whole batch fails with **409** `stale`.
+Unrelated changes elsewhere on the board are allowed.
+
+To undo a section deletion, send `restore` for the section and include
+`regroup: [{sectionId, ids}]` in the guard, using the deletion receipt's
+`version` and `elements`. The child IDs must name unchanged, ungrouped elements
+last touched by that same deletion. When deleting multiple sections together,
+the client records which children belonged to each. This restores membership without moving
+the children or spending one operation per child. The guard can cover up to
+150 elements, including the section. Ordinary restore still leaves them ungrouped.
 
 | Refusal | Body |
 | --- | --- |
-| **409** `stale`, `full`, `forbidden`, `gone` | `{error, code, op}`, where `op` is the index of the operation at fault |
+| **409** `stale`, `full`, `forbidden`, `gone` | `{error, code, op}`, where `op` is the index of the operation at fault. A batch-wide `stale` refusal omits `op` |
 | **409** `frozen`, `batch_reused` (the id was used for different operations) | `{error, code}` |
 | **400** `invalid` | `{error, code}`, with `op` when one operation is at fault |
 | **400** for a body that is not JSON | `{error}` |

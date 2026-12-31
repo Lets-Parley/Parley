@@ -136,8 +136,8 @@ A join code gates a space; it is not identity, it is stored readable, and every
 member can read and share it. Only an owner can rotate, remove, or add it. See the
 [threat model](/security/threat-model/).
 
-Open mode is trusted-network-only. If the instance is publicly reachable, use a
-space join code or an external SSO/authentication proxy and add ingress abuse
+Keep open mode on a trusted network. For a public trial, require an
+authentication gateway for the entire instance and apply ingress abuse
 controls. Depending on your data, also consider:
 
 - Keep the instance on an internal network only.

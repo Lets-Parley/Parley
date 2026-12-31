@@ -140,6 +140,8 @@ type Conn struct {
 	// the writer once that frame is written and the window is open. Until then
 	// no frame is built for this connection.
 	cursorBusy atomic.Bool
+	// cursorWake requests a wake-up when a stalled writer can take a pending departure.
+	cursorWake atomic.Bool
 	// cursorSeen maps each person whose cursor this connection has been sent to
 	// that entry's seq. Only the owner loop uses it.
 	cursorSeen map[string]uint64
@@ -385,6 +387,10 @@ func (h *Hub) run() {
 			h.storeCursor(e)
 		case cursorTickEvent:
 			h.flushCursors(e)
+		case cursorReadyEvent:
+			if h.registered(e.conn) {
+				h.resumeDepartures(e.conn)
+			}
 		case broadcastEvent:
 			if e.cursorsOpen != nil {
 				h.setCursorsOpen(e.sessionID, *e.cursorsOpen)
@@ -954,7 +960,14 @@ func (h *Hub) writer(c *Conn) {
 	// A cursor ping is on top of the ordinary one, and is sent again until it is
 	// answered: a client may skip a ping that a later one overtook.
 	var cursorPingDue <-chan time.Time
+	var cursorPingAfter time.Time
 	pingCursors := func() error {
+		// A peer may coalesce pending pongs. Give the ordinary heartbeat
+		// time to get an answer before sending either a first ping or a retry.
+		if wait := time.Until(cursorPingAfter); wait > 0 {
+			cursorPingDue = time.After(wait)
+			return nil
+		}
 		cursorPingDue = time.After(cursorPingEvery)
 		return c.writeMessage(websocket.PingMessage, []byte(cursorPing))
 	}
@@ -979,7 +992,7 @@ func (h *Hub) writer(c *Conn) {
 			// empty, so clearing cursorBusy cannot let a second frame in.
 			if cursorBytes >= cursorWindow {
 				cursorBytes, cursorPingDue = 0, nil
-				c.cursorBusy.Store(false)
+				h.cursorReady(c)
 			}
 		case msg := <-cursors:
 			if !c.beginWrite() {
@@ -988,7 +1001,7 @@ func (h *Hub) writer(c *Conn) {
 			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
 			err := c.writeMessage(websocket.TextMessage, msg)
 			if cursorBytes += len(msg); cursorBytes < cursorWindow {
-				c.cursorBusy.Store(false)
+				h.cursorReady(c)
 			} else if err == nil {
 				err = pingCursors()
 			}
@@ -1033,6 +1046,9 @@ func (h *Hub) writer(c *Conn) {
 			}
 			c.ws.SetWriteDeadline(time.Now().Add(writeDeadline))
 			err := c.writeMessage(websocket.PingMessage, nil)
+			if c.wantsCursors {
+				cursorPingAfter = time.Now().Add(min(time.Second, h.pingEvery/2))
+			}
 			c.finishWrite()
 			if err != nil {
 				h.detach(c)
