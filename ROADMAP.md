@@ -166,12 +166,11 @@ recaps — are likely to become plugins too.
 
 ### A collaborative whiteboard
 
-An infinite canvas with sticky notes, shapes, connectors, frames, live cursors,
-and comments — and every ceremony above able to run on it.
-
-This is the largest single bet on this page and deserves an explicit decision
-before anyone starts: the document engine underneath it is infrastructure, not a
-feature, and Parley either grows into a whiteboard or deliberately declines to.
+Parley is adding a built-in whiteboard room for mapping a process together
+([#1646](https://github.com/lets-parley/parley/issues/1646)). It has signed
+notes, text, shapes, stickers, sections, arrows and live cursors, with a list
+view for phones and keyboard users. The other ceremonies keep their own rooms.
+Whiteboards stay opt-in until the browser and performance checks pass.
 
 ## Exploring
 

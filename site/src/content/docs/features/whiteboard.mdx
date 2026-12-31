@@ -1,0 +1,101 @@
+---
+title: Whiteboard
+description: Sketch a process together, organize signed notes into sections, connect them with arrows and work from a phone without dragging.
+---
+
+import Screenshot from "../../../components/Screenshot.astro";
+import light from "../../../assets/whiteboard-light.png";
+import dark from "../../../assets/whiteboard-dark.png";
+
+In a space, choose **New room** and select **Whiteboard**. In an empty
+space, choose **Start a whiteboard**. If the option is missing, ask your
+operator whether [whiteboards are enabled](#enable-whiteboards).
+
+<Screenshot
+  light={light}
+  dark={dark}
+  alt="Six signed notes in Delivery details and Order confirmation. Arrows connect the postcode check, address confirmation, delivery date and tracking link."
+  caption="Jules and Priya trace a checkout flow across two sections."
+/>
+
+## Map a process
+
+1. Choose **Add a note**. If you clicked or tapped the Canvas toolbar,
+   choose a spot on the board to place it. In List the editor opens right
+   away. Type “Order received”. Press <kbd>Enter</kbd>
+   to finish or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line. On a
+   phone, tap **Done** to finish or **New line** to continue. Add another note for “Payment approved”.
+   Notes show who wrote them.
+2. Select the first note and choose **Link to…**. Pick “Payment approved”
+   under **To**, then choose **Draw arrow**. The arrow follows both notes
+   when they move. Select the arrow to label it or **Change endpoints**.
+3. Add a **Section** named “Checkout”. Select each note and use **Move to
+   section** to put it in Checkout. Move the section to move its contents
+   together. Choose **No section** to take a note out. Sections cannot
+   contain other sections or arrows.
+
+## Choose a view
+
+**Canvas** shows the layout. Double-click empty space to add a note there.
+Use the board tools to place text, shapes, stickers or sections. Select an
+item and open **Format and arrange** to change its color, text size or
+stacking order where available. You can see other people's cursors and an
+outline of what they are dragging.
+
+**List** opens first on phones. It shows full text grouped by section,
+then ungrouped items and the two ends of each arrow. Expand an item to
+**Edit text** or move it with the direction buttons. Each press moves it
+20 units on the canvas. Use **Add a note** or **Add item** to create
+something without dragging. Expand a section first to add directly to it.
+Switch back to **Canvas** to check the layout. Both views change the same
+board.
+
+Everyone, including [guests](/features/guest-links/), can create items,
+move them and change their stacking order. Only the author or facilitator
+can edit, resize or delete an item or change an arrow's endpoints. The
+facilitator can choose **Room options → Freeze board** to pause everyone
+else's changes and hide all cursors. Choose **Unfreeze board** to resume.
+
+## Recover a change
+
+**Undo** and **Redo** work on your changes in this tab. Finish editing
+and wait for the board to confirm your changes first. Outside a text field,
+use <kbd>Ctrl</kbd> + <kbd>Z</kbd> to undo and add <kbd>Shift</kbd> to
+redo. On a Mac use <kbd>Command</kbd> instead of <kbd>Ctrl</kbd>. If
+someone changed an affected item in the meantime, the board can refuse
+the undo to preserve their work.
+
+Deleting an item also deletes its attached arrows. Deleting a section
+leaves its contents in place. The facilitator can open **Room options →
+Deleted items…** and choose **Restore** for up to 15 minutes. A busy
+board can run out of storage for deleted items sooner. Restoring a note can
+also bring back arrows deleted with it if both ends are on the board
+and there is room. If an arrow is still missing, restore both ends
+before restoring the arrow itself. Restoring a section from this menu leaves
+its former contents ungrouped.
+
+Text saves after a three-second pause or when you finish editing.
+If someone edits the same text, compare **Their version** with **Your
+draft**. Choose **Keep theirs** or edit your draft and **Replace with
+mine**. If you see **Not saved yet**, keep the tab open. If you need to
+reload or leave, use **Copy pending text** when available.
+Choose **Try again** when the connection returns.
+
+## Take a copy
+
+Members in the full app can use **Room options → Export CSV**. The
+[CSV file](/reference/csv-format/#whiteboard) includes live items, section
+membership and arrow endpoints. It leaves out deleted items.
+
+## Enable whiteboards
+
+Whiteboards are off by default. Set [`WHITEBOARD_ENABLED=true`](/reference/configuration/)
+on the server to allow creation and editing. During an upgrade keep the
+switch off until all replicas support guarded edits. Switching it off
+leaves existing boards readable. Board changes reach every replica.
+Live cursors and drag previews require one replica (`replicaCount: 1`).
+
+A board holds up to 150 live items, with up to 50 per author and 75
+across everyone using the same guest link. See the
+[whiteboard limits](/reference/limits-and-defaults/#whiteboard) for text,
+history, storage and update limits.

@@ -3,6 +3,23 @@
   "assets": [
     {
       "files": [
+        "site/src/assets/whiteboard-light.png",
+        "site/src/assets/whiteboard-dark.png"
+      ],
+      "shot_at": "c0a330e7eb0a76623cdd845f7e47518e32a6af9b",
+      "depicts": [
+        "web/src/pages/SessionPage.tsx",
+        "web/src/pages/BoardRoom.tsx",
+        "web/src/pages/BoardRoom.css",
+        "web/src/pages/BoardRoomNodes.tsx",
+        "web/src/pages/BoardCursors.tsx",
+        "web/src/pages/BoardCursors.css",
+        "web/src/pages/BoardHistoryTools.tsx",
+        "web/src/pages/BoardList.css"
+      ]
+    },
+    {
+      "files": [
         "site/src/assets/lean-coffee-light.png",
         "site/src/assets/lean-coffee-dark.png"
       ],
