@@ -22,6 +22,8 @@ func TestPokerDealerOperations(t *testing.T) {
 	splitAction(t, srv, id, "vote", map[string]any{"storyId": second["id"], "value": "5"}, member, 204)
 	round := current["roundVersion"]
 	splitAction(t, srv, id, "reset", map[string]any{"storyId": second["id"], "expectedRoundVersion": round, "expectedVoteCount": 0}, fac, 409)
+	splitAction(t, srv, id, "reveal", map[string]any{"storyId": second["id"], "expectedRoundVersion": round}, fac, 204)
+	splitAction(t, srv, id, "reset", map[string]any{"storyId": second["id"], "expectedRoundVersion": round, "expectedVoteCount": 1, "expectedRevealed": false}, fac, 409)
 	selectFirst := map[string]any{"storyId": first, "requireFinished": true, "expectedCurrentStoryId": second["id"], "expectedRoundVersion": round}
 	splitAction(t, srv, id, "select", selectFirst, fac, 409)
 	splitAction(t, srv, id, "add-and-deal", map[string]any{"title": "Third", "operationId": "new", "expectedCurrentStoryId": second["id"], "expectedRoundVersion": round}, fac, 409)

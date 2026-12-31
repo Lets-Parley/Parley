@@ -1848,11 +1848,13 @@ it("sends the observed identity and round when dealing an unvoted child", async 
  expect(JSON.parse((roomCalls(spy)[0][1] as RequestInit).body as string)).toMatchObject({storyId:"child",expectedCurrentStoryId:"story-1",expectedRoundVersion:17});
 });
 
-it.each(["historical", "facilitator-set"])("keeps real nullable flat %s estimates Saved", (provenance) => {
+it.each(["historical", "facilitator-set"])("keeps a previous flat %s estimate separate from the new round", (provenance) => {
  const env=envelope({facilitatorId:me.id,revealed:true});env.state.roundVersion=17;
  Object.assign(env.state.stories[0],{parentId:null,splitRevision:0,estimate:"3",acceptedRoundVersion:null,estimateProvenance:provenance});
  renderApp(<PokerRoom env={env} me={me}/>);
- expect(screen.getByText(/^Saved 3/)).toBeTruthy();
+ expect(screen.queryByText(/^Saved 3/)).toBeNull();
+ expect(screen.getByText(/^Accepted 3/)).toBeTruthy();
+ expect(screen.getByRole("button",{name:/^(Save \d+|Vote again)/})).toBeTruthy();
 });
 
 it("sends the observed snapshot for Next to an unvoted child", async () => {
@@ -5823,4 +5825,19 @@ it("keeps the dealer's compact hand choice through a remount", async () => {
   renderApp(<PokerRoom env={env} me={me} />);
   await userEvent.click(screen.getByRole("button", {name:"Show hand"}));
   expect(screen.getByRole("button", {name:"5"})).toBeTruthy();
+});
+
+it("returns to the phone table after a successful queue Deal retry", async () => {
+  phoneView(true);
+  let attempts = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/actions/select") && ++attempts === 1) return Response.json({error:"Busy"}, {status:500});
+    return new Response(null, {status:204});
+  });
+  renderApp(<PokerRoom env={emptyTable([{id:"a",title:"Invoices"}])} me={me} />);
+  await userEvent.click(screen.getByRole("button", {name:"Queue"}));
+  await userEvent.click(screen.getByRole("button", {name:"Deal Invoices"}));
+  await userEvent.click(await screen.findByRole("button", {name:"Try again"}));
+  await waitFor(() => expect(screen.getByRole("button", {name:"Table", pressed:true})).toBeTruthy());
+  expect(attempts).toBe(2);
 });

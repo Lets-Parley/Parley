@@ -716,6 +716,7 @@ func dealStory(ctx context.Context, tx pgx.Tx, sess store.Session, storyID strin
 
 // voteBody is the vote's body; the story it votes on travels in StoryID.
 type voteBody struct {
+	ExpectedRevealed     *bool  `json:"expectedRevealed"`
 	ExpectedVoteCount    *int   `json:"expectedVoteCount"`
 	ExpectedRoundVersion *int64 `json:"expectedRoundVersion"`
 	StoryID              string `json:"storyId"`

@@ -1,5 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, errorText, type Envelope, type Person } from "../lib/api";
+import { api, errorText, type Envelope, type Person, type SpaceView } from "../lib/api";
 import { safeDisplayName } from "../lib/displayName";
 import { Avatar } from "../components/Avatar";
 import { Modal, buttonQuiet, buttonDanger, labelClass } from "../components/Modal";
@@ -17,7 +18,12 @@ export function PokerPeople({ env, votes, handoffOnly, onRemove, onClose }: {
 }) {
   const [pending, setPending] = useState("");
   const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
-  const candidates = env.participants.filter((p) => !p.guest && p.userId !== env.facilitatorId);
+  // SessionPage keeps the space roster. The room also remembers former voters.
+  const { data: space } = useQuery<SpaceView>({
+    queryKey: ["space", env.orgSlug, env.spaceSlug], enabled: false,
+  });
+  const candidates = env.participants.filter((p) => !p.guest && p.userId !== env.facilitatorId &&
+    (!space?.members || space.members.some(member => member.userId === p.userId)));
   const people = handoffOnly ? candidates : env.participants;
 
   async function transfer(person: Person) {
@@ -54,7 +60,7 @@ export function PokerPeople({ env, votes, handoffOnly, onRemove, onClose }: {
               </div>
               {!facilitator && (
                 <div className="ml-auto flex flex-wrap gap-1">
-                  {!person.guest && (
+                  {candidates.includes(person) && (
                     <button type="button" disabled={Boolean(pending)} className={buttonQuiet} aria-label={`Hand off to ${name}`} onClick={() => void transfer(person)}>
                       Hand off
                     </button>
@@ -111,7 +117,7 @@ export function RemoveParticipant({ target, sessionId, onClose, onRemoved }: {
     <Modal title={`Remove ${participantName(target)} from the room?`} onClose={pending ? undefined : onClose}>
       <p className="mt-2 text-sm leading-relaxed text-(color:--tt-ink-soft)">
         This ends their seat in this meeting. Submitted votes still count.{" "}
-        {target.guest ? "They can rejoin while their guest link is valid." : "They keep their space membership and can rejoin."}
+        {target.guest ? "They can rejoin while their guest link is valid." : "Space access stays unchanged. Members can rejoin."}
       </p>
       <label className={labelClass} htmlFor="kick-message">Message if connected (optional)</label>
       <textarea id="kick-message" value={draft} disabled={pending} onChange={(event) => setDraft(event.target.value)}

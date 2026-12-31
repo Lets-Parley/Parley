@@ -280,7 +280,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const compactKey = "parley:compact:" + env.id;
   const [compact, setCompact] = useState(() => readSessionFlag(compactKey));
 
-  const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
+  const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (st.roundVersion == null && !current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
   // it is optimistic state the reveal clears, and it is gone after a reload.
   // The envelope's votes survive both, and a reset empties them.
@@ -1924,13 +1924,16 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     await answerOnce(async () => {
       // A reviewed deal answers in its dialog; any other deal above both phone
       // panes, so switching panes never hides it (#1183).
-      isDealt = await run(() => action(env.id,"select",body),{where:reviewed ? "review" : "deal",retry:true,what:`deal ${storyName(story)}`});
+      isDealt = await run(async () => {
+        await action(env.id, "select", body);
+        if (!story.parentId && !hasRetainedDraft) {
+          setDraftingParentId(null);
+          setPeekedParentId(null);
+        }
+        setPane("table");
+        oweTableFocus();
+      }, { where: reviewed ? "review" : "deal", retry: true, what: `deal ${storyName(story)}` });
     });
-    if (isDealt && !story.parentId && !hasRetainedDraft) {
-      setDraftingParentId(null);
-      setPeekedParentId(null);
-    }
-    if (isDealt) { setPane("table"); oweTableFocus(); }
     return isDealt;
   }
 
@@ -2014,9 +2017,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     }
   }
 
-  async function reset({storyId, expectedRoundVersion, expectedVoteCount}: NonNullable<typeof confirmReset>) {
+  async function reset({storyId, expectedRoundVersion, expectedVoteCount, revealed}: NonNullable<typeof confirmReset>) {
     await answerOnce(async () => {
-      if (await run(() => action(env.id, "reset", {storyId, expectedRoundVersion, expectedVoteCount}), { refreshOnConflict: true })) {
+      if (await run(() => action(env.id, "reset", {storyId, expectedRoundVersion, ...(!demo && {expectedVoteCount, expectedRevealed: revealed})}), { refreshOnConflict: true })) {
         setSelected(null);
         say("Votes cleared — same story, fresh round");
       }

@@ -514,9 +514,23 @@ function StoryComposer({ stories, paused, sessionId, dealBlocked, onClose, onQui
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState("");
   const operation = useRef<{ key: string; id: string } | null>(null);
-  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<{id: string; another: boolean} | null>(null);
+  function clearDraft(label: string) {
+    operation.current = null;
+    setUnconfirmed(null);
+    setError(null);
+    setAdded("Added " + label);
+    setTitle("");
+    setRef("");
+    setNotes("");
+    titleField.current?.focus();
+  }
   useLayoutEffect(() => {
-    if (unconfirmed && stories.some(story => story.creationOperation === unconfirmed)) onClose();
+    if (!unconfirmed) return;
+    const saved = stories.find(story => story.creationOperation === unconfirmed.id);
+    if (!saved) return;
+    if (unconfirmed.another) clearDraft(saved.ref || saved.title);
+    else onClose();
   }, [unconfirmed, stories, onClose]);
   const titleField = useRef<HTMLInputElement>(null);
   const named = Boolean(title.trim() || ref.trim());
@@ -529,6 +543,7 @@ function StoryComposer({ stories, paused, sessionId, dealBlocked, onClose, onQui
     const key = JSON.stringify([deal, fields]);
     if (operation.current?.key !== key) operation.current = { key, id: Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("") };
     const draft = { ...fields, operationId: operation.current.id };
+    setUnconfirmed(null);
     setBusy(mode);
     setError(null);
     setAdded("");
@@ -536,14 +551,9 @@ function StoryComposer({ stories, paused, sessionId, dealBlocked, onClose, onQui
       if (deal) await onQuickRound(draft);
       else await action(sessionId, "stories", draft);
       if (mode !== "another") return onClose();
-      operation.current = null;
-      setAdded("Added " + (fields.ref || fields.title));
-      setTitle("");
-      setRef("");
-      setNotes("");
-      titleField.current?.focus();
+      clearDraft(fields.ref || fields.title);
     } catch (e) {
-      setUnconfirmed(draft.operationId);
+      setUnconfirmed({id: draft.operationId, another: mode === "another"});
       setError(errorText(e));
     } finally {
       setBusy(null);
@@ -552,7 +562,7 @@ function StoryComposer({ stories, paused, sessionId, dealBlocked, onClose, onQui
 
   return (
     <Modal title="Add a story" onClose={busy ? undefined : onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); void submit("queue"); }} aria-busy={!!busy} className="flex flex-col gap-3 pt-3">
+      <form onChange={() => setUnconfirmed(null)} onSubmit={(e) => { e.preventDefault(); void submit("queue"); }} aria-busy={!!busy} className="flex flex-col gap-3 pt-3">
         {added && <p role="status">{added}</p>}
         <label className={"flex flex-col gap-1 " + labelText}>
           Ticket ID (optional)

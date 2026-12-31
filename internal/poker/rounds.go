@@ -116,6 +116,9 @@ func resetRound(ctx context.Context, tx pgx.Tx, sess store.Session, b voteBody) 
 	if err := checkRound(ctx, tx, sess, b.StoryID, b.ExpectedRoundVersion); err != nil {
 		return err
 	}
+	if b.ExpectedRevealed != nil && *b.ExpectedRevealed != sess.Revealed {
+		return errRoundReview
+	}
 	if b.ExpectedVoteCount != nil {
 		if b.ExpectedRoundVersion == nil || b.StoryID == "" {
 			return errRoundReview

@@ -47,3 +47,11 @@ it("keeps a rejected transfer actionable inside the dialog", async () => {
   await userEvent.click(dialog.getByRole("button", {name: /Alice/}));
   expect((await dialog.findByRole("alert")).textContent).toMatch(/membership changed/);
 });
+
+it("excludes a former member retained in the voting record from handoff", async () => {
+  const { queryClient } = renderApp(<PokerRoom env={env} me={me} />);
+  queryClient.setQueryData(["space", env.orgSlug, env.spaceSlug], {members: [env.participants[0]]});
+  await userEvent.click(screen.getByRole("button", {name: /People ·/}));
+  expect(screen.getByText("Nobody else can take over yet.")).toBeTruthy();
+  expect(screen.queryByRole("button", {name: /Hand off to/})).toBeNull();
+});

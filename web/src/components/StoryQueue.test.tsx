@@ -766,3 +766,24 @@ it.each([undefined, false])("offers Add story and Import only where the queue ca
   expect(screen.getByRole("button", { name: "Reorder Set up CI" })).toBeTruthy();
   fetchSpy.mockRestore();
 });
+
+it("keeps the next draft when a retried creation arrives late", async () => {
+  const post = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(null, {status: 500}))
+    .mockResolvedValueOnce(new Response(null, {status: 204}));
+  const queue = (rows: Story[]) => <StoryQueue sessionId="sess-1" stories={rows} currentStoryId={null}
+    isFacilitator onQuickRound={vi.fn()} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />;
+  const view = renderApp(queue(stories));
+  await userEvent.click(screen.getByRole("button", {name: "Add story"}));
+  await userEvent.type(screen.getByLabelText("Story title"), "First");
+  const another = screen.getByRole("button", {name: "Add another"});
+  await userEvent.click(another);
+  await screen.findByRole("alert");
+  await userEvent.click(another);
+  await screen.findByText("Added First");
+  const ids = post.mock.calls.map(([,init]) => JSON.parse(String(init?.body)).operationId);
+  expect(ids).toEqual([expect.any(String), ids[0]]);
+  await userEvent.type(screen.getByLabelText("Story title"), "Second");
+  view.rerender(queue([...stories, {...stories[0], id:"first", title:"First", creationOperation:ids[0]}]));
+  expect(screen.getByDisplayValue("Second")).toBeTruthy();
+});
