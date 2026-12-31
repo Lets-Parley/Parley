@@ -874,12 +874,13 @@ Only unremoved `planning` stories count or can be dealt. Draft children are
 Closed rooms reject all mutations with **409** and use the normal reopen path.
 
 <RouteTable rows={[
-  { method: "POST", path: "/api/sessions/{id}/actions/stories", auth: "facilitator", purpose: "Add a story. Needs a ref or a title, either alone is enough; title ≤200, notes ≤2000, ref ≤40." },
+  { method: "POST", path: "/api/sessions/{id}/actions/stories", auth: "facilitator", purpose: "Add a story with a ref or title. Limits are 200 characters for title, 2000 for notes and 40 for ref. Supply an optional operationId for safe retries." },
+  { method: "POST", path: "/api/sessions/{id}/actions/add-and-deal", auth: "facilitator", purpose: "Create and deal a story atomically. Send the story fields, operationId, expectedCurrentStoryId (empty for no story) and expectedRoundVersion. Save or explicitly leave an unfinished round first. Both creation actions accept operation IDs of 1–100 ASCII letters, digits, underscores or hyphens. Replaying the same request returns 204 without another creation or deal. Changed input for that ID returns 409." },
   { method: "PATCH", path: "/api/sessions/{id}/actions/story", auth: "facilitator", purpose: "Edit {storyId}: title, notes, ref, position or estimate. An edit that would leave a story with neither a ref nor a title is refused. An estimate is validated against the session's deck; empty clears it." },
   { method: "POST", path: "/api/sessions/{id}/actions/vote", auth: "member", purpose: "Cast or change your vote on {storyId}. Refused for spectators. When session config autoReveal is true, triggers the auto-reveal check." },
-  { method: "POST", path: "/api/sessions/{id}/actions/select", auth: "facilitator", purpose: "Put a story on the table and clear the reveal." },
+  { method: "POST", path: "/api/sessions/{id}/actions/select", auth: "facilitator", purpose: "Put a story on the table and clear the reveal. Send requireFinished with expectedCurrentStoryId and expectedRoundVersion to block switching away from an unfinished round. Send leaveUnestimated with those expected fields and the current storyId to leave without saving. Include keepEstimate when retaining a prior estimate." },
   { method: "POST", path: "/api/sessions/{id}/actions/reveal", auth: "facilitator", purpose: "Open the round." },
-  { method: "POST", path: "/api/sessions/{id}/actions/reset", auth: "facilitator", purpose: "Clear votes on the current story." },
+  { method: "POST", path: "/api/sessions/{id}/actions/reset", auth: "facilitator", purpose: "Clear votes on the current story. Send storyId, expectedRoundVersion and expectedVoteCount to reject a changed round or vote count with 409." },
   { method: "PATCH", path: "/api/sessions/{id}/actions/config", auth: "facilitator", purpose: "Partial update of {autoReveal, openVoting}, both default false. A key the body leaves out keeps its value, an empty body changes nothing, an unknown key is 400. Turning autoReveal on mid-round with a full table runs the check immediately; turning it off never un-reveals. Turning openVoting on mid-round records the expected voters for the story already on the table." },
   { method: "POST", path: "/api/sessions/{id}/spectator", auth: "member", purpose: "Toggle your own spectator seat with {on}." },
 ]} />

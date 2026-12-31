@@ -8,7 +8,6 @@ import { resultStats, tally } from "../lib/tally";
 import { Avatar } from "./Avatar";
 import { endedAtText } from "./EndedBanner";
 import { Felt } from "./Felt";
-import { JiraWrite } from "./JiraWrite";
 import { buttonLead, buttonPrimary, buttonQuiet } from "./Modal";
 import { PlayingCard } from "./PlayingCard";
 import { TtIcon } from "./TtIcon";
@@ -37,7 +36,8 @@ export function PokerSummary({
   stories: allStories,
   guest,
   isFacilitator,
-  paused = false,
+  jiraWrite,
+  onDownload,
   announce = false,
   enter = false,
   ready = true,
@@ -51,7 +51,8 @@ export function PokerSummary({
   stories: Story[];
   guest: boolean;
   isFacilitator: boolean;
-  paused?: boolean;
+  jiraWrite?: ReactNode;
+  onDownload?: () => void;
   /** From useJustEnded: this tab watched the room end. */
   announce?: boolean;
   /** The live table just left: rise into place on a spring (a short fade under reduced motion). */
@@ -114,7 +115,10 @@ export function PokerSummary({
           </p>
         </div>
         {!guest && (
-          <a href={`/api/sessions/${env.id}/export.csv`} download data-lead={lead || undefined} className={(lead ? buttonLead : buttonPrimary) + " inline-flex items-center gap-1.5"}>
+          <a href={`/api/sessions/${env.id}/export.csv`} download onClick={onDownload && ((event) => {
+            event.preventDefault();
+            onDownload();
+          })} data-lead={lead || undefined} className={(lead ? buttonLead : buttonPrimary) + " inline-flex items-center gap-1.5"}>
             <TtIcon name="download" size={16} />Download CSV
           </a>
         )}
@@ -144,6 +148,7 @@ export function PokerSummary({
         )}
       </Felt>
 
+      {isFacilitator && !guest && jiraWrite}
       <div data-sum-lower className="flex flex-col gap-6">
       {stories.length > 0 && (
         <div className="min-w-0">
@@ -197,7 +202,6 @@ export function PokerSummary({
         </div>
       )}
 
-      {isFacilitator && !guest && <JiraWrite paused={paused} sessionId={env.id} orgSlug={env.orgSlug} spaceSlug={env.spaceSlug} stories={stories} />}
 
       {(attendees.length > 0 || gone > 0) && (
         <div>

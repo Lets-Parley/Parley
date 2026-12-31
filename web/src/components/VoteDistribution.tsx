@@ -330,7 +330,7 @@ export function VoteDistribution({
                 </div>
               )}
               <div data-vd-hero-lab>
-                {s.headline && !s.card ? (
+                {t.n === 1 ? null : s.headline && !s.card ? (
                   <b>{s.headline}</b>
                 ) : spread ? (
                   <span>

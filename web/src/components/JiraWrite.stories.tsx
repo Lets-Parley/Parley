@@ -4,7 +4,11 @@ import { MemoryRouter } from "react-router-dom";
 import { expect, userEvent, within } from "storybook/test";
 import type { Story as Row } from "../lib/api";
 import { edgedControls } from "../test/oneEdge";
-import { JiraWrite, type JiraWriteResult } from "./JiraWrite";
+import { useJiraWrite, type JiraWriteResult } from "./JiraWrite";
+
+function JiraWrite(props: Parameters<typeof useJiraWrite>[0]) {
+  return useJiraWrite(props);
+}
 
 const row = (id: string, ref: string, estimate: string): Row =>
   ({ id, ref, title: ref, notes: "", position: 1, estimate, status: "estimated", votedUserIds: [] }) as Row;

@@ -92,6 +92,7 @@ var linkGuestActionVerbs = map[string]map[string]linkGuestVerb{
 		"remove-child":    {facilitatorOnly: true, refused: true},
 		"restore-child":   {facilitatorOnly: true, refused: true},
 		"stories":         {facilitatorOnly: true, refused: true},
+		"add-and-deal":    {facilitatorOnly: true, refused: true},
 		"select":          {facilitatorOnly: true, refused: true},
 		"reveal":          {facilitatorOnly: true, refused: true},
 		"reset":           {facilitatorOnly: true, refused: true},

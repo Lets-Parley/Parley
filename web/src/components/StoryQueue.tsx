@@ -1,9 +1,9 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { action, api, ApiError, errorText, type Story } from "../lib/api";
 import { useToast } from "../lib/ui";
 import { JiraImportDialog } from "./JiraImportDialog";
-import { JiraWrite } from "./JiraWrite";
 import type { JiraStatus } from "./JiraConnection";
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { draftStoriesText, estimateCounts, estimateCountsText, hasParkedDrafts, indexStoryRelationships, nextDeal, provenanceText, queueDealIds, queueParts, type QueueParts } from "../lib/splitFan";
@@ -157,6 +157,8 @@ export function StoryQueue({
   paused = false,
   canAdd = true,
   onQuickRound,
+  dealBlocked = false,
+  onReturnToTable,
   onDeal,
   fail,
   onFail,
@@ -165,7 +167,7 @@ export function StoryQueue({
   onComposingChange,
   ended = false,
   orgSlug,
-  spaceSlug,
+  jiraWrite,
 }: {
   sessionId: string;
   stories: Story[];
@@ -184,7 +186,9 @@ export function StoryQueue({
   paused?: boolean;
   /** False where the queue is fixed, such as the demo: no Add story or Import. */
   canAdd?: boolean;
-  onQuickRound: () => void;
+  dealBlocked?: boolean;
+  onReturnToTable?: () => void;
+  onQuickRound: (draft: StoryDraft) => Promise<void> | void;
   onDeal?: (story: Story) => void;
   /** Owned by PokerRoom, rendered here: the aside's failures stay in the aside. */
   fail: Fail | null;
@@ -197,8 +201,7 @@ export function StoryQueue({
   ended?: boolean;
   /** The room's org: Import from Jira uses the facilitator's connection there. */
   orgSlug?: string;
-  /** The room's space: Write to Jira links to its settings. */
-  spaceSlug?: string;
+  jiraWrite?: React.ReactNode;
 }) {
   const [ownComposing, setOwnComposing] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -211,7 +214,8 @@ export function StoryQueue({
     enabled: isFacilitator && !!orgSlug,
     retry: (n, e) => n < 3 && !(e instanceof ApiError && e.status < 500),
   });
-  const jiraConnected = isFacilitator && Boolean(jira.data?.connected);
+  const jiraConnected = isFacilitator && !jira.isError && jira.data?.connected && !jira.data.needsReconnect;
+  if (importing && (!isFacilitator || ended)) setImporting(false);
   const composing = composingProp ?? ownComposing;
   const setComposing = onComposingChange ?? setOwnComposing;
   const headingId = useId();
@@ -233,7 +237,8 @@ export function StoryQueue({
     `${count("")} ${todo.toLowerCase()}`,
   ].filter(Boolean).join(", ");
   // The Deal buttons this queue renders, in order: the lead is picked from these, so it is never one that is not drawn.
-  const dealIds = isFacilitator ? queueDealIds(queue, currentStoryId) : [];
+  const blocked = (story: Story) => dealBlocked && !story.parentId && !story.splitRevision && story.planningRole !== "context";
+  const dealIds = isFacilitator ? queueDealIds(queue, currentStoryId).filter(id => !dealBlocked || stories.some(s => s.id === id && !blocked(s))) : [];
   const next = nextDeal(queue, currentStoryId)?.id;
   const leadDeal = leads && !paused ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
   const addLeads = leadAdd && !paused && dealIds.length === 0;
@@ -294,6 +299,12 @@ export function StoryQueue({
           </div>
         )}
       </div>
+      {dealBlocked && isFacilitator && (
+        <div className="px-1.5 text-sm text-(color:--tt-ink-soft)">
+          Save the current estimate or choose Leave in the Round menu before dealing another story.
+          <button type="button" className={buttonQuiet} onClick={onReturnToTable}>Back to current round</button>
+        </div>
+      )}
       {planning.length > 0 && (
         <div data-queue-meta className="flex flex-col gap-2 px-1.5">
           <p className="flex items-baseline justify-between gap-2 text-xs font-medium text-(color:--tt-ink-soft)">
@@ -313,6 +324,7 @@ export function StoryQueue({
         </div>
       )}
 
+      {isFacilitator && jiraWrite}
       {fail && (
         <ErrorRow
           fail={fail}
@@ -441,11 +453,12 @@ export function StoryQueue({
               s.id !== currentStoryId && (
                 <button
                   {...hold}
+                  aria-disabled={blocked(s) || paused || undefined}
                   data-queue-deal
                   data-lead={s.id === leadDeal || undefined}
                   aria-label={`Deal ${nameOf(s)}`}
                   className={`${TOUCH_HIT} tt-btn ${s.id === leadDeal ? "tt-btn-piece" : "tt-btn-quiet"} tt-btn-sm shrink-0`}
-                  onClick={() => { if (!paused) void (onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))); }}
+                  onClick={() => { if (!paused && !blocked(s)) void (onDeal ? onDeal(s) : run(() => action(sessionId, "select", { storyId: s.id }))); }}
                 >
                   Deal
                 </button>
@@ -472,67 +485,80 @@ export function StoryQueue({
         })}
       </ul>
 
-      {isFacilitator && <JiraWrite paused={paused} sessionId={sessionId} orgSlug={orgSlug} spaceSlug={spaceSlug} stories={stories} />}
 
       {importing && <JiraImportDialog paused={paused} sessionId={sessionId} onClose={() => setImporting(false)} onImported={say} />}
-      {composing && (
-        <StoryComposer
-          paused={paused}
-          onQuickRound={() => {
-            setComposing(false);
-            onQuickRound();
-          }}
-          onClose={() => setComposing(false)}
-          onSubmit={async (title, notes, ref) => {
-            try {
-              await action(sessionId, "stories", { title, notes, ref });
-              setComposing(false);
-              return null;
-            } catch (e) {
-              return errorText(e);
-            }
-          }}
-        />
+      {composing && isFacilitator && createPortal(
+        <div data-world="tabletop">
+          <StoryComposer stories={stories} paused={paused} sessionId={sessionId} dealBlocked={dealBlocked}
+            onQuickRound={onQuickRound} onClose={() => setComposing(false)} />
+        </div>, document.body,
       )}
     </aside>
   );
 }
 
-function StoryComposer({
-  paused,
-  onClose,
-  onSubmit,
-  onQuickRound,
-}: {
+type StoryDraft = { title: string; ref: string; notes: string; operationId: string };
+
+function StoryComposer({ stories, paused, sessionId, dealBlocked, onClose, onQuickRound }: {
   paused: boolean;
+  stories: Story[];
+  sessionId: string;
+  dealBlocked: boolean;
   onClose: () => void;
-  onQuickRound: () => void;
-  onSubmit: (title: string, notes: string, ref: string) => Promise<string | null>;
+  onQuickRound: (draft: StoryDraft) => Promise<void> | void;
 }) {
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [ref, setRef] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"queue" | "another" | "deal" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState("");
+  const operation = useRef<{ key: string; id: string } | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (unconfirmed && stories.some(story => story.creationOperation === unconfirmed)) onClose();
+  }, [unconfirmed, stories, onClose]);
+  const titleField = useRef<HTMLInputElement>(null);
+  const named = Boolean(title.trim() || ref.trim());
+  const blank = !named && !notes.trim();
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (paused || busy || e.currentTarget.dataset.submitting || (!title.trim() && !ref.trim())) return;
-    const form = e.currentTarget;
-    form.dataset.submitting = "true";
-    setBusy(true);
-    setError(await onSubmit(title.trim(), notes.trim(), ref.trim()));
-    delete form.dataset.submitting;
-    setBusy(false);
+  async function submit(mode: "queue" | "another" | "deal") {
+    const deal = mode === "deal";
+    if (paused || busy || (deal && dealBlocked) || (!named && !(blank && deal))) return;
+    const fields = { title: blank ? "Ad-hoc round" : title.trim(), notes: notes.trim(), ref: ref.trim() };
+    const key = JSON.stringify([deal, fields]);
+    if (operation.current?.key !== key) operation.current = { key, id: Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("") };
+    const draft = { ...fields, operationId: operation.current.id };
+    setBusy(mode);
+    setError(null);
+    setAdded("");
+    try {
+      if (deal) await onQuickRound(draft);
+      else await action(sessionId, "stories", draft);
+      if (mode !== "another") return onClose();
+      operation.current = null;
+      setAdded("Added " + (fields.ref || fields.title));
+      setTitle("");
+      setRef("");
+      setNotes("");
+      titleField.current?.focus();
+    } catch (e) {
+      setUnconfirmed(draft.operationId);
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
   }
 
   return (
-    <Modal title="Add a story" onClose={onClose}>
-      <form onSubmit={submit} aria-busy={busy} className="flex flex-col gap-3 pt-3">
+    <Modal title="Add a story" onClose={busy ? undefined : onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); void submit("queue"); }} aria-busy={!!busy} className="flex flex-col gap-3 pt-3">
+        {added && <p role="status">{added}</p>}
         <label className={"flex flex-col gap-1 " + labelText}>
           Ticket ID (optional)
           <input
             className={inputClass}
+            readOnly={!!busy}
             value={ref}
             onChange={(e) => setRef(e.target.value)}
             placeholder="PAR-142"
@@ -543,6 +569,8 @@ function StoryComposer({
           Story title
           <input
             className={inputClass}
+            ref={titleField}
+            readOnly={!!busy}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Rate limiting for invites"
@@ -555,6 +583,7 @@ function StoryComposer({
           Notes or link
           <input
             className={inputClass}
+            readOnly={!!busy}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Parley keeps it attached"
@@ -564,14 +593,14 @@ function StoryComposer({
         {paused && <p role="status">Reconnecting… Your draft is kept here.</p>}
         {error && <p role="alert" className="tt-alert">{error}. Your draft is kept here. Check the queue before adding again if the response was lost.</p>}
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2.5">
-          <button type="button" className={buttonQuiet + " mr-auto"} disabled={busy || paused} onClick={onQuickRound}>
-            Point something now
+          {dealBlocked && <p className="w-full text-sm">Save or leave the current round first to deal another story.</p>}
+          <button type="button" className={buttonQuiet} disabled={!!busy || paused || dealBlocked || (!named && !blank)} onClick={() => void submit("deal")}>
+            {busy === "deal" ? "Dealing…" : blank ? "Start an ad hoc round" : "Add and deal"}
           </button>
-          <button type="button" className={buttonQuiet} onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" data-lead="" className={buttonPrimary} disabled={paused || busy || (!title.trim() && !ref.trim())}>
-            {busy ? "Adding…" : "Add to queue"}
+          <button type="button" className={buttonQuiet} disabled={!!busy || paused || !named} onClick={() => void submit("another")}>{busy === "another" ? "Adding…" : "Add another"}</button>
+          <button type="button" className={buttonQuiet} disabled={!!busy} onClick={onClose}>Cancel</button>
+          <button type="submit" data-lead="" className={buttonPrimary} disabled={paused || !!busy || (!title.trim() && !ref.trim())}>
+            {busy === "queue" ? "Adding…" : "Add to queue"}
           </button>
         </div>
       </form>

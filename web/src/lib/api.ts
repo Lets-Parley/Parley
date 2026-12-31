@@ -149,6 +149,23 @@ async function request(
   return resp;
 }
 
+export async function downloadRoomCSV(sessionId: string) {
+  const response = await request("GET", `/api/sessions/${encodeURIComponent(sessionId)}/export.csv`);
+  if (response.status !== 200 || !/^text\/csv(?:;|$)/i.test(response.headers.get("Content-Type") ?? "")) {
+    throw new ApiProtocolError(response.status);
+  }
+  const filename = /filename="([a-z0-9-]+\.csv)"/i.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+  const link = document.createElement("a");
+  link.download = filename ?? "session.csv";
+  const url = URL.createObjectURL(await response.blob());
+  link.href = url;
+  try {
+    link.click();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+}
+
 async function readJSON(resp: Response): Promise<unknown> {
   try {
     return JSON.parse(await resp.text());

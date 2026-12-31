@@ -56,6 +56,25 @@ func checkReviewedRound(ctx context.Context, tx pgx.Tx, sess store.Session, revi
 	return nil
 }
 
+func checkFinished(ctx context.Context, tx pgx.Tx, sess store.Session, review roundReview) error {
+	if err := checkReviewedRound(ctx, tx, sess, review); err != nil {
+		return err
+	}
+	if *review.ExpectedCurrentStoryID == "" {
+		return nil
+	}
+	var finished bool
+	if err := tx.QueryRow(ctx, `select estimate is not null and accepted_round_version is not distinct from $3::bigint
+and ((parent_id is null and split_revision=0) or accepted_scope_revision=scope_revision)
+from stories where session_id=$1 and id=$2`, sess.ID, *review.ExpectedCurrentStoryID, *review.ExpectedRoundVersion).Scan(&finished); err != nil {
+		return err
+	}
+	if !sess.Revealed || !finished {
+		return errRoundReview
+	}
+	return nil
+}
+
 func reviewEndingRoundOf(ctx context.Context, tx pgx.Tx, sess store.Session, storyID string, isConfirmed bool, review roundReview) error {
 	id, version, err := roundIdentity(ctx, tx, sess.ID)
 	if err != nil {
@@ -96,6 +115,18 @@ func revealRound(ctx context.Context, tx pgx.Tx, sess store.Session, b voteBody)
 func resetRound(ctx context.Context, tx pgx.Tx, sess store.Session, b voteBody) error {
 	if err := checkRound(ctx, tx, sess, b.StoryID, b.ExpectedRoundVersion); err != nil {
 		return err
+	}
+	if b.ExpectedVoteCount != nil {
+		if b.ExpectedRoundVersion == nil || b.StoryID == "" {
+			return errRoundReview
+		}
+		var count int
+		if err := tx.QueryRow(ctx, "select count(*) from votes where story_id=$1", b.StoryID).Scan(&count); err != nil {
+			return err
+		}
+		if count != *b.ExpectedVoteCount {
+			return errRoundReview
+		}
 	}
 	if _, err := tx.Exec(ctx,
 		"delete from votes where story_id = (select current_story_id from sessions where id = $1)", sess.ID); err != nil {

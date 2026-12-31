@@ -41,7 +41,7 @@ describe("StoryQueue add flow", () => {
     const dialog = within(screen.getByRole("dialog"));
     const add = dialog.getByRole("button", { name: "Add to queue" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
-    await userEvent.click(dialog.getByRole("button", { name: "Point something now" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Add and deal" }));
     expect(onQuickRound).not.toHaveBeenCalled();
     expect(dialog.getByText(/Reconnecting/)).toBeTruthy();
     rerender(queue(false));
@@ -84,7 +84,7 @@ describe("StoryQueue add flow", () => {
         onQuickRound={onQuickRound} fail={null} onFail={vi.fn()} onDismiss={vi.fn()} />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Add story" }));
-    await userEvent.click(screen.getByRole("button", { name: "Point something now" }));
+    await userEvent.click(screen.getByRole("button", { name: "Start an ad hoc round" }));
     expect(onQuickRound).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog")).toBeNull();
   });

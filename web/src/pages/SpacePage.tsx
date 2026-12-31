@@ -1608,6 +1608,12 @@ export function NewSessionModal({
         {(kind.fields ?? []).map((f) => (
           <fieldset key={f.key} className="mt-4 border-0 p-0">
             <legend className={labelClass}>{f.label}</legend>
+            {f.source === "decks" && decks.isError && (
+              <p role="alert" className="mb-2 text-sm">
+                Couldn’t load custom decks.{" "}
+                <button type="button" className={buttonQuiet} disabled={decks.isFetching} onClick={() => void decks.refetch()}>Retry decks</button>
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {fieldOptions(f, decks.data ?? []).map((d) => (
                 <label

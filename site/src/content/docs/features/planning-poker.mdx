@@ -23,7 +23,7 @@ import createDark from "../../../assets/create-session-dark.png";
 import tshirtLight from "../../../assets/tshirt-results-light.png";
 import tshirtDark from "../../../assets/tshirt-results-dark.png";
 
-<VerifiedStamp source={["internal/poker/deck.go", "internal/poker/stats.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/csv.go", "internal/store/sessions.go", "web/src/lib/derive.ts", "web/src/pages/PresentPage.tsx", "web/src/pages/MeetAddon.tsx", "internal/poker/dependencies.go", "internal/api/decks.go", "web/src/components/DecksPanel.tsx", "web/src/components/Table.tsx", "web/src/components/Hand.tsx", "web/src/lib/motion/plan.ts", "web/src/pages/PokerRoom.tsx", "web/src/components/SplitPublication.tsx", "internal/api/publication.go", "internal/poker/publication/connections.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/verify.go", "internal/poker/publication/run.go", "web/src/components/StoryTree.tsx", "web/src/components/StoryDependencies.tsx", "web/src/lib/pokerDependencies.ts", "web/src/components/StoryQueue.tsx", "web/src/components/JiraImportDialog.tsx", "web/src/components/JiraWrite.tsx", "web/src/components/StoryCard.tsx", "web/src/components/EstimateCard.tsx", "web/src/lib/splitFan.ts", "web/src/components/ResultsPanel.tsx", "web/src/lib/kinds.ts", "web/src/lib/notifications.ts", "web/src/lib/notificationAudio.ts"]} />
+<VerifiedStamp source={["internal/poker/deck.go", "internal/poker/stats.go", "internal/poker/routes.go", "internal/poker/splits.go", "internal/poker/rounds.go", "internal/poker/state.go", "internal/poker/csv.go", "internal/store/sessions.go", "web/src/lib/derive.ts", "web/src/pages/PresentPage.tsx", "web/src/pages/MeetAddon.tsx", "internal/poker/dependencies.go", "internal/api/decks.go", "web/src/components/DecksPanel.tsx", "web/src/components/Table.tsx", "web/src/components/Hand.tsx", "web/src/lib/motion/plan.ts", "web/src/pages/PokerRoom.tsx", "web/src/pages/PokerPeople.tsx", "internal/api/sessions.go", "web/src/components/SplitPublication.tsx", "internal/api/publication.go", "internal/poker/publication/connections.go", "internal/poker/publication/github.go", "internal/poker/publication/github_project.go", "internal/poker/publication/verify.go", "internal/poker/publication/run.go", "web/src/components/StoryTree.tsx", "web/src/components/StoryDependencies.tsx", "web/src/lib/pokerDependencies.ts", "web/src/components/StoryQueue.tsx", "web/src/components/JiraImportDialog.tsx", "web/src/components/JiraWrite.tsx", "web/src/components/StoryCard.tsx", "web/src/components/EstimateCard.tsx", "web/src/lib/splitFan.ts", "web/src/components/ResultsPanel.tsx", "web/src/lib/kinds.ts", "web/src/lib/notifications.ts", "web/src/lib/notificationAudio.ts"]} />
 
 A poker session is a queue of work and a table of people. The facilitator puts
 one item on the table, everybody votes face-down, and the round opens when the
@@ -379,8 +379,19 @@ Work goes in as either a **ticket** — with a reference like `PLAT-412` — or 
 **ad-hoc** line item, which is what you want when someone says "and what about
 the migration script?" mid-session. Both take optional notes, and both can be
 reordered with the arrows. One **Add story** control opens the dialog for
-both, with the ticket ID optional; **Point something now** inside it deals an
-ad-hoc round straight to the table. The queue header counts how far the room
+both, with the ticket ID optional; **Add to queue** saves the story and closes the dialog. Pressing
+Enter does the same. **Add another** saves the story and keeps the form open
+for the next ticket. **Add and deal** saves the details and starts voting in
+one step. For an untitled discussion, leave every field blank and choose
+**Start an ad hoc round**.
+
+You can keep adding to the queue during a vote. To deal a different ordinary
+story, save the current estimate or open **Round** and choose **Leave
+unestimated**. When revisiting a previously estimated story, you can leave
+the round and keep its previous estimate. Votes stay with their story.
+Split stories have their own review steps.
+
+The queue header counts how far the room
 has come (for example, "1 of 4 estimated"). The queue, presenter and ended
 room show points only when every settled estimate is numeric. The total is
 rounded to one decimal place and includes a total of zero. Estimates that need
@@ -448,7 +459,15 @@ already cast can be invalidated by an edit here.
   caption="The deck chooser at session create: the four built in, then whatever this space has saved. The choice is fixed for the life of the session."
 />
 
+If custom decks fail to load, you can retry in the room creation dialog or
+choose a built-in deck. Retrying preserves the room title and voting settings.
+
 ## Hidden votes and auto-reveal
+
+A facilitator can choose **Compact hand** to make more space for the table,
+then **Show hand** to vote or change a card. The browser remembers that
+choice for this room in the current tab. Reveal becomes available after
+the first vote.
 
 Nobody sees a value before the round opens. This is enforced where it has to be:
 the server builds a redacted view of the session for each viewer, and the
@@ -641,30 +660,25 @@ link is offered neither, and cannot be handed the role.
 
 ## Removing someone from the room
 
-The facilitator can remove a participant from the room they are running: hover a
-seat at the table and a small × appears on it. Only the facilitator sees it, it
-never appears on their own seat, and it goes away once the room has ended.
-Confirming asks for an optional message before it fires. It ends
-that person's seat in **this meeting** and nothing else: their sockets for the
-room close and the seat they were occupying at the table empties on the next
-update. They are still a member of the space, so they still appear wherever the
-space's people are listed, and they can walk back in through the same link or
-join code.
+Open **People** or **Room options → Manage people** to see who is here,
+who is away, who is watching and who has voted. Votes stay private until
+reveal. Only the facilitator can remove someone or hand off the room.
+**Hand off** transfers control immediately to another space member.
+Guests are marked and cannot take over.
 
-If a round is open when they go, it stops waiting for them: a round that needed
-their estimate to auto-reveal reveals as soon as everyone still at the table has
-voted. A vote they had already cast stays on the table and still counts towards
-the result — removing someone ends their seat, it does not retract what they
-had already said.
+Choose **Remove** beside a voter or spectator, even before the first deal
+or between rounds. During a round, you can also use the × on a voter's
+seat. Check the name and guest label before confirming. **Keep them**
+cancels and discards the message.
 
-The removal can carry a short message — "we will pick this up tomorrow" — which
-the person sees on the way out. The box stops at 80 characters, which is what
-fits the connection's closing frame once accents and emoji are counted.
+An optional message goes to the person's connected tabs when they leave.
+It must fit both 80 characters and 123 UTF-8 bytes. Accents and emoji can
+use several bytes each. Shorten the message if the dialog asks you to.
 
-The person removed lands on a screen of their own, with the message if there was
-one. It is not the "you no longer have access to this space" screen, because
-that is not what happened — they still belong to the space, and the way back in
-is the same link they came through.
+Removal disconnects the person from this meeting. Space members keep
+their membership. Guests can rejoin while their link remains valid.
+An open round stops waiting for the removed participant, which can
+trigger auto-reveal. Votes already submitted still count.
 
 Everyone still at the table watches a boot swing in from beside the seat, connect,
 and launch it off the screen; the row closes up only once the seat has fully gone.
@@ -687,7 +701,9 @@ saveable result — everyone voted `?`, or the deck is ordinal and there is no
 single winner — the save control does not appear rather than inventing something
 to write.
 
-**Vote again**, in the **⋯** menu, clears the votes on the current story and starts it again.
+**Vote again** asks before clearing the current vote, even while cards are
+hidden. Check the story and vote count before confirming. If another
+facilitator tab changes rounds, reopen the prompt for the new round.
 
 ## When the room ends
 
@@ -695,6 +711,15 @@ Ending the room keeps the results in the space. Anything in the queue that
 never received an estimate — including a story left mid-vote — is listed on the
 ended panel, in queue order, so the leftover is a backlog rather than a memory.
 A session that estimated every story says so, instead of showing an empty list.
+
+Use **Export CSV** from Room options or **Download CSV** on the summary.
+If a download fails, retry from the same room.
+
+With Jira connected, open **Write to Jira** above the queue or on the summary
+to review pending estimates and per-ticket results. Retrying a connection
+check does not submit estimates. Within the same tab, ending and reopening
+the room keeps the current facilitator’s results for unchanged tickets and
+the same connection. Review any conflicts before retrying a failed ticket.
 
 ## What is not here
 
