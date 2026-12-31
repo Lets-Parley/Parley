@@ -445,7 +445,7 @@ func (a *app) handleRemoveParticipant(w http.ResponseWriter, r *http.Request) {
 	// internal/store; that this handler uses it rather than the pool has no
 	// regression test, because faking a mid-transaction failure from here would
 	// need a fault-injection hook on Options that nothing else wants.
-	err = a.sessions.WithActiveSession(r.Context(), sess.ID, p.UserID, false,
+	err = a.sessions.WithActiveSession(r.Context(), sess.ID, p.UserID, true,
 		func(tx pgx.Tx, locked store.Session) error {
 			if err := a.presence.GoneTx(r.Context(), tx, locked.ID, target); err != nil {
 				return fmt.Errorf("clearing presence for the removed participant: %w", err)
@@ -471,6 +471,10 @@ func (a *app) handleRemoveParticipant(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		})
+	if errors.Is(err, store.ErrNotFacilitator) {
+		writeError(w, http.StatusForbidden, "only the facilitator can do that")
+		return
+	}
 	if errors.Is(err, store.ErrSessionEnded) {
 		http.Error(w, `{"error":"this session has ended"}`, http.StatusConflict)
 		return

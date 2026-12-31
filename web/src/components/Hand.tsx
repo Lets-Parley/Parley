@@ -35,6 +35,8 @@ export function Hand({
   onPick,
   onToggleSpectate,
   action,
+  compact,
+  onCompact,
 }: {
   values: string[];
   deckName: string;
@@ -54,6 +56,8 @@ export function Hand({
   onToggleSpectate: () => void;
   /** The room's primary, docked in the hand's bar on a phone. */
   action?: ReactNode;
+  compact?: boolean;
+  onCompact?: () => void;
 }) {
   const mid = (values.length - 1) / 2;
   const headingId = useId();
@@ -117,6 +121,11 @@ export function Hand({
                     ? `picked ${name(selected)}`
                     : `holding ${name(selected)} · reconnecting`}
           </span>
+          {onCompact && !spectating && (
+            <button type="button" className="tt-btn tt-btn-quiet touch-hit" aria-expanded={!compact} onClick={onCompact}>
+              {compact ? "Show hand" : "Compact hand"}
+            </button>
+          )}
           {canSpectate && (
             <button
               onClick={onToggleSpectate}
@@ -141,6 +150,7 @@ export function Hand({
           role="group"
           aria-label="Your vote"
           ref={fanRef}
+          hidden={compact}
           data-hand-fan
           data-fan={fan ? "" : undefined}
           style={
