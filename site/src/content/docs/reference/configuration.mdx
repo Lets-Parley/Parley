@@ -577,8 +577,9 @@ immediately.
 `open` for no accounts, `oidc` to require sign-in through an identity provider.
 Anything else stops the process. Fixed at boot.
 
-Open mode is trusted-network-only. A public deployment needs a join code or an
-external SSO/authentication proxy plus ingress abuse controls.
+Keep open mode on a trusted network. For a public trial, require an
+authentication gateway across the entire instance and apply ingress abuse
+controls.
 
 See [Authentication](/security/authentication/) before switching a running
 instance. OIDC stops accepting ordinary anonymous sessions. Signed-link guests
