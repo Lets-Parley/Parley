@@ -14,10 +14,21 @@ import Screenshot from "../../components/Screenshot.astro";
 import pickerLight from "../../assets/avatar-picker-light.png";
 import pickerDark from "../../assets/avatar-picker-dark.png";
 
+Choose **one** local Docker Compose installer. Both need Docker Engine, the
+Compose plugin, `curl` and `openssl`. Start in a clean shell with a new project.
+
+- [Quick local install](#the-short-way) trusts the downloaded Compose file.
+- [Verify before installing](#on-your-own-machine) checks the file and the pinned
+  image against the published release metadata. It also needs `jq` and `shasum`.
+
+Hosting for teammates? See [one server](/operations/single-server/).
+
 ## The short way
 
-With Docker Engine, the Compose plugin (`docker compose`), `curl` and `openssl`
-installed, this starts Parley and Postgres in a new `parley` folder:
+This starts Parley and Postgres in a new `parley` folder without checking the
+release digests. To [verify first](#on-your-own-machine), skip this block.
+
+If you don’t see **Copied!**, select the entire block and copy it manually.
 
 ```sh
 (
@@ -53,17 +64,17 @@ creating credentials, inspect and move the incomplete folder before retrying.
 to start. To change a setting, see
 [App settings in Compose](/operations/deployment/#app-settings-in-compose).
 
-These commands trust the download. To check the release manifest and the app
-image against the published release first, use the next section instead of this
-one, not after it.
+[Run your first round](#run-your-first-round) locally. To invite teammates,
+[set up a shared server](#on-a-server-shared-with-your-team) first.
 
 ## On your own machine
 
-Install Docker Engine with the Compose plugin (`docker compose`), plus
-`curl`, `jq`, `shasum` and `openssl`. Run this from a directory where you can
-create a new `parley` folder. It downloads the manifest and sample from one
-release, verifies the manifest and the pinned app image against the
-published release metadata, then waits for readiness.
+This is the verified alternative to the short way. Run it only for a new install.
+You need Docker Engine, the Compose plugin, `curl`, `jq`, `shasum` and `openssl`.
+It checks the Compose file and pinned image against the release metadata
+before starting the services in a new `parley` folder.
+
+If you don’t see **Copied!**, select the entire block and copy it manually.
 
 ```sh
 (
@@ -124,7 +135,7 @@ For source development, install Git and follow the
 for updating this install and restoring it from a backup.
 
 Open http://localhost:8080 — you should see the Parley landing page. Name a
-space, share nothing yet: it's bound to localhost.
+space and [run your first round](#run-your-first-round) locally. Set up a shared server before inviting teammates.
 
 ## On a server, shared with your team
 
@@ -215,7 +226,7 @@ standup from there.
 1. On the space page, press **Start a poker room**, then **Start room**.
 2. Press **Add a story**, type a few words (no ticket needed), and add it.
 3. Press **Deal** beside the story. Everyone's hand opens.
-4. Press **Invite** in the room header, choose **Copy invite link for teammates**, and paste it into your team chat.
+4. On a shared server, press **Invite** in the room header, choose **Copy invite link for teammates**, and paste it into your team chat.
 5. When the votes are in, press **Reveal**, then **Save** the number to the story.
 
 ## Find your way back in

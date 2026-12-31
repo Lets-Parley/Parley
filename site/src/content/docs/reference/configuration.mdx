@@ -4,9 +4,12 @@ description: Every environment variable, its default, and whether a bad value st
 ---
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
+import VariableIndex from "../../../components/VariableIndex.astro";
 import EnvVar from "../../../components/EnvVar.astro";
 
-<VerifiedStamp version="unreleased" source={["docker-compose.yml", "cmd/parley/main.go", "internal/api/orgs.go", "internal/api/router.go", "deploy/charts/parley/templates/deployment.yaml", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/plugin/host.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
+<VerifiedStamp source={["docker-compose.yml", "cmd/parley/main.go", "internal/api/orgs.go", "internal/api/router.go", "deploy/charts/parley/templates/deployment.yaml", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/plugin/host.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
+
+<VariableIndex />
 
 Configuration is environment variables, optionally backed by a file that fills
 the gaps (`PARLEY_CONFIG_FILE`, below). Use `-version` to print the build version or
