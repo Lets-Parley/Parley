@@ -316,7 +316,8 @@ Lets a person connect their own Jira Cloud account in an org, over Atlassian
 OAuth 2.0 (3LO). Each operator registers their own Atlassian app with the
 callback `{BASE_URL}/auth/jira/callback` and the scopes `read:jira-work` and
 `offline_access`. A connected facilitator can import Jira issues into a poker
-room's queue; nothing is written back to Jira.
+room's queue. Writing estimates back requires a separate grant for
+`write:issue:jira`. See [Allowing estimate writes](/operations/jira/#allowing-estimate-writes).
 
 <EnvVar name="JIRA_OAUTH_CLIENT_ID" compose="App override" helm="extraEnv" badValue="Refuses to start if set without JIRA_OAUTH_CLIENT_SECRET">
 The Atlassian app's client ID. Unset, the default, turns the Jira connection

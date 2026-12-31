@@ -25,6 +25,7 @@ Hosting for teammates? See [one server](/operations/single-server/).
 
 ## The short way
 
+Install Docker Engine, the Compose plugin, `curl` and `openssl` first.
 This starts Parley and Postgres in a new `parley` folder without checking the
 release digests. To [verify first](#on-your-own-machine), skip this block.
 
@@ -69,10 +70,14 @@ to start. To change a setting, see
 
 ## On your own machine
 
-This is the verified alternative to the short way. Run it only for a new install.
+This is the verified alternative to the short way. By default it starts a new installation.
 You need Docker Engine, the Compose plugin, `curl`, `jq`, `shasum` and `openssl`.
 It checks the Compose file and pinned image against the release metadata
 before starting the services in a new `parley` folder.
+
+If another guide sent you here with `PARLEY_PREPARE_ONLY=1`, keep that setting
+and use the release tag it specifies. This prepares files without checking
+existing volumes or starting services. Return to that guide after the command.
 
 If you don’t see **Copied!**, select the entire block and copy it manually.
 
@@ -227,7 +232,8 @@ standup from there.
 2. Press **Add a story**, type a few words (no ticket needed), and add it.
 3. Press **Deal** beside the story. Everyone's hand opens.
 4. On a shared server, press **Invite** in the room header, choose **Copy invite link for teammates**, and paste it into your team chat.
-5. When the votes are in, press **Reveal**, then **Save** the number to the story.
+5. Choose a numbered card from your hand to cast your vote.
+6. When the votes are in, press **Reveal**, then **Save** the number to the story.
 
 ## Find your way back in
 

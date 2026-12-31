@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const page = path => readFileSync(new URL(`../dist/${path}index.html`, import.meta.url), "utf8");
 assert.ok(page("").includes('id="share-a-link-and-start-the-round"'));
-const quick = page("quickstart/").split('class="sl-markdown-content"')[1].split('class="expressive-code"')[0];
+const quick = page("quickstart/").split('class="sl-markdown-content"')[1].split(/<h2\b|<pre\b/)[0];
 for (const id of ["the-short-way", "on-your-own-machine"]) {
   assert.ok(quick.includes(`href="#${id}"`), `Missing installer choice before commands: ${id}`);
 }

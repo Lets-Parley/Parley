@@ -302,7 +302,3 @@
 .env-body > p {
   max-inline-size: 36rem;
 }
-
-.env h3[id] {
-  scroll-margin-top: calc(var(--sl-nav-height) + var(--sl-mobile-toc-height, 0px) + 1rem);
-}
