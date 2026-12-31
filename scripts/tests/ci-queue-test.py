@@ -28,7 +28,7 @@ class Policy(unittest.TestCase):
         needs["go"]["outputs"]["suite"] = "skipped skipped"
         with self.assertRaises(ValueError):
             check_gate(needs, "push", main)
-        for job in ("go-fips", "guard-mutation", "docker-fips", "buildx-arg-passthrough", "chart", "core-untouched"):
+        for job in ("go-fips", "guard-mutation", "docker-fips", "buildx-arg-passthrough"):
             needs[job]["result"] = "skipped"
         needs["web"]["outputs"]["suite"] = "skipped skipped skipped skipped"
         needs["go-plugindev"]["outputs"]["suite"] = "skipped skipped"
