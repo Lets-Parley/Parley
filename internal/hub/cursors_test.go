@@ -726,3 +726,152 @@ func TestGoneCursorsArePruned(t *testing.T) {
 		t.Fatal("an entry everyone saw leave is still held")
 	}
 }
+
+func TestCursorDeparturesSleepUntilReaderRecovers(t *testing.T) {
+	h := newCursorHub(t)
+	blocked, release := make(chan struct{}), make(chan struct{})
+	h.onConn = func(c *Conn) {
+		if c.UserID != "slow" {
+			return
+		}
+		write := c.writeMessage
+		c.writeMessage = func(kind int, data []byte) error {
+			if bytes.Contains(data, []byte(`"x":1`)) {
+				close(blocked)
+				<-release
+			}
+			return write(kind, data)
+		}
+	}
+	a, slow := h.join("a"), h.join("slow")
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	h.setOpen(true)
+	h.send(a, at(1))
+	wait(t, blocked, "an unread position")
+	h.DisconnectSessionMember("board", "a", "bye")
+	room := h.room()
+	h.submit(cursorTickEvent{sessionID: "board", room: room})
+	h.Connected("board")
+	if room.timer != nil {
+		t.Fatal("room is still ticking just for a blocked writer")
+	}
+	close(release)
+	expectCursors(t, slow, "a:1")
+	expectCursors(t, slow, "a:gone")
+}
+
+func TestCursorPingLeavesTimeForHeartbeat(t *testing.T) {
+	h := newCursorHub(t)
+	h.pingEvery = time.Second
+	ws := h.join("a")
+	h.setOpen(true)
+	c := h.conn("a")
+	pad := strings.Repeat("x", 14<<10)
+	var heartbeat time.Time
+	var got bool
+	ws.SetPingHandler(func(data string) error {
+		if data == "" {
+			heartbeat = time.Now()
+			h.Broadcast("board", []byte("after heartbeat"))
+		} else if data == cursorPing {
+			got = true
+			if gap := time.Since(heartbeat); gap < 400*time.Millisecond {
+				t.Errorf("cursor ping followed ordinary ping after %v", gap)
+			}
+		}
+		return ws.WriteControl(websocket.PongMessage, []byte(data), time.Now().Add(time.Second))
+	})
+	// Trigger the third frame just after the next heartbeat.
+	for i := range 4 {
+		if i == 2 {
+			ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, _, err := ws.ReadMessage(); err != nil || heartbeat.IsZero() {
+				t.Fatalf("waiting for heartbeat: %v", err)
+			}
+		}
+		h.submit(cursorEvent{conn: c, data: []byte(fmt.Sprintf(`{"userId":"a","x":%d,"y":0,"pad":%q}`, i, pad))})
+		expectCursors(t, ws, fmt.Sprintf("a:%d", i))
+	}
+	if !got {
+		t.Fatal("window reopened without a cursor ping")
+	}
+}
+
+// One busy room at the 400 per second limit, 20 changed entries each tick.
+// Measure the owner loop's frame assembly for all ready readers together.
+func BenchmarkCursorFanout(b *testing.B) {
+	for _, n := range []int{30, 100} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			room := cursorRoom{entries: make(map[string]*cursorEntry)}
+			seen := make([]map[string]uint64, n)
+			entries := make([]*cursorEntry, n)
+			for i := range n {
+				id := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+				entries[i] = &cursorEntry{data: parseCursor(id, []byte(at(i))), seq: 1}
+				room.entries[id] = entries[i]
+				seen[i] = make(map[string]uint64, n)
+			}
+			for _, reader := range seen {
+				room.frame(reader)
+			}
+			b.ReportAllocs()
+			var seq uint64 = 1
+			var frame []byte
+			start := 0
+			for b.Loop() {
+				seq++
+				for offset := range 20 {
+					entries[(start+offset)%n].seq = seq
+				}
+				start = (start + 20) % n
+				for _, reader := range seen {
+					frame = room.frame(reader)
+					if frame == nil {
+						b.Fatal("no cursor frame")
+					}
+				}
+			}
+			if bytes.Count(frame, []byte(`"userId"`)) != 20 {
+				b.Fatal("frame lost updates")
+			}
+		})
+	}
+}
+
+func TestSleepingDeparturesArePrunedOnFreezeOrDisconnect(t *testing.T) {
+	for _, freeze := range []bool{true, false} {
+		h, room, conns := ownerHub(t, "a", "b", "slow")
+		a, b, slow := conns[0], conns[1], conns[2]
+		tick := func() { h.flushCursors(cursorTickEvent{sessionID: "board", room: room}) }
+		h.storeCursor(cursorEvent{conn: a, data: parseCursor("a", []byte(at(1)))})
+		tick()
+		<-b.cursors
+		b.cursorBusy.Store(false)
+		delete(h.rooms["board"], a)
+		h.leaveCursors(a, false)
+		tick()
+		if room.timer != nil || len(room.entries) != 1 {
+			t.Fatal("expected one sleeping departure")
+		}
+		if freeze {
+			h.setCursorsOpen("board", false)
+			h.resumeDepartures(slow)
+			if len(slow.cursors) != 0 {
+				t.Fatal("frozen board kept a queued cursor")
+			}
+		} else {
+			delete(h.rooms["board"], slow)
+			h.leaveCursors(slow, false)
+			tick()
+		}
+		if len(room.entries) != 0 || room.timer != nil {
+			t.Fatalf("freeze=%t: departure outlived its last reader", freeze)
+		}
+	}
+}

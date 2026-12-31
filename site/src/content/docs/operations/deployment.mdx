@@ -6,13 +6,84 @@ description: "Deploy self-hosted Parley with Docker Compose or a bare binary, an
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp source={["docker-compose.yml", ".env.example", "cmd/parley/configfile.go", "Dockerfile", "deploy/k8s/deployment.yaml", ".github/workflows/release.yml", "cmd/parley/main.go"]} />
+<VerifiedStamp source={["docker-compose.yml", ".env.example", "cmd/parley/configfile.go", "Dockerfile", "deploy/k8s/deployment.yaml", "deploy/charts/parley/values.yaml", "internal/db/migrations/0001_extensions.sql", ".github/workflows/release.yml", "cmd/parley/main.go"]} />
 
 Three supported shapes: Compose, [Kubernetes](/operations/kubernetes/), or the
 binary on its own. All three are the same process with the same configuration —
 see the [configuration reference](/reference/configuration/) for every variable.
 
 For a first run, start at the [Quickstart](/quickstart/).
+
+## Portable deployment contract
+
+Choose who may join and how they will recover access before sharing a URL.
+These profiles describe operator choices using existing settings. There is
+no profile switch. Neither Compose nor Helm supplies an authentication gateway.
+
+| Profile | What to configure | What a returning participant needs |
+|---|---|---|
+| Local | Keep the Compose loopback binding, `BASE_URL=http://localhost:8080` and `AUTH_MODE=open`. For a bare binary, bind to loopback explicitly. | The original browser cookie. |
+| Protected evaluation | Keep open mode private behind an HTTPS gateway. Issue a unique shared credential per installation. | The gateway credential to enter and the original cookie to reclaim a seat. Use disposable data. |
+| Durable team | Use HTTPS and `AUTH_MODE=oidc` from first use. Have the identity administrator restrict access to the intended team. | [Sign in](/security/authentication/) with the same issuer and subject. Switching modes cannot transfer an open seat. |
+
+Signed [guest links](/features/guest-links/) allow entry to a specific
+session without regular OIDC sign-in. They still pass through any gateway
+you place in front of Parley.
+
+### Map the settings to your deployment
+
+The operator sets process variables or mounts a protected `PARLEY_CONFIG_FILE`
+with the same keys. Nonempty process values win. Keep secret values out of
+version control, including in GitOps deployments.
+
+| Setting | Compose | Helm |
+|---|---|---|
+| Browser origin | `BASE_URL` in the project environment | `baseURL` |
+| Identity | `AUTH_MODE` and applicable `OIDC_*` settings | `auth.mode` and `auth.oidc` with a Secret for confidential clients |
+| Database | The manifest builds `DATABASE_URL` from `POSTGRES_PASSWORD` for `db:5432`. | Supply an external database URL through `database.existingSecret` and `database.secretKey`. |
+| Optional settings file | Mount in an app override and set `PARLEY_CONFIG_FILE` to the container path. | Use `extraVolumes`, `extraVolumeMounts` and `extraEnv` for the mount and path. |
+
+With the plain Kubernetes manifest, edit the Deployment environment and
+Secret references directly. Replace the example origin and configure access
+before publishing the Service. Keep the app on internal port 8080 in both
+container layouts. The chart's `service.port` defaults to 80.
+
+### Check before admitting traffic
+
+1. **Database administrator.** Provide a dedicated, persistent database and
+   a direct connection supporting session advisory locks and `LISTEN`.
+   Avoid transaction pooling. For external Postgres, use a dedicated
+   non-superuser login with [migration privileges](/operations/kubernetes/#before-you-install-the-database)
+   to install `pgcrypto`, create schema objects and retain ownership of them.
+   Use `sslmode=verify-full` with a trusted CA and matching hostname.
+   The bundled Compose database uses a private network and allows plaintext
+   by default. Do not carry that exception across hosts.
+2. **Ingress operator.** Match `BASE_URL` to the exact browser origin,
+   including any nonstandard port. For shared installs, terminate HTTPS,
+   forward WebSocket upgrades, limit request rate, connections and bandwidth,
+   and keep metrics, raw app ports and Postgres private. Test alternate hostnames
+   too. For a protected trial, deny requests without the gateway credential
+   across the UI, invitations, API and WebSockets. Strip the credential
+   before forwarding.
+3. **Application operator.** Use `/healthz` for liveness and require
+   `/readyz` on every replica for database connectivity and the change
+   listener. Readiness does not check OIDC. Test denied access, sign-in,
+   invitation and a live vote from a second browser before opening a meeting.
+
+### Keep the installation recoverable
+
+The release operator pins the [selected release](/operations/upgrading/) and
+image variant in the manifest or GitOps source. Pin the chart version too
+when using Helm. Preserve credentials, the Compose project and its
+`parley-data` volume or the external database when replacing the app.
+Schedule Postgres major upgrades separately.
+
+For any data worth keeping, assign a backup operator to encrypt and test
+[off-host backups](/operations/backups-and-recovery/) before each upgrade.
+The key custodian keeps dump and application keys separately. If migrations
+have advanced, the recovery operator restores the matching database, build,
+configuration and keys in isolation and reconciles revoked access and pending
+deliveries before reopening traffic.
 
 ## Docker Compose
 
@@ -242,11 +313,9 @@ to set the public URL and identify the proxy addresses Compose sees.
 
 ## Public exposure
 
-`AUTH_MODE=open` is for a trusted network. A public deployment needs a space
-join code or an external SSO/authentication proxy, plus ingress controls for
-request rate, concurrent connections, and bandwidth. Built-in quotas and
-identity-creation throttles limit persistent growth but do not make anonymous
-public access an authentication boundary.
+A space join code protects a space. It leaves the rest of an open installation
+reachable. For a public trial, enforce the [protected evaluation
+profile](#portable-deployment-contract) at every entry point.
 
 ## Before you expose it
 
@@ -256,7 +325,7 @@ public access an authentication boundary.
   { name: "Database backups", status: "not-built", detail: "Nothing in Parley backs itself up. Set up <a href='/operations/backups-and-recovery/'>pg_dump</a> before you have data worth keeping." },
   { name: "Resource limits", status: "not-built", detail: "The k8s manifest sets requests but no limits, on purpose. Add them once you have measured your own usage." },
   { name: "Horizontal scaling", status: "built", detail: "Fanout, presence and the join-code throttle all go through Postgres, and simultaneous boots serialize their migrations, so replicas can be added. Size <code>max_connections</code> for <code>replicas &times; 11</code> — 12 per pod briefly at boot, while it holds the migration lock on its own connection. See <a href='/operations/scaling-and-limits/'>Scaling and limits</a>." },
-  { name: "Public access control", status: "not-built", detail: "Open mode is trusted-network-only. Public instances need a join code or external SSO/auth proxy plus ingress abuse controls." },
+  { name: "Public access control", status: "not-built", detail: "Keep open mode on a trusted network or behind an authentication gateway. Apply ingress abuse controls in either shared profile." },
 ]} />
 
 Then walk the [hardening checklist](/security/hardening-checklist/).

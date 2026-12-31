@@ -201,8 +201,9 @@ with all three configured the address it resolves is the real client's.
 
 TLS and correct proxy addresses are necessary but are not access control.
 `AUTH_MODE=open` is trusted-network-only. Before exposing Parley publicly,
-require a space join code or put an external SSO/authentication proxy in front,
+choose a [shared access profile](/operations/deployment/#portable-deployment-contract)
 and configure request, connection, and bandwidth limits at this layer.
+A space join code alone cannot protect the installation.
 
 `/version` needs no auth to answer and is handy for a health check, but it also
 tells an internet scanner exactly which CVEs apply to you — restrict it to
