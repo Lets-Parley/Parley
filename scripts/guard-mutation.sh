@@ -1479,7 +1479,7 @@ mutate "leave unestimated reviewed identity and round" \
 restore_all
 mutate "leave unestimated refuses accepted estimates" \
     'TestLeaveUnestimatedKeepsScopeAndVotes' \
-    ../poker/routes.go 'if !unestimated {' 'if false && !unestimated {'
+    ../poker/routes.go 'if !canLeave {' 'if false && !canLeave {'
 
 restore_all
 mutate "undo split stale revision guard" \
@@ -1787,7 +1787,7 @@ mutate "Meet split vote round metadata" \
 restore_all
 mutate "ordinary child selection snapshot" \
     'src/pages/PokerRoom.test.tsx::sends the observed identity and round when dealing' \
-    pages/PokerRoom.tsx ': {storyId:story.id,expectedCurrentStoryId:st.currentStoryId ?? "",expectedRoundVersion:st.roundVersion};' ': {storyId:story.id};'
+    pages/PokerRoom.tsx ': {storyId:story.id,...(!demo && !story.parentId && !story.splitRevision ? {requireFinished:true} : {}),expectedCurrentStoryId:st.currentStoryId ?? "",expectedRoundVersion:st.roundVersion};' ': {storyId:story.id};'
 
 # Host-only split publication authority and receipt guards.
 target internal/poker/publication

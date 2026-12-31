@@ -241,7 +241,8 @@ export function StoryQueue({
   const dealIds = isFacilitator ? queueDealIds(queue, currentStoryId).filter(id => !dealBlocked || stories.some(s => s.id === id && !blocked(s))) : [];
   const next = nextDeal(queue, currentStoryId)?.id;
   const leadDeal = leads && !paused ? (next && dealIds.includes(next) ? next : dealIds[0]) : undefined;
-  const addLeads = leadAdd && !paused && dealIds.length === 0;
+  const backLeads = leads && !paused && dealBlocked && !leadDeal;
+  const addLeads = leadAdd && !paused && !backLeads && dealIds.length === 0;
   const pausedId = useId();
   // Spread on every facilitator control: disabled in style and to a screen reader, and says why.
   const hold = paused ? { "aria-disabled": true, "aria-describedby": pausedId } : {};
@@ -302,7 +303,7 @@ export function StoryQueue({
       {dealBlocked && isFacilitator && (
         <div className="px-1.5 text-sm text-(color:--tt-ink-soft)">
           Save the current estimate or choose Leave in the Round menu before dealing another story.
-          <button type="button" className={buttonQuiet} onClick={onReturnToTable}>Back to current round</button>
+          <button type="button" data-lead={backLeads || undefined} className={backLeads ? buttonLead : buttonQuiet} onClick={onReturnToTable}>Back to current round</button>
         </div>
       )}
       {planning.length > 0 && (
