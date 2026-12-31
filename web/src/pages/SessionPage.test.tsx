@@ -746,6 +746,8 @@ describe("SessionPage wiring", () => {
     expect(document.querySelectorAll("[data-room-actions] [data-room-tools]")).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
     expect(screen.getByRole("menuitem", { name: "Export CSV" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Deleted items…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" }).hasAttribute("disabled")).toBe(true);
     await userEvent.click(screen.getByRole("menuitem", { name: "Freeze board" }));
     expect(action).toHaveBeenCalledWith(mockData.id, "freeze", {});
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));

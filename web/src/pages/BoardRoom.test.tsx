@@ -61,6 +61,9 @@ describe("the whiteboard room", () => {
     render(room([...["note", "text", "shape", "sticker", "section"].map((type) => bare({ type })), bare({})]));
     expect(screen.getAllByRole("group").filter((n) => n.matches(".react-flow__node")).map((n) => n.getAttribute("aria-label")))
       .toEqual(["Note: empty", "Text: empty", "Shape: empty", "Sticker: unknown", "Section: empty"]);
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    expect(screen.getByRole("region", { name: "Board list" }).querySelectorAll(".board-list-summary")).toHaveLength(5);
+    expect(screen.getByText(/Sticker: unknown/)).toBeTruthy();
   });
 
   it("stops at a readable size, and cuts long text at a whole line", () => {

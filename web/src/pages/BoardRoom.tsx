@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { Background, Controls, ReactFlow, useReactFlow, useViewportStore, type AriaLabelConfig, type CoordinateExtent, type FitViewOptions, type ReactFlowInstance, type Viewport } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import "./BoardRoom.css";
+import { BoardList } from "./BoardList";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
 import { Felt } from "../components/Felt";
 import { buttonDanger, buttonPrimary, buttonQuiet, Modal } from "../components/Modal";
@@ -11,6 +12,7 @@ import type { RoomProps } from "../lib/kinds";
 import { SEAT_EMOTES, type BoardElement, type BoardState, type SeatEmote } from "../lib/socket";
 import { EMOTE_LABELS } from "../lib/throws";
 import { useCopy, useMediaQuery, useToast } from "../lib/ui";
+import { BoardHistoryTools, DeletedItems } from "./BoardHistoryTools";
 import { BoardFormat } from "./BoardFormat";
 import { BoardCursors } from "./BoardCursors";
 import { colorOf, createEdits, MAX_COORD, MAX_TEXT, sectionAt, useBoardNavigationGuard, type Clash, type Edit, type Edits } from "./BoardRoomEdits";
@@ -61,6 +63,18 @@ function Grid() {
   return <Background gap={gap} size={gap / 11} />;
 }
 
+function listPosition(elements: BoardElement[], section: BoardElement | undefined, w: number, h: number) {
+  const columns = section ? Math.max(1, Math.floor((section.w - 16) / (w + 12))) : 4;
+  const rows = section ? Math.max(1, Math.floor((section.h - 48) / (h + 12))) : Infinity;
+  for (let i = 0; i < columns * rows; i++) {
+    const x = (section?.x ?? 0) + 16 + (i % columns) * (w + 12);
+    const y = (section?.y ?? 0) + 48 + Math.floor(i / columns) * (h + 12);
+    if (!elements.some((e) => e !== section && e.type !== "arrow" && e.x < x + w && e.y < y + h && x < e.x + e.w && y < e.y + e.h)) return { x, y };
+  }
+  const offset = elements.filter((e) => e.parentId === section?.id).length % 8 * 16;
+  return { x: section!.x + 16 + offset, y: section!.y + 48 + offset };
+}
+
 const TOOLS = {
   note: { type: "note", w: 180, h: 140 },
   text: { type: "text", w: 240, h: 60, props: { size: "m" } },
@@ -106,7 +120,7 @@ function passPinch(e: TouchEvent<HTMLElement>) {
 }
 
 /** The whiteboard: notes, text, shapes and stickers, placed and moved together. */
-export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProps) {
+export function BoardRoom({ env, me, seats, cursors, deletedItemsOpen, onCloseDeletedItems, status = "live" }: RoomProps) {
   const { frozen, disabled } = env.state as unknown as BoardState;
   const say = useToast();
   const copy = useCopy();
@@ -117,7 +131,7 @@ export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProp
 
   const lead = env.facilitatorId === me.id;
   const mayChange = !disabled && env.endedAt === null && (!frozen || lead);
-  const isActive = mayChange && status === "live";
+  const isActive = mayChange && status === "live" && !view.historyBusy;
   const isMine = (el: BoardElement) => isActive && (lead || el.authorId === me.id);
   const { elements, batches, selected, edit, clashes, halted } = view;
   const unanswered = batches.filter((b) => b.version === undefined);
@@ -160,7 +174,7 @@ export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProp
   const flow = useRef<ReactFlowInstance<BoardNode, BoardEdge>>(null);
   const moved = useRef(false);
   // On an empty board the library would keep its first fit for whatever is put down first, and move the view under it.
-  const [hadAny] = useState(elements.length > 0);
+  const [hadAny, setHadAny] = useState(elements.length > 0);
   /** Where the view was before an open text or a draft moved it. */
   const back = useRef<Viewport>(null);
   /** Whether the board was last worked by pointer: a key pressed then is no sign of someone finding their way by keyboard. */
@@ -169,7 +183,7 @@ export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProp
   const focus = (selector: string) => root.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
   function focusBoard() {
     root.current?.querySelector(".react-flow")?.toggleAttribute("data-quiet", byPointer.current);
-    focus(".react-flow");
+    focus(".react-flow, .board-list");
   }
   function focusArrow(id: string) {
     requestAnimationFrame(() => {
@@ -186,6 +200,8 @@ export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProp
   const doomed = picked.filter(isMine);
 
   const isPhone = useMediaQuery("(max-width: 760px)");
+  const [list, setList] = useState(isPhone);
+  const [viewport, saveViewport] = useState<Viewport>();
   const fit = isPhone ? PHONE_FIT : FIT;
 
   // What throws work away takes two presses: the first asks.
@@ -276,6 +292,11 @@ export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProp
     // Put by hand on an empty board, it stays there.
     if (at && !elements.length) moved.current = true;
     const { w, h, ...rest } = TOOLS[tool];
+    if (list) {
+      const section = picked.length === 1 && one.type === "section" && tool !== "section" ? one : undefined;
+      edits.create({ props, ...rest, ...listPosition(elements, section, w, h), w, h, parentId: section?.id });
+      return;
+    }
     const { x, y } = at ? { x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2) } : findRoom(w, h, tool === "section");
     const parentId = tool !== "section" && sectionAt(elements, x + w / 2, y + h / 2);
     const id = edits.create({ props, ...rest, x, y, w, h, ...(parentId && { parentId }) });
@@ -345,18 +366,70 @@ export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProp
           <><strong>This board is frozen.</strong> {lead ? "Only you can change it." : "Only the facilitator can change it."}</>
         )}
       </p>
+      {lead && isActive && deletedItemsOpen && onCloseDeletedItems &&
+        <DeletedItems edits={edits} roomId={env.id} onClose={onCloseDeletedItems} />}
+      <div className="board-view" role="group" aria-label="Board view">
+        {["Canvas", "List"].map((name) => {
+          const next = name === "List";
+          return <button type="button" key={name} aria-pressed={list === next} className={list === next ? buttonPrimary : buttonQuiet}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (list === next) return;
+              if (next) {
+                saveViewport(moved.current ? flow.current?.getViewport() : undefined);
+                flow.current = null;
+                back.current = null;
+              }
+              if (!next) {
+                moved.current = !!viewport;
+                setHadAny(elements.length > 0);
+              }
+              setPicking(null);
+              setArmed("");
+              setList(next);
+            }}>{name}</button>;
+        })}
+        {mayChange && <BoardHistoryTools edits={edits} active={isActive} />}
+      </div>
       <Felt className="board-felt">
         {seats && <div className="board-seats" role="group" aria-label="People in the room">{seats}</div>}
         <div className="board-canvas" data-picking={held ? "" : undefined}
           // The view keeps still under a press that closes an open text.
           onPointerDownCapture={(e) => { if (back.current && !(e.target as Element).closest("[data-open], .board-card")) back.current = null; }}
           onTouchStartCapture={passPinch} onTouchMoveCapture={passPinch} onTouchEndCapture={passPinch} onTouchCancelCapture={passPinch}>
-          <button type="button" className={buttonQuiet + " board-shortcuts"} aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}>Shortcuts</button>
+          {list ? (
+            <BoardList edits={edits} active={isActive} mayEdit={isMine} signature={(el) => { const person = signature(el); return person && person.name + (person.guest ? " (guest)" : ""); }} deleting={isDeleting}
+              onDelete={() => { if (isSure(question)) remove(doomedIds); }}>
+              <button type="button" className={buttonPrimary} onClick={() => add(note)}>Add a note</button>
+              <ActionMenu menu label="Add item" triggerClassName={buttonQuiet} trigger="Add item">
+                {(close) => {
+                  const item = (label: string, tool: Tool) => <button key={label} type="button" className={menuItem} onClick={() => { close(); add(tool); }}>{label}</button>;
+                  return <>
+                    {item("Text", { tool: "text" })}
+                    {item("Section", { tool: "section" })}
+                    <div role="group" aria-label="Shapes" className="grid border-t border-(color:--tt-line)">
+                      <small className="px-3 pt-2">Shapes</small>
+                      {KINDS.map(([kind, name]) => item(name, { tool: "shape", props: { kind, color: "blue" } }))}
+                    </div>
+                    <div role="group" aria-label="Stickers" className="grid border-t border-(color:--tt-line)">
+                      <small className="px-3 pt-2">Stickers</small>
+                      {SEAT_EMOTES.map((name) => item(EMOTE_LABELS[name] + " sticker", { tool: "sticker", props: { name } }))}
+                    </div>
+                  </>;
+                }}
+              </ActionMenu>
+              {picked.length === 1 && one.type === "section" && <span>Adding to {one.text || "untitled section"}</span>}
+            </BoardList>
+          ) : <>
+          <button type="button" className={buttonQuiet + " board-shortcuts"} onClick={() => setHelp(true)}
+            aria-label={isPhone ? "Canvas help" : "Keyboard shortcuts"}>{isPhone ? "Help" : "Shortcuts"}</button>
           {help && (
-            <Modal title="Keyboard shortcuts" onClose={() => setHelp(false)}>
+            <Modal title={isPhone ? "Canvas help" : "Keyboard shortcuts"} onClose={() => setHelp(false)}>
               <div className="board-keys">
+                {isPhone && <p>Tap an item to select it. Pinch to zoom or choose List to read the full text and follow arrows.</p>}
                 <p>Tab moves between items. Enter selects. Press Enter again to open an item with text.</p>
                 {isActive && <>
+                  <p>Ctrl or Command + Z undoes your last change. Add Shift to redo.</p>
                   <p>Arrow keys move the selection. Hold Shift for a larger step or Alt to resize.</p>
                   <p>Enter finishes typing. Shift+Enter starts a new line. Escape cancels unsent typing or puts a tool back.</p>
                   <p>Select an item and use Link to… to draw an arrow, or Move to section to group it.</p>
@@ -415,7 +488,8 @@ export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProp
             zoomOnDoubleClick={false}
             minZoom={0.05}
             maxZoom={2.5}
-            fitView={hadAny}
+            defaultViewport={viewport}
+            fitView={!viewport && hadAny}
             fitViewOptions={fit}
             nodeExtent={EXTENT}
             defaultMarkerColor={null}
@@ -458,6 +532,7 @@ export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProp
               {isActive && <button type="button" className={buttonPrimary} onClick={() => add(note)}>Add a note</button>}
             </div>
           )}
+          </>}
           <p className="sr-only" role="status">
             {held ? `Choose where to put the ${placing}. Escape puts it back.` : halted?.kind === "busy" ? SLOW : armed === "discard" ? "Press again to discard your changes." : isDeleting && doomed.length > 0 ? `Press again to delete ${doomed.length > 1 ? `${doomed.length} elements` : "it"}.` : ""}
           </p>
@@ -470,7 +545,7 @@ export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProp
                 {ungrouped > 0 && ` ${ungrouped} will be ungrouped.`}
               </p>
             )}
-            {edit && <Editor key={edit.id} edit={edit} edits={edits} finish={() => focus(`[data-id="${edit.id}"]`)} />}
+            {edit && <Editor phone={isPhone} key={edit.id} edit={edit} edits={edits} finish={() => focus(`[data-id="${edit.id}"]`)} />}
             {halted?.kind === "busy" ? <p className="board-notice" aria-hidden>{SLOW}</p> : hasCard && (
               <div className="board-card" role="alert">
                 <h2>Not saved yet</h2>
@@ -544,7 +619,7 @@ function TextLimit({ text }: { text: string }) {
 }
 
 /** Outside the canvas transform so a tiny piece or a long label stays readable. */
-function Editor({ edit, edits, finish }: { edit: Edit; edits: Edits; finish: () => void }) {
+function Editor({ phone, edit, edits, finish }: { phone: boolean; edit: Edit; edits: Edits; finish: () => void }) {
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     field.current?.focus({ preventScroll: true });
@@ -553,12 +628,14 @@ function Editor({ edit, edits, finish }: { edit: Edit; edits: Edits; finish: () 
   const composing = useRef(false);
   const over = edit.text.length > MAX_TEXT;
   return (
-    <div className="board-card board-editor">
+    <div className="board-card board-editor" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) edits.close();
+    }}>
       <textarea ref={field} dir="auto" className="tt-input" rows={4} aria-label={edit.readOnly ? "Text" : "Edit text"}
         placeholder="Write something" readOnly={edit.readOnly} value={edit.text} aria-invalid={over}
         onCompositionStart={(e) => { composing.current = true; edits.type(e.currentTarget.value, true); }}
         onCompositionEnd={(e) => { composing.current = false; edits.type(e.currentTarget.value); }}
-        onChange={(e) => edits.type(e.target.value, composing.current)} onBlur={edits.close}
+        onChange={(e) => edits.type(e.target.value, composing.current)}
         onKeyDown={(e) => {
           if (e.key !== "Escape" && (e.key !== "Enter" || e.shiftKey) || composing.current || e.nativeEvent.isComposing) return;
           e.preventDefault();
@@ -568,8 +645,18 @@ function Editor({ edit, edits, finish }: { edit: Edit; edits: Edits; finish: () 
         }} />
       {!edit.readOnly && <>
         <TextLimit text={edit.text} />
-        <small>Enter to finish · Shift+Enter for a new line · Escape to cancel unsent changes</small>
+        {!phone && <small>Enter to finish · Shift+Enter for a new line · Escape to cancel unsent changes</small>}
       </>}
+      {phone && <div className="board-row" onMouseDown={(event) => event.preventDefault()}>
+        {!edit.readOnly && <button type="button" className={buttonQuiet} onClick={() => {
+          const input = field.current;
+          if (!input || composing.current) return;
+          input.setRangeText("\n", input.selectionStart, input.selectionEnd, "end");
+          edits.type(input.value, false);
+          input.focus();
+        }}>New line</button>}
+        <button type="button" className={buttonPrimary} disabled={over} onClick={() => { edits.close(); finish(); }}>Done</button>
+      </div>}
     </div>
   );
 }

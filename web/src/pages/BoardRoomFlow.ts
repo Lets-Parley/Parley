@@ -15,6 +15,12 @@ const SHAPES: Record<string, string> = { rect: "rectangle", ellipse: "ellipse", 
 
 const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
 
+// A newer server may send a type this build cannot draw, or leave a field out.
+export function displayElements(received: BoardElement[]) {
+  return received.filter((el) => el.type === "arrow" || TYPES.includes(el.type))
+    .map((el) => el.text != null && el.props ? el : { ...el, text: el.text ?? "", props: el.props ?? {} });
+}
+
 /** What an element is and says, for someone who cannot see it. */
 export function describe(el: BoardElement): string {
   if (el.type === "sticker") return `Sticker: ${EMOTE_LABELS[el.props.name as SeatEmote] ?? "unknown"}`;
@@ -36,10 +42,7 @@ const isSameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((ite
 export function createFlow(): (elements: BoardElement[], doing?: (el: BoardElement) => Doing) => Flow {
   let flow: Flow = { nodes: [], edges: [] };
   return (received, doing = () => ({})) => {
-    // A newer server may send a type this build cannot draw, or leave a field out.
-    const elements = received
-      .filter((el) => el.type === "arrow" || TYPES.includes(el.type))
-      .map((el) => ({ ...el, text: el.text ?? "", props: el.props ?? {} }));
+    const elements = displayElements(received);
     const byId = new Map(elements.map((el) => [el.id, el]));
     const oldNodes = new Map(flow.nodes.map((n) => [n.id, n]));
     const oldEdges = new Map(flow.edges.map((e) => [e.id, e]));
