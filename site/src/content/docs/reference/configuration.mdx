@@ -162,7 +162,10 @@ behind a proxy that cannot set `TRUST_PROXY_HEADERS`. See
 Whether whiteboard rooms can be created and changed. Must parse as a boolean;
 anything else stops the process. The whiteboard is still being built: people can
 add and edit notes, text, shapes and stickers, but its room has no undo, arrows
-or sections yet, so leave it off. Turning it off again keeps existing boards readable and refuses every change to them. Live cursors are not shared
+or sections yet, so leave it off. Turning it off again keeps existing boards
+readable and refuses every change to them. Keep the switch off on all replicas
+during a rolling upgrade until every replica supports guarded edits.
+Live cursors are not shared
 between replicas, so they need `replicaCount: 1`. See
 [the whiteboard limits](/reference/limits-and-defaults/#whiteboard).
 </EnvVar>

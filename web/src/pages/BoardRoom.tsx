@@ -4,13 +4,14 @@ import "@xyflow/react/dist/base.css";
 import "./BoardRoom.css";
 import { ActionMenu, menuItem } from "../components/ActionMenu";
 import { Felt } from "../components/Felt";
-import { buttonDanger, buttonPrimary, buttonQuiet } from "../components/Modal";
+import { buttonDanger, buttonPrimary, buttonQuiet, Modal } from "../components/Modal";
 import { TtIcon } from "../components/TtIcon";
+import { safeDisplayName } from "../lib/displayName";
 import type { RoomProps } from "../lib/kinds";
-import { SEAT_EMOTES, type BoardElement, type BoardState } from "../lib/socket";
+import { SEAT_EMOTES, type BoardElement, type BoardState, type SeatEmote } from "../lib/socket";
 import { EMOTE_LABELS } from "../lib/throws";
-import { useMediaQuery, useToast } from "../lib/ui";
-import { colorOf, createEdits, EditContext, MAX_COORD, MAX_TEXT, type Clash } from "./BoardRoomEdits";
+import { useCopy, useMediaQuery, useToast } from "../lib/ui";
+import { colorOf, createEdits, MAX_COORD, MAX_TEXT, useBoardNavigationGuard, type Clash, type Edit, type Edits } from "./BoardRoomEdits";
 import { createFlow, type BoardEdge, type BoardNode } from "./BoardRoomFlow";
 import { Arrow, Art, Note, Outline, Preview, Section, Shape, Sticker, Text } from "./BoardRoomNodes";
 
@@ -25,7 +26,7 @@ const ARMED_MS = 3000;
 const SLOW = "Saving is slow. Retrying…";
 const DELETE_KEYS = ["Backspace", "Delete"];
 const VIEW_LABELS: Partial<AriaLabelConfig> = {
-  "node.a11yDescription.default": "Enter selects it, and Enter again opens its text.",
+  "node.a11yDescription.default": "Enter selects. For an item with text, Enter again opens it.",
   "edge.a11yDescription.default": "View only.",
   "controls.ariaLabel": "Zoom",
   "controls.zoomIn.ariaLabel": "Zoom in",
@@ -34,7 +35,7 @@ const VIEW_LABELS: Partial<AriaLabelConfig> = {
 };
 const LABELS: Partial<AriaLabelConfig> = {
   ...VIEW_LABELS,
-  "node.a11yDescription.default": "Enter selects it, and Enter again opens its text. Arrow keys move it once it is selected.",
+  "node.a11yDescription.default": "Enter selects. For an item with text, Enter again opens it. Arrow keys move it once it is selected.",
   "node.a11yDescription.ariaLiveMessage": ({ direction }) => `Moved ${direction}`,
 };
 
@@ -102,15 +103,16 @@ function passPinch(e: TouchEvent<HTMLElement>) {
 
 /** The whiteboard: notes, text, shapes and stickers, placed and moved together. */
 export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
-  const { frozen } = env.state as unknown as BoardState;
+  const { frozen, disabled } = env.state as unknown as BoardState;
   const say = useToast();
+  const copy = useCopy();
   const [edits] = useState(() => createEdits(env, me.id, say));
   const view = useSyncExternalStore(edits.subscribe, edits.get);
-  useLayoutEffect(() => edits.sync(env), [edits, env]);
+  useLayoutEffect(() => edits.sync(env, status), [edits, env, status]);
   useEffect(() => edits.start(), [edits]);
 
   const lead = env.facilitatorId === me.id;
-  const mayChange = env.endedAt === null && (!frozen || lead);
+  const mayChange = !disabled && env.endedAt === null && (!frozen || lead);
   const isActive = mayChange && status === "live";
   const isMine = (el: BoardElement) => isActive && (lead || el.authorId === me.id);
   const { elements, batches, selected, edit, clashes, halted } = view;
@@ -119,9 +121,21 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   const waiting = new Set(unanswered.flatMap((b) => b.ops.filter((op) => isUnconfirmed || op.op === "text").map((op) => op.id)));
   if (edit && edit.text !== edit.saved) waiting.add(edit.id);
 
+  const dirty = unanswered.length > 0 || view.held.size > 0 || clashes.length > 0 || (!!edit && edit.text !== edit.saved);
+  useBoardNavigationGuard(dirty);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
   const ownerOf = (el: BoardElement) => {
     const author = el.authorId === me.id ? undefined : env.participants.find((p) => p.userId === el.authorId);
-    return author && `${author.name}'s ${el.type}`;
+    return author && `${safeDisplayName(author.name)}${author.guest ? " (guest)" : ""}'s ${el.type}`;
   };
 
   const [toFlow] = useState(createFlow);
@@ -158,6 +172,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   const fit = isPhone ? PHONE_FIT : FIT;
 
   // What throws work away takes two presses: the first asks.
+  const [help, setHelp] = useState(false);
   const [armed, setArmed] = useState("");
   const armTimer = useRef(0);
   useEffect(() => () => clearTimeout(armTimer.current), []);
@@ -167,9 +182,20 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
     armTimer.current = window.setTimeout(() => setArmed(""), ARMED_MS);
     return armed === what;
   }
-  const deletion = (ids: string[]) => `delete ${ids.toSorted().join(" ")}`;
-  const question = deletion(doomed.map((el) => el.id));
+  const doomedIds = doomed.map((el) => el.id);
+  const affected = doomedIds.length ? edits.impact(doomedIds) : [];
+  const arrows = affected.filter((el) => el.type === "arrow" && !doomedIds.includes(el.id)).length;
+  const ungrouped = affected.length - doomedIds.length - arrows;
+  const question = JSON.stringify([doomedIds, affected.map((el) => [el.id, el.gen, el.geoRev, el.textRev, el.styleRev])]);
   const hasCard = isUnconfirmed && halted?.kind !== "busy";
+  const pendingTexts = new Map<string, string>();
+  if (hasCard) {
+    for (const batch of unanswered) {
+      for (const op of batch.ops) if (op.text !== undefined) pendingTexts.set(op.id, op.text);
+    }
+    if (edit && !edit.readOnly) pendingTexts.set(edit.id, edit.text);
+  }
+  const pendingText = [...pendingTexts.values()].filter(Boolean).join("\n\n");
   // It was asked about something else.
   useEffect(() => setArmed(""), [question, hasCard]);
   const isDeleting = armed === question;
@@ -241,6 +267,8 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
 
   const [picking, setPicking] = useState<Tool | null>(null);
   const held = isActive ? picking : null;
+  const placing = held?.tool === "shape" ? held.props?.kind === "rect" ? "rectangle" : held.props?.kind
+    : held?.tool === "sticker" ? EMOTE_LABELS[held.props!.name as SeatEmote].toLowerCase() + " sticker" : held?.tool;
   /** By keyboard it goes on the board at once. By pointer it is put down with a second press, or picked again to put it back. */
   function pick(e: MouseEvent, next: Tool) {
     const isSame = held?.tool === next.tool && Object.values(held.props ?? {}).join() === Object.values(next.props ?? {}).join();
@@ -294,7 +322,8 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
       onPointerDownCapture={() => { byPointer.current = true; }}
       onKeyDownCapture={(e) => { if (e.key === "Tab") byPointer.current = false; }}>
       <p className="board-frozen" role="status">
-        {frozen && env.endedAt === null && (
+        {disabled && "Whiteboards are turned off. You can still read this board."}
+        {!disabled && frozen && env.endedAt === null && (
           <><strong>This board is frozen.</strong> {lead ? "Only you can change it." : "Only the facilitator can change it."}</>
         )}
       </p>
@@ -304,6 +333,19 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
           // The view keeps still under a press that closes an open text.
           onPointerDownCapture={(e) => { if (back.current && !(e.target as Element).closest("[data-open], .board-card")) back.current = null; }}
           onTouchStartCapture={passPinch} onTouchMoveCapture={passPinch} onTouchEndCapture={passPinch} onTouchCancelCapture={passPinch}>
+          <button type="button" className={buttonQuiet + " board-shortcuts"} aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}>Shortcuts</button>
+          {help && (
+            <Modal title="Keyboard shortcuts" onClose={() => setHelp(false)}>
+              <div className="board-keys">
+                <p>Tab moves between items. Enter selects. Press Enter again to open an item with text.</p>
+                {isActive && <>
+                  <p>Arrow keys move the selection. Hold Shift for a larger step or Alt to resize.</p>
+                  <p>Enter finishes typing. Shift+Enter starts a new line. Escape cancels unsent typing or puts a tool back.</p>
+                  <p>Press Delete twice to remove items. Only authors and the facilitator can edit, resize or delete.</p>
+                </>}
+              </div>
+            </Modal>
+          )}
           {(mayChange || isWordy) && (
             <div className="board-rail" role="group" aria-label="Board tools">
               {mayChange && <>
@@ -322,79 +364,92 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                   </ActionMenu>
                 </>}
               </>}
-              {mayChange && (isWordy || doomed.length > 0) && <hr />}
-              {isWordy && (
-                <button type="button" className={railButton} data-tip={isMine(one) ? "Edit text" : "Read"} aria-label={isMine(one) ? "Edit text" : "Read the whole text"} onClick={() => open(one)}>
-                  <TtIcon name={isMine(one) ? "pencil" : "eye"} />
-                </button>
-              )}
-              {doomed.length > 0 && (
-                <button type="button" className={`${railButton} board-delete`} data-armed={isDeleting || undefined} data-tip={isDeleting ? undefined : "Delete"} aria-label={`Delete${doomed.length > 1 ? ` ${doomed.length} elements` : ""}${isDeleting ? "?" : ""}`}
-                  onClick={() => { if (isSure(question)) remove(doomed.map((el) => el.id)); }}>{isDeleting ? "Delete?" : <TtIcon name="trash" />}</button>
+              {(isWordy || doomed.length > 0) && (
+                <div className="board-selection">
+                  {isPhone && picked.length === 1 && <span>{ownerOf(one) ?? one.type}{one.text && ` · ${one.text}`}</span>}
+                  {isWordy && (
+                    <button type="button" className={isPhone ? buttonQuiet : railButton} data-tip={isPhone ? undefined : isMine(one) ? "Edit text" : "Read"} aria-label={isMine(one) ? "Edit text" : "Read the whole text"} onClick={() => open(one)}>
+                      {isPhone ? isMine(one) ? "Edit" : "Read" : <TtIcon name={isMine(one) ? "pencil" : "eye"} />}
+                    </button>
+                  )}
+                  {doomed.length > 0 && (
+                    <button type="button" className={`${railButton} board-delete`} data-armed={isDeleting || undefined} data-tip={isDeleting || isPhone ? undefined : "Delete"} aria-label={`Delete${doomed.length > 1 ? ` ${doomed.length} elements` : ""}${isDeleting ? "?" : ""}`}
+                      onClick={() => { if (isSure(question)) remove(doomedIds); }}>{isDeleting ? "Delete?" : <TtIcon name="trash" />}</button>
+                  )}
+                </div>
               )}
             </div>
           )}
-          <EditContext value={edit && { edit, edits }}>
-            <ReactFlow
-              aria-label="Board canvas"
-              aria-describedby="board-help"
-              tabIndex={-1}
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={nodeTypes}
-              edgeTypes={edgeTypes}
-              nodesConnectable={false}
-              deleteKeyCode={DELETE_KEYS}
-              zoomOnDoubleClick={false}
-              minZoom={0.05}
-              maxZoom={2.5}
-              fitView={hadAny}
-              fitViewOptions={fit}
-              nodeExtent={EXTENT}
-              defaultMarkerColor={null}
-              ariaLabelConfig={mayChange ? LABELS : VIEW_LABELS}
-              onInit={(instance) => { flow.current = instance; }}
-              onNodesChange={edits.changed}
-              onNodeDragStop={(_, _node, dragged) => edits.dropped(dragged)}
-              onSelectionDragStop={(_, dragged) => edits.dropped(dragged)}
-              onNodeDoubleClick={(_, node) => { if (edit?.id !== node.id) open(node.data.el); }}
-              onPaneClick={onPaneClick}
-              onDoubleClick={onPaneDoubleClick}
-              onBeforeDelete={async ({ nodes: gone }) => gone.length > 0 && isSure(deletion(gone.map((node) => node.id)))}
-              onNodesDelete={(gone) => remove(gone.map((node) => node.id))}
-              onKeyDownCapture={(e) => { onKeys(e); if (!e.isPropagationStopped()) edits.keys(true); }}
-              onKeyDown={() => edits.keys(false)}
-              // The library's own moves carry no event.
-              onMoveStart={(event) => { if (event) onMoved(); }}
-            >
-              <p id="board-help" className="sr-only">
-                Press Tab to move between elements. Enter selects one, and Enter again opens its text. The zoom buttons zoom in, zoom out and show the whole board.{" "}
-                {mayChange
-                  ? "Arrow keys move what is selected, farther with Shift. On what you made, or anything if you are the facilitator, Alt and an arrow key change its size, and Delete pressed twice deletes it. The board tools before the canvas add elements."
-                  : "You can look at this board, but not change it."}
-              </p>
-              <Grid />
-              {held && <Held key={JSON.stringify(held)} {...held} />}
-              {nodes.length > 0 && <Refit moved={moved} back={back} fit={fit} />}
-              <Controls showInteractive={false} fitViewOptions={fit} onZoomIn={onMoved} onZoomOut={onMoved} onFitView={() => { onMoved(); moved.current = false; }} />
-            </ReactFlow>
-          </EditContext>
+          <ReactFlow
+            aria-label="Board canvas"
+            aria-describedby="board-help"
+            tabIndex={-1}
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            nodesConnectable={false}
+            deleteKeyCode={DELETE_KEYS}
+            zoomOnDoubleClick={false}
+            minZoom={0.05}
+            maxZoom={2.5}
+            fitView={hadAny}
+            fitViewOptions={fit}
+            nodeExtent={EXTENT}
+            defaultMarkerColor={null}
+            ariaLabelConfig={isActive ? LABELS : VIEW_LABELS}
+            onInit={(instance) => { flow.current = instance; }}
+            onNodesChange={edits.changed}
+            onNodeDragStop={(_, _node, dragged) => edits.dropped(dragged)}
+            onSelectionDragStop={(_, dragged) => edits.dropped(dragged)}
+            onNodeDoubleClick={(_, node) => { if (edit?.id !== node.id) open(node.data.el); }}
+            onPaneClick={onPaneClick}
+            onDoubleClick={onPaneDoubleClick}
+            onBeforeDelete={async () => {
+              if (doomedIds.length && isSure(question)) remove(doomedIds);
+              return false;
+            }}
+            onKeyDownCapture={(e) => { onKeys(e); if (!e.isPropagationStopped()) edits.keys(true); }}
+            onKeyDown={() => edits.keys(false)}
+            // The library's own moves carry no event.
+            onMoveStart={(event) => { if (event) onMoved(); }}
+          >
+            <p id="board-help" className="sr-only">
+              Press Tab to move between elements. Enter selects one. For items with text, Enter again opens it. The zoom buttons zoom in, zoom out and show the whole board.{" "}
+              {isActive
+                ? "Arrow keys move what is selected, farther with Shift. On what you made, or anything if you are the facilitator, Alt and an arrow key change its size, and Delete pressed twice deletes it. The board tools before the canvas add elements."
+                : "You can look at this board, but not change it."}
+            </p>
+            <Grid />
+            {held && <Held key={JSON.stringify(held)} {...held} />}
+            {nodes.length > 0 && <Refit moved={moved} back={back} fit={fit} />}
+            <Controls showInteractive={false} fitViewOptions={fit} onZoomIn={onMoved} onZoomOut={onMoved} onFitView={() => { onMoved(); moved.current = false; }} />
+          </ReactFlow>
           {elements.length === 0 && !held && (
             <div className="board-empty">
               <h2>Nothing on the board yet</h2>
-              <p>{mayChange ? "Double-click anywhere to add a note, or use the board tools." : "Nobody added anything to this board."}</p>
+              <p>{!mayChange ? "Nobody added anything to this board." : !isActive ? "You can add a note when the room reconnects." : isPhone ? "Tap Add a note to get started." : "Double-click the board to add a note, or use the board tools."}</p>
               {isActive && <button type="button" className={buttonPrimary} onClick={() => add(note)}>Add a note</button>}
             </div>
           )}
           <p className="sr-only" role="status">
-            {held ? `Click the board to put the ${held.tool} there. Escape puts it back.` : halted?.kind === "busy" ? SLOW : armed === "discard" ? "Press again to discard your changes." : isDeleting && doomed.length > 0 ? `Press again to delete ${doomed.length > 1 ? `${doomed.length} elements` : "it"}.` : ""}
+            {held ? `Choose where to put the ${placing}. Escape puts it back.` : halted?.kind === "busy" ? SLOW : armed === "discard" ? "Press again to discard your changes." : isDeleting && doomed.length > 0 ? `Press again to delete ${doomed.length > 1 ? `${doomed.length} elements` : "it"}.` : ""}
           </p>
           <div className="board-tray">
-            {held && <p className="board-notice board-tap" aria-hidden>Tap the board to put it there</p>}
+            {held && <div className="board-place">Place {placing}<button type="button" className={buttonQuiet} onClick={() => { setPicking(null); focusBoard(); }}>Cancel</button></div>}
+            {isDeleting && (
+              <p className="board-notice" role="status">
+                Delete {doomed.length}{picked.length > doomed.length && ` of ${picked.length} selected`} {picked.length === 1 ? "item" : "items"}
+                {arrows > 0 && ` and ${arrows} attached arrow${arrows === 1 ? "" : "s"}`}?
+                {ungrouped > 0 && ` ${ungrouped} will be ungrouped.`}
+              </p>
+            )}
+            {edit && <Editor key={edit.id} edit={edit} edits={edits} finish={() => focus(`[data-id="${edit.id}"]`)} />}
             {halted?.kind === "busy" ? <p className="board-notice" aria-hidden>{SLOW}</p> : hasCard && (
               <div className="board-card" role="alert">
                 <h2>Not saved yet</h2>
-                <p>{halted?.why ?? "The connection dropped before the board answered."} Your changes are only on this screen.</p>
+                <p>{halted?.why ?? "The connection dropped before the board answered."} These changes haven’t been confirmed.</p>
+                {pendingText && <button type="button" className={buttonQuiet} onClick={() => void copy(pendingText, "Pending text copied")}>Copy pending text</button>}
                 {halted && (
                   <div className="board-row">
                     {halted.kind === "lost" && <button type="button" className={buttonPrimary} onClick={() => { edits.retry(); focusBoard(); }}>Try again</button>}
@@ -419,6 +474,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
 /** Text the board did not take, beside what it has now. Nothing is lost until someone says so. */
 function DraftCard({ clash, count, now, disabled, settle }: { clash: Clash; count: number; now?: BoardElement; disabled: boolean; settle: (text: string | null) => void }) {
   const [text, setText] = useState(clash.text);
+  const copy = useCopy();
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     // Typing carries on here, if it was going on.
@@ -440,14 +496,54 @@ function DraftCard({ clash, count, now, disabled, settle }: { clash: Clash; coun
       <div className="board-versions">
         {/* The refusal can arrive before the change that caused it. */}
         {now && !why && <div><h3>Their version</h3><p dir="auto">{theirs ? theirs.text || "No text" : "Loading"}</p></div>}
-        <label>Your draft<textarea ref={field} className="tt-input" dir="auto" rows={4} maxLength={MAX_TEXT} value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <label>Your draft<textarea ref={field} className="tt-input" dir="auto" rows={4} aria-invalid={text.length > MAX_TEXT} value={text} onChange={(e) => setText(e.target.value)} /></label>
       </div>
+      <TextLimit text={text} />
       <div className="board-row">
-        <button type="button" className={now && !why ? buttonQuiet : buttonPrimary} disabled={disabled || (!!now && !why && !theirs)} onClick={() => settle(text)}>
+        <button type="button" className={now && !why ? buttonQuiet : buttonPrimary} disabled={disabled || text.length > MAX_TEXT || (!!now && !why && !theirs)} onClick={() => settle(text)}>
           {why ? "Try again" : now ? "Replace with mine" : kind === "text" ? "Add as new text" : `Add as a new ${kind}`}
         </button>
+        <button type="button" className={buttonQuiet} onClick={() => void copy(text, "Draft copied")}>Copy draft</button>
         <button type="button" className={buttonQuiet} onClick={() => settle(null)}>{now && !why ? "Keep theirs" : "Discard draft"}</button>
       </div>
     </section>
+  );
+}
+
+function TextLimit({ text }: { text: string }) {
+  const left = MAX_TEXT - text.length;
+  return left <= 50 && (
+    <small role="status">{left < 0 ? `${-left} over the ${MAX_TEXT} character limit. Shorten your draft to save.` : `${left} characters left`}</small>
+  );
+}
+
+/** Outside the canvas transform so a tiny piece or a long label stays readable. */
+function Editor({ edit, edits, finish }: { edit: Edit; edits: Edits; finish: () => void }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    field.current?.focus({ preventScroll: true });
+    field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
+  }, []);
+  const composing = useRef(false);
+  const over = edit.text.length > MAX_TEXT;
+  return (
+    <div className="board-card board-editor">
+      <textarea ref={field} dir="auto" className="tt-input" rows={4} aria-label={edit.readOnly ? "Text" : "Edit text"}
+        placeholder="Write something" readOnly={edit.readOnly} value={edit.text} aria-invalid={over}
+        onCompositionStart={(e) => { composing.current = true; edits.type(e.currentTarget.value, true); }}
+        onCompositionEnd={(e) => { composing.current = false; edits.type(e.currentTarget.value); }}
+        onChange={(e) => edits.type(e.target.value, composing.current)} onBlur={edits.close}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" && (e.key !== "Enter" || e.shiftKey) || composing.current || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          if (e.key === "Escape") edits.cancel();
+          else if (over) return;
+          finish();
+        }} />
+      {!edit.readOnly && <>
+        <TextLimit text={edit.text} />
+        <small>Enter to finish · Shift+Enter for a new line · Escape to cancel unsent changes</small>
+      </>}
+    </div>
   );
 }

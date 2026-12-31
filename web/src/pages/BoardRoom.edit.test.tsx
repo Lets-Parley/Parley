@@ -226,10 +226,14 @@ describe("text", () => {
     fireEvent.blur(field());
     await posts[0].drop();
     await tick();
-    expect(posts[1].ops).toEqual([{ op: "text", id: "a", text: "one two", rev: 2 }]);
+    expect(posts).toHaveLength(1);
+    fireEvent.click(button("Try again"));
+    expect(posts[1]).toMatchObject({ batch_id: posts[0].batch_id, retryAtVersion: 10 });
+    await posts[1].answer(200, receipt(11, "a", { textRev: 2 }));
+    expect(posts[2].ops).toEqual([{ op: "text", id: "a", text: "one two", rev: 2 }]);
   });
 
-  it.each(["{Enter}", "{Escape}"])("is saved by %s, which goes back to the element", async (key) => {
+  it.each(["{Enter}"])("is saved by %s, which goes back to the element", async (key) => {
     await open();
     await edit("Yellow note: a", "done");
     await user.keyboard("{Shift>}{Enter}{/Shift}");
@@ -546,15 +550,18 @@ describe("a change that waits its turn", () => {
     expect(posts[1].ops).toEqual([{ op: "text", id: "a", text: "a", rev: 2 }]);
   });
 
-  it("goes out once the board shows the one before it, whose answer was lost", async () => {
+  it("waits for the receipt even after an identical move", async () => {
     await open();
     await drag("Yellow note: a", 100, 60);
     await posts[0].drop();
     await drag("Yellow note: a", 10, 0);
     expect(alerts()).not.toBe("");
     await delta(10, 11, [el("a", { x: 100, y: 60, geoRev: 2 })]);
+    expect(posts).toHaveLength(1);
+    fireEvent.click(button("Try again"));
+    await posts[1].answer(200, receipt(11, "a", { geoRev: 2 }));
     expect(alerts()).toBe("");
-    expect(posts[1].ops[0].x).toBe(110);
+    expect(posts[2].ops[0].x).toBe(110);
   });
 });
 
@@ -580,8 +587,7 @@ describe("someone else's text", () => {
     await delta(10, 11, [el("a", { type: "text", props: { size: "m" }, text: "theirs", textRev: 2 })]);
     fireEvent.blur(field());
     await tick();
-    expect(posts[0].ops).toEqual([{ op: "delete", id: "a", textRev: 1 }]);
-    await posts[0].answer(409, { error: "that element has changed", code: "stale", op: 0 });
+    expect(posts).toHaveLength(0);
     expect(node("Text: theirs")).toBeTruthy();
   });
 
@@ -625,16 +631,17 @@ describe("a refusal", () => {
     await tick();
   }
 
-  it("for one element already gone still deletes the others", async () => {
+  it("requires fresh confirmation if one selected element disappears", async () => {
     await open(three);
     await selectAll();
     await pressDelete();
     expect(posts[0].ops.map((op) => op.id)).toEqual(["a", "b", "c"]);
     await delta(10, 11, [], ["b"]);
     await posts[0].answer(409, { error: "that element is not on the board", code: "gone", op: 1 });
-    expect(posts[1].ops.map((op) => op.id)).toEqual(["a", "c"]);
-    expect(posts[1].batch_id).not.toBe(posts[0].batch_id);
-    expect(screen.queryAllByRole("group", { name: /^Yellow note/ })).toEqual([]);
+    expect(posts).toHaveLength(1);
+    expect(node("Yellow note: a")).toBeTruthy();
+    expect(node("Yellow note: c")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Yellow note: b" })).toBeNull();
   });
 
   it("of a whole batch brings everything back, and says why", async () => {
@@ -745,15 +752,15 @@ describe("a send that does not get through", () => {
   });
 });
 
-it("sends what is still held when the room closes", async () => {
+it("does not send pending work under another identity on unmount", async () => {
   const { unmount } = await open();
   node("Yellow note: a").focus();
   await user.keyboard("{Enter}{ArrowRight}{Enter}");
   fireEvent.change(field(), { target: { value: "last words" } });
   unmount();
   await tick();
-  await posts[0].answer(200, receipt(11, "a", { geoRev: 2 }));
-  expect(posts.map((p) => p.ops)).toEqual([[{ op: "move", id: "a", x: 5, y: 0 }], [{ op: "text", id: "a", text: "last words", rev: 1 }]]);
+  await tick(3500);
+  expect(posts).toHaveLength(0);
 });
 
 it("keeps everything on the part of the board the server has", async () => {
@@ -998,7 +1005,8 @@ describe("changes that cross on the wire", () => {
     fireEvent.keyUp(document, { key: "Control", code: "Control" });
     await pressDelete();
     await posts[0].answer(409, { error: "that element is not on the board", code: "gone", op: 1 });
-    expect(posts[1].ops.map((op) => op.id)).toEqual(["a"]);
+    expect(posts).toHaveLength(1);
+    expect(node("Yellow note: a")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Yellow note: b" })).toBeNull();
   });
 
@@ -1211,4 +1219,31 @@ it("stacks a new element above the top one without the key growing each time", (
   }
   expect(z.length).toBeLessThanOrEqual(64);
   expect(z).toMatch(/^[0-9A-Za-z]+$/);
+});
+
+
+it("cancels typing on Escape without saving on blur or idle", async () => {
+  await open();
+  await edit("Yellow note: a", "forget this");
+  await user.keyboard("{Escape}");
+  await tick(3100);
+  expect(posts).toHaveLength(0);
+  expect(node("Yellow note: a")).toBeTruthy();
+});
+
+
+it("warns before following a room link with unresolved work", async () => {
+  await open();
+  await edit("Yellow note: a", "keep this");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const link = document.createElement("a");
+  link.href = "/profile";
+  document.body.append(link);
+  try {
+    expect(fireEvent.click(link)).toBe(false);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(field().value).toBe("keep this");
+  } finally {
+    link.remove();
+  }
 });

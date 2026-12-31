@@ -26,7 +26,6 @@
 .board [data-picking] :is(.react-flow__node, .react-flow__edge, .react-flow__nodesselection-rect) { pointer-events: none !important; }
 .board-preview { position: absolute; z-index: 4; top: 0; left: 0; transform-origin: 0 0; opacity: 0.85; pointer-events: none; }
 .board-preview[hidden] { display: none; }
-@media (hover: hover) { .board-tap { display: none; } }
 .board .react-flow__node { border-radius: var(--tt-r-card); }
 [data-world="tabletop"] .board .react-flow__node:focus-visible { box-shadow: 0 0 0 2px var(--tt-felt-deep), 0 0 0 5px var(--tt-focus-felt); }
 /* A round, pointed or die-cut piece is ringed along its own edge. */
@@ -52,36 +51,33 @@
 .board .react-flow__resize-control.line { border-color: color-mix(in oklab, var(--tt-felt-ink) 45%, transparent); }
 .board :is(.react-flow__selection, .react-flow__nodesselection-rect) { border: 1px dashed var(--tt-felt-ink); background: color-mix(in oklab, var(--tt-felt-ink) 12%, transparent); }
 .board .react-flow__nodesselection-rect:focus-visible { outline: 3px solid var(--tt-focus-felt); }
-.board .react-flow__node textarea { position: relative; display: block; max-width: 100%; min-height: 100%; padding: 0; border: 0; outline: none; resize: none; field-sizing: content; background: none; color: inherit; font: inherit; text-align: inherit; overflow-wrap: anywhere; }
-.board .react-flow__node textarea::placeholder { color: inherit; opacity: 1; font-weight: 400; }
-.board .board-shape textarea { min-height: 0; }
-/* Open, it grows to hold every word. */
-.board .react-flow__node [data-open] { height: auto; min-height: 100%; overflow: visible; }
-.board .react-flow__node:has([data-open]) { z-index: 1001 !important; }
 .board .react-flow__node [data-open] { outline: 3px solid var(--tt-focus-felt); outline-offset: 2px; }
-.board .react-flow__node .board-text[data-open] { background: var(--tt-felt-deep); }
-.board-hint { position: absolute; top: calc(100% + 6px); right: 0; }
-.board-hint, .board-notice { padding: 2px var(--tt-s2); border-radius: var(--tt-r-badge); background: var(--tt-felt-deep); color: var(--tt-felt-ink); font: 600 var(--tt-t-micro) var(--tt-font-sans); white-space: nowrap; }
+.board-notice { padding: var(--tt-s2) var(--tt-s3); border-radius: var(--tt-r-control); background: var(--tt-felt-deep); color: var(--tt-felt-ink); font: 600 var(--tt-t-ui) var(--tt-font-sans); }
+.board-keys { display: grid; gap: var(--tt-s3); }
+[data-world="tabletop"] .board-shortcuts { position: absolute; z-index: 5; top: var(--tt-s3); right: var(--tt-s3); background: var(--tt-raised); color: var(--tt-ink); }
+.board-selection { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--tt-line); padding-top: var(--tt-s1); margin-top: var(--tt-s1); }
+.board-place { display: flex; align-items: center; gap: var(--tt-s3); padding: var(--tt-s1) var(--tt-s1) var(--tt-s1) var(--tt-s3); border-radius: var(--tt-r-control); background: var(--tt-raised); color: var(--tt-ink); pointer-events: auto; }
 .board-mark { position: absolute; bottom: calc(100% + 6px); left: 0; padding: 2px var(--tt-s2); border-radius: var(--tt-r-badge); background: var(--tt-felt-deep); color: var(--tt-felt-ink); font: 600 var(--tt-t-micro) var(--tt-font-sans); white-space: nowrap; }
 
 /* The tools stand at the left edge, hung from the top: what a selection adds moves none of them. */
 .board-rail { position: absolute; z-index: 6; top: var(--tt-s3); left: var(--tt-s3); display: flex; flex-direction: column; gap: 2px; padding: 2px; border-radius: var(--tt-r-control); background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); color: var(--tt-ink); }
-.board-rail hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--tt-line); }
-[data-world="tabletop"] .board-rail > .tt-btn { border-radius: var(--tt-r-badge); }
-[data-world="tabletop"] .board-rail > [data-tip]::after { top: 50%; right: auto; left: calc(100% + 8px); transform: translateY(-50%); }
+[data-world="tabletop"] .board-rail .tt-btn { border-radius: var(--tt-r-badge); }
+[data-world="tabletop"] .board-rail [data-tip]::after { top: 50%; right: auto; left: calc(100% + 8px); transform: translateY(-50%); }
 [data-world="tabletop"] .board-rail > .board-picked { background: var(--tt-ink); color: var(--tt-raised); }
-.board-rail > .board-delete { margin-top: var(--tt-s3); }
-[data-world="tabletop"] .board-rail > .board-delete[data-armed] { width: max-content; padding: 0 var(--tt-s2); background: var(--tt-raised); box-shadow: inset 0 0 0 2px var(--tt-stop); color: var(--tt-stop); font: 650 var(--tt-t-small) var(--tt-font-sans); }
+[data-world="tabletop"] .board-selection > .board-delete[data-armed] { width: max-content; padding: 0 var(--tt-s2); background: var(--tt-raised); box-shadow: inset 0 0 0 2px var(--tt-stop); color: var(--tt-stop); font: 650 var(--tt-t-small) var(--tt-font-sans); }
 /* Pictures of what they add. */
 [data-world="tabletop"] .board-rail .tt-menu { min-width: 0; }
 [data-world="tabletop"] .board-rail .tt-menu-item { justify-content: center; min-width: 52px; min-height: 48px; }
 .board-rail .tt-menu-item > svg { width: 34px; height: 34px; fill: none; overflow: visible; }
 .board-rail .tt-menu-item > svg :is(rect, ellipse, path[d^="M50"]) { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
-@media (hover: none) { [data-world="tabletop"] .board-rail > [data-tip]::after { content: none; } }
+@media (hover: none) { [data-world="tabletop"] .board-rail [data-tip]::after { content: none; } }
 @media (max-width: 760px) {
   .board-rail { inset: auto auto var(--tt-s3) var(--tt-s3); flex-direction: row; max-width: calc(100% - 2 * var(--tt-s3)); }
-  .board-rail hr { width: 0; height: auto; margin: 0 2px; border-top: 0; border-left: 1px solid var(--tt-line); }
-  .board-rail > .board-delete { margin: 0 0 0 var(--tt-s2); }
+  .board-rail:has(.board-selection) { display: contents; }
+  [data-world="tabletop"] .board-rail:has(.board-selection) > :not(.board-selection) { display: none; }
+  .board-selection { position: absolute; z-index: 6; inset: auto var(--tt-s3) var(--tt-s3); flex-direction: row; align-items: center; padding: var(--tt-s1); border: 0; border-radius: var(--tt-r-control); background: var(--tt-raised); color: var(--tt-ink); }
+  .board-selection > span { flex: 1; min-width: 0; padding-left: var(--tt-s2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font: var(--tt-t-small) var(--tt-font-sans); }
+  [data-world="tabletop"] .board-selection > .tt-btn { flex-shrink: 0; min-width: var(--tt-tap); min-height: var(--tt-tap); }
   [data-world="tabletop"] .board-rail > .tt-btn { height: var(--tt-tap); }
   .board:has(.board-rail) :is(.react-flow__controls, .react-flow__attribution) { margin-bottom: calc(var(--tt-tap) + 28px); }
 }
@@ -90,6 +86,9 @@
 .board-tray { position: absolute; z-index: 7; right: var(--tt-s3); bottom: 72px; left: calc(var(--tt-tap) + var(--tt-s6)); display: flex; flex-direction: column; align-items: center; gap: var(--tt-s2); max-height: calc(100% - 84px); pointer-events: none; }
 @media (max-width: 760px) { .board-tray { bottom: 132px; left: var(--tt-s3); max-height: calc(100% - 144px); } }
 .board-card { min-height: 0; overflow-y: auto; box-sizing: border-box; display: grid; gap: var(--tt-s3); width: min(100%, 520px); padding: var(--tt-s4); border-radius: var(--tt-r-card); background: var(--tt-raised); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); color: var(--tt-ink); pointer-events: auto; }
+.board-card.board-editor { width: min(100%, 400px); gap: var(--tt-s2); }
+[data-world="tabletop"] .board-editor textarea.tt-input { display: block; width: 100%; min-width: 0; min-height: 80px; height: clamp(80px, 16dvh, 160px); resize: none; overflow-y: auto; overflow-wrap: anywhere; font: 400 1rem/1.45 var(--tt-font-sans); }
+.board-editor small { font: var(--tt-t-small) var(--tt-font-sans); }
 .board-card [role="alert"] small { color: var(--tt-ink-soft); }
 .board-card h2 { font: 650 var(--tt-t-heading) var(--tt-font-display); }
 .board-card :is(h3, label) { font: 600 var(--tt-t-small) var(--tt-font-sans); }

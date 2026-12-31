@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { useEffect } from "react";
 import type { NodeChangeset } from "@xyflow/react";
 import { api, ApiError, errorCode, errorText, NetworkError, type Envelope } from "../lib/api";
 import { hash32 } from "../lib/face";
@@ -17,6 +17,9 @@ type Batch = {
   /** The elements as the server had them when this was first sent, and when that was. */
   before?: BoardElement[];
   sentAt?: number;
+  originalVersion?: number;
+  visible?: boolean;
+  guard?: { version: number; elements: Revs[] };
   /** The element a text change belongs to, which may be deleted before it is answered. */
   el?: BoardElement;
   /** From the receipt: the room version that holds this, and the revisions it made. */
@@ -85,7 +88,8 @@ const isTextOf = (id: string) => ({ ops: [op] }: Batch) => op.op === "text" && o
 function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held">, me: string): BoardElement[] {
   if (!batches.length && !held.size) return server;
   const rows = new Map(server.map((e) => [e.id, e]));
-  for (const { ops, revs } of batches) {
+  for (const { ops, revs, visible } of batches) {
+    if (visible) continue;
     for (const op of ops) {
       const row = rows.get(op.id);
       if (op.op === "delete") rows.delete(op.id);
@@ -119,6 +123,8 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     version: env.version, server: elements, elements, batches: [], held: new Map(), selected: new Set(), edit: null, clashes: [], halted: null,
   };
   const subs = new Set<() => void>();
+  let active = true;
+  let facilitator = env.facilitatorId === me;
   let isSending = false;
   /** An arrow key is being handled: the move it makes ends no drag. */
   let isKey = false;
@@ -182,11 +188,18 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
   function push(all: Op[], el?: BoardElement) {
     const near = (n: number) => Math.min(MAX_COORD, Math.max(-MAX_COORD, n));
     const ops = all.map((op) => op.x === undefined || op.y === undefined ? op : { ...op, x: near(op.x), y: near(op.y) });
-    const batches: Batch[] = [];
-    for (let i = 0; i < ops.length; i += MAX_OPS) {
-      batches.push({ id: crypto.randomUUID(), ops: ops.slice(i, i + MAX_OPS), el });
+    if (!active || !ops.length) return;
+    if (ops.length > MAX_OPS) {
+      set({});
+      say("Select at most 100 elements for one change.");
+      return;
     }
-    set({ batches: [...view.batches, ...batches] });
+    const batch: Batch = { id: crypto.randomUUID(), ops, el };
+    if (ops[0].op === "delete") {
+      const affected = impact(ops.map((o) => o.id));
+      batch.guard = { version: view.version, elements: affected.map(({ id, gen, geoRev, textRev, styleRev }) => ({ id, gen, geoRev, textRev, styleRev })) };
+    }
+    set({ batches: [...view.batches, batch] });
     void send();
   }
 
@@ -211,26 +224,38 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
   // One at a time, in the order they were made: the last move is the one that counts.
   async function send() {
     const batch = view.batches.find(isUnanswered);
-    if (isSending || view.halted || !batch) return;
+    if (isStopped || !active || isSending || view.halted || !batch) return;
+    const denied = batch.ops.findIndex((op) => {
+      if (facilitator || op.op === "create" || op.op === "move") return false;
+      const row = find(view.server, op.id);
+      return row && row.authorId !== me;
+    });
+    if (denied >= 0) {
+      refuse(batch, new ApiError(409, "Permission changed", undefined, undefined, { code: "forbidden", op: denied }));
+      void send();
+      return;
+    }
+    const retryAtVersion = batch.originalVersion;
+    batch.originalVersion ??= view.version;
     isSending = true;
     batch.before ??= view.server;
     batch.sentAt ??= Date.now();
     const cut = new AbortController();
     const late = window.setTimeout(() => cut.abort(), NO_ANSWER_MS);
     try {
-      const receipt = await api<Receipt>("POST", `/api/sessions/${encodeURIComponent(env.id)}/actions/apply`, { batch_id: batch.id, ops: batch.ops }, undefined, cut.signal);
+      const receipt = await api<Receipt>("POST", `/api/sessions/${encodeURIComponent(env.id)}/actions/apply`, { batch_id: batch.id, ops: batch.ops, guard: batch.guard, retryAtVersion }, undefined, cut.signal);
+      if (isStopped || !view.batches.some((b) => b.id === batch.id)) return;
       tries = 0;
       const revs = new Map(receipt.elements.map((r) => [r.id, r]));
       advance(batch, (id) => revs.get(id)?.textRev);
       set({ batches: view.batches.flatMap((b) => b.id !== batch.id ? [b] : receipt.version <= view.version ? [] : [{ ...b, version: receipt.version, revs }]) });
     } catch (err) {
-      // A change the board already shows was taken, whatever became of the answer.
-      if (view.batches.some((b) => b.id === batch.id)) refuse(batch, err);
+      if (!isStopped && view.batches.some((b) => b.id === batch.id)) refuse(batch, err);
     } finally {
       clearTimeout(late);
       isSending = false;
+      void send();
     }
-    void send();
   }
 
   function refuse(batch: Batch, err: unknown) {
@@ -250,11 +275,6 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     const [op] = batch.ops;
     // Ahead of the change that says so.
     const server = code === "gone" ? view.server.filter((e) => e.id !== (lost ?? op).id) : view.server;
-    if (code === "gone" && lost && batch.ops.length > 1) {
-      // The rest still stands. Other ops are another batch to the server.
-      set({ server, batches: view.batches.map((b) => b.id !== batch.id ? b : { id: crypto.randomUUID(), ops: b.ops.filter((o) => o !== lost) }) });
-      return;
-    }
     const isCreate = op.op === "create";
     // What was done to an element that was never made goes with it.
     const rest = view.batches.filter((b) => b.id !== batch.id && !(isCreate && !isTextOf(op.id)(b) && b.ops.every((o) => o.id === op.id)));
@@ -290,7 +310,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
   function commit() {
     clearTimeout(idle);
     const { edit } = view;
-    if (!edit || edit.readOnly || edit.text === edit.saved) return;
+    if (!active || !edit || edit.readOnly || edit.text === edit.saved || edit.text.length > MAX_TEXT || (edit.el.type === "text" && !edit.text.trim())) return;
     view.edit = { ...edit, saved: edit.text };
     enqueue([{ op: "text", id: edit.id, text: edit.text, rev: edit.rev }], edit.el);
   }
@@ -309,6 +329,11 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     return id;
   }
 
+  function impact(ids: string[]) {
+    const gone = new Set(ids);
+    return view.elements.filter((e) => gone.has(e.id) || gone.has(e.parentId ?? "") || gone.has(e.sourceId ?? "") || gone.has(e.targetId ?? ""));
+  }
+
   function remove(ids: string[]) {
     if (ids.length) enqueue(ids.map((id) => ({ op: "delete", id })));
   }
@@ -320,17 +345,22 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       return () => void subs.delete(on);
     },
     /** Takes what the room says, and lets go of every change it shows. */
-    sync(next: Envelope) {
-      const server = (next.state as unknown as BoardState).elements;
-      if (server === view.server && next.version === view.version) return;
-      const isDone = (b: Batch) => (b.version !== undefined && b.version <= next.version) || shows(server, b);
-      // They land in order, so one that is not done yet hides every later one.
-      const first = view.batches.findIndex((b) => !isDone(b));
-      const done = first < 0 ? view.batches : view.batches.slice(0, first);
-      const isAnswered = done.some((b) => b.version === undefined);
-      for (const batch of done) advance(batch, (id) => find(server, id)?.textRev);
-      if (isAnswered) clearTimeout(retryTimer);
-      set({ version: next.version, server, batches: view.batches.slice(done.length), halted: isAnswered ? null : view.halted });
+    sync(next: Envelope, status = "live") {
+      const { elements: server, frozen, disabled } = next.state as unknown as BoardState;
+      facilitator = next.facilitatorId === me;
+      active = status === "live" && !disabled && !next.endedAt && (!frozen || facilitator);
+      const edit = view.edit;
+      if (edit && !edit.readOnly && (!active || (!facilitator && edit.el.authorId !== me))) {
+        clearTimeout(idle);
+        if (edit.text !== edit.saved) keep({ ...edit, why: "Editing is unavailable. Copy your draft or try again later.", focus: true });
+        view.edit = null;
+      }
+      if (!active) view.held = new Map();
+      // A matching snapshot can hide a preview. Only the receipt proves whose write landed.
+      const batches = view.batches.filter((b) => b.version === undefined || b.version > next.version);
+      const first = batches[0];
+      if (first && isUnanswered(first) && shows(server, first)) first.visible = true;
+      set({ version: next.version, server, batches });
       void send();
     },
     changed(changes: NodeChangeset<BoardNode>) {
@@ -366,20 +396,25 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       wait();
     },
     open,
-    type(text: string) {
+    type(text: string, composing = false) {
       if (!view.edit) return;
       set({ edit: { ...view.edit, text, touched: true } });
       clearTimeout(idle);
-      idle = window.setTimeout(commit, IDLE_MS);
+      if (!composing) idle = window.setTimeout(commit, IDLE_MS);
+    },
+    impact,
+    cancel() {
+      clearTimeout(idle);
+      set({ edit: null });
     },
     close() {
       const { edit } = view;
       if (!edit) return;
-      // Text with no words in it would be left behind unseen.
-      const isBlank = edit.touched && edit.el.type === "text" && !edit.text.trim();
-      if (!isBlank) commit();
+      clearTimeout(idle);
+      if (!edit.readOnly && edit.text.length > MAX_TEXT) {
+        keep({ ...edit, focus: true, why: "Shorten your draft to 500 characters before saving." });
+      } else commit();
       set({ edit: null });
-      if (isBlank) enqueue([{ op: "delete", id: edit.id, textRev: edit.rev }]);
     },
     create,
     remove,
@@ -390,6 +425,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     },
     /** Keeps the draft, over the version on screen or as a new element, or lets it go. */
     settle(clash: Clash, text: string | null) {
+      if (text !== null && (!active || text.length > MAX_TEXT)) return;
       set({ clashes: view.clashes.filter((c) => c !== clash) });
       if (text === null) return;
       const el = find(view.elements, clash.id);
@@ -404,8 +440,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
         isStopped = true;
         clearTimeout(retryTimer);
         clearTimeout(nudge);
-        flush();
-        commit();
+
       };
     },
   };
@@ -417,5 +452,30 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
 }
 
 export type Edits = ReturnType<typeof createEdits>;
-/** The one open element. Only its editor reads this, so typing draws no other element again. */
-export const EditContext = createContext<{ edit: Edit; edits: Edits } | null>(null);
+
+export function useBoardNavigationGuard(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return;
+    const leave = () => window.confirm("Leave the whiteboard? Unsaved changes may be lost.");
+    const click = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>("a[href]");
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+      if (link.origin !== location.origin || (link.pathname === location.pathname && link.search === location.search)) return;
+      if (!leave()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    const traverse = (event: Event) => {
+      if (event.cancelable && "navigationType" in event && event.navigationType === "traverse" && !leave()) event.preventDefault();
+    };
+    const nav = "navigation" in window && window.navigation instanceof EventTarget ? window.navigation : null;
+    nav?.addEventListener("navigate", traverse);
+    document.addEventListener("click", click, true);
+    return () => {
+      document.removeEventListener("click", click, true);
+      nav?.removeEventListener("navigate", traverse);
+    };
+  }, [dirty]);
+}

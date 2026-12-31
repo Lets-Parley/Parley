@@ -1,7 +1,7 @@
-import { memo, useContext, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { memo, type CSSProperties, type ReactNode } from "react";
 import { BaseEdge, getStraightPath, Handle, NodeResizer, Position, useInternalNode, type EdgeProps, type InternalNode, type NodeProps } from "@xyflow/react";
 import { SEAT_EMOTES, type BoardElement, type SeatEmote } from "../lib/socket";
-import { EditContext, MAX_TEXT, MAX_SIZE, MIN_SIZE } from "./BoardRoomEdits";
+import { MAX_SIZE, MIN_SIZE } from "./BoardRoomEdits";
 import type { BoardEdge, BoardNode } from "./BoardRoomFlow";
 import { Sticker as Vinyl } from "./RetroRoomStickers";
 
@@ -15,38 +15,12 @@ const Ends = () => (
   </>
 );
 
-/** The whole text, to change or, on someone else's element, to read. */
-function Editor({ style }: { style: CSSProperties }) {
-  const context = useContext(EditContext);
-  const field = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    field.current?.focus({ preventScroll: true });
-    field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
-  }, []);
-  // Closed, and about to be taken down: the library draws its nodes a step later.
-  if (!context) return null;
-  const { edit, edits } = context;
-  return (
-    <textarea ref={field} dir="auto" rows={1} className="nodrag nopan nowheel" style={style} aria-label={edit.readOnly ? "Text" : "Edit text"}
-      placeholder="Write something" maxLength={MAX_TEXT} readOnly={edit.readOnly} value={edit.text}
-      onChange={(e) => edits.type(e.target.value)} onBlur={edits.close}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" && (e.key !== "Enter" || e.shiftKey) || e.nativeEvent.isComposing) return;
-        e.preventDefault();
-        // Back to the element, which closes this and saves.
-        e.currentTarget.closest<HTMLElement>(".react-flow__node")?.focus();
-      }} />
-  );
-}
-
-/** An element's text, and what is drawn around every element. */
 function Piece({ data: { el, open, mayEdit, mark }, selected, style, className, children }: Pick<Props, "data" | "selected"> & { style?: CSSProperties; className: string; children?: ReactNode }) {
   return (
     <>
       <div className={className} data-color={el.props.color} data-open={open || undefined}>
         {children}
-        {open && mayEdit && <small className="board-hint" aria-hidden>Enter to finish</small>}
-        {style && (open ? <Editor style={{ fontSize: style.fontSize, lineHeight: style.lineHeight, width: style.width }} /> : <p dir="auto" style={style}>{el.text}</p>)}
+        {style && <p dir="auto" style={style}>{el.text}</p>}
         <Ends />
       </div>
       {mark && <small className="board-mark">{mark}</small>}
