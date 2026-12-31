@@ -39,9 +39,11 @@ func Kind(enabled bool, limiter Limiter) session.Kind {
 		}
 	}
 	return session.Kind{
-		Name:      Name,
-		Disabled:  !enabled,
-		State:     state,
+		Name:     Name,
+		Disabled: !enabled,
+		State: func(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (any, error) {
+			return state(ctx, pool, sess, enabled)
+		},
 		NewConfig: func() any { return &struct{}{} },
 		CSV:       exportCSV,
 		Actions:   actions,
@@ -50,6 +52,7 @@ func Kind(enabled bool, limiter Limiter) session.Kind {
 
 // State is the board as the room sees it: live elements only.
 type State struct {
+	Disabled bool      `json:"disabled,omitempty"`
 	Frozen   bool      `json:"frozen"`
 	Elements []Element `json:"elements"`
 	// Delta marks a state cut down to what changed. Nil means a full snapshot.
@@ -80,7 +83,7 @@ func (s State) Since(version int64) (any, bool) {
 	if version < s.evictedThrough {
 		return nil, false
 	}
-	d := State{Frozen: s.Frozen, Elements: []Element{}, Delta: &Delta{FromVersion: version, Removed: []string{}}}
+	d := State{Disabled: s.Disabled, Frozen: s.Frozen, Elements: []Element{}, Delta: &Delta{FromVersion: version, Removed: []string{}}}
 	for _, r := range s.rows {
 		switch {
 		case r.ChangedVersion <= version:
@@ -176,12 +179,12 @@ func load(ctx context.Context, db reader, sess store.Session, content bool) (fro
 	return frozen, evictedThrough, rows, nil
 }
 
-func state(ctx context.Context, pool *pgxpool.Pool, sess store.Session) (any, error) {
+func state(ctx context.Context, pool *pgxpool.Pool, sess store.Session, enabled bool) (any, error) {
 	frozen, evictedThrough, rows, err := load(ctx, pool, sess, false)
 	if err != nil {
 		return nil, err
 	}
-	s := State{Frozen: frozen, Elements: []Element{}, rows: rows, evictedThrough: evictedThrough}
+	s := State{Disabled: !enabled, Frozen: frozen, Elements: []Element{}, rows: rows, evictedThrough: evictedThrough}
 	for _, r := range rows {
 		if !r.Deleted {
 			s.Elements = append(s.Elements, r.Element)
