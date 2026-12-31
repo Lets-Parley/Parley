@@ -589,7 +589,8 @@ Unrelated changes elsewhere on the board are allowed.
 To undo a section deletion, send `restore` for the section and include
 `regroup: [{sectionId, ids}]` in the guard, using the deletion receipt's
 `version` and `elements`. The child IDs must name unchanged, ungrouped elements
-last touched by that same deletion. This restores membership without moving
+last touched by that same deletion. When deleting multiple sections together,
+the client records which children belonged to each. This restores membership without moving
 the children or spending one operation per child. The guard can cover up to
 150 elements, including the section. Ordinary restore still leaves them ungrouped.
 

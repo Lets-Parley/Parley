@@ -35,7 +35,7 @@ func (g *guard) check(d *draft, before []row, version, evicted int64) error {
 	matched := 0
 	for _, e := range before {
 		if want, ok := expected[e.ID]; ok {
-			if want != (revs{e.ID, e.GeoRev, e.TextRev, e.StyleRev, e.Gen}) {
+			if e.ChangedVersion > g.Version || want != (revs{e.ID, e.GeoRev, e.TextRev, e.StyleRev, e.Gen}) {
 				return stale
 			}
 			matched++
@@ -50,7 +50,7 @@ func (g *guard) check(d *draft, before []row, version, evicted int64) error {
 		if len(group.IDs) == 0 || section == nil || section.Type != "section" || !section.settled || section.Deleted {
 			return invalid(-1)
 		}
-		if section.ChangedVersion != g.Version {
+		if section.ChangedVersion != g.Version || !slices.ContainsFunc(before, func(r row) bool { return r.ID == section.ID && r.Deleted }) {
 			return stale
 		}
 		for _, id := range group.IDs {

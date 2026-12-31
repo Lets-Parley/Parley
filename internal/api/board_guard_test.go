@@ -122,3 +122,25 @@ func TestBoardGuardedLargeSection(t *testing.T) {
 		t.Fatalf("restored %v children", n)
 	}
 }
+
+func TestBoardGuardedRestoreAfterEviction(t *testing.T) {
+	r, fac, guest := newBoard(t, "Replaced deletion")
+	r.apply(fac, 200, "", noteOp(1))
+	deleted := r.apply(fac, 200, "", op("delete", 1, ""))
+	later := r.apply(fac, 200, "", noteOp(2))
+	deleted["version"] = later["version"]
+	body := guardedBody(t, 550, deleted, "", restoreOp(1, 2))
+	r.exec(`with dropped as (delete from board_elements where session_id=$1 and deleted_at is not null returning changed_version)
+ update boards set evicted_through=(select changed_version from dropped) where session_id=$1`)
+	r.apply(guest, 200, "", noteOp(1))
+	r.apply(guest, 200, "", op("delete", 1, ""))
+	r.send(fac, "apply", body, 409, "stale")
+}
+
+func TestBoardGuardedRegroupRequiresPriorDeletion(t *testing.T) {
+	r, fac, _ := newBoard(t, "Live section")
+	first := r.apply(fac, 200, "", sectionOp(1), noteOp(2))
+	group := fmt.Sprintf(`,"regroup":[{"sectionId":%q,"ids":[%q]}]`, boardID(1), boardID(2))
+	body := guardedBody(t, 551, first, group, op("delete", 1, ""), restoreOp(1, 2))
+	r.send(fac, "apply", body, 409, "stale")
+}
