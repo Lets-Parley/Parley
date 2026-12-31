@@ -142,7 +142,8 @@ async function exercise(senders, hz) {
     async function drive(until, warming = false) {
       while (performance.now() < until) {
         if (warming && active() === 30) break;
-        const i = tick++ % senders.length;
+        const i = (tick + Math.floor(tick / senders.length)) % senders.length;
+        tick++;
         const cursor = { x: (i * 103 + tick) % 3000, y: 50 + (i * 53 + tick) % 1700 };
         sockets[i].send(JSON.stringify({ cursor }));
         due += interval;
@@ -155,11 +156,15 @@ async function exercise(senders, hz) {
     console.log(`Ready: 30 active cursors at ${hz} Hz each for ${seconds}s`);
     const start = performance.now();
     const initial = tick;
-    const update = lead.post(apply, { batch_id: randomUUID(), ops: [{ op: "move", id: moved.id, x: moved.x + 1, y: moved.y }] });
+    const update = senders[0].post(apply, { batch_id: randomUUID(), ops: [{ op: "move", id: moved.id, x: moved.x + 1, y: moved.y }] });
     const [receipt] = await Promise.all([update, (async () => {
       for (let second = 1; second <= seconds; second++) {
+        const before = tick;
+        const from = performance.now();
         for (const positions of seen.values()) positions.clear();
         await drive(start + second * 1000);
+        const rate = (tick - before) * 1000 / (performance.now() - from);
+        assert.ok(Math.abs(rate / (hz * senders.length) - 1) <= 0.05, `Offered load outside 5% tolerance: ${rate} frames per second`);
       }
     })()]);
     assert.ok(delivered >= receipt.version, "Committed move did not reach observer");
