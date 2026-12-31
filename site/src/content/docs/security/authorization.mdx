@@ -6,7 +6,7 @@ description: Membership, facilitator rights, and what the server checks on every
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp version="unreleased" source={["web/src/pages/SessionPage.tsx", "internal/board/board.go", "internal/board/ops.go", "internal/board/routes.go", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/store/org_invites.go", "internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/passcode.go", "internal/api/client_address.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx", "internal/api/spaces.go"]} />
+<VerifiedStamp source={["web/src/pages/SessionPage.tsx", "internal/board/board.go", "internal/board/ops.go", "internal/board/routes.go", "internal/retro/state.go", "internal/retro/routes.go", "internal/retro/board/state.go", "internal/retro/board/board.go", "internal/api/enroll.go", "internal/store/org_invites.go", "internal/api/catalog.go", "internal/api/orgs.go", "internal/db/migrations/0068_orgs_created_by.sql", "internal/api/custody/custody.go", "internal/api/join_codes.go", "internal/api/passcode.go", "internal/api/client_address.go", "internal/api/router.go", "internal/api/me.go", "internal/api/authz.go", "internal/api/sessions.go", "internal/api/principal.go", "internal/store/spaces.go", "internal/store/orgs.go", "internal/poker/routes.go", "internal/standup/routes.go", "internal/store/sessions.go", "internal/store/links.go", "internal/api/custody/store.go", "internal/api/secevent.go", "internal/db/migrations/0023_org_custody.sql", "internal/api/ics.go", "internal/standup/state.go", "internal/session/registry.go", "web/src/components/AsyncDigest.tsx", "internal/api/spaces.go"]} />
 
 Parley has five authorization concepts and no more: **you are a member of the
 org**, **you are a member of the space**, **you own the space**, **you are the
@@ -311,6 +311,11 @@ a round; toggle poker auto-reveal; save an estimate; start a standup, skip a tur
 or end someone else's turn (the current speaker, guest or member, may end their
 own with `next`); close or reopen the session; or hand the role to someone else.
 
+A facilitator can also remove another participant from a live room. The
+server rechecks the facilitator role while holding the session lock. If
+a handoff commits first, the former facilitator's removal request fails.
+Room removal leaves space membership, guest links and recorded votes intact.
+
 Every one of those is enforced server-side. Ordinary members retain the active
 participation that belongs to them: a non-spectator may cast their own poker
 vote, a standup participant may edit their own entry, and a standup participant
@@ -571,7 +576,6 @@ toggle, not a permission an administrator grants.
 <Capability rows={[
   { name: "Roles beyond owner and member", status: "not-built", detail: "Ownership covers membership management and the space itself — renaming and deleting the space and its sessions, and its join code. There is no finer-grained role between owner and member." },
   { name: "Per-user or per-team space access", status: "not-built", detail: "A join code is the only gate. Signing in with OIDC proves who you are but grants nothing by itself." },
-  { name: "Removing a session participant", status: "not-built", detail: "A facilitator can hand the role to another member, but there is no eject-from-this-session-only control. Remove them from the space instead, or rotate the join code." },
   { name: "Undo, or an audit trail, for an owner deletion", status: "not-built", detail: "An owner can delete a space or a session, and it is gone — no soft delete, no archive. A space delete emits a stdout <code>security event</code> line; a session delete does not, and neither writes <code>org_audit_log</code> (that table records org custody actions, plugin administration and plugin panel actions, not an owner's deletions). Restore from a <a href='/operations/backups-and-recovery/'>backup</a> if you need one back." },
   { name: "Spectating as a link guest", status: "not-built", detail: "Spectator mode is a flag on a space membership, and a link guest has none, so the toggle is refused rather than silently accepted." },
   { name: "Upgrading a link identity into an account", status: "not-built", detail: "A link guest cannot rename itself or sign in. When the link expires the identity stops working; what they contributed stays." },

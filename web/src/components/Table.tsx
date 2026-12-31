@@ -1043,7 +1043,7 @@ export function Table({
                   // again on the way in.
                   <button
                     type="button"
-                    aria-label={`Remove ${safeDisplayName(p.name)}`}
+                    aria-label={`Remove ${safeDisplayName(p.name)}${p.guest ? " (guest)" : ""}`}
                     onClick={() => onRemove(p)}
                     // 44px hit area, 20px visible chrome — a full-size disc
                     // overlapped neighbors on 74px seats.

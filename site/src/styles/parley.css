@@ -140,9 +140,10 @@
    50ch, so most of the fold is empty. Starlight's rules sit in
    @layer starlight.core, so these unlayered ones win without !important. */
 .hero {
-  padding-block: 4.5rem 5rem;
+  padding-block: 3.5rem 1.5rem;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: 4%;
+  column-gap: 4%;
+  row-gap: 2rem;
 }
 
 .hero > img {
@@ -177,6 +178,7 @@
 /* License, version and stars: the only proof above the fold that this is a
    real, maintained, open-source project. The star count is absent when the
    build could not reach GitHub, so this has to read correctly without it. */
+.hero-links,
 .hero-trust {
   display: flex;
   flex-wrap: wrap;
@@ -197,7 +199,7 @@
 
 @media (max-width: 50rem) {
   .hero {
-    padding-block: 3rem 3.5rem;
+    padding-block: 2rem 1rem;
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -226,26 +228,52 @@
   margin-top: 4rem;
 }
 
-/* The two full-width shots under "What a round looks like" otherwise stack
-   24px apart and read as one wall of near-identical UI. The feature pages run
-   screenshots at their own rhythm and are left alone. */
-[data-has-hero] .sl-markdown-content figure + figure {
-  margin-top: 6rem;
-}
-
-[data-has-hero] .sl-markdown-content figcaption {
-  font-size: 0.9375rem;
-  color: var(--parley-muted);
-}
-
-/* Three cards in Starlight's auto-fill grid leave an empty fourth cell at
-   desktop widths. Pin it to three and let the cards share a row height. */
-@media (min-width: 75rem) {
-  [data-has-hero] .sl-markdown-content .card-grid {
-    grid-template-columns: repeat(3, 1fr);
-    align-items: stretch;
+[data-has-hero] .sl-markdown-content {
+  & :is(p, li) { text-wrap: pretty; }
+  & > span[id] { display: block; scroll-margin-top: var(--sl-nav-height); }
+  & .home-columns, & .round-pair {
+    display: grid;
+    gap: 1.5rem;
+    margin-block: 2rem;
+  }
+  & :is(.home-columns, .round-pair) > *,
+  & .home-columns .sl-heading-wrapper {
+    margin: 0;
+    min-width: 0;
+  }
+  & .home-columns > p strong {
+    display: block;
+    color: var(--sl-color-white);
+    font-size: 1.25rem;
+    margin-bottom: 0.5rem;
+  }
+  & .ceremonies > section {
+    border-top: 1px solid var(--parley-line);
+    padding-top: 1rem;
+  }
+  & .home-end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 2rem;
+    border-top: 1px solid var(--sl-color-hairline);
+    padding-top: 2rem;
+    margin-top: 3rem;
+  }
+  & .home-end > * { margin: 0; }
+  @media (min-width: 50rem) {
+    & .home-columns { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    & .round-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 }
+
+.hero .stack { gap: 1.25rem; }
+.hero .actions { gap: 0.75rem 1.25rem; }
+.hero .hero-details { margin: 0; }
+.hero-links a { color: var(--sl-color-text-accent); }
+[data-has-hero] .sl-link-button.primary { border-radius: 8px; }
+.hero .actions .minimal { text-decoration: underline; text-underline-offset: 0.25em; }
+.hero .hero-trust { margin-top: -0.5rem; }
 
 /* The lone header nav item, from src/components/SiteTitle.astro. Hidden below
    Starlight's md breakpoint: there the hamburger already opens the full
@@ -274,4 +302,26 @@
        that gets cut when the header is tight. Let the title truncate instead. */
     flex-shrink: 0;
   }
+}
+
+[data-has-hero]:not([data-has-sidebar]) .parley-nav-link {
+  display: inline-block;
+  align-self: center;
+  flex-shrink: 0;
+  margin-inline-start: 1rem;
+}
+
+@media (width < 50rem) {
+  .hero-links, .hero-trust { justify-content: center; }
+  .hero-trust > * + *::before { content: none; }
+}
+
+.hero h1,
+.sl-markdown-content h2 {
+  text-wrap: balance;
+}
+
+.sl-markdown-content > :is(p, ul, ol),
+.env-body > p {
+  max-inline-size: 36rem;
 }

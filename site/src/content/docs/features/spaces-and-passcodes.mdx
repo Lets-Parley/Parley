@@ -11,7 +11,7 @@ import spaceDark from "../../../assets/space-room-code-dark.png";
 import settingsLight from "../../../assets/space-settings-light.png";
 import settingsDark from "../../../assets/space-settings-dark.png";
 
-<VerifiedStamp source={["internal/api/spaces.go", "internal/api/enroll.go", "web/src/lib/invite.ts", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/SettingsPanelHeading.tsx", "web/src/components/StandupSchedulePanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "web/src/App.tsx", "internal/store/sessions.go", "internal/store/spaces.go"]} />
+<VerifiedStamp source={["internal/api/spaces.go", "internal/api/enroll.go", "web/src/lib/invite.ts", "web/src/components/CodeInput.tsx", "web/src/components/NameGate.tsx", "internal/api/passcode.go", "internal/api/authz.go", "web/src/pages/OrgDirectory.tsx", "web/src/pages/SpacePage.tsx", "web/src/pages/SpaceSettingsPage.tsx", "web/src/components/DecksPanel.tsx", "web/src/components/SettingsPanelHeading.tsx", "web/src/components/StandupSchedulePanel.tsx", "web/src/components/Kudos.tsx", "web/src/components/AppShell.tsx", "web/src/pages/Landing.tsx", "web/src/App.tsx", "internal/store/sessions.go", "internal/store/spaces.go"]} />
 
 A space is a team's room. It has a memorable URL — `/o/acme/s/platform-team` — a roster,
 and a history of every session run in it.
@@ -133,8 +133,14 @@ log.
 
 **Copy invite link** puts one link on the clipboard, built from the address you are
 already on, with the join code carried in the URL fragment:
-`https://parley.example/o/acme/s/platform-team#c=V4KW7J`. Opening it is the whole
-join, with no join code to retype.
+`https://parley.example/o/acme/s/platform-team#c=V4KW7J`. Open the link and choose a display name or sign in with your team account.
+If you close the prompt, choose **Continue with your invite** to resume.
+
+While you choose a name or sign in, this tab can remember the invitation for up
+to five minutes. If the invite times out or your browser blocks tab storage,
+reopen the original link or paste it into the join code boxes. For an older
+six-character code, press Enter or choose **Use six-character code** at the
+space. Ask the sender for a new link if the code has changed.
 
 The join code goes in the **fragment** rather than a query string on purpose. A
 fragment is never sent to the server and never appears in a `Referer` header,

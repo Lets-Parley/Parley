@@ -53,7 +53,6 @@ const imageAttrs = {
   // the largest thing on the landing page's critical path.
   format: "webp" as const,
   width: 1280,
-  height: 760,
   alt: image?.alt || "",
 };
 
@@ -104,6 +103,15 @@ if (image) {
         </div>
       )
     }
+    {Astro.url.pathname === "/" && (
+      <>
+        <p class="hero-details">One Go binary and Postgres. Open source. No per-seat fees.</p>
+        <p class="hero-links">
+          <a href="#choose-how-to-deploy-parley">Other deployment options</a>
+          <a href="https://github.com/lets-parley/parley">View on GitHub</a>
+        </p>
+      </>
+    )}
     <p class="hero-trust">
       <span>MIT licensed</span>
       <span>{VERIFIED_VERSION}</span>

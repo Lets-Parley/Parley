@@ -147,7 +147,7 @@ describe("the guide", () => {
     send(room, "reveal");
     expect(guide()).toBe(GUIDE.moved);
     send(room, "select", { storyId: SECOND_STORY });
-    expect(guide()).toBe(GUIDE.start);
+    expect(guide()).toBe(GUIDE.next);
     vi.advanceTimersByTime(ROUND_MS);
     send(room, "reveal");
     expect(guide()).toBe(GUIDE.unsure);
@@ -161,7 +161,7 @@ describe("the guide", () => {
     send(room, "reveal");
     expect(guide()).toBe(GUIDE.early);
     send(room, "reset");
-    expect(guide()).toBe(GUIDE.start);
+    expect(guide()).toBe(GUIDE.next);
     expect(offered(room, null)).toBe("5");
     expect(guide()).toBe(GUIDE.reason);
   });
@@ -172,7 +172,7 @@ describe("the guide", () => {
       offered(room, null);
       send(room, "reset");
     }
-    expect(guide()).toBe(GUIDE.start);
+    expect(guide()).toBe(GUIDE.next);
   });
 
   it("explains the unsure card and the break while they are on the table", () => {
@@ -182,24 +182,45 @@ describe("the guide", () => {
     expect(onTable(room).votes!.map((vote) => vote.value)).toEqual(expect.arrayContaining(["?", "coffee"]));
     expect(guide()).toBe(GUIDE.unsure);
     send(room, "reset");
-    expect(guide()).toBe(GUIDE.unsure);
+    expect(guide()).toBe(GUIDE.next);
+  });
+
+  function save(room: DemoRoom, estimate: string) {
+    const { state, id } = room.snapshot();
+    const { id: storyId, contentRevision, scopeRevision } = onTable(room);
+    room.answer("PATCH", `/api/sessions/${id}/actions/story`, {
+      storyId, estimate, acceptanceMode: "poker", expectedRevision: contentRevision, expectedScopeRevision: scopeRevision, expectedRoundVersion: state.roundVersion,
+    });
+  }
+
+  it("moves on once the round on the table is saved, split or not", () => {
+    const { room, guide } = startDemo();
+    offered(room, null);
+    expect(guide()).toBe(GUIDE.reason);
+    save(room, "5");
+    expect(guide()).toBe(GUIDE.saved);
+    send(room, "reset");
+    expect(guide()).toBe(GUIDE.next);
+    offered(room, null);
+    expect(guide()).toBe(GUIDE.moved);
+    send(room, "select", { storyId: SECOND_STORY });
+    offered(room, null);
+    save(room, "3");
+    expect(guide()).toBe(GUIDE.savedLast);
   });
 
   it("does not send the visitor to a next story that is not there", () => {
     const { room, guide } = startDemo();
     send(room, "select", { storyId: SECOND_STORY });
     offered(room, null);
-    const { state, id } = room.snapshot();
-    room.answer("PATCH", `/api/sessions/${id}/actions/story`, {
-      storyId: SECOND_STORY, estimate: "3", acceptanceMode: "poker", expectedRevision: 0, expectedScopeRevision: 0, expectedRoundVersion: state.roundVersion,
-    });
+    save(room, "3");
     send(room, "select", { storyId: FIRST_STORY });
     offered(room, null);
     send(room, "reset");
     offered(room, null);
     expect(guide()).toBe(GUIDE.movedLast);
     send(room, "reset");
-    expect(guide()).toBe(GUIDE.start);
+    expect(guide()).toBe(GUIDE.next);
   });
 
   it("claims no round when the room ends before a reveal", () => {

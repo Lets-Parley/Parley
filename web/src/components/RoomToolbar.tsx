@@ -62,6 +62,7 @@ export function RoomToolbar({
   canExport = true,
   canHandOff = true,
   menuLabel,
+  people,
   settings,
   menuFooter,
   present: presentable = true,
@@ -81,6 +82,7 @@ export function RoomToolbar({
   canHandOff?: boolean;
   /** Visible text on the options trigger, when another menu sits beside it. */
   menuLabel?: string;
+  people?: { count: number; open: () => void };
   /** More on/off rows for the room, listed with Celebration animations. */
   settings?: ReactNode;
   /** A note under the options menu, such as a keyboard hint. */
@@ -107,8 +109,13 @@ export function RoomToolbar({
   const present = { href: presentHref, target: "_blank", rel: "noopener" };
   return (
     <InRoomHeader>
-    <div className="flex items-center gap-1" data-room-tools="">
+    <div className="flex items-center gap-1" data-room-tools="" data-room-kind={kind}>
       {header?.lead}
+      {people && (
+        <button type="button" className={ghost + " tt-wide-only"} onClick={people.open}>
+          People · {people.count}
+        </button>
+      )}
       {onInvite && (
         <button type="button" className={buttonPrimary} onClick={onInvite}>
           <Icon d={paths.link} />
@@ -151,6 +158,7 @@ export function RoomToolbar({
                 Export CSV
               </button>
             )}
+            {people && <MenuDivider />}
             {sound && (
               <button type="button" role="menuitemcheckbox" className={menuItem + " tt-phone-only"} aria-checked={sound.on} aria-disabled={sound.busy || undefined} onClick={sound.toggle}>
                 <Icon d={sound.on ? paths.volume : paths.mute} />
@@ -180,12 +188,18 @@ export function RoomToolbar({
             {canManage && (
               <>
                 <MenuDivider />
+                {people && (
+                  <button type="button" className={menuItem} onClick={() => (close(), people.open())}>
+                    Manage people…
+                  </button>
+                )}
                 {canHandOff && (
                   <button type="button" className={menuItem} onClick={() => (close(), onAction("handoff"))}>
                     <Icon d={paths.baton} />
                     Hand off the room…
                   </button>
                 )}
+                {people && <MenuDivider />}
                 <button type="button" className={menuItem + " tt-menu-item-danger"} onClick={() => (close(), onAction("end"))}>
                   <Icon d={paths.flag} />
                   End room

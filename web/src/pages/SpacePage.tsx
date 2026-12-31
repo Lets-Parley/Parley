@@ -1,10 +1,11 @@
 import { TOUCH_HIT } from "../lib/breakpoints";
 import { progressText } from "../lib/derive";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  ApiError,
   errorCode,
   errorText,
   isLiveRoom,
@@ -63,7 +64,7 @@ import { Pending } from "../components/Pending";
  * them is ever set, and the join door takes either.
  */
 // typed: entered in the gate, not carried by a link, so a mismatch is a typo.
-type Invite = { passcode?: string; handle?: string; typed?: boolean };
+type Invite = { passcode?: string; handle?: string; typed?: boolean; problem?: string };
 
 /**
  * The passcode an invite link carried, taken from the URL fragment.
@@ -75,44 +76,16 @@ type Invite = { passcode?: string; handle?: string; typed?: boolean };
  * into a bookmark or a screenshot either.
  */
 function takeInviteCode(org: string, slug: string): Invite {
-  const match = /(?:^|&)c=([^&]+)/.exec(window.location.hash.replace(/^#/, ""));
-  if (!match) {
-    // Nothing in the fragment. There may still be a handle parked from before
-    // a sign-in round trip, which is the only other place an invite lives.
-    return takeParkedInvite(org, slug);
-  }
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  return { passcode: decodeURIComponent(match[1]) };
+  const fragment = window.location.hash.slice(1);
+  if (!/(?:^|&)c=/.test(fragment)) return takeParkedInvite(org, slug);
+  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  dropParkedInvite(org, slug);
+  const passcode = new URLSearchParams(fragment).get("c");
+  if (!passcode || passcode.includes("\uFFFD")) return { problem: "Check the invite link or ask for a new one." };
+  return { passcode };
 }
 
-/**
- * Where an invite handle waits out a sign-in round trip.
- *
- * Under an identity provider, taking a seat is a full-page navigation to the
- * provider and back. The fragment does not survive it — `next` is built from
- * the path and query alone, deliberately, because putting the passcode in a
- * query string is the exposure the fragment exists to avoid. Without somewhere
- * to park something the invite is simply lost, and worse than lost: the
- * fragment has already been wiped, so the link the visitor clicked no longer
- * carries the code either and they are stranded at the passcode gate with
- * nothing to type.
- *
- * What waits here is never the passcode. The code is traded first, at the mint
- * door, for an opaque handle the server issues only to a caller who already
- * presented the right code: a capability on this one space that expires in
- * five minutes and is spent by the first join that uses it. So the door code —
- * the one every member of the space shares and reads off the space page —
- * never goes into storage at all, and what does is worth nothing a moment
- * later.
- *
- * sessionStorage, not localStorage, and stamped: an abandoned invite should die
- * with the tab rather than seat someone next week, and the stamp narrows it
- * further to roughly one sign-in trip. Same shape as the pending space name on
- * the landing page, for the same reason.
- */
-// A sign-in round trip takes seconds. Five minutes is already generous, and it
-// is the server's own limit on the handle too — expiring it here first only
-// saves a call that would be refused anyway.
+// Matches store.InviteHandleLifetime. Reading a handle never renews it.
 const pendingInviteMaxAgeMs = 5 * 60 * 1000;
 
 /** Reads the parked handle and leaves it there, so a reload of the sign-in gate
@@ -144,26 +117,14 @@ function takeParkedInvite(org: string, slug: string): Invite {
     // orgs can each have a "platform-team", and matching on the slug alone
     // would burn a live invite against the wrong one.
     if (forOrg !== org || forSlug !== slug) return {};
-    if (!Number.isFinite(at) || Date.now() - at > pendingInviteMaxAgeMs) return {};
+    if (!handle || !Number.isFinite(at) || at > Date.now()) return {};
+    if (Date.now() - at >= pendingInviteMaxAgeMs) {
+      dropParkedInvite(org, slug, handle);
+      return { problem: "This invite timed out. Open the original invite link again." };
+    }
     return { handle };
   } catch {
     return {};
-  }
-}
-
-/** Trades the invite passcode for a handle and parks that instead. The mint
- *  door checks the code exactly as the join door does, so a wrong one gets
- *  nothing to park — and a right one is left in memory only, where the page
- *  already had it. */
-async function parkInvite(org: string, slug: string, code: string): Promise<void> {
-  if (!code) return;
-  try {
-    const { handle } = await api<{ handle: string }>("POST", `${spaceApi(org, slug)}/invite`, { passcode: code });
-    parkInviteHandle(org, slug, handle);
-  } catch {
-    // See takeParkedInvite: parking is a convenience, never a requirement. A
-    // visitor whose handle could not be minted or stored is asked for the
-    // passcode on the way back, which is where they started.
   }
 }
 
@@ -202,6 +163,28 @@ function whoIsIn(s: SessionSummary): string {
 }
 
 export function SpacePage() {
+  const { org, slug } = useParams();
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const reopen = () => {
+      if (/(?:^|&)c=/.test(window.location.hash.slice(1))) setRevision(n => n + 1);
+    };
+    window.addEventListener("hashchange", reopen);
+    return () => window.removeEventListener("hashchange", reopen);
+  }, []);
+  return <SpaceVisit key={JSON.stringify([org, slug, revision])} />;
+}
+
+function SpaceVisit() {
+  const active = useRef(true);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const [phase, setPhase] = useState<"idle" | "manual" | "retry" | "preparing" | "joining" | "checking" | "unconfirmed" | "outside">("idle");
+  const [arrived, setArrived] = useState(false);
+  const [storageFailed, setStorageFailed] = useState(false);
+  const confirmation = useRef<string>("");
   const { org = "", slug = "" } = useParams();
   const qc = useQueryClient();
   const me = useMe();
@@ -256,6 +239,7 @@ export function SpacePage() {
   // One attempt only. A refused passcode must land on the gate with the error
   // showing, not retry itself forever against a code that will never work.
   const [autoJoined, setAutoJoined] = useState(false);
+  const started = useRef(false);
   // A signed-in person outside the org, holding an invite: asked before they
   // are added to it, never enrolled on load. The org's name comes from the
   // server's preview, which answers only once the invite checks out; the
@@ -269,7 +253,9 @@ export function SpacePage() {
   // A room invite names its room; once in, that is where they land.
   const room = invitedRoom(`?${params.toString()}`);
 
+  const hasInvite = !!(room || invited.passcode || invited.handle);
   const space = useQuery({
+    refetchOnMount: hasInvite ? "always" : true,
     queryKey: ["space", org, slug],
     queryFn: () => api<SpaceView>("GET", spaceApi(org, slug)),
     retry: false,
@@ -283,7 +269,13 @@ export function SpacePage() {
   // The read above is a GET and must stay read-only, so the stamp goes out as
   // its own POST. A failed stamp is a slightly stale sort order, nothing to
   // interrupt anyone about.
-  const isMember = space.data?.members !== undefined;
+  // A cached roster may belong to an earlier visit, before removal or joining.
+  const [verified, setVerified] = useState(false);
+  const freshVisit = !hasInvite || verified || (space.isFetchedAfterMount && space.isSuccess);
+  useEffect(() => {
+    if (hasInvite && space.isFetchedAfterMount && space.isSuccess) setVerified(true);
+  }, [hasInvite, space.isFetchedAfterMount, space.isSuccess]);
+  const isMember = freshVisit && space.data?.members !== undefined;
   const inviteURL = isMember && space.data
     ? inviteLink(org, space.data.slug, space.data.passcode ?? "")
     : null;
@@ -328,11 +320,12 @@ export function SpacePage() {
     !me.isLoading && me.data === null && openSessionLapsed().lapsed;
   useEffect(() => {
     if (!isMember) return;
+    if (invited.handle) dropParkedInvite(org, slug, invited.handle);
     api("POST", `${spaceApi(org, slug)}/seen`).catch(() => {});
-  }, [org, slug, isMember]);
+  }, [org, slug, isMember, invited.handle]);
   useEffect(() => {
-    if (isMember && room) void navigate(`/session/${room}`, { replace: true });
-  }, [isMember, room, navigate]);
+    if (isMember && room && isFullAccount(me.data)) void navigate(`/session/${room}`, { replace: true });
+  }, [isMember, room, navigate, me.data]);
 
   // "/" jumps to search, the way it does on most list pages — but only when
   // the viewer is not already typing somewhere, and never out from under an
@@ -360,70 +353,114 @@ export function SpacePage() {
     // Still loading is not the same as "has no identity": asking a member to
     // pick a name again because their session hadn't arrived yet is worse than
     // a moment's wait.
-    if (me.isLoading) return;
-    // A link guest is bound to one other room, not to this space — treated as
-    // "no identity here" the same as a signed-out visitor, so joining goes
-    // through the name gate rather than silently reusing that identity.
-    if (!isFullAccount(me.data)) {
-      setPending(invite);
-      // Open mode's gate is a modal: this component stays mounted and the
-      // state above survives, so nothing is written anywhere and no handle is
-      // minted. Only the provider gate leaves the page, and only that case
-      // needs something that survives the trip.
-      // An unread mode (its read failed) parks too: a spare handle expires in
-      // five minutes, a missed one strands the visitor with nothing to type.
-      if (authMode.data?.mode !== "open") {
-        await parkInvite(org, slug, invite.passcode ?? "");
+    if (!active.current || !me.isSuccess || me.data?.linkSessionId || !space.data || isMember) return;
+    if (!me.data) {
+      if (invite.passcode && (!invite.typed || authMode.data?.mode !== "open")) {
+        setPhase("preparing");
+        try {
+          const { handle } = await api<{ handle: string }>("POST", `${spaceApi(org, slug)}/invite`, { passcode: invite.passcode });
+          if (!active.current) return;
+          if (!handle || typeof handle !== "string") throw new Error("Invalid invite");
+          setStorageFailed(!parkInviteHandle(org, slug, handle));
+          invite = { handle, typed: invite.typed };
+        } catch (e) {
+          if (!active.current) return;
+          if (e instanceof ApiError && e.status < 500) {
+            setPending({});
+            setPhase("idle");
+            if (errorCode(e) === "join_code_mismatch" && !invite.typed) setEnrollOffer("stale");
+            else {
+              setError(joinRefusal(e));
+              setRefusals(r => ({ n: r.n + 1, code: invite.passcode }));
+            }
+            return;
+          }
+          setPending(invite);
+          setPhase("retry");
+          return;
+        }
+        setPhase("idle");
       }
+      setPending(invite);
       setNeedName(true);
       return;
     }
-    doJoin(invite);
+    void doJoin(invite);
   }
 
+  const startInvite = useEffectEvent(() => { void attemptJoin(invited); });
   // An invite link seats you without a second step. It runs at most once — a
   // refused code leaves the gate up with the error on it rather than looping.
   useEffect(() => {
-    // The sign-in mode decides what attemptJoin does with the invite (park a
-    // handle, offer enrollment), and the code is already out of the address
-    // bar: going before that answer loses the invite under a provider.
-    if ((!invited.passcode && !invited.handle) || autoJoined || isMember || me.isLoading || authMode.isLoading) return;
+    // The initial space read can still identify an existing member.
+    if (!freshVisit || space.isError || (!invited.passcode && !invited.handle) || started.current || isMember || !space.data || !me.isSuccess || authMode.isLoading) return;
+    started.current = true;
     setAutoJoined(true);
-    // attemptJoin closes over this render's state; the guards above are what
-    // keep it to a single run, not the dependency list.
-    attemptJoin(invited);
-  }, [invited, autoJoined, isMember, me.isLoading, authMode.isLoading]);
+    startInvite();
+  }, [invited, freshVisit, isMember, space.data, space.isError, me.isSuccess, authMode.isLoading]);
+
+  async function confirmMembership() {
+    if (!active.current) return;
+    setPhase("checking");
+    const result = await space.refetch();
+    if (!active.current) return;
+    if (!result.isSuccess || !result.data.members) {
+      setPhase("unconfirmed");
+      return;
+    }
+    setArrived(true);
+    setPhase("idle");
+    if (confirmation.current || result.data.sessions?.length || room) {
+      say(confirmation.current || `You joined ${result.data.name}`);
+    }
+  }
 
   async function doJoin(invite: Invite = {}, note?: string) {
+    if (!active.current) return;
     if (joining.current) {
       unsent.current = invite.passcode;
       return;
     }
     joining.current = true;
+    confirmation.current = note ?? "";
+    setPending({});
+    setPhase(invite.typed ? "manual" : "joining");
     unsent.current = undefined;
     try {
       // A handle if one survived the round trip, the typed passcode otherwise.
       // Never both: the join door spends whichever it is handed.
       const credential = invite.handle ? { handle: invite.handle } : invite.passcode ? { passcode: invite.passcode } : {};
       // One attempt per handle: a refused invite lands on the gate.
-      if (invite.handle) dropParkedInvite();
+      if (invite.handle) dropParkedInvite(org, slug, invite.handle);
       await api("POST", `${spaceApi(org, slug)}/join`, credential);
-      // Nor may a spare handle outlive the join, or a reload would post it.
-      dropParkedInvite();
       setError("");
-      setPending({});
-      qc.invalidateQueries({ queryKey: ["space", org, slug] });
-      say(note ?? "You're seated — pull up a chair");
+      await confirmMembership();
     } catch (e) {
+      if (!active.current) return;
+      if (!(e instanceof ApiError) || e.status >= 500) {
+        await confirmMembership();
+        return;
+      }
+      setPhase("idle");
       // Outside the org: the join door refuses before it looks at the code.
       // Under a provider (or a mode that could not be read) an invite may add
       // them, so check the invite and ask first; the server refuses the rest. A missing space is a different 404 and never offers anything.
       if (errorCode(e) === "not_org_member" && authMode.data?.mode !== "open" && (invite.handle || invite.passcode)) {
         setPending({});
-        void previewEnroll(invite);
+        setPhase("joining");
+        await previewEnroll(invite);
+        setPhase("idle");
         return;
       }
-      setError(joinRefusal(e, !!invite.handle));
+      if (errorCode(e) === "not_org_member") {
+        setPhase("outside");
+        return;
+      }
+      if (errorCode(e) === "join_code_mismatch" && invite.passcode && !invite.typed) {
+        setEnrollOffer("stale");
+        return;
+      }
+      setError(invite.handle && e.status === 403 ? "Open the original invite link again, or paste it below." : joinRefusal(e, !!invite.handle));
       // The Gate empties its cells and focuses the first, unless they already hold a newer code.
       const next = unsent.current;
       setRefusals((r) => ({ n: r.n + 1, code: invite.handle ? undefined : invite.passcode, next }));
@@ -433,7 +470,34 @@ export function SpacePage() {
     }
   }
 
-  if (space.isLoading) {
+  if (me.data?.linkSessionId || errorCode(space.error) === "link_guest") {
+    return <DeadEnd title="You’re visiting as a room guest" why="Leave your guest room before reopening this invite." home={false} />;
+  }
+  if ((me.isError && !isMember) || (authMode.isError && !me.data && (needName || sessionLapsed)) || ((space.isLoadingError || !freshVisit) && space.isError && (!(space.error instanceof ApiError) || space.error.status >= 500))) {
+    return <DeadEnd title="Couldn’t open this invite" why={<>Check your connection and try again{space.data && <> to open <span>{space.data.name}</span></>}.</>}>
+      <button className={buttonLead} onClick={() => {
+        if (me.isError) void me.refetch();
+        if (authMode.isError) void authMode.refetch();
+        if (space.isError) void space.refetch();
+      }}>Try again</button>
+    </DeadEnd>;
+  }
+  if (phase === "retry" && !isMember) {
+    return (
+      <DeadEnd title="Couldn’t prepare your invite" why="Check your connection and try again.">
+        <button className={buttonQuiet} onClick={() => void attemptJoin(pending)}>Retry invite</button>
+      </DeadEnd>
+    );
+  }
+  if (phase === "outside") return <DeadEnd title="Organization access required" why="Ask the sender for an organization invitation, then open this link again." />;
+  if (phase === "unconfirmed" && !isMember) return <DeadEnd title="We couldn’t confirm your membership" why={<>Check whether you joined <span>{space.data?.name}</span> before trying again.</>}>
+    <button className={buttonQuiet} onClick={() => void confirmMembership()}>Check membership</button>
+    {space.isSuccess && <button className={buttonQuiet} onClick={() => setPhase("idle")}>Back to join</button>}
+  </DeadEnd>;
+  if (!freshVisit && space.isError) {
+    return <DeadEnd title="No space here, or it isn't open to you." why="Check the link with your team." />;
+  }
+  if (!freshVisit || (!isMember && me.isLoading) || space.isLoading || (authMode.isLoading && (needName || sessionLapsed))) {
     return <Pending>Finding the space…</Pending>;
   }
   // Only the *first* read failing means there is no table. With a poll
@@ -480,11 +544,16 @@ export function SpacePage() {
     try {
       const credential = invite.handle ? { handle: invite.handle } : { passcode: invite.passcode };
       await api("POST", `${spaceApi(org, slug)}/enroll`, { ...credential, room: !!room });
-      dropParkedInvite();
+      if (!active.current) return;
       setEnrollOffer(null);
-      void qc.invalidateQueries({ queryKey: ["space", org, slug] });
-      say(`You're in ${orgName}`);
+      confirmation.current = `You joined ${sp.name} in ${orgName}`;
+      await confirmMembership();
     } catch (e) {
+      if (!(e instanceof ApiError) || e.status >= 500) {
+        setEnrollOffer(null);
+        await confirmMembership();
+        return;
+      }
       const end = enrollDeadEnd(e);
       if (end) setEnrollOffer(end);
       else setEnrollError(errorText(e));
@@ -511,7 +580,11 @@ export function SpacePage() {
 
   // Members-only spaces don't leak their contents — the gate says so plainly
   // and points at the one way in.
+  if (!isMember && ((phase !== "idle" && phase !== "manual") || (!autoJoined && (invited.handle || invited.passcode)))) {
+    return <Pending>{phase === "joining" || phase === "checking" ? "Joining" : "Opening"} <span>{sp.name}</span>…</Pending>;
+  }
   if (!isMember) {
+    const showIdentity = needName && !me.data;
     return (
       <>
         <Gate
@@ -520,21 +593,32 @@ export function SpacePage() {
           slug={sp.slug}
           locked={sp.protected}
           authMode={authMode.data?.mode}
-          error={error}
+          error={error || (!needName ? invited.problem ?? "" : "")}
+          submitting={phase === "manual"}
+          held={!pending.typed && !!(pending.handle || pending.passcode)}
+          onReplace={() => {
+            if (pending.handle) dropParkedInvite(org, slug, pending.handle);
+            setStorageFailed(false);
+            setPending({});
+          }}
           onJoin={(passcode) => { void attemptJoin(passcode ? { passcode, typed: true } : {}); }}
           refusals={refusals}
           named={isFullAccount(me.data)}
           // A code found on Home or carried by a link is held, never shown: after the
           // name dialog is canceled, this is the way back in.
-          onResume={(pending.handle || pending.passcode) && !needName ? () => void attemptJoin(pending) : undefined}
+          onResume={(pending.handle || pending.passcode) && !showIdentity ? () => void attemptJoin(pending) : undefined}
         />
-        {sessionLapsed ? (
+        {sessionLapsed && !needName && !pending.handle && !pending.passcode ? (
           <NameGate beforePublish={() => scrubSpaceAfterRemint(qc, org, slug)} />
         ) : (
-          needName && (
+          showIdentity && (
             <NameGate
-              because={`Pick a name to join ${sp.name}`}
-              opaque={false}
+              spaceName={sp.name}
+              signIn={{ title: `Sign in to join ${sp.name}`, body: storageFailed
+                ? "We couldn’t save this invite. Open the original link again after signing in."
+                : "Use your team account. You’ll return here after signing in." }}
+              beforePublish={sessionLapsed ? () => scrubSpaceAfterRemint(qc, org, slug) : undefined}
+              opaque={sessionLapsed}
               onCancel={() => {
                 setNeedName(false);
                 // Back to where the visitor was, once: the resume button (which
@@ -550,7 +634,7 @@ export function SpacePage() {
               onDone={(_me, faceSaved) => {
                 setNeedName(false);
                 // The seat toast would replace the face warning, so the warning rides on it.
-                doJoin(pending, faceSaved ? undefined : FACE_NOT_SAVED);
+                void doJoin(pending, faceSaved ? undefined : FACE_NOT_SAVED);
               }}
             />
           )
@@ -560,6 +644,7 @@ export function SpacePage() {
   }
 
   const all = sp.sessions ?? [];
+  const welcoming = arrived && all.length === 0;
   // Find a room narrows the rooms still open; the logbook keeps ended ones.
   const q = query.trim().toLowerCase();
   const open = all.filter((s) => !s.endedAt && (!q || s.title.toLowerCase().includes(q)));
@@ -642,8 +727,8 @@ export function SpacePage() {
                 type="button"
                 // A populated space leads with New room, unless a room is live: then its Join leads (#1376).
                 // An empty space leads with its own start (#1183).
-                data-lead={(all.length > 0 && live.length === 0) || undefined}
-                className={all.length > 0 && live.length === 0 ? buttonLead : "tt-btn tt-btn-quiet"}
+                data-lead={((welcoming || all.length > 0) && live.length === 0) || undefined}
+                className={(welcoming || all.length > 0) && live.length === 0 ? buttonLead : "tt-btn tt-btn-quiet"}
                 onClick={() => {
                   setStartKind(undefined);
                   setStartTitle(undefined);
@@ -656,7 +741,9 @@ export function SpacePage() {
             )}
           </div>
 
-          {all.length === 0 ? (
+          {welcoming ? (
+            <EmptyTable heading="You’re in" body="No rooms yet. When someone starts a room, it will appear here." />
+          ) : all.length === 0 ? (
             <EmptyTable
               heading="No rooms yet"
               body={`Share the link from Invite above, then start a room. Everyone in ${sp.name} can pull up a chair.`}
@@ -1052,6 +1139,9 @@ function Gate({
   error,
   onJoin,
   onResume,
+  submitting,
+  held,
+  onReplace,
   refusals,
   named,
 }: {
@@ -1062,6 +1152,9 @@ function Gate({
   authMode?: "open" | "oidc";
   error: string;
   onJoin: (passcode?: string) => void;
+  submitting: boolean;
+  held: boolean;
+  onReplace: () => void;
   onResume?: () => void;
   refusals: { n: number; code?: string; next?: string };
   named: boolean;
@@ -1080,6 +1173,10 @@ function Gate({
     else if (!refusals.code || shown === refusals.code) cells.current?.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal, read at that moment
   }, [refusals.n]);
+  function edit() {
+    if (onResume) onReplace();
+    setEdited(true);
+  }
   const resumable = !!onResume;
   useEffect(() => {
     if (resumable) setEdited(false);
@@ -1095,13 +1192,18 @@ function Gate({
         <span className="font-display text-base font-bold">Parley</span>
       </div>
       <div className="tt-card w-full max-w-[420px] px-5 py-9 text-center sm:px-10">
-        <h1 className="font-display text-2xl font-bold tracking-tight">{name}</h1>
+        <h1 className="font-display text-2xl font-bold tracking-tight wrap-anywhere">{name}</h1>
         <p className="tt-mono mt-2 inline-block max-w-full rounded-(--tt-r-control) bg-(--tt-sunken) px-2.5 py-1 text-(color:--tt-ink-soft) [overflow-wrap:anywhere]">
           {spacePath(org, slug)}
         </p>
         <div className="my-6 h-px bg-(--tt-line)" />
 
-        {locked ? (
+        {held && onResume ? (
+          <div className="flex flex-col gap-3">
+            <button autoFocus data-gate-resume="" className="tt-btn tt-btn-signal touch-hit" onClick={onResume}>Continue with your invite</button>
+            <button className="tt-btn tt-btn-quiet touch-hit" onClick={onReplace}>Use a different join code</button>
+          </div>
+        ) : locked ? (
           <>
             <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
               Enter the join code from your teammate.
@@ -1114,15 +1216,16 @@ function Gate({
                 Take a seat
               </button>
             )}
-            <div className="mt-4 text-left" onInput={() => setEdited(true)} onPaste={() => setEdited(true)}>
+            {submitting && <p role="status" className="mt-3 wrap-anywhere">Joining {name}…</p>}
+            <div className="mt-4 text-left" onInputCapture={edit} onPasteCapture={edit}>
               {/* The same cells as the join-code box: auto-submit on the last one, legacy 6 on Enter or paste. */}
-              <CodeInput ref={cells} label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} errorKey={refusals.n} autoFocus={!onResume} />
+              <CodeInput hint="Or paste the original invite link here." ref={cells} label="Join code" acceptLengths={[8, 6]} onComplete={(c) => onJoin(c)} error={error || undefined} errorKey={refusals.n} autoFocus={!onResume} />
             </div>
           </>
         ) : (
           <>
             <p className="text-sm text-(color:--tt-ink-soft) text-pretty">
-              This space is open — the link is the invite.
+              This space has no join code.
               {authMode === "oidc"
                 ? " Your team account is required to join."
                 : authMode === "open" && !named ? " You'll pick a display name next — no account needed." : ""}
@@ -1505,6 +1608,12 @@ export function NewSessionModal({
         {(kind.fields ?? []).map((f) => (
           <fieldset key={f.key} className="mt-4 border-0 p-0">
             <legend className={labelClass}>{f.label}</legend>
+            {f.source === "decks" && decks.isError && (
+              <p role="alert" className="mb-2 text-sm">
+                Couldn’t load custom decks.{" "}
+                <button type="button" className={buttonQuiet} disabled={decks.isFetching} onClick={() => void decks.refetch()}>Retry decks</button>
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {fieldOptions(f, decks.data ?? []).map((d) => (
                 <label

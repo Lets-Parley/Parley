@@ -33,6 +33,7 @@ func actions() map[string]session.Action {
 		"remove-child":    {Verb: http.MethodPost, Do: removeChild, FacilitatorOnly: true},
 		"restore-child":   {Verb: http.MethodPost, Do: restoreChild, FacilitatorOnly: true},
 		"stories":         {Verb: http.MethodPost, Do: addStory, FacilitatorOnly: true},
+		"add-and-deal":    {Verb: http.MethodPost, Do: addAndDeal, FacilitatorOnly: true},
 		"select":          {Verb: http.MethodPost, Do: selectStory, FacilitatorOnly: true},
 		"reveal":          {Verb: http.MethodPost, Do: reveal, FacilitatorOnly: true},
 		"reset":           {Verb: http.MethodPost, Do: reset, FacilitatorOnly: true},
@@ -94,18 +95,30 @@ func storyIn(ctx context.Context, pool *pgxpool.Pool, sessionID, storyID string)
 	return owner == sessionID
 }
 
+type storyRequest struct {
+	roundReview
+	Title       string `json:"title"`
+	Notes       string `json:"notes"`
+	Ref         string `json:"ref"`
+	OperationID string `json:"operationId"`
+}
+
 func addStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
-	var body struct {
-		Title string `json:"title"`
-		Notes string `json:"notes"`
-		Ref   string `json:"ref"`
-	}
+	createStory(w, r, ac, false)
+}
+
+func addAndDeal(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
+	createStory(w, r, ac, true)
+}
+
+func createStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx, deal bool) {
+	var body storyRequest
 	if !decode(w, r, &body) {
 		return
 	}
-	title := strings.TrimSpace(body.Title)
-	ref := strings.TrimSpace(body.Ref)
-	if msg := storyIdentityError(title, ref); msg != "" {
+	body.Title = strings.TrimSpace(body.Title)
+	body.Ref = strings.TrimSpace(body.Ref)
+	if msg := storyIdentityError(body.Title, body.Ref); msg != "" {
 		http.Error(w, `{"error":"`+msg+`"}`, http.StatusBadRequest)
 		return
 	}
@@ -115,12 +128,82 @@ func addStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 		http.Error(w, `{"error":"notes can be at most 2000 characters"}`, http.StatusBadRequest)
 		return
 	}
-	if _, err := InsertStories(r.Context(), ac.Pool, ac.Session.ID, ac.UserID, ac.StoryLimit,
-		[]NewStory{{Title: title, Notes: body.Notes, Ref: ref}}, false); err != nil {
-		writeMutationError(r.Context(), w, err, "could not add story")
+	if (deal || body.OperationID != "") && !operationName.MatchString(body.OperationID) {
+		http.Error(w, `{"error":"invalid operationId"}`, http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	var replayed bool
+	err := (&store.Sessions{Pool: ac.Pool}).WithActiveSession(ctx, ac.Session.ID, ac.UserID, true, func(tx pgx.Tx, sess store.Session) error {
+		var payload []byte
+		if body.OperationID != "" {
+			var err error
+			payload, err = json.Marshal(struct {
+				storyRequest
+				Deal  bool
+				Actor string
+			}{body, deal, ac.UserID})
+			if err != nil {
+				return err
+			}
+			// A committed creation already consumed its quota and may have advanced the round.
+			var same bool
+			err = tx.QueryRow(ctx, "select creation_payload=$3::jsonb from stories where session_id=$1 and creation_operation=$2", sess.ID, body.OperationID, payload).Scan(&same)
+			if err == nil {
+				if !same {
+					return errRoundReview
+				}
+				replayed = true
+				return nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+		if deal {
+			if err := checkFinished(ctx, tx, sess, body.roundReview); err != nil {
+				return err
+			}
+		}
+		if err := checkStoryLimit(ctx, tx, sess.ID, ac.StoryLimit, 1); err != nil {
+			return err
+		}
+		var id string
+		if err := tx.QueryRow(ctx, `
+insert into stories(session_id,title,notes,ref,creation_operation,creation_payload,position)
+values($1,$2,$3,$4,nullif($5,''),$6,(select coalesce(max(position),0)+1 from stories where session_id=$1))
+returning id::text`, sess.ID, body.Title, body.Notes, body.Ref, body.OperationID, payload).Scan(&id); err != nil {
+			return err
+		}
+		if deal {
+			return dealStory(ctx, tx, sess, id)
+		}
+		_, err := tx.Exec(ctx, "update sessions set version=version+1 where id=$1", sess.ID)
+		return err
+	})
+	if err != nil {
+		writeMutationError(ctx, w, err, "could not add story")
+		return
+	}
+	if replayed {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	committed(w, r, ac)
+}
+
+func checkStoryLimit(ctx context.Context, tx pgx.Tx, sessionID string, limit, n int) error {
+	if limit == 0 {
+		return nil
+	}
+	var count int
+	if err := tx.QueryRow(ctx, "select count(*) from stories where session_id=$1", sessionID).Scan(&count); err != nil {
+		return err
+	}
+	if count+n > limit {
+		return &LimitError{Fit: max(limit-count, 0)}
+	}
+	return nil
 }
 
 // NewStory is one story to append to a session's queue.
@@ -172,12 +255,8 @@ func InsertStories(ctx context.Context, pool *pgxpool.Pool, sessionID, userID st
 					}
 				}
 			}
-			var count int
-			if err := tx.QueryRow(ctx, "select count(*) from stories where session_id = $1", sessionID).Scan(&count); err != nil {
+			if err := checkStoryLimit(ctx, tx, sessionID, limit, len(add)); err != nil {
 				return err
-			}
-			if limit > 0 && count+len(add) > limit {
-				return &LimitError{Fit: max(limit-count, 0)}
 			}
 			for _, st := range add {
 				if _, err := tx.Exec(ctx, `
@@ -486,6 +565,8 @@ func selectStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 	var body struct {
 		roundReview
 		FreshRound       bool   `json:"freshRound"`
+		RequireFinished  bool   `json:"requireFinished"`
+		KeepEstimate     bool   `json:"keepEstimate"`
 		LeaveUnestimated bool   `json:"leaveUnestimated"`
 		SwitchToChildren bool   `json:"switchToChildren"`
 		StoryID          string `json:"storyId"`
@@ -502,14 +583,14 @@ func selectStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 				if body.ExpectedCurrentStoryID == nil || body.StoryID != *body.ExpectedCurrentStoryID {
 					return errRoundReview
 				}
-				var unestimated bool
-				if err := tx.QueryRow(r.Context(), `select estimate is null and (planning_role='planning' or (planning_role='context' and parent_id is null)) and removed_at is null from stories where id=$1 and session_id=$2`, body.StoryID, sess.ID).Scan(&unestimated); err != nil {
+				var canLeave bool
+				if err := tx.QueryRow(r.Context(), `select (estimate is not null)=$3 and (planning_role='planning' or (planning_role='context' and parent_id is null)) and removed_at is null from stories where id=$1 and session_id=$2`, body.StoryID, sess.ID, body.KeepEstimate).Scan(&canLeave); err != nil {
 					if errors.Is(err, pgx.ErrNoRows) {
 						return errStoryNotInSession
 					}
 					return err
 				}
-				if !unestimated {
+				if !canLeave {
 					return errNotPlanning
 				}
 				if err := checkSplitMembership(r.Context(), tx, sess, ac.UserID); err != nil {
@@ -517,6 +598,11 @@ func selectStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 				}
 				_, err := tx.Exec(r.Context(), `update sessions set current_story_id=null,poker_round_version=poker_round_version+1,version=version+1 where id=$1`, sess.ID)
 				return err
+			}
+			if body.RequireFinished {
+				if err := checkFinished(r.Context(), tx, sess, body.roundReview); err != nil {
+					return err
+				}
 			}
 			var role string
 			var removed bool
@@ -583,31 +669,7 @@ func selectStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 					return err
 				}
 			}
-			tag, err := tx.Exec(r.Context(), `
-				update sessions set current_story_id = $2, revealed = false,
-				poker_round_version = poker_round_version + 1, version = version + 1
-				where id = $1 and exists (select 1 from stories where id = $2 and session_id = $1)`,
-				ac.Session.ID, body.StoryID)
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() == 0 {
-				return errStoryNotInSession
-			}
-			if _, err := tx.Exec(r.Context(),
-				"update stories set status = 'voting' where id = $1 and status = 'pending'", body.StoryID); err != nil {
-				return err
-			}
-			var cfg Config
-			if err := json.Unmarshal(sess.Config, &cfg); err != nil {
-				return fmt.Errorf("reading poker config: %w", err)
-			}
-			if !cfg.OpenVoting {
-				return nil
-			}
-			// Inside the same transaction that put the story on the table, so
-			// the round and the set of people it waits for begin together.
-			return snapshotVoters(r.Context(), tx, sess, body.StoryID)
+			return dealStory(r.Context(), tx, sess, body.StoryID)
 		})
 	if errors.Is(err, errStoryNotInSession) {
 		http.Error(w, `{"error":"that story is not in this session"}`, http.StatusBadRequest)
@@ -624,8 +686,38 @@ func selectStory(w http.ResponseWriter, r *http.Request, ac session.ActionCtx) {
 	committed(w, r, ac)
 }
 
+func dealStory(ctx context.Context, tx pgx.Tx, sess store.Session, storyID string) error {
+	tag, err := tx.Exec(ctx, `
+				update sessions set current_story_id = $2, revealed = false,
+				poker_round_version = poker_round_version + 1, version = version + 1
+				where id = $1 and exists (select 1 from stories where id = $2 and session_id = $1)`,
+		sess.ID, storyID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errStoryNotInSession
+	}
+	if _, err := tx.Exec(ctx,
+		"update stories set status = 'voting' where id = $1 and status = 'pending'", storyID); err != nil {
+		return err
+	}
+	var cfg Config
+	if err := json.Unmarshal(sess.Config, &cfg); err != nil {
+		return fmt.Errorf("reading poker config: %w", err)
+	}
+	if !cfg.OpenVoting {
+		return nil
+	}
+	// Inside the same transaction that put the story on the table, so
+	// the round and the set of people it waits for begin together.
+	return snapshotVoters(ctx, tx, sess, storyID)
+}
+
 // voteBody is the vote's body; the story it votes on travels in StoryID.
 type voteBody struct {
+	ExpectedRevealed     *bool  `json:"expectedRevealed"`
+	ExpectedVoteCount    *int   `json:"expectedVoteCount"`
 	ExpectedRoundVersion *int64 `json:"expectedRoundVersion"`
 	StoryID              string `json:"storyId"`
 	Value                string `json:"value"`

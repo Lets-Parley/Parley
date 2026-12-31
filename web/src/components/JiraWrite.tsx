@@ -55,7 +55,10 @@ const link = "underline underline-offset-2";
  * a closed disclosure until opened. The server checks every gate; this only
  * shows what it answered, per story.
  */
-export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = false }: { sessionId: string; orgSlug?: string; spaceSlug?: string; stories: Story[]; paused?: boolean }) {
+type JiraWriteProps = { sessionId: string; orgSlug?: string; spaceSlug?: string; stories: Story[]; paused?: boolean };
+
+// The room owns the receipts so moving the disclosure between queue and summary keeps the same write in flight.
+export function useJiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = false }: JiraWriteProps) {
   const jira = useQuery({
     queryKey: ["jira", orgSlug],
     queryFn: () => api<JiraStatus>("GET", `/api/orgs/${encodeURIComponent(orgSlug!)}/jira/connection`),
@@ -85,10 +88,9 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
   }, [focusId, results]);
   const saved = stories.filter((s) => s.ref && !s.removedAt && isSettledStory(s));
   const writable = saved.filter((s) => numeric(s.estimate));
-  const scopeKey = (s: Story) => JSON.stringify([
-    sessionId, orgSlug, spaceSlug, jira.data?.cloudId, jira.data?.connected, jira.data?.canWrite, jira.data?.needsReconnect,
-    jira.data?.connectionRevision, s.ref, s.estimate, s.contentRevision, s.scopeRevision,
-  ]);
+  const connection = JSON.stringify([sessionId, orgSlug, spaceSlug, jira.data?.cloudId, jira.data?.connected,
+    jira.data?.canWrite, jira.data?.needsReconnect, jira.data?.connectionRevision]);
+  const scopeKey = (s: Story) => JSON.stringify([connection, s.ref, s.estimate, s.contentRevision, s.scopeRevision]);
   const live = useRef(new Map<string, Shown["scope"]>());
   useLayoutEffect(() => {
     // Keep identity for an unchanged row, even if another row was edited.
@@ -98,17 +100,45 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
       return [s.id, prior?.key === key ? prior : { key }];
     }));
   });
+  const activeConnection = useRef(connection);
+  useLayoutEffect(() => {
+    if (activeConnection.current === connection) return;
+    activeConnection.current = connection;
+    setResults({});
+    setRetryUntil(0);
+    setFocusId(null);
+    setSetup(null);
+    setSaid("");
+  }, [connection]);
   const blocked = busy || paused || retryUntil > 0;
   const blockedReason = paused ? "Reconnecting…" : retryUntil > 0 ? "Jira asked Parley to wait before trying again." : "";
   const reasonId = `jira-write-wait-${sessionId}`;
   const controlState = { "aria-disabled": blocked || undefined, "aria-describedby": blockedReason ? reasonId : undefined };
-  if (!jira.data || saved.length === 0) return null;
+  if (!orgSlug) return null;
+  if (jira.isError) {
+    if (jira.error instanceof ApiError && jira.error.status === 404) return null;
+    return (
+      <p role="alert" className={note + " px-1.5"}>
+        Couldn’t check Jira.{" "}
+        <button type="button" className={quiet} disabled={jira.isFetching || paused} onClick={() => void jira.refetch()}>Retry connection</button>
+      </p>
+    );
+  }
+  if (!jira.data || typeof jira.data.connected !== "boolean") return null;
+  if (jira.data.needsReconnect) {
+    return <p className={note}><Link to="/profile" className={link}>Reconnect Jira</Link> to resume importing and writing estimates.</p>;
+  }
   if (!jira.data.connected) {
     return (
       <p className={note + " px-1.5"}>
-        <Link to="/profile" className={link}>Connect Jira</Link> to write saved estimates to it.
+        <Link to="/profile" className={link}>Connect Jira</Link> to import issues or write estimates.
       </p>
     );
+  }
+
+  if (!saved.length) return null;
+  if (jira.data.canWrite === false) {
+    return <p className={note}>Jira is read-only. <Link to="/profile" className={link}>Allow writing estimates</Link></p>;
   }
 
   async function send(rows: Story[], focus: string, approval?: Approval) {
@@ -130,6 +160,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
     setSaid("Writing…");
     try {
       const response = await api<{ results: JiraWriteResult[] }>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/jira/write`, { items });
+      if (connection !== activeConnection.current) return;
       let wait = 0;
       let destination: Pick<Target, "site" | "field"> | undefined;
       const accepted = new Map<string, Shown>();
@@ -167,6 +198,7 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
       setSaid(answered.length ? `${written} of ${answered.length} written to Jira${matched ? `, ${matched} already matched` : ""}` : "");
       setFocusId(accepted.has(focus) && document.activeElement === active ? focus : null);
     } catch (e) {
+      if (connection !== activeConnection.current) return;
       const scope = requested.get(focus);
       if (reviewed && scope && scope === live.current.get(focus)) {
         const r: JiraWriteResult = { storyId: focus, outcome: "try_again", reason: "Review result unavailable", ...reviewed };
@@ -355,9 +387,10 @@ export function JiraWrite({ sessionId, orgSlug, spaceSlug, stories, paused = fal
 
   return (
     <details data-jira-write="" className="group border-t border-(color:--tt-line) pt-2">
-      <summary className="touch-hit flex cursor-pointer list-none items-center gap-2 rounded-(--tt-r-control) px-1.5 hover:bg-(color:--tt-sunken) focus-visible:shadow-(--tt-focus-ring) focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+      <summary className="touch-hit flex flex-wrap cursor-pointer list-none items-center gap-2 rounded-(--tt-r-control) px-1.5 hover:bg-(color:--tt-sunken) focus-visible:shadow-(--tt-focus-ring) focus-visible:outline-none [&::-webkit-details-marker]:hidden">
         <span className="text-(color:--tt-ink-soft)"><TtIcon name="upload" size={16} /></span>
         <span className="mr-auto text-sm font-semibold text-(color:--tt-ink)">Write to Jira</span>
+        {pending > 0 && <span className={mute}>{pending} pending</span>}
         {tally && <span className={mute}>{tally}</span>}
         <span className="shrink-0 text-(color:--tt-ink-soft) group-open:rotate-180"><TtIcon name="chev-d" size={16} /></span>
       </summary>

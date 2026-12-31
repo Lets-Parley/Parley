@@ -1,7 +1,9 @@
+import { useJiraWrite } from "../components/JiraWrite";
+import { PokerPeople, RemoveParticipant } from "./PokerPeople";
 import { TouchHint } from "../components/Throws";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { action, api, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
+import { action, api, downloadRoomCSV, ApiError, errorText, type Envelope, type Person, type Story } from "../lib/api";
 import { useRoundEpoch } from "../lib/roundEpoch";
 import type { RoomProps } from "../lib/kinds";
 import { voteTally, isPlanningStory } from "../lib/derive";
@@ -9,11 +11,10 @@ import { useMediaQuery, useToast } from "../lib/ui";
 import { focusNeutral, swallowHeldActivation } from "../lib/neutralFocus";
 import {
   FacilitatorClaim,
-  FacilitatorHandoff,
   useFacilitatorAnnouncement,
 } from "../components/FacilitatorControls";
 import { Hand, HandStrip } from "../components/Hand";
-import { ErrorRow, Modal, buttonDanger, buttonGo, buttonLead, buttonPrimary, buttonQuiet, inputClass, labelClass, type Fail } from "../components/Modal";
+import { ErrorRow, Modal, buttonGo, buttonLead, buttonPrimary, buttonQuiet, inputClass, type Fail } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ResultsPanel, heroOf } from "../components/ResultsPanel";
 import { PluginPanels } from "../components/PluginPanels";
@@ -121,7 +122,7 @@ function pokerLead(view: { facilitator: boolean; ended: boolean; queuePane: bool
   return view.verdict ? "verdict" : "deal";
 }
 
-function readSplitShown(storageKey: string): boolean {
+function readSessionFlag(storageKey: string): boolean {
   try {
     return window.sessionStorage.getItem(storageKey) === "1";
   } catch {
@@ -208,7 +209,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   }, [status]);
   const reconnectingId = useId();
   const tableAddReasonId = useId();
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmReset, setConfirmReset] = useState<{storyId: string; expectedRoundVersion?: number; expectedVoteCount: number; revealed: boolean} | null>(null);
+  function reviewReset() {
+    if (current && status === "live") setConfirmReset({storyId: current.id, expectedRoundVersion: st.roundVersion, expectedVoteCount: current.votedUserIds.length, revealed: env.revealed});
+  }
+  if (confirmReset && (!isFacilitator || confirmReset.storyId !== current?.id ||
+    confirmReset.expectedRoundVersion !== st.roundVersion || confirmReset.revealed !== env.revealed ||
+    confirmReset.expectedVoteCount !== current.votedUserIds.length)) setConfirmReset(null);
   const [dealReview, setDealReview] = useState<{story: Story; round: number | undefined; currentId: string | null} | null>(null);
   const [estimateEditor, setEstimateEditor] = useState<Story | null>(null);
   const [estimateCard, setEstimateCard] = useState("");
@@ -225,19 +232,22 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const roomEnded = exiting || env.endedAt !== null;
   if ((roomEnded || status !== "live") && (confirmEnd || confirmReset || dealReview)) {
     setConfirmEnd(false);
-    setConfirmReset(false);
+    setConfirmReset(null);
     setDealReview(null);
   }
-  if (roomEnded && (estimateEditor || scopeEditor || isComposingStory)) {
+  if ((roomEnded || !isFacilitator) && (estimateEditor || scopeEditor || isComposingStory)) {
     setEstimateEditor(null);
     setScopeEditor(null);
     setComposingStory(false);
   }
   const [treeLeads, setTreeLeads] = useState(false);
-  const [handoffOpen, setHandoffOpen] = useState(false);
-  // Who is about to be shown the door, and what to say on the way out.
-  const [confirmRemove, setConfirmRemove] = useState<Person | null>(null);
-  const [removeMessage, setRemoveMessage] = useState("");
+  const [peopleView, setPeopleView] = useState<"people" | "handoff" | null>(null);
+  const [removeId, setRemoveId] = useState<string | null>(null);
+  const canManagePeople = isFacilitator && !roomEnded && !demo && !getBearer() && status === "live";
+  const confirmRemove = removeId && env.participants.find((person) => person.userId === removeId);
+  if (!canManagePeople && peopleView) setPeopleView(null);
+  if (removeId && (!canManagePeople || !confirmRemove)) setRemoveId(null);
+  const people = canManagePeople ? { count: env.participants.length, open: () => setPeopleView("people") } : undefined;
   const reviewParent = st.stories.find(s => s.id === dealReview?.story.parentId);
 
   const online = new Set(env.presence);
@@ -265,9 +275,12 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   }, [env.revealed, handGone]);
   if (!env.revealed) revealedOnLoad.current = false;
   // Revealed, a phone's hand sits after the results in the flow, never over the chart.
-  const docked = env.revealed && handGone;
+  const shortScreen = useMediaQuery("(max-height: 600px)");
+  const docked = shortScreen || (env.revealed && handGone);
+  const compactKey = "parley:compact:" + env.id;
+  const [compact, setCompact] = useState(() => readSessionFlag(compactKey));
 
-  const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (!current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
+  const acceptedThisRound = Boolean(current?.estimate && !current.estimateNeedsReview && (current.acceptedRoundVersion === st.roundVersion || (st.roundVersion == null && !current.parentId && !current.splitRevision && current.acceptedRoundVersion == null)));
   // The card you played, as the room has it. `selected` cannot answer this:
   // it is optimistic state the reveal clears, and it is gone after a reload.
   // The envelope's votes survive both, and a reset empties them.
@@ -342,7 +355,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   useEffect(() => {
     setSelected(null);
     setFail(null);
-  }, [epoch]);
+  }, [epoch, st.roundVersion]);
 
   const isShowableSplit = (parentId: string | null) =>
     Boolean(parentId) &&
@@ -648,7 +661,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           ? committedFan
           : null
       : null;
-  const nextStory = nextInSplit ?? (isParentQuestionDue ? undefined : unfinished.find((s) => s.id !== current?.id));
+  const roundUnfinished = Boolean(!demo && current && !(env.revealed && acceptedThisRound && current.acceptedRoundVersion === st.roundVersion));
+  const nextStory = nextInSplit ?? (isParentQuestionDue || roundUnfinished ? undefined : unfinished.find((s) => s.id !== current?.id));
   const questionTotal = questionFan ? storyTotal(questionFan, st.deck) : null;
   const isQuestionShown = Boolean(questionFan);
   const splitShownKey = fan ? `parley:split-shown:${env.id}:${fan.parent.id}` : "";
@@ -661,7 +675,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       current?.parentId === fan.parent.id &&
       !isQuestionShown,
   );
-  const isSplitShown = splitShownKey !== "" && (shownSplits[splitShownKey] ?? readSplitShown(splitShownKey));
+  const isSplitShown = splitShownKey !== "" && (shownSplits[splitShownKey] ?? readSessionFlag(splitShownKey));
   const isSplitCollapsed = canCollapseSplit && !isSplitShown && !hasRetainedDraft;
   function showSplit(isShown: boolean) {
     if (!splitShownKey) return;
@@ -738,6 +752,27 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   });
 
   useFacilitatorAnnouncement(env, me.id);
+  const jiraWrite = useJiraWrite({
+    sessionId: env.id,
+    orgSlug: isFacilitator && !demo && !getBearer() ? env.orgSlug : undefined,
+    spaceSlug: env.spaceSlug,
+    stories: planningStories,
+    paused: status !== "live",
+  });
+  const [csvFailed, setCSVFailed] = useState(false);
+  const downloading = useRef(false);
+  async function downloadCSV() {
+    if (guest || demo || downloading.current) return;
+    downloading.current = true;
+    setCSVFailed(false);
+    try {
+      await downloadRoomCSV(env.id);
+    } catch {
+      setCSVFailed(true);
+    } finally {
+      downloading.current = false;
+    }
+  }
 
   // Removed from THIS room, which is not the same as losing the space — the
   // socket said so with its own close code, and this is its own screen. It
@@ -753,7 +788,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   const savedLine = env.revealed && acceptedThisRound && current?.estimate ? (
     <p data-saved="" className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
       <span className="text-(color:--tt-go)"><TtIcon name="check" size={16} /></span>
-      <span>Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : (current.parentId ? current.title : "") || "the ad-hoc round"}</span>
+      <span>Saved {faceOf(current.estimate)} to {current.ref ? <span className="font-mono">{current.ref}</span> : current.title || "the ad-hoc round"}</span>
+      {current.estimateProvenance && provenanceText(current.estimateProvenance) && <span> · {provenanceText(current.estimateProvenance)}</span>}
     </p>
   ) : null;
   const splitThis = current && canSplitCurrent && parkedDraftCount === 0 && (
@@ -779,7 +815,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         {current.title || current.ref || "ad hoc round"}
       </h2>
       {current.parentId && !isCurrentInFan && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Child of {currentParent?.title || currentParent?.ref || "parent story"}</p>}
-      {current.estimateNeedsReview ? <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Needs review · previous estimate {current.estimate}</p> : current.estimate && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">{[`Accepted ${faceOf(current.estimate)}`, provenanceText(current.estimateProvenance)].filter(Boolean).join(" · ")}</p>}
+      {current.estimateNeedsReview ? <p className="mt-1 text-sm text-(color:--tt-ink-soft)">Needs review · previous estimate {current.estimate}</p> : !savedLine && current.estimate && <p className="mt-1 text-sm text-(color:--tt-ink-soft)">{[`Accepted ${faceOf(current.estimate)}`, provenanceText(current.estimateProvenance)].filter(Boolean).join(" · ")}</p>}
       {savedLine}
       {current.notes && (
         <p className="mt-0.5 text-xs text-(color:--tt-ink-mute)">{current.notes}</p>
@@ -866,7 +902,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
   // already saved), so keeping it is no click and changing it is two.
   // A committed parent takes only the team's Poker estimate (the server refuses facilitator-set).
   const canOverride = current?.planningRole !== "context";
-  const overrideControls = (anchor: string, mark: "consensus" | "saved", label: string) => {
+  const overrideControls = (anchor: string, mark: "consensus" | "saved" | "suggested", label: string) => {
     return (
       <>
         <button
@@ -941,8 +977,10 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           className={leadClass(verdictLeads)}
           aria-label={current?.parentId ? `Reveal votes for ${current.title || current.ref}` : undefined}
           disabled={!current}
+          title={!current?.votedUserIds.length ? "Waiting for the first vote" : undefined}
+          style={!current?.votedUserIds.length ? {opacity: 0.6, cursor: "not-allowed"} : undefined}
           data-pending={(isAnswerPending && status === "live") || undefined}
-          aria-disabled={isAnswerPending || status !== "live" || undefined}
+          aria-disabled={!current?.votedUserIds.length || isAnswerPending || status !== "live" || undefined}
           aria-describedby={status !== "live" ? reconnectingId : undefined}
           // With no votes yet Reveal stays the lead, so the view keeps its one edge; a press only says why it waits.
           onClick={(e) => { if (isAnswerPending || status !== "live") return; if (current.votedUserIds.length === 0) return say("No votes to reveal yet"); revealByKey.current = e.detail === 0; void answerOnce(() => run(() => action(env.id, "reveal", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })); }}
@@ -994,7 +1032,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             >
               Save {hero.value} to story
             </button>
-            {canOverride && overrideControls(hero.save, "consensus", "Save a different value")}
+            {canOverride && overrideControls(hero.save, results?.consensus && current && current.votedUserIds.length > 1 ? "consensus" : "suggested", "Save a different value")}
             </>
           ) : (
             hero.label === "median" && (
@@ -1007,7 +1045,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             )
           ))}
           {current && !hero?.save && (nextStoryButton || (
-            <button key="vote-again" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => setConfirmReset(true)}>
+            <button key="vote-again" data-after-reveal="" data-lead={verdictLeads || undefined} className={leadClass(verdictLeads)} onClick={() => reviewReset()}>
               Vote again
             </button>
           ))}
@@ -1017,12 +1055,18 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     </>
   );
 
-  const leaveUnestimated = isFacilitator && !demo && !ended && current && current.estimate == null && (
+  const leaveUnestimated = isFacilitator && !demo && !ended && current && roundUnfinished && (
     <button
       className={menuItem + " min-h-[44px] min-w-0 max-w-full break-words"}
       disabled={status !== "live"}
-      onClick={async () => { if (status !== "live") return; if (await run(() => action(env.id, "select", {storyId:current.id,leaveUnestimated:true,expectedCurrentStoryId:current.id,expectedRoundVersion:st.roundVersion}))) say("Left unestimated — still in the queue"); }}
-    >Leave unestimated</button>
+      onClick={() => {
+        if (status !== "live") return;
+        void run(() => action(env.id, "select", {
+          storyId: current.id, leaveUnestimated: true, ...(current.estimate ? {keepEstimate: true} : {}),
+          expectedCurrentStoryId: current.id, expectedRoundVersion: st.roundVersion,
+        })).then(ok => { if (ok) say(current.estimate ? "Previous estimate kept" : "Left unestimated — still in the queue"); });
+      }}
+    >{current.estimate ? "Leave round and keep previous estimate" : "Leave unestimated"}</button>
   );
 
   // The revealed round that settled on no card already offers Vote again as
@@ -1046,7 +1090,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     if (leaveUnestimated) roundItems.push(<Fragment key="leave">{leaveUnestimated}</Fragment>);
     if (!isVoteAgainShown) {
       roundItems.push(
-        <button key="reset" className={menuItem} aria-disabled={isAnswerPending || undefined} onClick={() => (env.revealed ? setConfirmReset(true) : reset())}>
+        <button key="reset" className={menuItem} aria-disabled={isAnswerPending || undefined} onClick={() => reviewReset()}>
           Vote again
         </button>,
       );
@@ -1130,7 +1174,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       presentHref={`/session/${env.id}/present?kind=poker`}
       canManage={isFacilitator && !ended}
       canExport={!guest && !demo}
-      canHandOff={!demo}
+      canHandOff={canManagePeople}
+      people={people}
       present={!demo}
       menuLabel={roomMenuShown ? "Room" : undefined}
       settings={
@@ -1148,8 +1193,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         )
       }
       onAction={(a) => {
-        if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
-        else if (a === "handoff") setHandoffOpen(true);
+        if (a === "csv") void downloadCSV();
+        else if (a === "handoff") setPeopleView("handoff");
         else if (a === "end") setConfirmEnd(true);
       }}
     />
@@ -1342,7 +1387,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       meId={me.id}
       status={status}
       kicked={hasRound ? kicked : null}
-      onRemove={hasRound && isFacilitator && !ended && !demo ? setConfirmRemove : undefined}
+      onRemove={hasRound && canManagePeople ? (person) => setRemoveId(person.userId) : undefined}
       antics={hasRound && (st.antics ?? false)}
       roundVersion={st.roundVersion ?? 0}
       deck={st.deck.values}
@@ -1387,6 +1432,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
               {p === "table" ? "Table" : "Queue"}
             </button>
           ))}
+          {people && <button type="button" className={buttonQuiet} onClick={people.open}>People · {people.count}</button>}
+        </div>
+      )}
+      {csvFailed && !guest && !demo && (
+        <div role="alert" className="tt-alert w-full">
+          Couldn’t download the CSV.{" "}
+          <button type="button" className={buttonQuiet} onClick={() => void downloadCSV()}>Retry download</button>
+          <button type="button" className={buttonQuiet} onClick={() => setCSVFailed(false)}>Dismiss</button>
         </div>
       )}
       {phone && fail?.where === "deal" && (
@@ -1513,7 +1566,8 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             // What the summary keeps from a guest (export, space, reopen, Jira) is what a demo lacks.
             guest={guest || demo}
             isFacilitator={isFacilitator}
-            paused={status !== "live"}
+            jiraWrite={jiraWrite}
+            onDownload={() => void downloadCSV()}
             announce={justEnded}
             enter={exit !== "none"}
             ready={!exiting}
@@ -1568,6 +1622,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         ) : isEmptyTableShown ? (
           <>
             {(seated.length > 0 || spectators.length > 0) && <><Felt>{roomTable(false)}</Felt><TouchHint /></>}
+            {phone && isFacilitator && !ended && !dealNext && (
+              <div className="order-first flex flex-col items-center gap-2">{tableAdd}</div>
+            )}
             <EmptyTable
               heading={!isFacilitator ? `Waiting on ${facilitatorName}` : st.stories.length === 0 ? "Deal the first story" : "Nothing on the table"}
               body={
@@ -1585,8 +1642,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
                   : undefined
               }
               actions={
-                // A phone Table with no Deal to draw leads with Add a story too (#1270).
-                isFacilitator && !ended && (st.stories.length === 0 || (phone && !dealNext)) ? tableAdd : undefined
+                !phone && isFacilitator && !ended && st.stories.length === 0 ? tableAdd : undefined
               }
             />
           </>
@@ -1617,9 +1673,14 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
             <Hand
               {...(env.revealed ? leavingHand.current : handView)}
               action={phone && !env.revealed ? roundVerdict : undefined}
+              compact={isFacilitator && compact}
+              onCompact={isFacilitator && !demo ? () => {
+                setCompact(!compact);
+                try { sessionStorage.setItem(compactKey, compact ? "0" : "1"); } catch { /* tab storage unavailable */ }
+              } : undefined}
               onPick={(v) => (pick === v ? undefined : castVote(v))}
               onToggleSpectate={() =>
-                run(() =>
+                void run(() =>
                   api("POST", `/api/sessions/${env.id}/spectator`, { on: !(self?.spectator ?? false) }),
                 )
               }
@@ -1656,9 +1717,18 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
         isFacilitator={isFacilitator && !ended && !overlap}
         paused={status !== "live"}
         orgSlug={env.orgSlug}
-        spaceSlug={env.spaceSlug}
+        jiraWrite={jiraWrite}
         canAdd={!demo}
-        onQuickRound={quickRound}
+        dealBlocked={roundUnfinished}
+        onReturnToTable={() => {
+          setPane("table");
+          requestAnimationFrame(() => (tableHeading.current ?? nowOnTable.current)?.focus());
+        }}
+        onQuickRound={async draft => {
+          await action(env.id, "add-and-deal", {...draft, expectedCurrentStoryId: st.currentStoryId ?? "", expectedRoundVersion: st.roundVersion});
+          setPane("table");
+          oweTableFocus();
+        }}
         composing={isComposingStory}
         onComposingChange={setComposingStory}
         onDeal={requestDeal}
@@ -1673,7 +1743,7 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       <p key={announceKey} aria-live="polite" className="sr-only" data-question-announcement="">
         {questionAnnouncement}
       </p>
-      <PluginPanels env={env} selfId={me.id} modalOpen={Boolean(confirmEnd || confirmReset || confirmRemove || dealReview || estimateEditor || scopeEditor)} />
+      <PluginPanels env={env} selfId={me.id} modalOpen={Boolean(confirmEnd || confirmReset || peopleView || confirmRemove || dealReview || estimateEditor || scopeEditor)} />
 
       {dealReview && (
         <Modal title={dealReview.story.votedUserIds.length > 0 ? `Start a fresh round on ${storyName(dealReview.story)}?` : "Review next child round"} onClose={() => setDealReview(null)}>
@@ -1763,12 +1833,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           </div>
         </Modal>
       )}
-      {isFacilitator && !ended && (
-        <FacilitatorHandoff
+      {peopleView && (
+        <PokerPeople
           env={env}
-          open={handoffOpen}
-          onOpenChange={setHandoffOpen}
-          onTransfer={(p) => run(() => api("POST", `/api/sessions/${env.id}/facilitator`, { userId: p.userId }))}
+          votes={current?.votedUserIds}
+          handoffOnly={peopleView === "handoff"}
+          onRemove={setRemoveId}
+          onClose={() => setPeopleView(null)}
         />
       )}
       {confirmEnd && (
@@ -1791,61 +1862,13 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
       )}
 
       {confirmRemove && (
-        <Modal
-          title={`Remove ${safeDisplayName(confirmRemove.name)} from the room?`}
-          onClose={() => setConfirmRemove(null)}
-        >
-          <p className="mt-2 text-sm leading-relaxed text-(color:--tt-ink-soft)">
-            They lose their seat at this table right away. Their space membership is
-            untouched — they can be invited back into the room whenever you like.
-          </p>
-          <label className={labelClass} htmlFor="kick-message">
-            A message, if you want one (optional)
-          </label>
-          <textarea
-            id="kick-message"
-            value={removeMessage}
-            onChange={(e) => setRemoveMessage(e.target.value)}
-            /* 80 characters, not a round 100: the message rides the websocket
-               close frame, which carries 123 BYTES, and a cap in characters
-               has to leave room for the multi-byte ones. */
-            maxLength={80}
-            rows={2}
-            placeholder="Wrong room — see you in the retro"
-            className="tt-input tt-textarea"
-          />
-          <p className="mt-1 text-right font-mono text-xs text-(color:--tt-ink-mute)">
-            {removeMessage.length}/80
-          </p>
-          <div className="mt-5 flex justify-end gap-2.5">
-            <button className={buttonQuiet} data-autofocus onClick={() => setConfirmRemove(null)}>
-              Keep them
-            </button>
-            <button
-              data-lead=""
-              className={buttonDanger}
-              onClick={async () => {
-                const target = confirmRemove;
-                const message = removeMessage.trim();
-                setConfirmRemove(null);
-                setRemoveMessage("");
-                if (
-                  await run(() =>
-                    api(
-                      "POST",
-                      `/api/sessions/${env.id}/participants/${target.userId}/remove`,
-                      { message },
-                    ),
-                  )
-                ) {
-                  say(`${safeDisplayName(target.name)} is out of the room`);
-                }
-              }}
-            >
-              Remove from room
-            </button>
-          </div>
-        </Modal>
+        <RemoveParticipant
+          key={confirmRemove.userId}
+          target={confirmRemove}
+          sessionId={env.id}
+          onClose={() => setRemoveId(null)}
+          onRemoved={() => say(`${safeDisplayName(confirmRemove.name)} is out of the room`)}
+        />
       )}
 
       {confirmReset && (
@@ -1853,49 +1876,17 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
           title="Vote again on this story?"
           action="Vote again"
           cancel="Keep votes"
-          onCancel={() => setConfirmReset(false)}
-          onConfirm={async () => {
-            setConfirmReset(false);
-            await reset();
+          onCancel={() => setConfirmReset(null)}
+          onConfirm={() => {
+            setConfirmReset(null);
+            void reset(confirmReset);
           }}
         >
-          Votes are already on the table. Voting again clears{" "}
-          {(current?.votes?.length ?? 0) === 1 ? "the 1 revealed vote" : `all ${current?.votes?.length ?? 0} revealed votes`} for this story and deals a fresh
-          round — it can't be undone.
+          Start a fresh round on {current && storyName(current)}? This clears {confirmReset.expectedVoteCount} {confirmReset.revealed ? "revealed" : "submitted"} {confirmReset.expectedVoteCount === 1 ? "vote" : "votes"}. You can’t undo this.
         </ConfirmDialog>
       )}
     </div>
   );
-
-  // An ad-hoc round: a story with no ticket behind it, dealt straight to the
-  // table so the room can point something the tracker has never heard of.
-  async function quickRound() {
-    const before = new Set(st.stories.map((s) => s.id));
-    if (!(await run(() => action(env.id, "stories", { title: "Ad-hoc round" }), { where: "queue" }))) return;
-    // Outside run(), a failure here rejected unhandled and the button just
-    // looked broken — while the story had in fact already been created.
-    let added;
-    try {
-      const fresh = await api<Envelope>("GET", `/api/sessions/${env.id}`);
-      added = fresh.state.stories.find((s) => !before.has(s.id));
-    } catch {
-      setFail({
-        where: "queue",
-        msg: "The round was added but the table could not be refreshed — pick it from the queue.",
-      });
-      return;
-    }
-    if (!added) {
-      setFail({
-        where: "queue",
-        msg: "The round was added but could not be found to deal — pick it from the queue.",
-      });
-      return;
-    }
-    if (await run(() => action(env.id, "select", { storyId: added.id, expectedCurrentStoryId: st.currentStoryId ?? "", expectedRoundVersion: st.roundVersion }), { where: "queue", retry: true })) {
-      say("Ad-hoc round on the table — no ticket needed");
-    }
-  }
 
   async function answerOnce(send: () => Promise<unknown>) {
     const isAlreadyAnswering = isAnswerInFlight.current;
@@ -1916,24 +1907,33 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     const isTicketThatWasSplit = !story.parentId && (story.planningRole === "context" || (story.splitRevision ?? 0) > 0);
     if (isTicketThatWasSplit && story.votedUserIds.length > 0) { setDealReview({story,round:st.roundVersion,currentId:st.currentStoryId}); return; }
     if (story.parentId && (story.votedUserIds.length > 0 || switchingParent)) { setDealReview({story,round:st.roundVersion,currentId:st.currentStoryId}); return; }
+    if (roundUnfinished && !story.parentId && !isTicketThatWasSplit) {
+      setPane("table");
+      oweTableFocus();
+      say("Save or leave the current round first");
+      return;
+    }
     void deal(story,false);
   }
 
   async function deal(story: Story, reviewed: boolean, snapshot?: {round: number | undefined; currentId: string | null}) {
     if (!isFacilitator || ended || status !== "live") return false;
-    const body = reviewed ? {storyId:story.id,freshRound:story.votedUserIds.length > 0,switchToChildren:true,expectedCurrentStoryId:snapshot?.currentId ?? st.currentStoryId ?? "",expectedRoundVersion:snapshot?.round ?? st.roundVersion} : {storyId:story.id,expectedCurrentStoryId:st.currentStoryId ?? "",expectedRoundVersion:st.roundVersion};
+    const body = reviewed ? {storyId:story.id,freshRound:story.votedUserIds.length > 0,switchToChildren:true,expectedCurrentStoryId:snapshot?.currentId ?? st.currentStoryId ?? "",expectedRoundVersion:snapshot?.round ?? st.roundVersion} : {storyId:story.id,...(!demo && !story.parentId && !story.splitRevision ? {requireFinished:true} : {}),expectedCurrentStoryId:st.currentStoryId ?? "",expectedRoundVersion:st.roundVersion};
     if (isAnswerInFlight.current) return false;
     let isDealt = false;
     await answerOnce(async () => {
       // A reviewed deal answers in its dialog; any other deal above both phone
       // panes, so switching panes never hides it (#1183).
-      isDealt = await run(() => action(env.id,"select",body),{where:reviewed ? "review" : "deal",retry:true,what:`deal ${storyName(story)}`});
+      isDealt = await run(async () => {
+        await action(env.id, "select", body);
+        if (!story.parentId && !hasRetainedDraft) {
+          setDraftingParentId(null);
+          setPeekedParentId(null);
+        }
+        setPane("table");
+        oweTableFocus();
+      }, { where: reviewed ? "review" : "deal", retry: true, what: `deal ${storyName(story)}` });
     });
-    if (isDealt && !story.parentId && !hasRetainedDraft) {
-      setDraftingParentId(null);
-      setPeekedParentId(null);
-    }
-    if (isDealt && story.parentId) oweTableFocus();
     return isDealt;
   }
 
@@ -2017,9 +2017,9 @@ export function PokerRoom({ env: liveEnv, me, status = "live", guest = false, ki
     }
   }
 
-  async function reset() {
+  async function reset({storyId, expectedRoundVersion, expectedVoteCount, revealed}: NonNullable<typeof confirmReset>) {
     await answerOnce(async () => {
-      if (await run(() => action(env.id, "reset", {storyId: current?.id, expectedRoundVersion: st.roundVersion}), { retry: true })) {
+      if (await run(() => action(env.id, "reset", {storyId, expectedRoundVersion, ...(!demo && {expectedVoteCount, expectedRevealed: revealed})}), { refreshOnConflict: true })) {
         setSelected(null);
         say("Votes cleared — same story, fresh round");
       }
@@ -2080,8 +2080,8 @@ function ShownTheDoor({
       </span>
       <h2 className="font-display text-[1.75rem]">You've been shown the door</h2>
       <p role="status" className="max-w-[420px] text-sm text-(color:--tt-ink-soft) text-pretty">
-        The facilitator took your seat at {env.title}. You're still in the space — ask
-        them for a nudge when the table has room again.
+        The facilitator took your seat at {env.title}.{" "}
+        {guest ? "Ask the facilitator when to rejoin." : "You're still in the space — ask them for a nudge when the table has room again."}
       </p>
       {message && (
         // Somebody else's words, so they are quoted rather than spoken in the

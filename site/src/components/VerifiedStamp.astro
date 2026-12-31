@@ -1,13 +1,10 @@
 ---
-// Says what version a page was transcribed against and which file it came
-// from, so a reader can check it. The version is deliberately not a prop —
-// as one it was hardcoded on 22 pages that could drift apart independently.
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
-import { VERIFIED_VERSION } from "../verified.ts";
+import { VERIFIED_VERSION, revision } from "../verified.ts";
 
 const { source } = Astro.props;
-const repo = "https://github.com/lets-parley/parley/blob/main/";
+const repo = "https://github.com/lets-parley/parley";
 // Anchor on a file only the repo root has: `import.meta.url` points into a
 // bundled chunk under dist/ by the time this runs, and cwd depends on where
 // the build was invoked from.
@@ -48,13 +45,17 @@ if (missing.length) {
       `tells a reader they can open it.`
   );
 }
+
 ---
-<p class="stamp">
-  Verified against <strong>{VERIFIED_VERSION}</strong>
-  {" · "}{files.map((f, i) => (<>
-    {i > 0 && <span>, </span>}<a href={`${repo}${f}`}><code>{f}</code></a>
-  </>))}
-</p>
+<details class="stamp">
+  <summary>Release {VERIFIED_VERSION} · {revision ? "Docs commit " + revision.slice(0, 8) : "Local build"} · {files.length} {files.length === 1 ? "source" : "sources"}</summary>
+  <ul>
+    {files.map(f => {
+      const kind = statSync(resolve(root, f)).isDirectory() ? "tree" : "blob";
+      return <li>{revision ? <a href={`${repo}/${kind}/${revision}/${f}`}><code>{f}</code></a> : <code>{f}</code>}</li>;
+    })}
+  </ul>
+</details>
 
 <style>
   .stamp {

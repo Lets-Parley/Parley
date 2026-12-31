@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The demo sends nothing. In case that ever changes, this blocks fetches, sockets and form posts. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Parley planning poker: play a demo round</title>
+    <meta
+      name="description"
+      content="Play a round of Parley planning poker in your browser, with four simulated teammates. No signup, and nothing you play leaves the page."
+    />
+    <!-- Nothing links here yet. This goes when the site does. -->
+    <meta name="robots" content="noindex" />
+    <link vite-ignore rel="canonical" href="https://www.letsparley.io/demo/" />
+    <link vite-ignore rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://www.letsparley.io/demo/" />
+    <meta property="og:title" content="Parley planning poker: play a demo round" />
+    <meta property="og:description" content="Vote, reveal and settle an estimate with four simulated teammates. No signup." />
+    <meta property="og:image" content="https://www.letsparley.io/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Parley — self-hosted planning poker, standups and retros" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101216" />
+    <script vite-ignore src="/demo/theme.js"></script>
+  </head>
+  <body>
+    <div id="root">
+      <main style="max-width: 40rem; margin: 15vh auto; padding: 0 1.25rem; line-height: 1.6">
+        <h1 style="font-size: 1.5rem; font-weight: 700">Parley planning poker demo</h1>
+        <p>Run a round of planning poker for four simulated teammates, here in the page.</p>
+        <noscript><p>The demo needs JavaScript.</p></noscript>
+        <p>
+          <a href="/quickstart/" style="text-decoration: underline">Set up your own table</a> or
+          <a href="/" style="text-decoration: underline">read about Parley</a>.
+        </p>
+      </main>
+    </div>
+    <script type="module" src="/src/demo/main.tsx"></script>
+  </body>
+</html>

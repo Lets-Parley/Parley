@@ -676,7 +676,7 @@ function tableEnv(round: Round): Envelope {
 const leads: Record<Round, RegExp> = {
   voting: /^Reveal$/, revealed: /^Save 5 to story$/, saved: /^Next story/, again: /^Vote again$/,
   undo: /^Undo split$/, question: /^Use the total: 13$/, questionQueued: /^Use the total: 13$/, questionUndo: /^Undo split$/,
-  undoRefused: /^Close$/, draft: /^Deal$/, last: /^End room$/,
+  undoRefused: /^Close$/, draft: /^Back to current round$/, last: /^End room$/,
 };
 // The split queue row's name/label mismatch predates #1225 and is out of its scope.
 const splitA11y = { a11y: { config: { rules: [{ id: "label-content-name-mismatch", enabled: false }] } } };
@@ -793,7 +793,7 @@ export const LeadUndoRefused = at("undoRefused", "wide1440", "light");
 export const LeadDraftSplitQueuePhone = at("draft", "phone", "light");
 export const LeadLastStorySaved = at("last", "wide1440", "light");
 export const LeadLastStorySavedPhoneDark = at("last", "phone", "dark");
-/** At 390 the Queue pane hides the verdict, so the next Deal leads there; back on the table, Reveal does. */
+/** An unfinished round keeps the phone queue focused on returning to the table. */
 export const LeadQueuePanePhone: Story = {
   globals: { viewport: { value: "phone", isRotated: false } },
   args: { env: tableEnv("voting") },
@@ -801,8 +801,8 @@ export const LeadQueuePanePhone: Story = {
     const c = within(canvasElement);
     await oneEdge(canvasElement, /^Reveal$/);
     await userEvent.click(c.getByRole("button", { name: "Queue" }));
-    await oneEdge(canvasElement, /^Deal/);
-    await userEvent.click(c.getByRole("button", { name: "Table" }));
+    await oneEdge(canvasElement, /^Back to current round$/);
+    await userEvent.click(c.getByRole("button", { name: "Back to current round" }));
     await oneEdge(canvasElement, /^Reveal$/);
   },
 };

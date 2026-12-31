@@ -677,6 +677,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
 }
 [data-world="tabletop"] [data-tabbar] { display: none; }
 @media (max-width: 760px) {
+  [data-world="tabletop"][data-shell]:not([data-guest]) ~ [data-toast] { --toast-offset: 60px; }
   /* Header words that give way to the room's name; the icon stays, named. */
   /* A phone header keeps the status as a dot; "Ended" keeps its word. */
   [data-world="tabletop"] [data-conn]:not([data-conn="ended"]) { margin-left: 2px; }
@@ -699,6 +700,7 @@ html.reduce [data-world="tabletop"], html.reduce [data-world="tabletop"] *, html
   [data-world="tabletop"][data-shell][data-nav="open"] > [data-space-nav] { transform: none; visibility: visible; transition-delay: 0s; }
   [data-world="tabletop"] [data-top]:has([data-plugin-slot="toolbar"]) { gap: 0; padding-inline: var(--tt-s1); }
   [data-world="tabletop"] [data-room-actions]:has([data-plugin-slot="toolbar"]) { gap: var(--tt-s1); }
+  [data-world="tabletop"] [data-top]:has([data-room-kind="poker"]) [data-crumbs] h1 { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
   [data-world="tabletop"] [data-top]:has([data-plugin-slot="toolbar"]) [data-crumbs] h1 { display: block; white-space: nowrap; }
   [data-world="tabletop"] [data-room-actions]:has([data-plugin-slot="toolbar"]) .tt-room-invite { width: var(--tt-tap); padding: 0; }
   [data-world="tabletop"] [data-room-actions]:has([data-plugin-slot="toolbar"]) .tt-room-invite span { display: none; }
