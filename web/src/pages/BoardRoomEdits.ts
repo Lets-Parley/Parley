@@ -124,6 +124,21 @@ function shows(rows: BoardElement[], { ops, before }: Batch): boolean {
   });
 }
 
+// Crossing a missing version could bless a reused ID. Only a new element
+// guarded on its own has no earlier state to protect.
+function advanceDelete(guard: NonNullable<Batch["guard"]>, ops: Op[], version: number, revs: Map<string, Revs>) {
+  const created = guard.elements.length === 1 && ops.some((o) => o.op === "create" && o.id === guard.elements[0].id);
+  if (version <= guard.version || (version !== guard.version + 1 && !created)) return;
+  guard.version = version;
+  for (const op of ops) {
+    const row = guard.elements.find((e) => e.id === op.id);
+    const rev = revs.get(op.id);
+    if (!row || !rev || row.gen !== rev.gen) continue;
+    if (op.op === "text" && row.textRev === op.rev && rev.textRev === row.textRev + 1) row.textRev = rev.textRev;
+    if ((op.op === "move" || op.op === "resize") && rev.geoRev === row.geoRev + 1) row.geoRev = rev.geoRev;
+  }
+}
+
 export function createEdits(env: Envelope, me: string, say: (message: string) => void) {
   const { elements } = env.state as unknown as BoardState;
   let view: View = {
@@ -205,6 +220,9 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     if (ops[0].op === "delete") {
       const affected = impact(ops.map((o) => o.id));
       batch.guard = { version: view.version, elements: affected.map(({ id, gen, geoRev, textRev, styleRev }) => ({ id, gen, geoRev, textRev, styleRev })) };
+      for (const previous of view.batches) {
+        if (previous.version && previous.revs) advanceDelete(batch.guard, previous.ops, previous.version, previous.revs);
+      }
     }
     set({ batches: [...view.batches, batch] });
     void send();
@@ -256,6 +274,9 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       tries = 0;
       const revs = new Map(receipt.elements.map((r) => [r.id, r]));
       advance(batch, (id) => revs.get(id)?.textRev);
+      for (const pending of view.batches) {
+        if (pending.guard && !pending.sentAt) advanceDelete(pending.guard, batch.ops, receipt.version, revs);
+      }
       set({ batches: view.batches.flatMap((b) => b.id !== batch.id ? [b] : receipt.version <= view.version ? [] : [{ ...b, version: receipt.version, revs }]) });
     } catch (err) {
       if (!isStopped && view.batches.some((b) => b.id === batch.id)) refuse(batch, err);

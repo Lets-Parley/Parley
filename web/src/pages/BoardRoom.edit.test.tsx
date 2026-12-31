@@ -30,7 +30,7 @@ const envelope = ({ version, elements, frozen = false, facilitatorId = "lead", e
 });
 
 type Op = { op: string; id: string; rev?: number; textRev?: number } & Partial<BoardElement>;
-type Post = { batch_id: string; ops: Op[]; answer: (status: number, body?: object, headers?: Record<string, string>) => Promise<void>; drop: () => Promise<void> };
+type Post = { batch_id: string; guard?: ReturnType<typeof receipt>; ops: Op[]; answer: (status: number, body?: object, headers?: Record<string, string>) => Promise<void>; drop: () => Promise<void> };
 let posts: Post[];
 let snapshot: Snapshot;
 let user: ReturnType<typeof userEvent.setup>;
@@ -460,6 +460,7 @@ describe("the keyboard", () => {
 
     await pressDelete();
     expect(posts[3].ops).toEqual([{ op: "delete", id: "a" }]);
+    expect(posts[3].guard).toEqual(receipt(13, "a", { geoRev: 3, textRev: 2 }));
     expect(screen.queryByRole("group", { name: "Yellow note: b" })).toBeNull();
     // The focus is not lost with it.
     expect(document.activeElement).toBe(screen.getByRole("application", { name: "Board canvas" }));
@@ -772,6 +773,40 @@ it("keeps everything on the part of the board the server has", async () => {
 });
 
 describe("deleting", () => {
+  it("cleans up an empty text box closed before its creation receipt", async () => {
+    await open();
+    button("Add text").focus();
+    await user.keyboard("{Enter}");
+    const id = posts[0].ops[0].id;
+    fireEvent.blur(field());
+    await tick();
+    await posts[0].answer(200, receipt(12, id));
+    expect(posts[1].ops).toEqual([{ op: "delete", id }]);
+    expect(posts[1].guard).toEqual(receipt(12, id));
+  });
+
+  it("carries pending move and text changes into the delete guard", async () => {
+    await open();
+    node("Yellow note: a").focus();
+    await user.keyboard("{Enter}{ArrowRight}");
+    await tick(500);
+    await user.keyboard("{Enter}{Backspace}b{Enter}");
+    await pressDelete();
+    await posts[0].answer(200, receipt(11, "a", { geoRev: 2 }));
+    await posts[1].answer(200, receipt(12, "a", { geoRev: 2, textRev: 2 }));
+    expect(posts[2].guard).toEqual(receipt(12, "a", { geoRev: 2, textRev: 2 }));
+  });
+
+  it("keeps the delete guard behind an unseen change during a move", async () => {
+    await open();
+    node("Yellow note: a").focus();
+    await user.keyboard("{Enter}{ArrowRight}");
+    await tick(500);
+    await pressDelete();
+    await posts[0].answer(200, receipt(12, "a", { geoRev: 3, textRev: 2 }));
+    expect(posts[1].guard).toEqual(receipt(10, "a"));
+  });
+
   it("asks first, says so, and forgets the question after a while", async () => {
     await open();
     fireEvent.click(node("Yellow note: a"));
