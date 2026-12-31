@@ -6,7 +6,7 @@ description: "Deploy self-hosted Parley with Docker Compose or a bare binary, an
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp source={["docker-compose.yml", ".env.example", "cmd/parley/configfile.go", "Dockerfile", "deploy/k8s/deployment.yaml", "deploy/charts/parley/values.yaml", "internal/db/migrations/0001_extensions.sql", ".github/workflows/release.yml", "cmd/parley/main.go"]} />
+<VerifiedStamp source={["docker-compose.yml", "docker-compose.evaluation.yml", "deploy/evaluation/haproxy.cfg", ".env.example", "cmd/parley/configfile.go", "Dockerfile", "deploy/k8s/deployment.yaml", "deploy/charts/parley/values.yaml", "internal/db/migrations/0001_extensions.sql", ".github/workflows/release.yml", "cmd/parley/main.go"]} />
 
 Three supported shapes: Compose, [Kubernetes](/operations/kubernetes/), or the
 binary on its own. All three are the same process with the same configuration —
@@ -18,7 +18,8 @@ For a first run, start at the [Quickstart](/quickstart/).
 
 Choose who may join and how they will recover access before sharing a URL.
 These profiles describe operator choices using existing settings. There is
-no profile switch. Neither Compose nor Helm supplies an authentication gateway.
+no profile switch. The base Compose file and Helm chart omit the gateway.
+For a disposable trial, add the [protected evaluation overlay](/operations/reverse-proxy/#protected-evaluation-with-docker-compose).
 
 | Profile | What to configure | What a returning participant needs |
 |---|---|---|

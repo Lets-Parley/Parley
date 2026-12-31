@@ -197,6 +197,83 @@ means the pod CIDR — and read
 before you do. Parley walks the chain right-to-left past every trusted hop, so
 with all three configured the address it resolves is the real client's.
 
+## Protected evaluation with Docker Compose
+
+Use this single-host trial for disposable data. It keeps the app and Postgres
+off host ports and requires a shared gateway password before every route,
+including invitations, API requests, guest links and WebSocket upgrades.
+Anyone with the password can create an identity. Losing the Parley cookie
+loses that seat. Signed guest links still grant access to their assigned
+room after gateway authentication. For recoverable identities, use
+[restricted OIDC](/security/authentication/) from the start.
+
+Use Docker Compose 2.24.4 or newer, OpenSSL and a dedicated DNS name.
+Start at the root of a clean source checkout containing `docker-compose.yml`,
+`docker-compose.evaluation.yml` and `deploy/evaluation/haproxy.cfg` from the
+same revision. The v0.38.0 tag and standalone release Compose file lack the
+overlay. Use the two explicit Compose files below every time. Starting the base file alone restores its direct app
+port. Do not enable provider-generated URLs, alternate ingress or public
+database access. Do not put untrusted workloads on the project network.
+
+1. Provide the full TLS certificate chain followed by its private key in one
+   PEM outside the checkout. Restrict access to the operator and make it
+   readable by the gateway's container UID 99. Use your own certificate
+   renewal process. Set the hostname without a scheme or path, including
+   the public port if it differs from 443.
+2. Generate and save independent 48-character random hex passwords for the
+   database and gateway in a password manager.
+   Use a fresh shell without tracing. Replace the sample DNS name and file
+   path. This Bash example uses public port 443 and initially binds the
+   gateway only on loopback. For a different public port, adjust both the
+   hostname and the source host and port in each curl mapping.
+
+   ```bash
+   export EVALUATION_HOST=trial.example.com
+   export EVALUATION_PEM=/secure/trial.pem
+   read -rsp 'Database password: ' POSTGRES_PASSWORD
+   export POSTGRES_PASSWORD
+   read -rsp 'Gateway password: ' trial_password
+   : "${trial_password:?missing gateway password}"
+   export EVALUATION_PASSWORD_HASH="$(printf '%s\n' "$trial_password" | openssl passwd -6 -stdin)"
+   unset trial_password
+   export EVALUATION_BIND=127.0.0.1:8443
+   trial=(docker compose -p parley-trial -f docker-compose.yml -f docker-compose.evaluation.yml)
+   "${trial[@]}" up -d --wait
+   "${trial[@]}" ps
+   curl --connect-to "$EVALUATION_HOST:443:127.0.0.1:8443" -i "https://$EVALUATION_HOST/"
+   curl --connect-to "$EVALUATION_HOST:443:127.0.0.1:8443" -u team "https://$EVALUATION_HOST/readyz"
+   ```
+
+3. Require only the gateway to publish a port, a 401 without credentials and
+   a successful readiness check after entering the trial password at the
+   prompt. Never share resolved Compose output. Store the values securely
+   for the next invocation. For a standard HTTPS port, set
+   `EVALUATION_BIND` to the public interface and port, for example
+   `192.0.2.10:443`, and recreate the gateway. Verify denial from outside
+   on every hostname before sending invitations. Share the username
+   `team` and password over a separate secure channel.
+4. Rotate by generating a new password and hash, then run
+   `"${trial[@]}" up -d --no-deps --force-recreate gateway`. This disconnects
+   existing sockets. Check the old password fails and reconnect with the
+   new one. Restart browsers that cache old credentials. Stop the gateway before replacing the app.
+   Recreate the gateway after app or certificate replacement so it resolves
+   the current container address and reloads the certificate. Rotation leaves existing
+   Parley cookies and guest links valid behind the new password.
+5. Remove the trial with `"${trial[@]}" down --volumes` only when ready to
+   permanently delete its data. Remove DNS, certificates and stored credentials.
+
+The [gateway configuration](https://github.com/Lets-Parley/Parley/blob/main/deploy/evaluation/haproxy.cfg)
+uses nonroot HAProxy with a read-only file and no Docker socket.
+Traefik's file provider can strip Basic credentials and cap requests, but
+buffering limits message size. This recipe also shapes traffic after an
+upgrade to WebSockets. It allows 24 simultaneous connections and 60 requests
+per second per source IP, with 256 total connections and 1 MiB per second
+per stream in each direction. Shared NATs can hit these limits together.
+Proxy trust stays off, so Parley's own IP quotas see the gateway. Metrics
+are disabled. Embedded clients using bearer authorization and unattended
+clients without gateway credentials are incompatible. Never exempt paths
+to accommodate them.
+
 ## Public deployments
 
 TLS and correct proxy addresses are necessary but are not access control.
