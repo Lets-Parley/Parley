@@ -1,0 +1,31 @@
+<details hidden data-variable-index data-pagefind-ignore>
+  <summary>Jump to a variable</summary>
+  <ul></ul>
+</details>
+
+<script>
+  const index = document.querySelector<HTMLDetailsElement>("[data-variable-index]");
+  const list = index?.querySelector("ul");
+  if (index && list) {
+    const names = Array.from(document.querySelectorAll(".env h3[id]"), heading => heading.id);
+    for (const name of names.sort()) {
+      const link = document.createElement("a");
+      link.href = "#" + name;
+      link.textContent = name;
+      const item = document.createElement("li");
+      item.append(link);
+      list.append(item);
+    }
+    index.hidden = !names.length;
+  }
+</script>
+
+<style>
+  ul {
+    columns: 19rem;
+    list-style: none;
+    padding: 0;
+    font: 0.875rem/2 var(--sl-font-mono);
+    overflow-wrap: anywhere;
+  }
+</style>

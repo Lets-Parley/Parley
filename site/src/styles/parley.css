@@ -275,3 +275,30 @@
     flex-shrink: 0;
   }
 }
+
+[data-has-hero]:not([data-has-sidebar]) .parley-nav-link {
+  display: inline-block;
+  align-self: center;
+  flex-shrink: 0;
+  margin-inline-start: 1rem;
+}
+
+[data-has-hero] starlight-tabs [role="tablist"] {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+
+@media (width < 50rem) {
+  .hero-trust { justify-content: center; }
+  .hero-trust > * + *::before { content: none; }
+}
+
+.hero h1,
+.sl-markdown-content h2 {
+  text-wrap: balance;
+}
+
+.sl-markdown-content > :is(p, ul, ol),
+.env-body > p {
+  max-inline-size: 36rem;
+}

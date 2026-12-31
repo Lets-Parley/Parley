@@ -44,7 +44,7 @@ export default defineConfig({
             "Open mode has no org admin, so catalog upload and install happen on an OIDC install. Every replica re-verifies a stored bundle against its own trust set before using it. " +
             "Unsigned bundles are refused unless PLUGIN_ALLOW_UNSIGNED=true. There is no central plugin registry; the public plugin gallery lists plugins for manual installation. " +
             "In OIDC mode a facilitator can import Jira Cloud issues into a poker room; each " +
-            "person connects their own account, and Parley does not write estimates back to Jira today. " +
+            "person connects their own account, and facilitators can write estimates back with separate write permission. " +
             "Open mode (the default) asks only for a name; OIDC mode signs people in through an " +
             "identity provider; a guest link admits whoever opens it to one room only, up to 25 redemptions, for 24 hours, never as facilitator. Organizations are flat: no nested " +
             "or parent/child orgs. The Google Meet add-on is deployed by the operator in their own Workspace and needs https.",
@@ -89,6 +89,7 @@ export default defineConfig({
         { label: "Quickstart", link: "/quickstart/" },
         {
           label: "Features",
+          collapsed: true,
           items: [
             { slug: "features", label: "Overview" },
             "features/planning-poker",
@@ -107,10 +108,12 @@ export default defineConfig({
         },
         {
           label: "Plugin marketplace",
+          collapsed: true,
           items: [{ slug: "plugins", label: "Browse plugins" }, "plugins/lean-coffee"],
         },
         {
           label: "Operations",
+          collapsed: true,
           items: [
             { slug: "operations", label: "Overview" },
             "operations/architecture",
@@ -133,6 +136,7 @@ export default defineConfig({
         },
         {
           label: "Security",
+          collapsed: true,
           items: [
             { slug: "security", label: "Overview" },
             // Titled "What a room code protects" rather than "Security model":
