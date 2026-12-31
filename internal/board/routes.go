@@ -49,8 +49,10 @@ func apply(limiter Limiter) session.ActionFunc {
 			return
 		}
 		var body struct {
-			BatchID string `json:"batch_id"`
-			Ops     []Op   `json:"ops"`
+			BatchID        string `json:"batch_id"`
+			Ops            []Op   `json:"ops"`
+			Guard          *guard `json:"guard"`
+			RetryAtVersion *int64 `json:"retryAtVersion"`
 		}
 		var raw json.RawMessage
 		if err := httprequest.DecodeJSON(w, r, httprequest.MaxJSONBody, &raw); err != nil {
@@ -85,7 +87,16 @@ func apply(limiter Limiter) session.ActionFunc {
 			}
 			body.Ops[i].Props = props
 		}
-		request, err := json.Marshal(body.Ops)
+		// The retry condition only applies on a receipt miss. Keep the original
+		// operations-only hash for clients without a guard.
+		var identity any = body.Ops
+		if body.Guard != nil {
+			identity = struct {
+				Ops   []Op
+				Guard *guard
+			}{body.Ops, body.Guard}
+		}
+		request, err := json.Marshal(identity)
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -122,7 +133,10 @@ func apply(limiter Limiter) session.ActionFunc {
 				if !errors.Is(err, pgx.ErrNoRows) {
 					return fmt.Errorf("reading a whiteboard batch: %w", err)
 				}
-				frozen, _, rows, err := load(ctx, tx, sess, true)
+				if body.RetryAtVersion != nil && *body.RetryAtVersion != sess.Version {
+					return conflict("stale", "the board changed before the retry could be confirmed", -1)
+				}
+				frozen, evicted, rows, err := load(ctx, tx, sess, true)
 				if err != nil {
 					return err
 				}
@@ -132,6 +146,11 @@ func apply(limiter Limiter) session.ActionFunc {
 				d := newDraft(body.BatchID, rows, body.Ops)
 				for i, o := range body.Ops {
 					if err := d.apply(i, o, by); err != nil {
+						return err
+					}
+				}
+				if body.Guard != nil {
+					if err := body.Guard.check(d, rows, sess.Version, evicted); err != nil {
 						return err
 					}
 				}
