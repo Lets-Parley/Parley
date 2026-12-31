@@ -1,15 +1,15 @@
 import { useEffect } from "react";
-import type { NodeChangeset } from "@xyflow/react";
+import type { EdgeChangeset, NodeChangeset } from "@xyflow/react";
 import { api, ApiError, errorCode, errorText, NetworkError, type Envelope } from "../lib/api";
 import { hash32 } from "../lib/face";
 import type { BoardElement, BoardState } from "../lib/socket";
-import type { BoardNode } from "./BoardRoomFlow";
+import type { BoardEdge, BoardNode } from "./BoardRoomFlow";
 
 // What this person has changed and the board has not said back yet. It is laid
 // over the server's elements, and each change goes when the board has it.
 
-type Fields = Partial<Pick<BoardElement, "type" | "x" | "y" | "w" | "h" | "z" | "text" | "props">>;
-type Op = { op: "create" | "move" | "resize" | "text" | "delete"; id: string; rev?: number; textRev?: number } & Fields;
+type Fields = Partial<Pick<BoardElement, "type" | "x" | "y" | "w" | "h" | "z" | "text" | "props" | "parentId" | "sourceId" | "targetId">>;
+type Op = { op: "create" | "move" | "resize" | "text" | "delete" | "connect" | "reorder" | "style"; id: string; rev?: number; textRev?: number } & Fields;
 type Revs = Pick<BoardElement, "id" | "geoRev" | "textRev" | "styleRev" | "gen">;
 type Batch = {
   id: string;
@@ -75,7 +75,7 @@ export function above(z: string): string {
 }
 
 // The note colors the server takes: `colors` in internal/board/ops.go.
-const COLORS = ["yellow", "orange", "red", "pink", "purple", "blue", "green", "gray"];
+export const COLORS = ["yellow", "orange", "red", "pink", "purple", "blue", "green", "gray"];
 /** The color of someone's notes: always the same one, and shared once there are more people than colors. */
 export const colorOf = (userId: string) => COLORS[hash32(userId) % COLORS.length];
 
@@ -86,6 +86,23 @@ const made = (op: Op, me: string) =>
 const isUnanswered = (b: Batch) => b.version === undefined;
 const isTextOf = (id: string) => ({ ops: [op] }: Batch) => op.op === "text" && op.id === id;
 
+/** Parley stores child positions in board coordinates. A section carries only
+ * children without their own explicit position in this gesture. */
+function carry(rows: Map<string, BoardElement>, section: BoardElement, at: Fields, placed: Set<string>, revs?: Map<string, Revs>) {
+  const dx = (at.x ?? section.x) - section.x;
+  const dy = (at.y ?? section.y) - section.y;
+  if (!dx && !dy) return;
+  for (const el of rows.values()) {
+    if (el.parentId === section.id && !placed.has(el.id)) {
+      rows.set(el.id, { ...el, x: el.x + dx, y: el.y + dy, geoRev: revs?.get(el.id)?.geoRev ?? el.geoRev });
+    }
+  }
+}
+
+export function sectionAt(elements: BoardElement[], x: number, y: number): string {
+  return elements.findLast((e) => e.type === "section" && x >= e.x && x < e.x + e.w && y >= e.y && y < e.y + e.h)?.id ?? "";
+}
+
 function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held">, me: string): BoardElement[] {
   if (!batches.length && !held.size) return server;
   const rows = new Map(server.map((e) => [e.id, e]));
@@ -93,11 +110,20 @@ function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held"
     if (visible) continue;
     for (const op of ops) {
       const row = rows.get(op.id);
-      if (op.op === "delete") rows.delete(op.id);
-      else if (row || op.op === "create") {
+      if (op.op === "delete") {
+        rows.delete(op.id);
+        for (const other of rows.values()) {
+          if (other.sourceId === op.id || other.targetId === op.id) rows.delete(other.id);
+          if (other.parentId === op.id) rows.set(other.id, { ...other, parentId: undefined, geoRev: revs?.get(other.id)?.geoRev ?? other.geoRev });
+        }
+      } else if (row || op.op === "create") {
+        if (row?.type === "section" && op.op === "move") {
+          carry(rows, row, op, new Set(ops.filter((o) => o.op === "move" || o.op === "resize").map((o) => o.id)), revs);
+        }
         // Other fields in a receipt can describe values we have never seen.
         const rev = revs?.get(op.id);
         const written = op.op === "text" ? { textRev: rev?.textRev ?? op.rev! }
+          : op.op === "style" ? { styleRev: rev?.styleRev ?? op.rev! }
           : !rev || op.op === "create" ? rev : { geoRev: rev.geoRev };
         rows.set(op.id, { ...made(op, me), ...row, ...fieldsOf(op), ...written });
       }
@@ -105,9 +131,14 @@ function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held"
   }
   for (const [id, at] of held) {
     const row = rows.get(id);
+    if (row?.type === "section" && at.w === undefined) carry(rows, row, at, new Set(held.keys()));
     if (row) rows.set(id, { ...row, ...at });
   }
-  return [...rows.values()];
+  const projected = [...rows.values()];
+  if (batches.some((b) => b.ops.some((o) => o.op === "reorder"))) {
+    projected.sort((a, b) => a.z !== b.z ? (a.z < b.z ? -1 : 1) : a.id < b.id ? -1 : 1);
+  }
+  return projected;
 }
 
 /** Whether these elements already show everything a batch did. One never sent did nothing, whatever they look like. */
@@ -118,9 +149,13 @@ function shows(rows: BoardElement[], { ops, before }: Batch): boolean {
     // Not one that was still on its way when this was made.
     if (op.op === "delete") return !row && !!was;
     if (op.op === "create" || !row) return !!row;
-    const rev = op.op === "text" ? "textRev" : "geoRev";
+    const rev = op.op === "text" ? "textRev" : op.op === "style" ? "styleRev" : "geoRev";
     const hasMoved = !was || row[rev] > was[rev];
-    return hasMoved && Object.entries(fieldsOf(op)).every(([key, value]) => row[key as keyof BoardElement] === value);
+    return hasMoved && Object.entries(fieldsOf(op)).every(([key, value]) => {
+      if (key === "props") return Object.entries(op.props!).every(([k, v]) => row.props[k] === v);
+      if (key === "parentId") return (row.parentId ?? "") === value;
+      return row[key as keyof BoardElement] === value;
+    });
   });
 }
 
@@ -135,7 +170,8 @@ function advanceDelete(guard: NonNullable<Batch["guard"]>, ops: Op[], version: n
     const rev = revs.get(op.id);
     if (!row || !rev || row.gen !== rev.gen) continue;
     if (op.op === "text" && row.textRev === op.rev && rev.textRev === row.textRev + 1) row.textRev = rev.textRev;
-    if ((op.op === "move" || op.op === "resize") && rev.geoRev === row.geoRev + 1) row.geoRev = rev.geoRev;
+    if (op.op === "style" && row.styleRev === op.rev && rev.styleRev === row.styleRev + 1) row.styleRev = rev.styleRev;
+    if ((op.op === "move" || op.op === "resize" || op.op === "connect" || op.op === "reorder") && rev.geoRev === row.geoRev + 1) row.geoRev = rev.geoRev;
   }
 }
 
@@ -196,14 +232,15 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     view.clashes = [...view.clashes.filter((c) => c.id !== draft.id), { ...draft, seq: ++drafts }];
   }
 
-  /** My own save moved a text on: whatever was done on top of it is not stale. */
-  function advance(batch: Batch, revOf: (id: string) => number | undefined) {
+  // Only a write to the same field can advance a queued revision.
+  function advance(batch: Batch, revs: Map<string, Revs>) {
     for (const { op, id, rev: from } of batch.ops) {
-      const rev = op === "text" ? revOf(id) : undefined;
-      if (rev === undefined) continue;
-      if (view.edit?.id === id && view.edit.rev === from) view.edit = { ...view.edit, rev };
-      view.batches = view.batches.map((b) => b.id === batch.id ? b : { ...b, ops: b.ops.map((o) =>
-        o.id !== id ? o : o.op === "text" && o.rev === from ? { ...o, rev } : o.textRev === from ? { ...o, textRev: rev } : o) });
+      const row = revs.get(id);
+      if (!row || from === undefined || (op !== "text" && op !== "style" && op !== "connect")) continue;
+      const rev = op === "text" ? row.textRev : op === "style" ? row.styleRev : row.geoRev;
+      if (op === "text" && view.edit?.id === id && view.edit.rev === from) view.edit = { ...view.edit, rev };
+      view.batches = view.batches.map((b) => b.id === batch.id || b.version !== undefined ? b : { ...b, ops: b.ops.map((o) =>
+        o.id !== id ? o : o.op === op && o.rev === from ? { ...o, rev } : op === "text" && o.textRev === from ? { ...o, textRev: rev } : o) });
     }
   }
 
@@ -235,7 +272,10 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       const el = find(view.elements, id);
       if (!el) return [];
       const { x, y, w, h } = el;
-      return [at.w === undefined ? { op: "move", id, x, y } : { op: "resize", id, x, y, w, h }];
+      if (at.w !== undefined) return [{ op: "resize", id, x, y, w, h }];
+      if (el.parentId && view.held.has(el.parentId)) return [];
+      const parentId = el.type === "section" ? "" : sectionAt(view.elements, x + w / 2, y + h / 2);
+      return [{ op: "move", id, x, y, ...(parentId !== (el.parentId ?? "") && { parentId }) }];
     });
     view.held = new Map();
     if (ops.length) push(ops);
@@ -251,7 +291,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     const batch = view.batches.find(isUnanswered);
     if (isStopped || !active || isSending || view.halted || !batch) return;
     const denied = batch.ops.findIndex((op) => {
-      if (facilitator || op.op === "create" || op.op === "move") return false;
+      if (facilitator || op.op === "create" || op.op === "move" || op.op === "reorder") return false;
       const row = find(view.server, op.id);
       return row && row.authorId !== me;
     });
@@ -273,7 +313,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       if (isStopped || !view.batches.some((b) => b.id === batch.id)) return;
       tries = 0;
       const revs = new Map(receipt.elements.map((r) => [r.id, r]));
-      advance(batch, (id) => revs.get(id)?.textRev);
+      advance(batch, revs);
       for (const pending of view.batches) {
         if (pending.guard && !pending.sentAt) advanceDelete(pending.guard, batch.ops, receipt.version, revs);
       }
@@ -303,7 +343,10 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     const lost = batch.ops[(err.body as { op?: number } | null | undefined)?.op ?? -1];
     const [op] = batch.ops;
     // Ahead of the change that says so.
-    const server = code === "gone" ? view.server.filter((e) => e.id !== (lost ?? op).id) : view.server;
+    // A missing endpoint or parent does not mean the edited row is gone.
+    const missing = lost ?? op;
+    const server = code === "gone" && !missing.parentId && !missing.sourceId
+      ? view.server.filter((e) => e.id !== missing.id) : view.server;
     const isCreate = op.op === "create";
     // What was done to an element that was never made goes with it.
     const rest = view.batches.filter((b) => b.id !== batch.id && !(isCreate && !isTextOf(op.id)(b) && b.ops.every((o) => o.id === op.id)));
@@ -355,7 +398,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     const top = view.elements.reduce((z, e) => (e.z > z ? e.z : z), "a0");
     view.selected = new Set([id]);
     enqueue([{ op: "create", id, z: above(top), ...fields }]);
-    if (fields.type !== "sticker" && !fields.text) open(id, false, true);
+    if (fields.type !== "sticker" && fields.type !== "arrow" && !fields.text) open(id, false, true);
     return id;
   }
 
@@ -392,6 +435,30 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       if (first && isUnanswered(first) && shows(server, first)) first.visible = true;
       set({ version: next.version, server, batches });
       void send();
+    },
+    select(id: string) {
+      set({ selected: new Set([id]) });
+    },
+    edgesChanged(changes: EdgeChangeset<BoardEdge>) {
+      const selected = new Set(view.selected);
+      for (const c of changes) {
+        if (c.type === "select") selected[c.selected ? "add" : "delete"](c.id);
+      }
+      set({ selected });
+    },
+    move(id: string, x: number, y: number, parentId?: string) {
+      enqueue([{ op: "move", id, x, y, ...(parentId !== undefined && { parentId }) }]);
+    },
+    connect(id: string, sourceId: string, targetId: string) {
+      const edge = find(view.elements, id);
+      if (edge && sourceId !== targetId) enqueue([{ op: "connect", id, sourceId, targetId, rev: edge.geoRev }]);
+    },
+    style(id: string, props: Record<string, string>) {
+      const el = find(view.elements, id);
+      if (el) enqueue([{ op: "style", id, props, rev: el.styleRev }]);
+    },
+    reorder(id: string, z: string) {
+      enqueue([{ op: "reorder", id, z }]);
     },
     changed(changes: NodeChangeset<BoardNode>) {
       const held = new Map(view.held);
@@ -464,6 +531,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       const el = find(view.elements, clash.id);
       const { type, props, x, y, w, h } = clash.el;
       if (el) enqueue([{ op: "text", id: el.id, text, rev: el.textRev }], el);
+      else if (type === "arrow") create({ type: "note", props: { color: "yellow" }, x: 0, y: 0, w: 180, h: 140, text });
       else create({ type, props, x, y, w, h, text });
     },
     /** Returns how to stop: what is held goes out, and nothing is tried again. */

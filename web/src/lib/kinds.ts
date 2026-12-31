@@ -1,5 +1,6 @@
 import { lazy, type ComponentType, type ReactNode } from "react";
 import type { Deck, Envelope, Me } from "./api";
+import type { CursorFeed } from "./useSession";
 import type { ConnectionStatus } from "./socket";
 
 // Loaded on demand: every page imports this module for labels, so a static
@@ -33,6 +34,7 @@ export type RoomProps = {
   kicked?: { userId: string; seq: number } | null;
   /** The people here, for a room that seats them at its own table. */
   seats?: ReactNode;
+  cursors?: CursorFeed;
   /** This is the first board after a reconnect: what it shows is not news. */
   catchUp?: boolean;
 };

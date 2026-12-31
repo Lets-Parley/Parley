@@ -76,6 +76,14 @@ export function mergeFrame(held: Envelope | undefined, frame: Envelope): Envelop
   return { ...frame, state: { ...(state.disabled && { disabled: true }), frozen: state.frozen, elements } as unknown as Envelope["state"] };
 }
 
+type Box = { x: number; y: number; w: number; h: number };
+export type BoardCursor = {
+  x: number;
+  y: number;
+  drag?: { dx: number; dy: number } & ({ ids: string[] } | { box: Box });
+};
+export type RemoteCursor = { userId: string } & ({ gone: true } | BoardCursor);
+
 type Options = {
   sessionId: string;
   /** Return false when the snapshot is older than the state already displayed. */
@@ -87,6 +95,7 @@ type Options = {
   onKick?: (userId: string) => void;
   /** Somebody in the room emoted on their seat or threw at someone. An event, not stored. */
   onEmote?: (reaction: Reaction) => void;
+  onCursors?: (entries: RemoteCursor[]) => void;
   /** `reason` is set only for a terminal close that carries one. */
   onStatus: (status: ConnectionStatus, reason?: string) => void;
 };
@@ -98,7 +107,7 @@ const STALE_AFTER_MS = 10_000;
 // Connects to /ws and keeps reconnecting with jittered capped exponential
 // backoff — a naive fixed-interval loop would synchronize every client in the
 // room into a reconnect stampede after a deploy.
-export function connectSession({ sessionId, onState, onKick, onEmote, onStatus }: Options) {
+export function connectSession({ sessionId, onState, onKick, onEmote, onCursors, onStatus }: Options) {
   let ws: WebSocket | null = null;
   let attempts = 0;
   let closed = false;
@@ -143,6 +152,11 @@ export function connectSession({ sessionId, onState, onKick, onEmote, onStatus }
         if (typeof id === "string" && id && typeof userId === "string" && userId && SEAT_EMOTES.includes(name) && (to === undefined || typeof to === "string")) {
           onEmote?.({ id, from: userId, to: to || userId, emote: name, throwsOn: emote.throwsOn !== false });
         }
+        return;
+      }
+      const cursors = (frame as { cursors?: unknown } | null)?.cursors;
+      if (Array.isArray(cursors)) {
+        onCursors?.(cursors);
         return;
       }
       const snapshot = frame as Envelope | null;
@@ -202,5 +216,11 @@ export function connectSession({ sessionId, onState, onKick, onEmote, onStatus }
   }
 
   open();
-  return { stop, retry };
+  function sendCursor(cursor: BoardCursor) {
+    // Don't build a backlog for a slow connection. Only the latest position matters.
+    if (ws?.readyState === WebSocket.OPEN && !ws.bufferedAmount && staleTimer === undefined) {
+      ws.send(JSON.stringify({ cursor }));
+    }
+  }
+  return { stop, retry, sendCursor };
 }

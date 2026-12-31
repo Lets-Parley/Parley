@@ -138,11 +138,11 @@ describe("the whiteboard room", () => {
     expect(view()).toBe(after);
   });
 
-  it("leaves a section where it is, for now", () => {
+  it("lets the author select and move a section", () => {
     const { container } = render(room([el("n", { type: "section", authorId: "me" })]));
     const node = container.querySelector(".react-flow__node")!;
     expect(node).not.toBeNull();
-    expect(node.matches(".draggable, .selectable")).toBe(false);
+    expect(node.matches(".draggable.selectable")).toBe(true);
     expect(container.querySelector(".react-flow__handle.connectable")).toBeNull();
   });
 
@@ -220,6 +220,14 @@ describe("the element adapter", () => {
     const link = el("link", { type: "arrow", sourceId: "a", targetId: "b" });
     toFlow([el("a"), el("b"), link]);
     const { edges } = toFlow([el("a"), el("b", { text: "Billing", textRev: 2 }), link]);
-    expect(edges[0].ariaLabel).toBe("Arrow from Yellow note: a to Yellow note: Billing");
+    expect(edges[0].ariaLabel).toBe("Arrow from Yellow note: a to Yellow note: Billing: link");
   });
+});
+
+it("reconnects an arrow even when both possible destinations have the same name", () => {
+  const toFlow = createFlow();
+  const targets = [el("a"), el("b", { text: "same" }), el("c", { text: "same" })];
+  const edge = el("arrow", { type: "arrow", sourceId: "a", targetId: "b" });
+  toFlow([...targets, edge]);
+  expect(toFlow([...targets, { ...edge, targetId: "c" }]).edges[0].target).toBe("c");
 });

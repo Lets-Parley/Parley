@@ -5,7 +5,7 @@ import { EMOTE_LABELS } from "../lib/throws";
 // The only file that knows both Parley's element and React Flow's node.
 
 /** What this person may do to an element, and is doing. */
-export type Doing = { selected?: boolean; mayMove?: boolean; mayEdit?: boolean; open?: boolean; mark?: string };
+export type Doing = { selected?: boolean; mayMove?: boolean; mayEdit?: boolean; open?: boolean; mark?: string; signature?: { name: string; guest?: boolean } };
 export type BoardNode = Node<{ el: BoardElement } & Omit<Doing, "selected">>;
 export type BoardEdge = Edge<{ el: BoardElement }>;
 type Flow = { nodes: BoardNode[]; edges: BoardEdge[] };
@@ -23,8 +23,9 @@ export function describe(el: BoardElement): string {
 }
 
 // The place, size and text too: a change of yours shows before it has a revision.
-const SEEN = ["geoRev", "textRev", "styleRev", "gen", "x", "y", "w", "h", "text"] as const;
-const isUnchanged = (a: BoardElement, b: BoardElement) => SEEN.every((key) => a[key] === b[key]);
+const SEEN = ["geoRev", "textRev", "styleRev", "gen", "x", "y", "w", "h", "text", "type", "z", "parentId", "sourceId", "targetId", "authorId"] as const;
+const isUnchanged = (a: BoardElement, b: BoardElement) => SEEN.every((key) => a[key] === b[key])
+  && (a.props === b.props || (Object.keys(a.props).length === Object.keys(b.props).length && Object.keys(a.props).every((key) => a.props[key] === b.props[key])));
 const isSameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
 
 /**
@@ -51,23 +52,23 @@ export function createFlow(): (elements: BoardElement[], doing?: (el: BoardEleme
         // React Flow cannot draw an edge without both of its ends.
         if (!from || !to || from.type === "arrow" || to.type === "arrow") continue;
         // The label names its ends, so it can change when the arrow has not.
-        const ariaLabel = `Arrow from ${describe(from)} to ${describe(to)}`;
+        const ariaLabel = `Arrow from ${describe(from)} to ${describe(to)}${el.text ? ": " + el.text : ""}`;
+        const { selected = false, mayEdit = false } = doing(el);
         const old = oldEdges.get(el.id);
-        edges.push(old && isUnchanged(old.data!.el, el) && old.ariaLabel === ariaLabel ? old : {
-          id: el.id, type: "arrow", selectable: false, source: from.id, target: to.id, data: { el }, ariaLabel,
+        edges.push(old && isUnchanged(old.data!.el, el) && old.ariaLabel === ariaLabel && old.selected === selected && old.deletable === mayEdit ? old : {
+          id: el.id, type: "arrow", selectable: true, selected, deletable: mayEdit, source: from.id, target: to.id, data: { el }, ariaLabel,
           markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
         });
         continue;
       }
       const old = oldNodes.get(el.id);
-      const { selected = false, mayMove = false, mayEdit = false, open = false, mark } = doing(el);
-      // A section carries what is in it, which this room cannot do yet.
-      const isFixed = el.type === "section";
+      const { selected = false, mayMove = false, mayEdit = false, open = false, mark, signature } = doing(el);
       nodes.push(old && isUnchanged(old.data.el, el) && old.selected === selected && old.data.mayMove === mayMove
-        && old.data.mayEdit === mayEdit && old.data.open === open && old.data.mark === mark ? old : {
+        && old.data.mayEdit === mayEdit && old.data.open === open && old.data.mark === mark
+        && old.data.signature?.name === signature?.name && old.data.signature?.guest === signature?.guest ? old : {
         id: el.id,
         type: el.type,
-        // Absolute, for an element in a section too: nothing here moves with its parent.
+        // The store projects child movement in absolute board coordinates.
         position: { x: el.x, y: el.y },
         width: el.w,
         height: el.h,
@@ -75,13 +76,13 @@ export function createFlow(): (elements: BoardElement[], doing?: (el: BoardEleme
         // Elements arrive in stacking order and are drawn in it. Only a section
         // needs a level of its own, under the arrows.
         zIndex: el.type === "section" ? -1 : 0,
-        ariaLabel: describe(el),
-        domAttributes: { "aria-roledescription": "board element", ...(isFixed && { "aria-describedby": undefined }) },
+        ariaLabel: describe(el) + (signature ? `, by ${signature.name}${signature.guest ? " (guest)" : ""}` : ""),
+        domAttributes: { "aria-roledescription": "board element" },
         selected,
-        selectable: !isFixed,
-        draggable: mayMove && !isFixed,
-        deletable: mayEdit && !isFixed,
-        data: { el, mayMove, mayEdit, open, mark },
+        selectable: true,
+        draggable: mayMove,
+        deletable: mayEdit,
+        data: { el, mayMove, mayEdit, open, mark, signature },
       });
     }
     flow = {
