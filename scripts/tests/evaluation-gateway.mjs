@@ -101,12 +101,27 @@ async function checkBrowser() {
         }
       })
     }
-    await page.goto('/link#t=' + encodeURIComponent(token))
-    await page.getByLabel('Your name').fill('Guest')
+    // Only record resource types and status codes. URLs may carry guest credentials.
+    const failures = new Set()
+    page.on('response', response => {
+      if (response.status() >= 400) failures.add(response.request().resourceType() + ' ' + response.status())
+    })
+    page.on('requestfailed', req => failures.add(req.resourceType() + ' failed'))
+    page.on('pageerror', () => failures.add('script error'))
+    try {
+      const invitation = await page.goto('/link#t=' + encodeURIComponent(token))
+      assert.equal(invitation.status(), 200)
+      await page.getByLabel('Your name').fill('Guest')
+    } catch (err) {
+      console.error('Cold invitation failed', [...failures])
+      throw err
+    }
     const connected = live()
     await page.getByRole('button', { name: 'Take a seat' }).click()
     await page.waitForURL('**/session/' + session.id)
     const socket = await connected
+    // The session socket can open before the lazy-loaded poker UI has arrived.
+    await page.getByText('No story on the table', { exact: true }).waitFor({ state: 'visible' })
     const closed = socket.waitForEvent('close')
     const reconnect = live()
     compose('restart', 'gateway')
