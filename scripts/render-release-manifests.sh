@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 3 ]; then
-  echo "usage: $0 VERSION IMAGE_DIGEST OUTPUT_DIR" >&2
+if [ "$#" -ne 3 ] && { [ "$#" -ne 4 ] || [ "$4" != --provider-base ]; }; then
+  echo "usage: $0 VERSION IMAGE_DIGEST OUTPUT_DIR [--provider-base]" >&2
   exit 2
 fi
 
@@ -26,6 +26,13 @@ fi
 repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 image="ghcr.io/lets-parley/parley@$digest"
 mkdir -p "$output_dir"
+
+if [ "${4:-}" = --provider-base ]; then
+  provider=$(python3 "$repo_root/scripts/verify-release-manifests.py" compose \
+    "$repo_root/docker-compose.yml" "ghcr.io/lets-parley/parley:${version#v}" \
+    --provider-digest "$digest")
+  printf '%s\n' "$provider" >"$output_dir/parley-$version-provider-base.yml"
+fi
 
 sed -E "s#ghcr\.io/lets-parley/parley(:[^[:space:]]+|@sha256:[0-9a-f]{64})#$image#" \
   "$repo_root/docker-compose.yml" >"$output_dir/parley-$version-compose.yml"

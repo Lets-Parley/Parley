@@ -6,7 +6,7 @@ description: Dependency controls, CI security gates, and verifiable release prov
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import Capability from "../../../components/Capability.astro";
 
-<VerifiedStamp source={["go.mod", "Dockerfile", ".github/workflows/ci.yml", ".github/workflows/codeql.yml", ".github/workflows/scorecard.yml", ".github/workflows/release.yml", "plugins/lean-coffee/manifest.json", ".github/dependabot.yml"]} />
+<VerifiedStamp source={["go.mod", "Dockerfile", ".github/workflows/ci.yml", ".github/workflows/codeql.yml", ".github/workflows/scorecard.yml", ".github/workflows/release.yml", ".github/workflows/site.yml", "scripts/release_metadata.py", "plugins/lean-coffee/manifest.json", ".github/dependabot.yml"]} />
 
 The module minimum is Go 1.26.12, and the pinned container builder uses Go
 1.27.5. Both include the crypto/x509 certificate distrust update for
@@ -189,7 +189,7 @@ They cover the web app only. For Go modules and base-image packages, use the SBO
 
 ## Release inventory and plugin trust
 
-For releases that run the inventory verifier, open the final
+For releases that run the inventory verifier, open the
 `verify-release-inventory` job summary in the release workflow run. It records
 both image digests, the chart OCI and archive digests, the downloaded deployment and SBOM
 assets and the verified image provenance. Releases with a plugin bundle also
@@ -231,3 +231,48 @@ loss or suspected compromise, stop trusting the affected key, consult the
 project's advisory, and reinstall only from a clean release signed by the
 independently confirmed replacement. Keep previously pinned fingerprints and
 release digests for historical checks.
+
+## Verified stable release descriptor
+
+A GitHub Release can appear while its checks are still running. For releases
+with descriptor support, wait for `publish-descriptor` in the release workflow.
+It requires the inventory check and successful Retro and Lean Coffee smoke
+tests on both standard and FIPS images. Earlier releases have no descriptor.
+
+The release assets are `release.json` and its provenance bundle,
+`release.sigstore.json`. Schema version 1 records the release version and
+publication time, source commit, image index digests, Compose and Kubernetes
+file checksums, chart OCI digest, highest embedded migration number,
+operator actions and documentation links. Read the [release notes](/project/releases/)
+for intervening versions before planning an [upgrade](/operations/upgrading/).
+The migration number alone cannot establish rollback compatibility.
+
+The next successful production site deployment serves the highest verified
+stable version at `https://www.letsparley.io/release.json` and its bundle at
+`https://www.letsparley.io/release.sigstore.json`. A successful release
+triggers a rebuild. The site also refreshes daily. A failed verification
+blocks deployment and leaves the previous site in place. Local site builds
+do not require these files. Until the first publication these URLs can return
+404. A cached copy proves nothing about freshness.
+
+### Verify a specific release offline
+
+On a connected machine, download the two assets from the **same** tagged
+release. Obtain a trusted root independently using
+`gh attestation trusted-root > trusted_root.jsonl`. Transfer those three
+files to the offline machine. Supply the expected tag and full source commit
+from a trusted record, independently of the downloaded JSON.
+
+```sh
+gh attestation verify release.json \
+  --repo Lets-Parley/Parley \
+  --signer-workflow Lets-Parley/Parley/.github/workflows/release.yml \
+  --source-ref "refs/tags/$TAG" --source-digest "$COMMIT" \
+  --bundle release.sigstore.json --custom-trusted-root trusted_root.jsonl &&
+jq -e --arg tag "$TAG" --arg commit "$COMMIT" \
+  '.schemaVersion == 1 and ("v" + .version == $tag) and .commit == $commit' release.json
+```
+
+Stop on failure. Compare the recorded digests with the artifacts you intend
+to deploy. A valid signature does not establish that a newer release is
+unavailable.
