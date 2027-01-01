@@ -101,19 +101,32 @@ async function checkBrowser() {
         }
       })
     }
-    // Only record resource types and status codes. URLs may carry guest credentials.
+    // URLs and raw browser errors can carry invitation tokens.
+    function resource(req) {
+      if (req.resourceType() !== 'script') return req.resourceType()
+      const path = new URL(req.url()).pathname
+      if (path.startsWith('/assets/index-')) return 'bootstrap script'
+      if (path.startsWith('/assets/LinkPage-')) return 'invitation script'
+      return 'other script'
+    }
     const failures = new Set()
+    let protocol = 'unknown'
     page.on('response', response => {
-      if (response.status() >= 400) failures.add(response.request().resourceType() + ' ' + response.status())
+      if (response.status() >= 400) failures.add(resource(response.request()) + ' ' + response.status())
     })
-    page.on('requestfailed', req => failures.add(req.resourceType() + ' failed'))
+    page.on('requestfailed', req => {
+      const code = req.failure()?.errorText ?? ''
+      failures.add(resource(req) + ' ' + (/^net::ERR_[A-Z0-9_]{1,64}$/.test(code) ? code : 'failed'))
+    })
     page.on('pageerror', () => failures.add('script error'))
     try {
       const invitation = await page.goto('/link#t=' + encodeURIComponent(token))
+      const version = await invitation.httpVersion()
+      if (/^HTTP\/[12](?:\.[01])?$/.test(version)) protocol = version
       assert.equal(invitation.status(), 200)
       await page.getByLabel('Your name').fill('Guest')
     } catch (err) {
-      console.error('Cold invitation failed', [...failures])
+      console.error('Cold invitation failed', protocol, [...failures])
       throw err
     }
     const connected = live()
