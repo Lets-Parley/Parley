@@ -64,6 +64,16 @@ The docs site writes the current release down once, in `site/src/version.mjs`. P
 
 A release runs `scripts/bump-release-pins.sh X.Y.Z`. Do not hand-edit that line. The same version is named in the README, `SECURITY.md`, the compose file, the Kubernetes manifest, the Helm chart, and the deployment guide's FIPS example. `scripts/check-release-pins.sh` fails a partial bump. `scripts/check-release-freshness.sh` fails a `version.mjs` left behind a tag. Bump first, tag second: merge the bump pull request, then run `scripts/cut-release.sh X.Y.Z`, which refuses unless `origin/main` already pins `X.Y.Z`. The steps are [Cutting a release](../../site/src/content/docs/project/contributing.mdx#cutting-a-release).
 
+<a id="staging-package"></a>
+
+## Releases stage in a private package
+
+`release.yml` pushes each build to `ghcr.io/lets-parley/parley-staging`, checks its digest and the tag's commit, copies that digest into the public package, reads it back with no credentials, and only then assigns final tags. Provenance is attested against the public package only. Never let the workflow create the staging package: GitHub gives a package made by a workflow the repository's visibility, which is public, and a public package cannot be made private again. `scripts/check-staging-package.sh` stops a release before its first push unless the package is readable with the job's token and refused anonymously.
+
+To create it, an org owner signs in to `ghcr.io` with their own classic token (`write:packages`), pushes any image to `ghcr.io/lets-parley/parley-staging:setup`, confirms the package is **Private**, and adds the `Parley` repository with the **Write** role under "Manage Actions access". Old staging versions there can be deleted at any time.
+
+In the public package, `sha256-<digest>` tags hold the attestation for that digest. Never delete them. `staging-*` tags from older releases share a package version with the release tags on the same digest, and GitHub deletes versions, not tags, so deleting one that way deletes the release image.
+
 <a id="env"></a>
 
 ## Every environment variable is named in both operator-facing places

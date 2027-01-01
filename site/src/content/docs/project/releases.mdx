@@ -22,8 +22,10 @@ backfilled with these artifacts or attestations. Verify a hardened release's
 digest before deployment:
 
 The build job has no registry write permission. A separate publisher copies the
-immutable build to a run-specific staging tag, verifies its digest and the
-release tag's commit, and assigns final tags only after both checks pass.
+immutable build to a run-specific tag in a separate, private staging package and
+verifies its digest and the release tag's commit. Only after both checks pass
+does it copy the same digest to the public package, confirm that every platform
+can be pulled without signing in, and assign the final tags.
 
 ```sh
 gh attestation verify \
@@ -31,6 +33,17 @@ gh attestation verify \
   --repo lets-parley/parley \
   --signer-workflow Lets-Parley/Parley/.github/workflows/release.yml
 ```
+
+### Tags that are not versions
+
+The [package page](https://github.com/lets-parley/parley/pkgs/container/parley)
+also lists two kinds of tag you should not deploy or pin:
+
+- **`sha256-…`** tags carry the signed build provenance for the image digest in
+  their name. They are not images. Tools that read attestations from the
+  registry, such as `gh attestation verify --bundle-from-oci`, find them there.
+- **`staging-…`** tags are leftovers from the publishing step of earlier
+  releases. Each one points at the same digest as a release tag.
 
 ## v0.5.1
 
