@@ -501,9 +501,9 @@ does not sign anyone out of the identity provider.
 In `open` mode Parley has **no user accounts**. A space is guarded by a shared
 join code, not by identity: anyone holding the code can join, see the roster,
 vote, and write their own standup entry. Joins are broadcast to the room, so
-lurking is visible. Open mode is trusted-network-only. A public deployment
-needs a join code or an external SSO/authentication proxy in front of the whole
-instance, plus ingress abuse controls.
+lurking is visible. Keep open mode on a trusted network. For a public trial,
+put an authentication gateway in front of the whole instance and apply
+ingress abuse controls. A join code protects only its space.
 
 Join codes work the same either way. Identity says who you are; the code says
 which room you may enter. Signing in does not by itself get anyone into a

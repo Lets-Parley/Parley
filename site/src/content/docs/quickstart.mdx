@@ -199,6 +199,8 @@ For Compose, edit `.env` with the issuer and client ID registered for
 `<BASE_URL>/auth/callback`. For a confidential client, [mount the client
 secret](/security/authentication/#compose-sign-in-and-upgrades). Replace the
 example group and administrator subject with values from your provider.
+For an [invite-only team](/operations/organizations/#start-a-durable-team),
+omit the last three settings and restrict sign-in at your provider.
 
 ```text
 AUTH_MODE=oidc
@@ -214,9 +216,10 @@ check `curl -fsS http://127.0.0.1:8080/api/auth` using your published host port.
 Confirm `mode` is `oidc` and complete a sign-in through the public URL.
 
 `PARLEY_BOOTSTRAP_ADMIN` is an `issuer|subject` pair, because the account does
-not exist until that person first signs in. Without it nobody is granted admin
-of the default org, so nobody can promote themselves or stand up any admin
-operations.
+not exist until that person first signs in. On a fresh installation, omit it if you
+only need to create and administer an unclaimed org. For instance
+administration, [bootstrap the default org](/operations/organizations/#bootstrapping-the-first-admin)
+and remove the setting after verifying access.
 [Organizations and claim mapping](/operations/organizations/) covers the rest,
 and [Configuration](/reference/configuration/) lists every variable.
 
