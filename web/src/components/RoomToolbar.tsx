@@ -64,6 +64,7 @@ export function RoomToolbar({
   menuLabel,
   people,
   settings,
+  board,
   menuFooter,
   present: presentable = true,
 }: {
@@ -85,6 +86,7 @@ export function RoomToolbar({
   people?: { count: number; open: () => void };
   /** More on/off rows for the room, listed with Celebration animations. */
   settings?: ReactNode;
+  board?: { frozen: boolean; busy: boolean; toggle: () => void; deleted?: () => void };
   /** A note under the options menu, such as a keyboard hint. */
   menuFooter?: ReactNode;
   /** False where this room has nothing to put on a shared screen. */
@@ -173,6 +175,12 @@ export function RoomToolbar({
               </button>
             )}
             {settings}
+            {canManage && board && <>
+              <button type="button" className={menuItem} disabled={board.busy} onClick={() => { close(); board.toggle(); }}>
+                {board.frozen ? "Unfreeze board" : "Freeze board"}
+              </button>
+              {board.deleted && <button type="button" className={menuItem} onClick={() => { close(); board.deleted?.(); }}>Deleted items…</button>}
+            </>}
             <button
               type="button"
               role="menuitemcheckbox"

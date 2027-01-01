@@ -9,6 +9,8 @@ services:
   app:
     image: ${RETRO_IMAGE}
     pull_policy: missing
+    environment:
+      WHITEBOARD_ENABLED: "true"
     mem_limit: 1g
     pids_limit: 128
   db:
@@ -25,3 +27,6 @@ trap cleanup EXIT
 sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" \
   --working-directory="$PWD" --setenv="HOME=$HOME" -p MemoryMax=4G -p TasksMax=256 \
   "$(command -v node)" web/scripts/retro-smoke.mjs "$BASE_URL"
+sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" \
+  --working-directory="$PWD" --setenv="HOME=$HOME" -p MemoryMax=4G -p TasksMax=256 \
+  "$(command -v node)" web/scripts/board-smoke.mjs "$BASE_URL"

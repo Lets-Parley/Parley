@@ -7,13 +7,19 @@ import { ToastProvider } from "../lib/ui";
 import { useSession } from "../lib/useSession";
 import { expectNoViolations } from "../test/axe";
 import { BoardRoom } from "./BoardRoom";
-import { above, colorOf } from "./BoardRoomEdits";
+import type { Envelope } from "../lib/api";
+import { above, colorOf, createEdits } from "./BoardRoomEdits";
 
 // The room as it runs: real session hook, real socket module, real request
 // layer. Only the wire is faked, and each test answers it by hand.
 
 class FakeSocket {
   static last: FakeSocket;
+  static OPEN = 1;
+  readyState = 1;
+  bufferedAmount = 0;
+  sent: { cursor: { x: number; y: number; drag?: unknown } }[] = [];
+  send(data: string) { this.sent.push(JSON.parse(data)); }
   onopen: (() => void) | null = null;
   onmessage: ((ev: { data: string }) => void) | null = null;
   onclose: ((ev: { code: number }) => void) | null = null;
@@ -38,8 +44,8 @@ let user: ReturnType<typeof userEvent.setup>;
 const tick = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 function Room() {
-  const { data, status } = useSession("b1");
-  return data ? <BoardRoom env={data} me={{ id: "me", name: "Carrie", avatarHue: 10 }} status={status} /> : null;
+  const { data, status, cursors } = useSession("b1");
+  return data ? <BoardRoom cursors={cursors} env={data} me={{ id: "me", name: "Carrie", avatarHue: 10 }} status={status} /> : null;
 }
 async function open(first: Partial<Snapshot> = {}) {
   snapshot = { version: 10, elements: [el("a")], ...first };
@@ -176,9 +182,9 @@ describe("a move", () => {
 
   it("goes back when the board refuses it, and says why", async () => {
     await open({ elements: [el("a", { authorId: "derek" })] });
-    await drag("Yellow note: a", 100, 60);
+    await drag("Yellow note: a, by Derek", 100, 60);
     await posts[0].answer(409, { error: "the whiteboard is frozen", code: "frozen" });
-    expect(at("Yellow note: a")).toEqual([0, 0]);
+    expect(at("Yellow note: a, by Derek")).toEqual([0, 0]);
     expect(screen.getByText("The board is frozen.")).toBeTruthy();
   });
 
@@ -502,7 +508,7 @@ describe("what each person may do", () => {
 
   it("lets the facilitator edit, resize and delete what others made, also on a frozen board", async () => {
     const { container } = await open({ elements: [el("a", { authorId: "derek" })], facilitatorId: "me", frozen: true });
-    fireEvent.click(node("Yellow note: a"));
+    fireEvent.click(node("Yellow note: a, by Derek"));
     expect(container.querySelectorAll(".react-flow__resize-control.handle")).toHaveLength(4);
     expect(button("Edit text")).toBeTruthy();
     expect(button("Delete")).toBeTruthy();
@@ -964,8 +970,8 @@ it("says whose element is selected, unless it is mine", async () => {
   await open({ elements: [el("a"), el("b", { authorId: "derek", x: 300 })] });
   fireEvent.click(node("Yellow note: a"));
   expect(screen.queryByText(/'s note$/)).toBeNull();
-  fireEvent.click(node("Yellow note: b"));
-  expect(within(node("Yellow note: b")).getByText("Derek's note")).toBeTruthy();
+  fireEvent.click(node("Yellow note: b, by Derek"));
+  expect(within(node("Yellow note: b, by Derek")).getByText("Derek's note")).toBeTruthy();
 });
 
 it("counts the drafts that wait for a choice", async () => {
@@ -1328,4 +1334,219 @@ it("keeps the latest typing after freeze and a late refusal", async () => {
   await delta(10, 11, [], [], { frozen: true });
   await posts[0].answer(409, { code: "frozen", error: "Frozen" });
   expect(field("Your draft").value).toBe("first and second");
+});
+
+it("shows a guest signature only while the author is visible", async () => {
+  const row = el("a", { authorId: "derek" });
+  const name = "Derek with a name much wider than the note";
+  await open({ elements: [row] });
+  const show = async (present: boolean) => {
+    const frame = envelope({ version: 10, elements: [{ ...row, authorId: present ? "derek" : undefined }] });
+    act(() => FakeSocket.last.onmessage?.({ data: JSON.stringify({ ...frame,
+      participants: present ? [{ ...frame.participants[0], name, guest: true }] : [],
+    }) }));
+    await tick();
+  };
+  await show(true);
+  const note = within(node(`Yellow note: a, by ${name} (guest)`));
+  const author = note.getByText(name);
+  expect(author.tagName).toBe("BDI");
+  expect(author.nextElementSibling).toBe(note.getByText("(guest)"));
+  await show(false);
+  expect(node("Yellow note: a")).toBeTruthy();
+  expect(screen.queryByText(/Derek/)).toBeNull();
+});
+
+describe("live cursors", () => {
+  const receive = (...cursors: unknown[]) => act(() => FakeSocket.last.onmessage?.({ data: JSON.stringify({ cursors }) }));
+  const remote = { userId: "derek", x: 40, y: 80 };
+  const canvas = () => screen.getByRole("application", { name: "Board canvas" });
+
+  it("expires previews independently of the cursor without moving a note", async () => {
+    await open();
+    receive({ ...remote, drag: { ids: ["a"], dx: 30, dy: 45 } }, { ...remote, userId: "me" }, { ...remote, userId: "unknown" });
+    expect(document.querySelectorAll(".board-cursor")).toHaveLength(1);
+    expect(screen.getByText("Derek")).toBeTruthy();
+    expect(at("Yellow note: a")).toEqual([0, 0]);
+    expect(document.querySelector(".board-drag-preview")).toBeTruthy();
+    await tick(999);
+    expect(document.querySelector(".board-drag-preview")).toBeTruthy();
+    await tick(1);
+    expect(document.querySelector(".board-drag-preview")).toBeNull();
+    expect(screen.getByText("Derek")).toBeTruthy();
+    receive({ userId: "derek", gone: true });
+    expect(screen.queryByText("Derek")).toBeNull();
+    expect(posts).toHaveLength(0);
+  });
+
+  it("coalesces movement and stops both directions on freeze, even for the facilitator", async () => {
+    await open({ facilitatorId: "me" });
+    const socket = FakeSocket.last;
+    for (let i = 0; i < 50; i++) fireEvent.pointerMove(canvas(), { clientX: i, clientY: 20 });
+    await tick(50);
+    expect(socket.sent).toHaveLength(1);
+    expect(socket.sent[0].cursor.x).toBeTypeOf("number");
+    receive(remote);
+    expect(screen.getByText("Derek")).toBeTruthy();
+    await delta(10, 11, [], [], { frozen: true, facilitatorId: "me" });
+    fireEvent.pointerMove(canvas(), { clientX: 90, clientY: 20 });
+    receive(remote);
+    await tick(6000);
+    expect(socket.sent).toHaveLength(1);
+    expect(screen.queryByText("Derek")).toBeNull();
+  });
+
+  it("keeps a resting cursor alive only while the pointer stays over the board", async () => {
+    await open();
+    const socket = FakeSocket.last;
+    fireEvent.pointerMove(canvas(), { clientX: 22, clientY: 37 });
+    await tick(5100);
+    expect(socket.sent).toHaveLength(2);
+    fireEvent.pointerLeave(canvas());
+    await tick(6000);
+    expect(socket.sent).toHaveLength(2);
+    receive(remote);
+    act(() => socket.onclose?.({ code: 1006 }));
+    expect(screen.queryByText("Derek")).toBeNull();
+  });
+});
+
+it("previews a held drag in board units without committing until release", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 1000));
+  await open();
+  const mouse = (on: Element | Window, type: string, x: number, y: number) =>
+    fireEvent(on as Element, inView(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y })));
+  mouse(node("Yellow note: a"), "mousedown", 200, 200);
+  mouse(window, "mousemove", 205, 200);
+  mouse(window, "mousemove", 235, 245);
+  const canvas = screen.getByRole("application", { name: "Board canvas" });
+  fireEvent.pointerMove(canvas, { clientX: 235, clientY: 245, buttons: 1 });
+  await tick(51);
+  expect(FakeSocket.last.sent[0].cursor.drag).toEqual({ dx: 30, dy: 45, ids: ["a"] });
+  expect(posts).toHaveLength(0);
+  fireEvent.pointerUp(canvas, { clientX: 235, clientY: 245 });
+  mouse(window, "mouseup", 235, 245);
+  await tick(51);
+  expect(FakeSocket.last.sent[1].cursor.drag).toBeUndefined();
+  expect(posts[0].ops).toEqual([{ op: "move", id: "a", x: 30, y: 45 }]);
+});
+
+it("removes a preview on a kick and keeps guest identity visible until then", async () => {
+  await open();
+  const guest = { userId: "derek", name: "Derek", guest: true, spectator: false, avatarHue: 2 };
+  const receive = (frame: object) => act(() => FakeSocket.last.onmessage?.({ data: JSON.stringify(frame) }));
+  receive({ ...envelope(snapshot), participants: [guest] });
+  await tick();
+  receive({ cursors: [{ userId: "derek", x: 10, y: 35, drag: { dx: 3, dy: 2, box: { x: 0, y: 0, w: 400, h: 200 } } }] });
+  expect(document.querySelector(".board-cursor")?.textContent).toBe("Derek (guest)");
+  expect(document.querySelector(".board-drag-preview")).toBeTruthy();
+  receive({ kick: { userId: "derek" } });
+  expect(document.querySelector(".board-cursor")).toBeNull();
+  expect(document.querySelector(".board-drag-preview")).toBeNull();
+});
+
+describe("sections and arrows", () => {
+  const section = el("s", { type: "section", text: "Ready", w: 460, h: 300 });
+  const member = el("a", { x: 20, y: 50, parentId: "s", authorId: "other" });
+  const target = el("b", { x: 600 });
+  const arrow = el("c", { type: "arrow", sourceId: "a", targetId: "b", text: "After" });
+
+  it("carries a section's contents once, including another person's note", async () => {
+    await open({ elements: [section, member] });
+    await drag("Yellow section: Ready", 35, 60);
+    expect(at("Yellow note: a")).toEqual([55, 110]);
+    expect(posts[0].ops).toEqual([{ op: "move", id: "s", x: 35, y: 60 }]);
+    await delta(10, 11, [{ ...section, x: 35, y: 60, geoRev: 2 }, { ...member, x: 55, y: 110, geoRev: 2 }]);
+    expect(at("Yellow note: a")).toEqual([55, 110]);
+  });
+
+  it("selects a section with the keyboard and moves the note into it", async () => {
+    await open({ elements: [section, target] });
+    node("Yellow note: b").focus();
+    await user.keyboard("{Enter}");
+    button("Move to section").focus();
+    await user.keyboard("{Enter}");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Section" }), "s");
+    await user.click(button("Move"));
+    expect(posts[0].ops).toMatchObject([{ op: "move", id: "b", parentId: "s" }]);
+    expect(at("Yellow note: b")[0]).toBeLessThan(460);
+  });
+
+  it("takes a child out on drop and preserves the absolute position", async () => {
+    await open({ elements: [section, member] });
+    await drag("Yellow note: a", 600, 0);
+    expect(posts[0].ops).toEqual([{ op: "move", id: "a", x: 620, y: 50, parentId: "" }]);
+  });
+
+  it("links someone else's note without sending geometry for the arrow", async () => {
+    await open({ elements: [member, target] });
+    fireEvent.click(node("Yellow note: a"));
+    await user.click(button("Link to…"));
+    await user.selectOptions(screen.getByRole("combobox", { name: "To" }), "b");
+    await user.click(button("Draw arrow"));
+    expect(posts[0].ops).toMatchObject([{ op: "create", type: "arrow", sourceId: "a", targetId: "b", props: { color: "yellow" } }]);
+    expect(posts[0].ops[0]).not.toHaveProperty("x");
+    await tick(20);
+    expect(document.activeElement).toBe(node("Arrow from Yellow note: a to Yellow note: b"));
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("reconnects an arrow and keeps it visible when the new endpoint disappears", async () => {
+    await open({ elements: [section, member, target, arrow] });
+    fireEvent.click(screen.getByLabelText(/Arrow from Yellow note: a to Yellow note: b/));
+    await user.click(button("Change endpoints"));
+    await user.selectOptions(screen.getByRole("combobox", { name: "To" }), "s");
+    await user.click(button("Update arrow"));
+    expect(posts[0].ops).toEqual([{ op: "connect", id: "c", sourceId: "a", targetId: "s", rev: 1 }]);
+    expect(screen.getByLabelText(/to Yellow section: Ready/)).toBeTruthy();
+    await posts[0].answer(409, { code: "gone", error: "Gone", op: 0 });
+    expect(screen.getByLabelText(/Arrow from Yellow note: a to Yellow note: b/)).toBeTruthy();
+  });
+
+  it("lets non-authors read the label without changing endpoints", async () => {
+    await open({ elements: [member, target, { ...arrow, authorId: "other" }] });
+    fireEvent.click(screen.getByLabelText(/Arrow from Yellow note: a to Yellow note: b/));
+    expect(screen.queryByRole("button", { name: "Change endpoints" })).toBeNull();
+    await user.click(button("Read the whole text"));
+    expect(field("Text").value).toBe("After");
+    expect(field("Text").readOnly).toBe(true);
+  });
+});
+
+it("creates and labels a section without requiring a pointer", async () => {
+  await open();
+  button("Add a section").focus();
+  await user.keyboard("{Enter}");
+  expect(posts[0].ops[0]).toMatchObject({ type: "section", props: { color: "blue" } });
+  const { id } = posts[0].ops[0];
+  await posts[0].answer(200, receipt(11, id));
+  await user.keyboard("Billing{Enter}");
+  expect(posts[1].ops).toEqual([{ op: "text", id, text: "Billing", rev: 1 }]);
+  expect(node("Blue section: Billing")).toBeTruthy();
+});
+
+it("keeps arrow labels independently editable and includes them in the accessible name", async () => {
+  await open({ elements: [el("a"), el("b", { x: 300 }), el("c", { type: "arrow", sourceId: "a", targetId: "b", text: "" })] });
+  const edge = node("Arrow from Yellow note: a to Yellow note: b");
+  edge.focus();
+  await user.keyboard("{Enter}{Enter}Yes{Enter}");
+  expect(posts[0].ops).toEqual([{ op: "text", id: "c", text: "Yes", rev: 1 }]);
+  expect(node("Arrow from Yellow note: a to Yellow note: b: Yes")).toBeTruthy();
+});
+
+it("chains rapid style and endpoint changes only to their own acknowledged revision", async () => {
+  const arrow = el("link", { type: "arrow", sourceId: "a", targetId: "b" });
+  const env = envelope({ version: 1, elements: [el("a"), el("b"), arrow] });
+  const edits = createEdits(env as unknown as Envelope, "me", vi.fn());
+  edits.style("a", { color: "blue" });
+  edits.style("a", { color: "yellow" });
+  await posts[0].answer(200, receipt(2, "a", { styleRev: 2, geoRev: 7 }));
+  expect(posts[1].ops).toMatchObject([{ op: "style", rev: 2 }]);
+  await posts[1].answer(200, receipt(3, "a", { styleRev: 3 }));
+  edits.connect("link", "b", "a");
+  edits.connect("link", "a", "b");
+  await posts[2].answer(200, receipt(4, "link", { geoRev: 2, textRev: 5 }));
+  expect(posts[3].ops).toMatchObject([{ op: "connect", rev: 2 }]);
+  await posts[3].answer(200, receipt(5, "link", { geoRev: 3 }));
 });

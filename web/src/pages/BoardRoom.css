@@ -6,7 +6,7 @@
 .board-frozen strong { color: var(--tt-ink); font-weight: 650; }
 [data-world="tabletop"] .board-felt { --tt-throw-cap: 1; flex: 1; display: flex; flex-direction: column; min-height: 0; padding: var(--tt-rail); overflow: clip; }
 /* Holds its height before anyone is seated: the board is fitted to the canvas once. */
-.board-seats { box-sizing: border-box; min-height: 112px; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--tt-s3) var(--tt-s5); padding: 40px var(--tt-s4) var(--tt-s3); }
+.board-seats { box-sizing: border-box; min-height: 112px; display: flex; overflow-x: auto; justify-content: safe center; gap: var(--tt-s3) var(--tt-s5); padding: 40px var(--tt-s4) var(--tt-s3); }
 .board-seats [data-seat-state]:empty { display: none; }
 .board-seats [data-seat-name-text] { display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 .board-canvas { flex: 1; position: relative; min-height: 380px; }
@@ -139,3 +139,27 @@
 /* React Flow asks projects without a subscription to keep its credit. */
 .board .react-flow__attribution { margin: var(--tt-s3); padding: 2px var(--tt-s2); border-radius: var(--tt-r-badge); background: var(--tt-felt-deep); font: var(--tt-t-micro) var(--tt-font-sans); }
 .board .react-flow__attribution a { color: var(--tt-felt-ink-soft); }
+
+.board-seats > * { flex-shrink: 0; }
+.board-note { display: flex; flex-direction: column; }
+.board-signature { display: flex; gap: var(--tt-s1); margin-top: auto; white-space: nowrap; font: 600 var(--tt-t-micro) var(--tt-font-sans); }
+.board-signature bdi { overflow: hidden; text-overflow: ellipsis; }
+.board-signature span { flex-shrink: 0; }
+.board-destination { display: grid; gap: var(--tt-s4); overflow-wrap: anywhere; }
+.board-destination label { display: grid; gap: var(--tt-s2); min-width: 0; }
+.board-destination select { width: 100%; min-width: 0; }
+.board-section[data-color] { border: 2px solid var(--paper); }
+.board-arrow { --xy-edge-stroke: var(--paper, var(--tt-felt-ink)); }
+.board .react-flow__edge:is(.selected, :focus-visible) .board-arrow { --xy-edge-stroke-selected: var(--tt-focus-felt); --xy-edge-stroke-width: 4; }
+.board-arrow foreignObject { text-align: center; pointer-events: none; }
+.board-arrow span { display: inline-block; box-sizing: border-box; max-width: 100%; padding: 3px var(--tt-s2); background: var(--tt-felt-deep); color: var(--tt-felt-ink); border-radius: var(--tt-r-badge); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: var(--tt-t-ui) var(--tt-font-sans); pointer-events: auto; }
+@media (max-width: 760px) {
+  .board-selection { flex-wrap: wrap; }
+  .board-selection > span { flex-basis: 100%; }
+}
+@media (min-width: 761px) {
+  .board-canvas { container-type: size; }
+  @container (height < 500px) {
+    .board-selection { position: absolute; top: 0; left: calc(100% + 6px); padding: 2px; margin: 0; border: none; background: var(--tt-raised); border-radius: var(--tt-r-control); box-shadow: var(--tt-shadow-float), var(--tt-edge-card); }
+  }
+}

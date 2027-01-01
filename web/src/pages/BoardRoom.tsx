@@ -11,8 +11,11 @@ import type { RoomProps } from "../lib/kinds";
 import { SEAT_EMOTES, type BoardElement, type BoardState, type SeatEmote } from "../lib/socket";
 import { EMOTE_LABELS } from "../lib/throws";
 import { useCopy, useMediaQuery, useToast } from "../lib/ui";
-import { colorOf, createEdits, MAX_COORD, MAX_TEXT, useBoardNavigationGuard, type Clash, type Edit, type Edits } from "./BoardRoomEdits";
+import { BoardFormat } from "./BoardFormat";
+import { BoardCursors } from "./BoardCursors";
+import { colorOf, createEdits, MAX_COORD, MAX_TEXT, sectionAt, useBoardNavigationGuard, type Clash, type Edit, type Edits } from "./BoardRoomEdits";
 import { createFlow, type BoardEdge, type BoardNode } from "./BoardRoomFlow";
+import { BoardRelationships } from "./BoardRelationships";
 import { Arrow, Art, Note, Outline, Preview, Section, Shape, Sticker, Text } from "./BoardRoomNodes";
 
 // Outside the component: React Flow rebuilds every node when these change identity.
@@ -27,7 +30,7 @@ const SLOW = "Saving is slow. Retrying…";
 const DELETE_KEYS = ["Backspace", "Delete"];
 const VIEW_LABELS: Partial<AriaLabelConfig> = {
   "node.a11yDescription.default": "Enter selects. For an item with text, Enter again opens it.",
-  "edge.a11yDescription.default": "View only.",
+  "edge.a11yDescription.default": "Enter selects the arrow. Enter again opens its label.",
   "controls.ariaLabel": "Zoom",
   "controls.zoomIn.ariaLabel": "Zoom in",
   "controls.zoomOut.ariaLabel": "Zoom out",
@@ -62,6 +65,7 @@ const TOOLS = {
   note: { type: "note", w: 180, h: 140 },
   text: { type: "text", w: 240, h: 60, props: { size: "m" } },
   shape: { type: "shape", w: 170, h: 140 },
+  section: { type: "section", w: 500, h: 360, props: { color: "blue" } },
   sticker: { type: "sticker", w: 72, h: 72 },
 };
 type Tool = { tool: keyof typeof TOOLS; props?: Record<string, string> };
@@ -102,7 +106,7 @@ function passPinch(e: TouchEvent<HTMLElement>) {
 }
 
 /** The whiteboard: notes, text, shapes and stickers, placed and moved together. */
-export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
+export function BoardRoom({ env, me, seats, cursors, status = "live" }: RoomProps) {
   const { frozen, disabled } = env.state as unknown as BoardState;
   const say = useToast();
   const copy = useCopy();
@@ -133,6 +137,10 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
+  const signature = (el: BoardElement) => {
+    const person = env.participants.find((p) => p.userId === el.authorId);
+    return person && { name: safeDisplayName(person.name), guest: person.guest };
+  };
   const ownerOf = (el: BoardElement) => {
     const author = el.authorId === me.id ? undefined : env.participants.find((p) => p.userId === el.authorId);
     return author && `${safeDisplayName(author.name)}${author.guest ? " (guest)" : ""}'s ${el.type}`;
@@ -144,6 +152,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
     mayMove: isActive,
     mayEdit: isMine(el),
     open: edit?.id === el.id,
+    signature: el.type === "note" ? signature(el) : undefined,
     mark: waiting.has(el.id) ? (isUnconfirmed ? "Not confirmed" : "Unsaved") : selected.has(el.id) ? ownerOf(el) : undefined,
   }));
 
@@ -161,6 +170,14 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   function focusBoard() {
     root.current?.querySelector(".react-flow")?.toggleAttribute("data-quiet", byPointer.current);
     focus(".react-flow");
+  }
+  function focusArrow(id: string) {
+    requestAnimationFrame(() => {
+      if (!edits.get().selected.has(id)) return;
+      const edge = root.current?.querySelector<SVGElement>(`.react-flow__edge[data-id="${id}"]`);
+      if (edge) edge.focus({ preventScroll: true });
+      else focusBoard();
+    });
   }
 
   const picked = elements.filter((el) => selected.has(el.id));
@@ -235,7 +252,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   }, [shown, shownId]);
 
   /** The place nearest the middle of the view where nothing is. */
-  function findRoom(w: number, h: number) {
+  function findRoom(w: number, h: number, section: boolean) {
     const box = root.current!.querySelector(".react-flow")!.getBoundingClientRect();
     const { screenToFlowPosition } = flow.current!;
     const from = screenToFlowPosition({ x: box.x + (isPhone ? 0 : 60), y: box.y });
@@ -247,7 +264,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
       for (let y = from.y + 12; y + h + 12 <= to.y; y += step) places.push({ x: Math.round(x), y: Math.round(y), far: Math.hypot(x - midX, y - midY) });
     }
     places.sort((a, b) => a.far - b.far);
-    const hits = (x: number, y: number) => elements.some((el) => el.type !== "section" && el.x < x + w + 8 && x < el.x + el.w + 8 && el.y < y + h + 8 && y < el.y + el.h + 8);
+    const hits = (x: number, y: number) => elements.some((el) => (section || el.type !== "section") && el.type !== "arrow" && el.x < x + w + 8 && x < el.x + el.w + 8 && el.y < y + h + 8 && y < el.y + el.h + 8);
     const free = places.find(({ x, y }) => !hits(x, y));
     if (free) return free;
     // Full: at least not squarely on top of the last one.
@@ -259,8 +276,9 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
     // Put by hand on an empty board, it stays there.
     if (at && !elements.length) moved.current = true;
     const { w, h, ...rest } = TOOLS[tool];
-    const { x, y } = at ? { x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2) } : findRoom(w, h);
-    const id = edits.create({ props, ...rest, x, y, w, h });
+    const { x, y } = at ? { x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2) } : findRoom(w, h, tool === "section");
+    const parentId = tool !== "section" && sectionAt(elements, x + w / 2, y + h / 2);
+    const id = edits.create({ props, ...rest, x, y, w, h, ...(parentId && { parentId }) });
     // An editor takes the focus itself.
     if (tool === "sticker") setTimeout(() => focus(`[data-id="${id}"]`));
   }
@@ -291,7 +309,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   const toolClass = (tool: Tool["tool"]) => `${railButton}${held?.tool === tool ? " board-picked" : ""}`;
 
   function open(el: BoardElement) {
-    if (el.type === "sticker" || el.type === "section") return;
+    if (el.type === "sticker") return;
     edits.open(el.id, !isMine(el));
   }
   function onPaneDoubleClick(e: MouseEvent) {
@@ -304,7 +322,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
   }
   function onKeys(e: KeyboardEvent) {
     const target = e.target as HTMLElement;
-    const el = target.matches(".react-flow__node") && selected.has(target.dataset.id!) && elements.find((x) => x.id === target.dataset.id);
+    const el = target.matches(".react-flow__node, .react-flow__edge") && selected.has(target.dataset.id!) && elements.find((x) => x.id === target.dataset.id);
     if (!el) return;
     if (e.key === "Enter" && !e.repeat) {
       e.preventDefault();
@@ -313,7 +331,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
       // Before the library moves it.
       e.preventDefault();
       e.stopPropagation();
-      if (isMine(el)) edits.resizeBy(el.id, ...ALT_ARROWS[e.key]);
+      if (isMine(el) && el.type !== "arrow") edits.resizeBy(el.id, ...ALT_ARROWS[e.key]);
     }
   }
 
@@ -341,6 +359,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                 {isActive && <>
                   <p>Arrow keys move the selection. Hold Shift for a larger step or Alt to resize.</p>
                   <p>Enter finishes typing. Shift+Enter starts a new line. Escape cancels unsent typing or puts a tool back.</p>
+                  <p>Select an item and use Link to… to draw an arrow, or Move to section to group it.</p>
                   <p>Press Delete twice to remove items. Only authors and the facilitator can edit, resize or delete.</p>
                 </>}
               </div>
@@ -357,6 +376,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                       <button key={kind} type="button" className={menuItem} aria-label={name} onClick={(e) => { close(); pick(e, { tool: "shape", props: { kind, color: "blue" } }); }}><Outline kind={kind} /></button>
                     ))}
                   </ActionMenu>
+                  <button type="button" className={toolClass("section")} data-tip="Section" aria-label="Add a section" onClick={(e) => pick(e, { tool: "section" })}><TtIcon name="panel" /></button>
                   <ActionMenu menu beside={!isPhone} label="Add a sticker" triggerTip="Sticker" triggerClassName={toolClass("sticker")} trigger={<TtIcon name="sticker" />}>
                     {(close) => SEAT_EMOTES.map((name) => (
                       <button key={name} type="button" className={menuItem} aria-label={EMOTE_LABELS[name]} onClick={(e) => { close(); pick(e, { tool: "sticker", props: { name } }); }}><Art name={name} /></button>
@@ -364,7 +384,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                   </ActionMenu>
                 </>}
               </>}
-              {(isWordy || doomed.length > 0) && (
+              {(isWordy || doomed.length > 0 || (isActive && picked.length === 1)) && (
                 <div className="board-selection">
                   {isPhone && picked.length === 1 && <span>{ownerOf(one) ?? one.type}{one.text && ` · ${one.text}`}</span>}
                   {isWordy && (
@@ -372,6 +392,8 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                       {isPhone ? isMine(one) ? "Edit" : "Read" : <TtIcon name={isMine(one) ? "pencil" : "eye"} />}
                     </button>
                   )}
+                  {isActive && picked.length === 1 && <BoardRelationships key={one.id} el={one} elements={elements} edits={edits} mayEdit={isMine(one)} onDraw={focusArrow} />}
+                  {isActive && picked.length === 1 && <BoardFormat key={"format" + one.id} el={one} elements={elements} edits={edits} mayEdit={isMine(one)} />}
                   {doomed.length > 0 && (
                     <button type="button" className={`${railButton} board-delete`} data-armed={isDeleting || undefined} data-tip={isDeleting || isPhone ? undefined : "Delete"} aria-label={`Delete${doomed.length > 1 ? ` ${doomed.length} elements` : ""}${isDeleting ? "?" : ""}`}
                       onClick={() => { if (isSure(question)) remove(doomedIds); }}>{isDeleting ? "Delete?" : <TtIcon name="trash" />}</button>
@@ -399,7 +421,10 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
             defaultMarkerColor={null}
             ariaLabelConfig={isActive ? LABELS : VIEW_LABELS}
             onInit={(instance) => { flow.current = instance; }}
+            elevateNodesOnSelect={false}
             onNodesChange={edits.changed}
+            onEdgesChange={edits.edgesChanged}
+            onEdgeDoubleClick={(_, edge) => { if (edge.data) open(edge.data.el); }}
             onNodeDragStop={(_, _node, dragged) => edits.dropped(dragged)}
             onSelectionDragStop={(_, dragged) => edits.dropped(dragged)}
             onNodeDoubleClick={(_, node) => { if (edit?.id !== node.id) open(node.data.el); }}
@@ -421,6 +446,7 @@ export function BoardRoom({ env, me, seats, status = "live" }: RoomProps) {
                 : "You can look at this board, but not change it."}
             </p>
             <Grid />
+            {cursors && isActive && !frozen && <BoardCursors feed={cursors} edits={edits} me={me.id} people={env.participants} />}
             {held && <Held key={JSON.stringify(held)} {...held} />}
             {nodes.length > 0 && <Refit moved={moved} back={back} fit={fit} />}
             <Controls showInteractive={false} fitViewOptions={fit} onZoomIn={onMoved} onZoomOut={onMoved} onFitView={() => { onMoved(); moved.current = false; }} />
@@ -483,7 +509,7 @@ function DraftCard({ clash, count, now, disabled, settle }: { clash: Clash; coun
       field.current?.setSelectionRange(clash.text.length, clash.text.length);
     }
   }, [clash]);
-  const kind = clash.el.type;
+  const kind = clash.el.type === "arrow" && !now ? "note" : clash.el.type;
   const theirs = now && now.textRev !== clash.rev ? now : undefined;
   const why = theirs || (!now && clash.rev) ? undefined : clash.why;
   return (

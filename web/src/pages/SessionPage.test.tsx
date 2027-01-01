@@ -732,7 +732,7 @@ describe("SessionPage wiring", () => {
     expect(document.querySelector("[data-room-actions] [data-room-tools]")).not.toBeNull();
   });
 
-  it("gives a whiteboard its seats, its toolbar without an export, and its way out", async () => {
+  it("gives a whiteboard its seats, its toolbar with an export, and its way out", async () => {
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     mockKind = "core.board";
     mockFacilitatorId = "marcus";
@@ -745,7 +745,10 @@ describe("SessionPage wiring", () => {
     expect(people[0].textContent).toContain("Dana");
     expect(document.querySelectorAll("[data-room-actions] [data-room-tools]")).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "Room options" }));
-    expect(screen.queryByRole("menuitem", { name: "Export CSV" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Export CSV" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Freeze board" }));
+    expect(action).toHaveBeenCalledWith(mockData.id, "freeze", {});
+    await userEvent.click(screen.getByRole("button", { name: "Room options" }));
     expect(screen.getByRole("menuitem", { name: "End room" })).toBeTruthy();
     unmount();
     mockStatus = "removed";
@@ -1229,11 +1232,11 @@ describe("SessionPage guest-link panel", () => {
     expect(screen.queryByRole("button", { name: "Guest links" })).toBeNull();
   });
 
-  it("is absent for anyone who is not the facilitator", async () => {
+  it("lets members share the teammate link but never create guest links", async () => {
     renderApp(routed, { route: "/session/sess-1" });
-    await screen.findByRole("button", { name: /account menu/i });
-    expect(screen.queryByRole("button", { name: /guest links/i })).toBe(null);
-    expect(screen.queryByRole("button", { name: "Invite" })).toBe(null);
+    await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
+    expect(screen.getByRole("button", { name: "Copy invite link for teammates" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /guest links/i })).toBeNull();
   });
 
   it("offers a member no invite on a protected space that withheld its room code", async () => {

@@ -5,7 +5,8 @@ import { Felt } from "../components/Felt";
 import { Seat } from "../components/Seat";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { action, api, type Me, type Person, type SpaceView } from "../lib/api";
+import type { BoardState } from "../lib/socket";
+import { action, api, downloadRoomCSV, getBearer, type Me, type Person, type SpaceView } from "../lib/api";
 import { forgetLinkGuest, linkGuestFor } from "../lib/links";
 import { useSession } from "../lib/useSession";
 import { useMe, NameGate } from "../components/NameGate";
@@ -94,6 +95,7 @@ function SessionRoom({ id }: { id: string }) {
   const [linksOpen, setLinksOpen] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
+  const [boardBusy, setBoardBusy] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
   const toast = useToast();
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
@@ -265,15 +267,27 @@ function SessionRoom({ id }: { id: string }) {
       () => (setEndError(failed), false),
     );
   };
+  const board = env.kind === "core.board" ? env.state as unknown as BoardState : null;
   const bareToolbar = (
     <RoomToolbar
       kind="retro"
       presentHref=""
       present={false}
       canManage={canManage}
-      canExport={retro && !guest}
+      canExport={!guest && (retro || (!!board && !getBearer()))}
+      board={board && !board.disabled && session.status === "live" ? {
+        frozen: board.frozen,
+        busy: boardBusy,
+        toggle: () => {
+          setBoardBusy(true);
+          const verb = board.frozen ? "unfreeze" : "freeze";
+          void chair(() => action(env.id, verb, {}), `Could not ${verb} the board. Try again in Room options.`)
+            .finally(() => setBoardBusy(false));
+        },
+      } : undefined}
       onAction={(a) => {
-        if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
+        if (a === "csv" && board) void chair(() => downloadRoomCSV(env.id), "Could not download the board. Try Export CSV again in Room options.");
+        else if (a === "csv") window.location.assign(`/api/sessions/${env.id}/export.csv`);
         else if (a === "end") setConfirmEnd(true);
         else if (a === "handoff") setHandoffOpen(true);
       }}
@@ -417,6 +431,7 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               kickReason={session.kickReason}
               kicked={session.kicked}
               seats={hosted && seats}
+              cursors={env.kind === "core.board" ? session.cursors : undefined}
               catchUp={session.catchUp === env}
             />
           </Suspense>

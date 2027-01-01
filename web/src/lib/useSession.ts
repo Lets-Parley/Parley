@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type Envelope } from "./api";
-import { connectSession, mergeFrame, type ConnectionStatus, type Reaction } from "./socket";
+import { connectSession, mergeFrame, type BoardCursor, type ConnectionStatus, type Reaction, type RemoteCursor } from "./socket";
 
 /** How long a received reaction is kept for a stage that mounts late; older ones never replay. */
 export const REACTION_TTL_MS = 3000;
@@ -41,6 +41,26 @@ function reactionFeed() {
   };
 }
 
+// Cursor updates never enter the session query or re-render the entire room.
+export type CursorFeed = {
+  send: (cursor: BoardCursor) => void;
+  subscribe: (listener: (entries: RemoteCursor[]) => void) => () => void;
+};
+
+function cursorFeed() {
+  const listeners = new Set<(entries: RemoteCursor[]) => void>();
+  let send: CursorFeed["send"] | undefined;
+  return {
+    bind: (sender?: CursorFeed["send"]) => { send = sender; },
+    send: (cursor: BoardCursor) => send?.(cursor),
+    push: (entries: RemoteCursor[]) => listeners.forEach((listener) => listener(entries)),
+    subscribe: (listener: (entries: RemoteCursor[]) => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}
+
 export function useSession(
   id: string,
   active = true,
@@ -76,6 +96,10 @@ export function useSession(
       generation: identity.key && identityKey ? identity.generation + 1 : identity.generation,
     });
   }
+
+  // A new socket identity must not relay a pointer from the previous room.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const cursors = useMemo(() => cursorFeed(), [id, identity.generation]);
 
   // The first snapshot accepted after a reconnect, by either transport: what
   // it shows happened while this client was away. Set where the cache accepts
@@ -182,7 +206,11 @@ export function useSession(
         return true;
       },
       onEmote: feed.push,
-      onKick: (userId) => setKicked((prev) => ({ userId, seq: (prev?.seq ?? 0) + 1 })),
+      onCursors: cursors.push,
+      onKick: (userId) => {
+        cursors.push([{ userId, gone: true }]);
+        setKicked((prev) => ({ userId, seq: (prev?.seq ?? 0) + 1 }));
+      },
       onStatus: (s, reason) => {
         setStatus(s);
         if (s === "reconnecting") {
@@ -201,18 +229,20 @@ export function useSession(
         }
       },
     });
+    cursors.bind(connection.sendCursor);
     retrySocket.current = connection.retry;
     return () => {
       stopped = true;
       retrySocket.current = null;
+      cursors.bind();
       connection.stop();
     };
-  }, [id, qc, active, identity.generation, feed]);
+  }, [id, qc, active, identity.generation, feed, cursors]);
 
   function retryConnection() {
     retrySocket.current?.();
     void qc.invalidateQueries({ queryKey: ["session", id] });
   }
 
-  return { ...query, status, kickReason, kicked, retryConnection, catchUp: catchUp.current?.id === id ? catchUp.current : null, reactions: feed as ReactionFeed };
+  return { ...query, status, kickReason, kicked, retryConnection, catchUp: catchUp.current?.id === id ? catchUp.current : null, cursors: cursors as CursorFeed, reactions: feed as ReactionFeed };
 }

@@ -1,0 +1,7 @@
+.board-cursors { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; }
+.board-cursor, .board-drag-preview { position: absolute; top: 0; left: 0; }
+.board-cursor { display: flex; align-items: flex-start; }
+.board-cursor svg { fill: var(--paper); stroke: var(--tt-card-ink); stroke-width: 1.5; stroke-linejoin: round; }
+.board-cursor span { position: absolute; left: auto; margin-left: 18px; display: flex; gap: var(--tt-s1); margin-top: var(--tt-s3); padding: 2px var(--tt-s2); border-radius: var(--tt-r-badge); background: var(--paper); color: var(--tt-card-ink); font: 600 var(--tt-t-micro) var(--tt-font-sans); white-space: nowrap; }
+.board-cursor bdi { max-width: min(16ch, 20vw); overflow: hidden; text-overflow: ellipsis; }
+.board-drag-preview { border: 2px dashed var(--paper); border-radius: var(--tt-r-card); background: color-mix(in oklab, var(--paper) 16%, transparent); }

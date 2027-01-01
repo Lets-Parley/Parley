@@ -15,12 +15,17 @@ const Ends = () => (
   </>
 );
 
-function Piece({ data: { el, open, mayEdit, mark }, selected, style, className, children }: Pick<Props, "data" | "selected"> & { style?: CSSProperties; className: string; children?: ReactNode }) {
+function Piece({ data: { el, open, mayEdit, mark, signature }, selected, style, className, children }: Pick<Props, "data" | "selected"> & { style?: CSSProperties; className: string; children?: ReactNode }) {
   return (
     <>
       <div className={className} data-color={el.props.color} data-open={open || undefined}>
         {children}
         {style && <p dir="auto" style={style}>{el.text}</p>}
+        {signature && (
+          <small className="board-signature">
+            <bdi>{signature.name}</bdi>{signature.guest && <span>(guest)</span>}
+          </small>
+        )}
         <Ends />
       </div>
       {mark && <small className="board-mark">{mark}</small>}
@@ -47,7 +52,7 @@ function fit(el: BoardElement, { max = 15, min = 12, pad = 24, share = 1 }) {
   return { fontSize, lineHeight: LINE, WebkitLineClamp: Math.max(1, Math.floor(height / (fontSize * LINE))), width: `${share * 100}%` };
 }
 
-export const Note = memo(({ data, selected }: Props) => <Piece className="board-note" data={data} selected={selected} style={fit(data.el, {})} />);
+export const Note = memo(({ data, selected }: Props) => <Piece className="board-note" data={data} selected={selected} style={fit(data.el, { pad: data.signature ? 44 : 24 })} />);
 Note.displayName = "Note";
 
 const TEXT_SIZES: Record<string, number> = { s: 15, m: 22, l: 36 };
@@ -92,11 +97,10 @@ export const Preview = ({ type, props }: { type: string; props: Record<string, s
   </div>
 );
 
-export const Section = memo(({ data: { el } }: Props) => (
-  <div className="board-section">
-    <p dir="auto">{el.text}</p>
-    <Ends />
-  </div>
+export const Section = memo(({ data, selected }: Props) => (
+  <Piece className="board-section" data={data} selected={selected}>
+    <p dir="auto">{data.el.text || "Untitled section"}</p>
+  </Piece>
 ));
 Section.displayName = "Section";
 
@@ -113,13 +117,22 @@ function edgeOf(a: ReturnType<typeof box>, b: ReturnType<typeof box>) {
   return { x: a.x + dx * k, y: a.y + dy * k };
 }
 
-export const Arrow = memo(({ id, source, target, markerEnd }: EdgeProps<BoardEdge>) => {
+export const Arrow = memo(({ id, source, target, markerEnd, data }: EdgeProps<BoardEdge>) => {
   const from = useInternalNode(source);
   const to = useInternalNode(target);
   if (!from || !to) return null;
   const a = edgeOf(box(from), box(to));
   const b = edgeOf(box(to), box(from));
-  const [path] = getStraightPath({ sourceX: a.x, sourceY: a.y, targetX: b.x, targetY: b.y });
-  return <BaseEdge id={id} path={path} markerEnd={markerEnd} />;
+  const [path, x, y] = getStraightPath({ sourceX: a.x, sourceY: a.y, targetX: b.x, targetY: b.y });
+  return (
+    <g data-color={data?.el.props.color} className="board-arrow">
+      <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={28} />
+      {data?.el.text && (
+        <foreignObject x={x - 90} y={y - 14} width={180} height={28}>
+          <span dir="auto">{data.el.text}</span>
+        </foreignObject>
+      )}
+    </g>
+  );
 });
 Arrow.displayName = "Arrow";
