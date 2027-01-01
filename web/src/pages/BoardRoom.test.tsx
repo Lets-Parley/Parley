@@ -52,7 +52,7 @@ describe("the whiteboard room", () => {
     expect(arrows()).toEqual([["Arrow from Yellow note: Retry the queue to Blue diamond: Ready?", "0"]]);
     expect(screen.queryByText("Later")).toBeNull();
     const canvas = screen.getByRole("application", { name: "Board canvas" });
-    expect(document.getElementById(canvas.getAttribute("aria-describedby")!)!.textContent).toMatch(/Tab .* view only/);
+    expect(document.getElementById(canvas.getAttribute("aria-describedby")!)!.textContent).toMatch(/Tab .* Enter .* Arrow keys .* Alt .* Delete /);
     await expectNoViolations(container);
   });
 
@@ -138,8 +138,8 @@ describe("the whiteboard room", () => {
     expect(view()).toBe(after);
   });
 
-  it("offers nothing to drag, connect or select", () => {
-    const { container } = render(room([el("n")]));
+  it("leaves a section where it is, for now", () => {
+    const { container } = render(room([el("n", { type: "section", authorId: "me" })]));
     const node = container.querySelector(".react-flow__node")!;
     expect(node).not.toBeNull();
     expect(node.matches(".draggable, .selectable")).toBe(false);
@@ -157,7 +157,7 @@ describe("the whiteboard room", () => {
 
   it("says when the board is frozen, and who can still change it", () => {
     const { rerender } = render(room([el("n")]));
-    const banner = screen.getByRole("status");
+    const [banner] = screen.getAllByRole("status");
     expect(banner.textContent).toBe("");
     rerender(room([el("n")], { frozen: true }));
     expect(banner.textContent).toBe("This board is frozen. Only the facilitator can change it.");
@@ -190,9 +190,20 @@ describe("the element adapter", () => {
   it.each(["geoRev", "textRev", "styleRev", "gen"] as const)("rebuilds a node when its %s moves", (rev) => {
     const toFlow = createFlow();
     const [before] = toFlow([el("a")]).nodes;
-    const [after] = toFlow([el("a", { [rev]: 2, text: "new" })]).nodes;
+    const [after] = toFlow([el("a", { [rev]: 2, props: { color: "pink" } })]).nodes;
     expect(after).not.toBe(before);
-    expect(after.ariaLabel).toBe("Yellow note: new");
+    expect(after.ariaLabel).toBe("Pink note: a");
+  });
+
+  it("rebuilds only the element that has a change of mine on it, or is what I selected", () => {
+    const toFlow = createFlow();
+    const board = [el("a"), el("b", { x: 300 })];
+    const first = toFlow(board).nodes;
+    // Not said back by the board yet, so no revision has moved.
+    const moved = toFlow([board[0], { ...board[1], x: 400 }]).nodes;
+    expect([moved[0] === first[0], moved[1].position.x]).toEqual([true, 400]);
+    const picked = toFlow([board[0], { ...board[1], x: 400 }], ({ id }) => ({ selected: id === "a" })).nodes;
+    expect([picked[0].selected, picked[1] === moved[1]]).toEqual([true, true]);
   });
 
   it("follows the stacking order and drops what was removed", () => {

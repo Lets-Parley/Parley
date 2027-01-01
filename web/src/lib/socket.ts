@@ -48,6 +48,7 @@ export type BoardElement = {
   gen: number;
 };
 export type BoardState = {
+  disabled?: boolean;
   frozen: boolean;
   elements: BoardElement[];
   /** Present when `elements` holds only the rows changed since `fromVersion`. */
@@ -72,7 +73,7 @@ export function mergeFrame(held: Envelope | undefined, frame: Envelope): Envelop
   for (const e of state.elements) rows.set(e.id, e);
   for (const id of state.delta.removed ?? []) rows.delete(id);
   const elements = [...rows.values()].toSorted((a, b) => inOrder(a.z, b.z) || inOrder(a.id, b.id));
-  return { ...frame, state: { frozen: state.frozen, elements } as unknown as Envelope["state"] };
+  return { ...frame, state: { ...(state.disabled && { disabled: true }), frozen: state.frozen, elements } as unknown as Envelope["state"] };
 }
 
 type Options = {

@@ -4,7 +4,9 @@ import { EMOTE_LABELS } from "../lib/throws";
 
 // The only file that knows both Parley's element and React Flow's node.
 
-export type BoardNode = Node<{ el: BoardElement }>;
+/** What this person may do to an element, and is doing. */
+export type Doing = { selected?: boolean; mayMove?: boolean; mayEdit?: boolean; open?: boolean; mark?: string };
+export type BoardNode = Node<{ el: BoardElement } & Omit<Doing, "selected">>;
 export type BoardEdge = Edge<{ el: BoardElement }>;
 type Flow = { nodes: BoardNode[]; edges: BoardEdge[] };
 
@@ -20,8 +22,9 @@ export function describe(el: BoardElement): string {
   return `${capital(el.props.color ? `${el.props.color} ${kind}` : kind)}: ${el.text.trim() || "empty"}`;
 }
 
-const isUnchanged = (a: BoardElement, b: BoardElement) =>
-  a.geoRev === b.geoRev && a.textRev === b.textRev && a.styleRev === b.styleRev && a.gen === b.gen;
+// The place, size and text too: a change of yours shows before it has a revision.
+const SEEN = ["geoRev", "textRev", "styleRev", "gen", "x", "y", "w", "h", "text"] as const;
+const isUnchanged = (a: BoardElement, b: BoardElement) => SEEN.every((key) => a[key] === b[key]);
 const isSameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
 
 /**
@@ -29,9 +32,9 @@ const isSameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((ite
  * object for an element whose revisions have not moved: the library re-renders
  * and re-measures every node it is given anew.
  */
-export function createFlow(): (elements: BoardElement[]) => Flow {
+export function createFlow(): (elements: BoardElement[], doing?: (el: BoardElement) => Doing) => Flow {
   let flow: Flow = { nodes: [], edges: [] };
-  return (received) => {
+  return (received, doing = () => ({})) => {
     // A newer server may send a type this build cannot draw, or leave a field out.
     const elements = received
       .filter((el) => el.type === "arrow" || TYPES.includes(el.type))
@@ -51,13 +54,17 @@ export function createFlow(): (elements: BoardElement[]) => Flow {
         const ariaLabel = `Arrow from ${describe(from)} to ${describe(to)}`;
         const old = oldEdges.get(el.id);
         edges.push(old && isUnchanged(old.data!.el, el) && old.ariaLabel === ariaLabel ? old : {
-          id: el.id, type: "arrow", source: from.id, target: to.id, data: { el }, ariaLabel,
+          id: el.id, type: "arrow", selectable: false, source: from.id, target: to.id, data: { el }, ariaLabel,
           markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
         });
         continue;
       }
       const old = oldNodes.get(el.id);
-      nodes.push(old && isUnchanged(old.data.el, el) ? old : {
+      const { selected = false, mayMove = false, mayEdit = false, open = false, mark } = doing(el);
+      // A section carries what is in it, which this room cannot do yet.
+      const isFixed = el.type === "section";
+      nodes.push(old && isUnchanged(old.data.el, el) && old.selected === selected && old.data.mayMove === mayMove
+        && old.data.mayEdit === mayEdit && old.data.open === open && old.data.mark === mark ? old : {
         id: el.id,
         type: el.type,
         // Absolute, for an element in a section too: nothing here moves with its parent.
@@ -69,8 +76,12 @@ export function createFlow(): (elements: BoardElement[]) => Flow {
         // needs a level of its own, under the arrows.
         zIndex: el.type === "section" ? -1 : 0,
         ariaLabel: describe(el),
-        domAttributes: { "aria-roledescription": "board element" },
-        data: { el },
+        domAttributes: { "aria-roledescription": "board element", ...(isFixed && { "aria-describedby": undefined }) },
+        selected,
+        selectable: !isFixed,
+        draggable: mayMove && !isFixed,
+        deletable: mayEdit && !isFixed,
+        data: { el, mayMove, mayEdit, open, mark },
       });
     }
     flow = {

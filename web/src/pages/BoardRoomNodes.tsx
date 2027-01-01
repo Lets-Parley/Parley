@@ -1,6 +1,7 @@
-import { memo } from "react";
-import { BaseEdge, getStraightPath, Handle, Position, useInternalNode, type EdgeProps, type InternalNode, type NodeProps } from "@xyflow/react";
+import { memo, type CSSProperties, type ReactNode } from "react";
+import { BaseEdge, getStraightPath, Handle, NodeResizer, Position, useInternalNode, type EdgeProps, type InternalNode, type NodeProps } from "@xyflow/react";
 import { SEAT_EMOTES, type BoardElement, type SeatEmote } from "../lib/socket";
+import { MAX_SIZE, MIN_SIZE } from "./BoardRoomEdits";
 import type { BoardEdge, BoardNode } from "./BoardRoomFlow";
 import { Sticker as Vinyl } from "./RetroRoomStickers";
 
@@ -13,6 +14,20 @@ const Ends = () => (
     <Handle type="source" position={Position.Top} className="board-end" isConnectable={false} />
   </>
 );
+
+function Piece({ data: { el, open, mayEdit, mark }, selected, style, className, children }: Pick<Props, "data" | "selected"> & { style?: CSSProperties; className: string; children?: ReactNode }) {
+  return (
+    <>
+      <div className={className} data-color={el.props.color} data-open={open || undefined}>
+        {children}
+        {style && <p dir="auto" style={style}>{el.text}</p>}
+        <Ends />
+      </div>
+      {mark && <small className="board-mark">{mark}</small>}
+      <NodeResizer isVisible={selected && mayEdit} minWidth={MIN_SIZE} minHeight={MIN_SIZE} maxWidth={MAX_SIZE} maxHeight={MAX_SIZE} keepAspectRatio={el.type === "sticker"} />
+    </>
+  );
+}
 
 const WIDE = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|[\u3000-\u303f\uff01-\uff60]|\p{Extended_Pictographic}/u;
 const LINE = 1.4;
@@ -32,52 +47,50 @@ function fit(el: BoardElement, { max = 15, min = 12, pad = 24, share = 1 }) {
   return { fontSize, lineHeight: LINE, WebkitLineClamp: Math.max(1, Math.floor(height / (fontSize * LINE))), width: `${share * 100}%` };
 }
 
-export const Note = memo(({ data: { el } }: Props) => (
-  <div className="board-note" data-color={el.props.color}>
-    <p dir="auto" style={fit(el, {})}>{el.text}</p>
-    <Ends />
-  </div>
-));
+export const Note = memo(({ data, selected }: Props) => <Piece className="board-note" data={data} selected={selected} style={fit(data.el, {})} />);
 Note.displayName = "Note";
 
 const TEXT_SIZES: Record<string, number> = { s: 15, m: 22, l: 36 };
-export const Text = memo(({ data: { el } }: Props) => {
-  const size = TEXT_SIZES[el.props.size] ?? 15;
-  return (
-    <div className="board-text">
-      <p dir="auto" style={fit(el, { max: size, min: size, pad: 0 })}>{el.text}</p>
-      <Ends />
-    </div>
-  );
+export const Text = memo(({ data, selected }: Props) => {
+  const size = TEXT_SIZES[data.el.props.size] ?? 15;
+  return <Piece className="board-text" data={data} selected={selected} style={fit(data.el, { max: size, min: size, pad: 0 })} />;
 });
 Text.displayName = "Text";
 
-export const Shape = memo(({ data: { el } }: Props) => {
-  const { kind, color } = el.props;
+export const Outline = ({ kind }: { kind: string }) => (
+  <svg aria-hidden>
+    {kind === "ellipse" ? <ellipse cx="50%" cy="50%" rx="50%" ry="50%" />
+      : kind === "diamond" ? <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 0 100 50 50 100 0 50z" /></svg>
+      : <rect width="100%" height="100%" />}
+  </svg>
+);
+export const Shape = memo(({ data, selected }: Props) => {
+  const { kind } = data.el.props;
   return (
-    <div className="board-shape" data-color={color}>
-      <svg aria-hidden>
-        {kind === "ellipse" ? <ellipse cx="50%" cy="50%" rx="50%" ry="50%" />
-          : kind === "diamond" ? <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 0 100 50 50 100 0 50z" /></svg>
-          : <rect width="100%" height="100%" />}
-      </svg>
-      <p dir="auto" style={fit(el, { share: kind === "diamond" ? 0.5 : kind === "ellipse" ? 0.7 : 1 })}>{el.text}</p>
-      <Ends />
-    </div>
+    <Piece className="board-shape" data={data} selected={selected} style={fit(data.el, { share: kind === "diamond" ? 0.5 : kind === "ellipse" ? 0.7 : 1 })}>
+      <Outline kind={kind} />
+    </Piece>
   );
 });
 Shape.displayName = "Shape";
 
-export const Sticker = memo(({ data: { el: { props: { name } } } }: Props) => (
-  <div className="board-sticker">
-    {SEAT_EMOTES.includes(name as SeatEmote)
-      ? <Vinyl kind={name === "heart" ? "thanks" : name} />
-      // Blank, for a name this build cannot draw. The focus ring needs an svg.
-      : <svg aria-hidden viewBox="0 0 40 40"><rect x="4" y="4" width="32" height="32" rx="6" fill="var(--tt-card-face)" /></svg>}
-    <Ends />
-  </div>
+export const Art = ({ name }: { name: string }) => SEAT_EMOTES.includes(name as SeatEmote)
+  ? <Vinyl kind={name === "heart" ? "thanks" : name} />
+  // Blank, for a name this build cannot draw. The focus ring needs an svg.
+  : <svg aria-hidden viewBox="0 0 40 40"><rect x="4" y="4" width="32" height="32" rx="6" fill="var(--tt-card-face)" /></svg>;
+export const Sticker = memo(({ data, selected }: Props) => (
+  <Piece className="board-sticker" data={data} selected={selected}><Art name={data.el.props.name} /></Piece>
 ));
 Sticker.displayName = "Sticker";
+
+/** An element before it is on the board. */
+export const Preview = ({ type, props }: { type: string; props: Record<string, string> }) => (
+  <div className={`board-${type}`} data-color={props.color}>
+    {type === "sticker" && <Art name={props.name} />}
+    {type === "shape" && <Outline kind={props.kind} />}
+    {type === "text" && <p style={{ fontSize: TEXT_SIZES[props.size], lineHeight: LINE }}>Text</p>}
+  </div>
+);
 
 export const Section = memo(({ data: { el } }: Props) => (
   <div className="board-section">
