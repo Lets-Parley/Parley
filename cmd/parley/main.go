@@ -119,7 +119,7 @@ func loadConfig() (config, error) {
 	// The file is merged first and only fills gaps: everything below reads the
 	// environment, and the environment still wins.
 	if err := applyConfigFile(); err != nil {
-		return config{}, err
+		return config{}, fmt.Errorf("PARLEY_CONFIG_FILE is not usable: %w", err)
 	}
 
 	cfg := config{
@@ -405,13 +405,66 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
+// Only known setting names may cross the diagnostic boundary. A loader or
+// driver error may contain credentials even before its first space.
+func checkConfigSetting(err error) string {
+	key, _, _ := strings.Cut(err.Error(), " ")
+	switch key {
+	case "JIRA_OAUTH_CLIENT_ID":
+		return "JIRA_OAUTH_CLIENT_ID and JIRA_OAUTH_CLIENT_SECRET"
+	case "EMBED_PROVIDERS":
+		return "EMBED_PROVIDERS, MEET_CLOUD_PROJECT_NUMBER and BASE_URL"
+	case "PARLEY_CONFIG_FILE", "BIND_ADDR", "DATABASE_URL", "DATABASE_ALLOW_PLAINTEXT",
+		"BASE_URL", "LOG_LEVEL", "TRUST_PROXY_HEADERS", "TRUSTED_PROXY_CIDRS",
+		"IDENTITY_IP_HOURLY_LIMIT", "IDENTITY_GLOBAL_HOURLY_LIMIT", "LINK_REDEMPTION_IP_HOURLY_LIMIT",
+		"SPACE_LIMIT_PER_IDENTITY", "SESSION_LIMIT_PER_SPACE", "DECK_LIMIT_PER_SPACE",
+		"KUDO_LIMIT_PER_SPACE", "STORY_LIMIT_PER_SESSION", "LINK_LIMIT_PER_SESSION", "WS_MAX_PER_TOKEN",
+		"SESSION_IDLE_TTL", "SESSION_MAX_TTL", "PLUGIN_SECRET_KEY",
+		"PLUGIN_SECRET_KEY_PREVIOUS", "STANDUP_WEBHOOK_HOSTS", "PLUGIN_EVENT_RETENTION",
+		"PLUGIN_TRUSTED_KEYS", "PLUGIN_ALLOW_UNSIGNED", "PLUGIN_CALL_TIMEOUT", "PLUGIN_MEMORY_PAGES",
+		"PLUGIN_MAX_CONCURRENT_CALLS", "PLUGIN_MAX_CALLS_PER_PLUGIN", "PLUGIN_MODULE_CACHE_SIZE",
+		"METRICS_ENABLED", "JOIN_CODE_LOOKUP", "WHITEBOARD_ENABLED", "PARLEY_MAX_ORGS_PER_USER",
+		"PARLEY_BOOTSTRAP_ADMIN", "OIDC_ISSUER", "OIDC_CLIENT_ID", "AUTH_MODE":
+		return key
+	}
+	return "configuration file or environment"
+}
+
 func main() {
+	// flag.Parse stops at the first positional argument. Never let a
+	// misplaced check flag dispatch a command such as secrets reseal.
+	for _, arg := range os.Args[1:] {
+		name, value, explicit := strings.Cut(arg, "=")
+		if name == "-check-config" || name == "--check-config" {
+			if len(os.Args) != 2 || (explicit && value != "true") {
+				slog.New(slog.NewJSONHandler(os.Stdout, nil)).Error("FATAL: run -check-config on its own")
+				os.Exit(1)
+			}
+		}
+	}
 	if len(os.Args) > 1 && os.Args[1] == "plugin" {
 		os.Exit(runPlugin(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	healthcheck := flag.Bool("healthcheck", false, "probe the running server's /readyz and exit 0 if ready")
+	checkConfig := flag.Bool("check-config", false, "validate settings without starting the server or testing connectivity")
 	showVersion := flag.Bool("version", false, "print the build version and exit")
 	flag.Parse()
+
+	if *checkConfig {
+		log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+		cfg, err := loadConfig()
+		if err != nil {
+			log.Error("FATAL: check the configuration setting", "setting", checkConfigSetting(err))
+			os.Exit(1)
+		}
+		// db.Connect parses driver options and local TLS files before dialing.
+		if _, err := pgxpool.ParseConfig(cfg.DatabaseURL); err != nil {
+			log.Error("FATAL: check DATABASE_URL and local Postgres configuration files")
+			os.Exit(1)
+		}
+		log.Info("configuration valid; connectivity has not been tested")
+		return
+	}
 
 	if *showVersion {
 		fmt.Println(version)
