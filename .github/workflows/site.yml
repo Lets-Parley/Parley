@@ -14,6 +14,9 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
 
 permissions:
   contents: read
@@ -24,6 +27,9 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -61,13 +67,19 @@ jobs:
             echo "::error::placeholder token leaked into the built site"
             exit 1
           fi
+      - name: Stage the newest verified stable release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 ../scripts/release_metadata.py stage dist
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/dist
 
   deploy:
     needs: build
-    if: github.event_name != 'pull_request'
+    # A deploy-only retry would reuse a stale Pages artifact without checking the live version.
+    if: github.event_name != 'pull_request' && needs.build.outputs.attempt == github.run_attempt
     runs-on: ubuntu-24.04
     permissions:
       pages: write

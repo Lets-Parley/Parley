@@ -173,6 +173,8 @@ tar -xzOf "$tmp/assets/$plugin" manifest.json |
 
 if [ "$#" -eq 7 ]; then
   mkdir -- "$7"
+  python3 "$root/scripts/release_metadata.py" inventory "$metadata" "$commit" \
+    "$digest" "$fips_digest" "$chart_digest" >"$7/release.json"
   cp "$tmp/assets/$plugin" "$7/"
   if [ "$signing" = signed ]; then
     cp "$tmp/assets/$key" "$7/"
