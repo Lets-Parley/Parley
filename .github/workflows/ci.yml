@@ -397,6 +397,10 @@ jobs:
           scripts/tests/verify-release-inventory-test.sh
           python3 -B scripts/tests/release-metadata-test.py
       - run: python3 -B scripts/tests/ci-policy-test.py
+      - name: Verify release manifests and private provider base
+        run: |
+          scripts/tests/render-release-manifests-test.sh
+          python3 scripts/tests/provider-base-test.py
       - name: Test CI docker smoke uses hardened compose
         run: scripts/tests/ci-workflow-test.sh
       - name: Test Dockerfile FIPS target
