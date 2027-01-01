@@ -268,6 +268,12 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: npm audit (high, minus unpatched build-time advisories)
+        env:
+          WEB_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
+        run: |
+          npm audit --json > "$RUNNER_TEMP/audit.json" || test "$?" = 1
+          python3 ../scripts/ci_policy.py audit "$WEB_AUDIT_ALLOW" < "$RUNNER_TEMP/audit.json"
       - run: ./node_modules/.bin/tsc --ignoreConfig --noEmit --module nodenext ../sdk/plugin-sdk/test/optional-hook.ts
       - run: node --test ../scripts/tests/check-changed-lint.test.mjs
       - name: Lint and check changed lines
@@ -291,12 +297,6 @@ jobs:
       - run: npx playwright install --with-deps chromium-headless-shell
       - name: Story a11y and interaction tests
         run: npm run test:stories
-      - name: npm audit (high, minus unpatched build-time advisories)
-        env:
-          WEB_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
-        run: |
-          npm audit --json > "$RUNNER_TEMP/audit.json" || test "$?" = 1
-          python3 ../scripts/ci_policy.py audit "$WEB_AUDIT_ALLOW" < "$RUNNER_TEMP/audit.json"
 
   site:
     name: site
