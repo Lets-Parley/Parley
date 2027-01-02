@@ -34,7 +34,7 @@ jobs:
       - id: proof
         env:
           GH_TOKEN: ${{ github.token }}
-          REUSE_QUEUE: 'false'
+          REUSE_QUEUE: 'true'
         run: |
           if [ "${{ steps.checkout.outcome }}" = success ]; then
             python3 scripts/ci_policy.py queue

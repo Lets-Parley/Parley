@@ -1,4 +1,6 @@
 import json
+import os
+from unittest.mock import patch
 import sys
 import unittest
 from pathlib import Path
@@ -33,7 +35,11 @@ class Policy(unittest.TestCase):
         needs["web"]["outputs"]["suite"] = "skipped skipped skipped skipped"
         needs["go-plugindev"]["outputs"]["suite"] = "skipped skipped"
         needs["queue-proof"]["outputs"] = {"mode":"verified-push", "eligible":"true"}
-        check_gate(needs, "push", main)
+        with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="1"):
+            check_gate(needs, "push", main)
+        with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
+            with self.assertRaisesRegex(ValueError, "Re-run all jobs"):
+                check_gate(needs, "push", main)
         with self.assertRaises(ValueError):
             check_gate(needs, "merge_group", main)
         needs["queue-proof"]["outputs"]["eligible"] = "false"
