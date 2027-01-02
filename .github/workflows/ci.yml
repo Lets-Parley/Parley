@@ -402,129 +402,6 @@ jobs:
           base-ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           head-ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
 
-  dco:
-    name: dco
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          # actionlint is outside go.sum; caching here would publish an
-          # actionlint-only module cache under the shared setup-go key.
-          cache: false
-      # Blocking actionlint. ubuntu-24.04 ships shellcheck, so an empty
-      # -shellcheck= is load-bearing: the default would lint workflow
-      # `run:` blocks. File scripts are the shellcheck step below.
-      # -pyflakes= keeps that linter out too. No config file.
-      - name: Lint GitHub Actions workflows
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes=
-      # Blocking shellcheck 0.9.0, the ubuntu-24.04 package. The version
-      # assertion fails closed if the runner image moves. -x follows
-      # source= directives, which are repo-root relative, so this step
-      # stays at the default working directory. Shebangs choose sh or
-      # bash. --norc ignores a future .shellcheckrc. No -S.
-      - name: Lint shell scripts
-        run: |
-          version=$(shellcheck --version | awk '/^version:/ { print $2 }')
-          test "$version" = 0.9.0
-          git ls-files -z -- ':(glob)scripts/**/*.sh' ':(glob)site/scripts/**/*.sh' ':(glob)deploy/**/*.sh' \
-            | xargs -0 shellcheck --norc -x
-      - name: Check the commits being merged
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        run: scripts/check-dco.sh "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}" "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
-      - name: Test DCO checker
-        run: scripts/tests/check-dco-test.sh
-      - name: Check agents instruction budget
-        run: scripts/check-agents-budget.sh
-      - name: Test agents budget checker
-        run: scripts/tests/check-agents-budget-test.sh
-      - name: Test mutation harness isolation
-        env:
-          NODE_OPTIONS: --max-old-space-size=512
-        run: prlimit --as=8589934592 -- timeout 30s scripts/tests/guard-mutation-test.sh
-      - name: Test release workflow policy
-        run: scripts/tests/release-workflow-test.sh
-      - name: Test release chart push retry
-        run: scripts/tests/release-chart-push-test.sh
-      - name: Test published release inventory verifier
-        run: |
-          sudo apt-get install --yes --no-install-recommends python3-yaml
-          scripts/tests/verify-release-inventory-test.sh
-          python3 -B scripts/tests/release-metadata-test.py
-      - run: python3 -B scripts/tests/ci-policy-test.py
-      - name: Verify release manifests and private provider base
-        run: |
-          scripts/tests/render-release-manifests-test.sh
-          python3 scripts/tests/provider-base-test.py
-      - name: Test CI docker smoke uses hardened compose
-        run: scripts/tests/ci-workflow-test.sh
-      - name: Test Dockerfile FIPS target
-        run: scripts/tests/dockerfile-fips-test.sh
-      - run: python3 -B scripts/tests/ci-queue-test.py
-      - run: python3 -B scripts/tests/ci-audit-test.py
-      - name: Test image pin checker
-        run: scripts/tests/check-image-pins-test.sh
-      - name: Test image mirror script
-        run: scripts/tests/mirror-images-test.sh
-      - name: Test screenshot freshness checker
-        run: scripts/tests/check-screenshot-freshness-test.sh
-      - name: Test Meet add-on setup script
-        run: scripts/tests/meet-setup-test.sh
-      - name: Check pinned image digests still resolve
-        run: scripts/check-image-pins.sh .github/workflows/*.yml .github/mirror/Dockerfile internal/votebench/process.go
-
-  # A ceremony delivered as a plugin is the plugin system's whole claim, and it
-  # is the one claim nobody was checking. This leg checks it: a pull request that
-  # touches plugins/ may not also change the host. It runs on every pull request
-  # rather than on the one that first needed it, because a guarantee that held
-  # once is not a guarantee.
-  core-untouched:
-    needs: queue-proof
-    if: ${{ !cancelled() && needs.queue-proof.outputs.mode != 'verified-push' }}
-    name: core untouched by plugins
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Check the changes being merged
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        run: scripts/check-core-untouched.sh "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}" "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
-      - name: Test the core-untouched checker
-        run: scripts/tests/check-core-untouched-test.sh
-
-  # The pins in README.md, SECURITY.md, the compose file, the k8s manifest and
-  # the Helm chart all have to name the same release as site/src/version.mjs,
-  # and version.mjs itself has to be the release actually tagged — #470
-  # pinned them once and nothing kept them in sync, so three releases
-  # (v0.11.0, v0.11.1, v0.12.0) shipped with every pin still saying 0.10.0.
-  # fetch-tags is explicit because actions/checkout skips tags by default
-  # even at fetch-depth: 0, and the freshness check has nothing to compare
-  # against without them.
-  release-pins:
-    name: release pins
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Test the release pin checkers
-        run: scripts/tests/check-release-pins-test.sh
-      - name: Check published quickstart snippets and asset failures
-        run: scripts/tests/release-quickstart-test.sh
-      - name: Check documented backup and restore failure handling
-        run: scripts/tests/compose-recovery-test.sh
-      - name: Test the release cutter
-        run: scripts/tests/cut-release-test.sh
-      - name: Check every release pin agrees with site/src/version.mjs
-        run: scripts/check-release-pins.sh
-      - name: Check site/src/version.mjs isn't behind the newest release tag
-        run: scripts/check-release-freshness.sh
-
   plugin-ceremonies:
     name: plugin ceremonies
     runs-on: ubuntu-24.04
@@ -784,13 +661,99 @@ jobs:
         with:
           sarif_file: ${{ steps.scan.outputs.sarif }}
 
-  chart:
-    needs: queue-proof
-    if: ${{ !cancelled() && needs.queue-proof.outputs.mode != 'verified-push' }}
-    name: helm chart
+  dco:
+    name: dco
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # actionlint is outside go.sum; caching here would publish an
+          # actionlint-only module cache under the shared setup-go key.
+          cache: false
+      # Blocking actionlint. ubuntu-24.04 ships shellcheck, so an empty
+      # -shellcheck= is load-bearing: the default would lint workflow
+      # `run:` blocks. File scripts are the shellcheck step below.
+      # -pyflakes= keeps that linter out too. No config file.
+      - name: Lint GitHub Actions workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes=
+      # Blocking shellcheck 0.9.0, the ubuntu-24.04 package. The version
+      # assertion fails closed if the runner image moves. -x follows
+      # source= directives, which are repo-root relative, so this step
+      # stays at the default working directory. Shebangs choose sh or
+      # bash. --norc ignores a future .shellcheckrc. No -S.
+      - name: Lint shell scripts
+        run: |
+          version=$(shellcheck --version | awk '/^version:/ { print $2 }')
+          test "$version" = 0.9.0
+          git ls-files -z -- ':(glob)scripts/**/*.sh' ':(glob)site/scripts/**/*.sh' ':(glob)deploy/**/*.sh' \
+            | xargs -0 shellcheck --norc -x
+      - name: Check the commits being merged
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        run: scripts/check-dco.sh "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}" "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
+      - name: Test DCO checker
+        run: scripts/tests/check-dco-test.sh
+      - name: Check agents instruction budget
+        run: scripts/check-agents-budget.sh
+      - name: Test agents budget checker
+        run: scripts/tests/check-agents-budget-test.sh
+      - name: Test mutation harness isolation
+        env:
+          NODE_OPTIONS: --max-old-space-size=512
+        run: prlimit --as=8589934592 -- timeout 30s scripts/tests/guard-mutation-test.sh
+      - name: Test release workflow policy
+        run: scripts/tests/release-workflow-test.sh
+      - name: Test release chart push retry
+        run: scripts/tests/release-chart-push-test.sh
+      - name: Test published release inventory verifier
+        run: |
+          sudo apt-get install --yes --no-install-recommends python3-yaml
+          scripts/tests/verify-release-inventory-test.sh
+          python3 -B scripts/tests/release-metadata-test.py
+      - run: python3 -B scripts/tests/ci-policy-test.py
+      - name: Verify release manifests and private provider base
+        run: |
+          scripts/tests/render-release-manifests-test.sh
+          python3 scripts/tests/provider-base-test.py
+      - name: Test CI docker smoke uses hardened compose
+        run: scripts/tests/ci-workflow-test.sh
+      - name: Test Dockerfile FIPS target
+        run: scripts/tests/dockerfile-fips-test.sh
+      - run: python3 -B scripts/tests/ci-queue-test.py
+      - run: python3 -B scripts/tests/ci-audit-test.py
+      - name: Test image pin checker
+        run: scripts/tests/check-image-pins-test.sh
+      - name: Test image mirror script
+        run: scripts/tests/mirror-images-test.sh
+      - name: Test screenshot freshness checker
+        run: scripts/tests/check-screenshot-freshness-test.sh
+      - name: Test Meet add-on setup script
+        run: scripts/tests/meet-setup-test.sh
+      - name: Check pinned image digests still resolve
+        run: scripts/check-image-pins.sh .github/workflows/*.yml .github/mirror/Dockerfile internal/votebench/process.go
+
+      - name: Check plugin changes leave core untouched
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        run: scripts/check-core-untouched.sh "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}" "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
+      - name: Test the core-untouched checker
+        run: scripts/tests/check-core-untouched-test.sh
+
+      - name: Test the release pin checkers
+        run: scripts/tests/check-release-pins-test.sh
+      - name: Check published quickstart snippets and asset failures
+        run: scripts/tests/release-quickstart-test.sh
+      - name: Check documented backup and restore failure handling
+        run: scripts/tests/compose-recovery-test.sh
+      - name: Test the release cutter
+        run: scripts/tests/cut-release-test.sh
+      - name: Check every release pin agrees with site/src/version.mjs
+        run: scripts/check-release-pins.sh
+      - name: Check site/src/version.mjs isn't behind the newest release tag
+        run: scripts/check-release-freshness.sh
       - name: Lint the chart
         run: |
           set -eu
@@ -1596,7 +1559,7 @@ jobs:
   gate:
     name: required / gate
     if: always()
-    needs: [queue-proof, go, go-plugindev, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, chart, buildx-arg-passthrough, guard-mutation, core-untouched, plugin-ceremonies, release-pins]
+    needs: [queue-proof, go, go-plugindev, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, buildx-arg-passthrough, guard-mutation, plugin-ceremonies]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

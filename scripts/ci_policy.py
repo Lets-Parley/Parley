@@ -86,8 +86,7 @@ def lookup():
         return False
 
 
-REUSED = {"go-fips", "guard-mutation", "docker-fips", "buildx-arg-passthrough",
-          "chart", "core-untouched"}
+REUSED = {"go-fips", "guard-mutation", "docker-fips", "buildx-arg-passthrough"}
 SUITES = {"go": 2, "go-plugindev": 2, "web": 4}
 
 
@@ -104,7 +103,7 @@ def check_gate(needs, event, ref):
     if reduced and decision["outputs"].get("eligible") != "true":
         raise ValueError("missing queue evidence")
     required = REUSED | SUITES.keys() | {"site", "dependency-review", "dco", "docker",
-                                         "container-scan", "plugin-ceremonies", "release-pins"}
+                                         "container-scan", "plugin-ceremonies"}
     if set(needs) != required | {"queue-proof"}:
         raise ValueError("unexpected gate dependencies")
     for name in required:

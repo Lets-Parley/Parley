@@ -112,8 +112,7 @@ nothing else — no router surgery, no constraint change, no frontend ternaries.
 A plugin can provide a whole ceremony rather than a panel, and the point of that
 is that it works against the extension points as they are. `scripts/check-core-untouched.sh`
 holds the line: a pull request that touches `plugins/` may not also change
-`internal/`, `cmd/` or `web/src`. It runs as the `core untouched by plugins` CI
-leg on every pull request.
+`internal/`, `cmd/` or `web/src`. The `dco` job runs this check on every pull request and merge group.
 
 Core work on its own is unaffected — the rule only fires on the combination. If a
 ceremony plugin genuinely needs the host to change, that is a finding about the
