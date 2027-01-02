@@ -6,7 +6,7 @@ description: Field lengths, body caps, timeouts, pool sizes and lifetimes, in on
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import SpecTable from "../../../components/SpecTable.astro";
 
-<VerifiedStamp source={["internal/store/orgs.go", "internal/db/migrations", "internal/hub/hub.go", "internal/db/db.go", "internal/api/passcode.go", "internal/api/join_codes.go", "internal/api/enroll.go", "internal/store/enroll.go", "internal/api/client_address.go", "internal/api/emote.go", "internal/board/ops.go", "internal/api/sessions.go", "internal/api/router.go", "cmd/parley/main.go", "internal/store/kudos.go", "internal/store/presence.go", "web/src/lib/kinds.ts"]} />
+<VerifiedStamp source={["internal/store/orgs.go", "internal/db/migrations", "internal/hub/hub.go", "internal/hub/cursors.go", "internal/db/db.go", "internal/api/passcode.go", "internal/api/join_codes.go", "internal/api/enroll.go", "internal/store/enroll.go", "internal/api/client_address.go", "internal/api/emote.go", "internal/board/ops.go", "internal/board/guard.go", "internal/board/routes.go", "internal/api/sessions.go", "internal/api/router.go", "cmd/parley/main.go", "internal/store/kudos.go", "internal/store/presence.go", "web/src/lib/kinds.ts", "web/src/pages/BoardRoomHistory.ts", "web/src/pages/BoardRoomEdits.ts", "web/src/pages/BoardCursors.tsx"]} />
 
 Everything numeric, transcribed from source. None of these is configurable
 unless the page says so. The environment variables named below accept positive
@@ -115,8 +115,8 @@ integers and are validated at boot.
 
 ## Whiteboard
 
-Whiteboards are off unless `WHITEBOARD_ENABLED=true`. None of these limits is
-configurable.
+[Whiteboards](/features/whiteboard/) are off unless `WHITEBOARD_ENABLED=true`.
+These limits are fixed.
 
 The next successful change to a board erases the text of its expired deleted
 elements and drops its old receipts. An hourly sweep also erases that text on
@@ -128,15 +128,20 @@ the session is deleted.
 <SpecTable rows={[
   { name: "Live elements", value: "150 per board", note: "Also 50 per author and 75 per signed link, shared by everyone who redeemed it. Over a cap is a 409 with code full" },
   { name: "Stored elements", value: "300 per board", note: "Live and deleted together. Over the cap, deleted elements are dropped, starting with the oldest from whoever has deleted the most. They can no longer be restored, and their ids can be used again" },
+  { name: "Undo and redo", value: "100 changes per stack", note: "Your confirmed changes in the open room. Reloading clears the history" },
   { name: "Restoring a deleted element", value: "15 minutes", note: "Then its text and props are erased, by the next change or the hourly sweep" },
-  { name: "Batch receipts", value: "1 hour, newest 1,000 per board", note: "A retry inside both bounds gets the stored receipt. Later, the same batch id is a new batch" },
+  { name: "Browser retries", value: "55 minutes", note: "The browser waits up to 15 seconds for a response. It stops offering to resend a batch 55 minutes after its first attempt" },
+  { name: "Batch receipts", value: "1 hour, newest 1,000 per board", note: "A retry inside both bounds gets the stored receipt. Without a receipt, a retry tied to an earlier board version is refused if the board has changed. Otherwise the same batch ID starts a new batch" },
   { name: "Element text", value: "≤500", note: "UTF-16 units, as a browser counts them; an emoji is usually two" },
-  { name: "Element position and size", value: "±100,000 and 16–4,000", note: "x and y, then width and height" },
+  { name: "Element position and size", value: "±100,000 and 16–4,000", note: "x and y, then width and height. The room’s resize controls stop at 40 units. The API accepts sizes down to 16" },
   { name: "Element order key and props", value: "≤64 characters and ≤1 KiB", note: "Props take only the keys and values of the element's type" },
+  { name: "Guarded elements", value: "1–150", note: "Include every affected item, even those changed indirectly such as attached arrows" },
   { name: "Operations per batch", value: "1–100", note: "Over 100 is a 413, as is a body over the 64 KiB request cap" },
   { name: "Batches per person", value: "30, then 10 per second", note: "Per room. The room allows 60, then 60 per second. Over either is a 429 with Retry-After. Counted per replica (not shared)" },
   { name: "Boards sent as changes only", value: "1,024 per replica", note: "Past that, a board whose entry was dropped gets one extra full snapshot" },
   { name: "Live cursors", value: "20 per second per person", note: "After a burst of 4. The room allows 400 per second after a burst of 40. Extra frames are dropped silently, so with more than 20 people moving at once some positions are lost" },
   { name: "Live cursor delivery", value: "every 50 ms", note: "Only entries that changed, up to 16 KiB a frame, so at worst about 320 KB/s to each connection. Never counts toward the 16-frame send buffer, and pauses for a client that stops answering. Not shared between replicas: live cursors need replicaCount 1" },
+  { name: "Cursor acknowledgements", value: "32 KiB", note: "After sending at least this much cursor data, the server pauses cursor delivery until the client answers a ping. Unanswered cursor pings repeat every two seconds" },
+  { name: "Drag previews", value: "50 item IDs", note: "Larger selections use a single bounding box. Cursor and preview coordinates must stay within ±200,000. The outline expires after 1 second without an update" },
   { name: "Live cursor expiry", value: "10s", note: "Without a new frame from that person" },
 ]} />

@@ -1,13 +1,14 @@
 ---
 title: Features
-description: Everything Parley does today — planning poker, daily standup, retrospectives, spaces, guest links, kudos, exports and themes.
+description: Everything Parley does today — planning poker, daily standup, retrospectives, whiteboards, spaces, guest links, kudos, exports and themes.
 ---
 
 import SectionIndex from "../../../components/SectionIndex.astro";
 
-Planning poker, daily standup and retrospective rooms are built in. All three
-run inside a space, update live over a WebSocket and export to CSV. [Plugins](/plugins/)
-can add other ceremonies in a sandboxed frame.
+Planning poker, daily standup and retrospective rooms are built in. Operators
+can also enable [whiteboards](/features/whiteboard/). All four run inside a space,
+update live over a WebSocket and export to CSV. [Plugins](/plugins/) can add
+other ceremonies in a sandboxed frame.
 
 What is in this section is what exists, checked against the source rather than
 the plan. Where something is deliberately absent it says so and points at the
@@ -18,6 +19,7 @@ place.
   { title: "Planning poker", href: "/features/planning-poker/", blurb: "Story queue, story splitting with independent child estimates, decks you can add to, hidden votes, and statistics that suit the deck." },
   { title: "Daily standup", href: "/features/daily-standup/", blurb: "Round-robin with a timer, carry-forward, and a blockers roundup." },
   { title: "Retrospective", href: "/features/retrospective/", blurb: "Columns, cards, hidden authorship, grouping, votes and follow-up actions." },
+  { title: "Whiteboard", href: "/features/whiteboard/", blurb: "Map a process with signed notes, sections and arrows. Switch to List to work without dragging." },
   { title: "Spaces and join codes", href: "/features/spaces-and-passcodes/", blurb: "A memorable link, an 8-character join code, and a roster that shows who is where." },
   { title: "Guest links", href: "/features/guest-links/", blurb: "One URL into one room, for a day and up to 25 redemptions, and nothing else." },
   { title: "Presenting a room", href: "/features/presenting-a-room/", blurb: "A read-only, large-type view of a room for a shared screen or a Meet presentation." },

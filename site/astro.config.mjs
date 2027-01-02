@@ -96,6 +96,7 @@ export default defineConfig({
             "features/daily-standup",
             "features/async-standup-guide",
             "features/retrospective",
+            "features/whiteboard",
             "features/lean-coffee",
             "features/spaces-and-passcodes",
             "features/guest-links",

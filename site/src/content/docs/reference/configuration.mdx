@@ -7,7 +7,7 @@ import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 import VariableIndex from "../../../components/VariableIndex.astro";
 import EnvVar from "../../../components/EnvVar.astro";
 
-<VerifiedStamp source={["docker-compose.yml", "cmd/parley/main.go", "internal/api/orgs.go", "internal/api/router.go", "deploy/charts/parley/templates/deployment.yaml", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/db/db.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/plugin/host.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go"]} />
+<VerifiedStamp source={["docker-compose.yml", "cmd/parley/main.go", "internal/api/orgs.go", "internal/api/router.go", "deploy/charts/parley/templates/deployment.yaml", "web/embed.go", "internal/store/kudos.go", "cmd/parley/configfile.go", "internal/db/tls.go", "internal/db/db.go", "internal/api/client_address.go", "internal/api/secevent.go", "internal/api/standup_webhook.go", "internal/api/embed.go", "internal/plugin/secrets.go", "internal/plugin/bundles.go", "internal/plugin/runtime.go", "internal/plugin/host.go", "internal/api/pluginframe.go", "internal/api/jira.go", "internal/jira/jira.go", "internal/jira/search.go", "internal/board/board.go", "web/src/pages/BoardCursors.tsx"]} />
 
 <VariableIndex />
 
@@ -174,12 +174,10 @@ behind a proxy that cannot set `TRUST_PROXY_HEADERS`. See
 </EnvVar>
 
 <EnvVar name="WHITEBOARD_ENABLED" compose="App override" helm="extraEnv" default="false" fatal>
-Whether whiteboard rooms can be created and changed. Must parse as a boolean;
-anything else stops the process. Enable it to try signed notes, text,
-shapes, stickers, sections and arrows. Facilitators can freeze the board
-while discussing a layout. Turning it off again keeps existing boards
-readable and refuses every change to them. Keep the switch off on all replicas
-during a rolling upgrade until every replica supports guarded edits.
+Allow people to create and edit [whiteboard rooms](/features/whiteboard/).
+An invalid boolean stops the process. Turning this off leaves existing boards
+readable and refuses changes. Keep it off on all replicas during a rolling
+upgrade until every replica supports guarded edits.
 People on the canvas see one another’s cursors and an outline of pieces being
 dragged. The outline expires after a second without an update. Freezing the
 board hides all cursors, including the facilitator’s. Live cursors are not shared
