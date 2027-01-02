@@ -50,6 +50,19 @@ not a hosted Parley.
 
 Accepted work, likely to be picked up after current priorities.
 
+### Simpler self-hosted deployment and upgrades
+
+Help teams deploy Parley on infrastructure they control, protect access before
+opening it to the internet, and recover their data after an upgrade. Start with
+a shared installation and recovery workflow, then verify it on Railway,
+Coolify and Dokploy.
+
+Let operators opt into release checks. When a newer release is available,
+everyone who sees the sidebar version will see a link to its release notes.
+Operators choose when to upgrade.
+
+- Tracking: [#1670](https://github.com/Lets-Parley/Parley/issues/1670)
+
 ### Security evidence and operator trust
 
 Use a small [security program](site/src/content/docs/security/program.mdx)
