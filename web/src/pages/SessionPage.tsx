@@ -95,6 +95,12 @@ function SessionRoom({ id }: { id: string }) {
   const [linksOpen, setLinksOpen] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
+  const [deletedBoardId, setDeletedBoardId] = useState<string | null>(null);
+  const current = session.data;
+  useEffect(() => {
+    if (current?.id !== deletedBoardId || current?.facilitatorId !== liveIdentity?.id || current?.endedAt ||
+      session.status !== "live" || (current?.state as unknown as BoardState | undefined)?.disabled) setDeletedBoardId(null);
+  }, [current, deletedBoardId, liveIdentity?.id, session.status]);
   const [boardBusy, setBoardBusy] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
   const toast = useToast();
@@ -278,6 +284,7 @@ function SessionRoom({ id }: { id: string }) {
       board={board && !board.disabled && session.status === "live" ? {
         frozen: board.frozen,
         busy: boardBusy,
+        deleted: canManage ? () => setDeletedBoardId(env.id) : undefined,
         toggle: () => {
           setBoardBusy(true);
           const verb = board.frozen ? "unfreeze" : "freeze";
@@ -431,6 +438,8 @@ this room only, until {new Date(guest.expiresAt).toLocaleString()}
               kickReason={session.kickReason}
               kicked={session.kicked}
               seats={hosted && seats}
+              deletedItemsOpen={canManage && deletedBoardId === env.id}
+              onCloseDeletedItems={() => setDeletedBoardId(null)}
               cursors={env.kind === "core.board" ? session.cursors : undefined}
               catchUp={session.catchUp === env}
             />

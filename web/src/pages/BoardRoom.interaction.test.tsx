@@ -105,3 +105,22 @@ it("does not save an unfinished IME composition even after the idle time", async
     vi.useRealTimers();
   }
 });
+
+it("finishes a multiline phone edit with touch controls", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("760px"), addEventListener() {}, removeEventListener() {} }));
+  const send = vi.fn(() => new Promise<Response>(() => {}));
+  vi.stubGlobal("fetch", send);
+  render(board([note]));
+  await user.click(screen.getByRole("button", { name: /Title/ }));
+  await user.click(screen.getByRole("button", { name: "Edit text" }));
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+  field.setSelectionRange(2, 3);
+  await user.click(screen.getByRole("button", { name: "New line" }));
+  expect(field.value).toBe("Ti\nle");
+  expect(field.selectionStart).toBe(3);
+  expect(send).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).ops).toMatchObject([{ op: "text", text: "Ti\nle" }]);
+});

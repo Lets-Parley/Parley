@@ -35,6 +35,8 @@ export type RoomProps = {
   /** The people here, for a room that seats them at its own table. */
   seats?: ReactNode;
   cursors?: CursorFeed;
+  deletedItemsOpen?: boolean;
+  onCloseDeletedItems?: () => void;
   /** This is the first board after a reconnect: what it shows is not news. */
   catchUp?: boolean;
 };

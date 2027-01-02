@@ -3,14 +3,14 @@ import type { EdgeChangeset, NodeChangeset } from "@xyflow/react";
 import { api, ApiError, errorCode, errorText, NetworkError, type Envelope } from "../lib/api";
 import { hash32 } from "../lib/face";
 import type { BoardElement, BoardState } from "../lib/socket";
+import { boardHistory, CHANGED, type Guard, type HistoryAction, type Receipt, type Revs } from "./BoardRoomHistory";
 import type { BoardEdge, BoardNode } from "./BoardRoomFlow";
 
 // What this person has changed and the board has not said back yet. It is laid
 // over the server's elements, and each change goes when the board has it.
 
 type Fields = Partial<Pick<BoardElement, "type" | "x" | "y" | "w" | "h" | "z" | "text" | "props" | "parentId" | "sourceId" | "targetId">>;
-type Op = { op: "create" | "move" | "resize" | "text" | "delete" | "connect" | "reorder" | "style"; id: string; rev?: number; textRev?: number } & Fields;
-type Revs = Pick<BoardElement, "id" | "geoRev" | "textRev" | "styleRev" | "gen">;
+export type Op = { op: "create" | "move" | "resize" | "text" | "delete" | "connect" | "style" | "reorder" | "restore"; id: string; rev?: number; textRev?: number } & Fields;
 type Batch = {
   id: string;
   ops: Op[];
@@ -20,19 +20,22 @@ type Batch = {
   originalVersion?: number;
   draftSeq?: number;
   visible?: boolean;
-  guard?: { version: number; elements: Revs[] };
+  guard?: Guard;
+  history?: HistoryAction;
   /** The element a text change belongs to, which may be deleted before it is answered. */
   el?: BoardElement;
   /** From the receipt: the room version that holds this, and the revisions it made. */
   version?: number;
   revs?: Map<string, Revs>;
 };
-type Receipt = { version: number; elements: Revs[] };
 /** The element being read or edited. `rev` guards `saved`, the text last sent. `fresh` marks the initial editor for a new element. */
 export type Edit = { id: string; el: BoardElement; text: string; saved: string; rev: number; readOnly: boolean; fresh: boolean };
 /** A draft the board did not take. `why` is unset when the element changed or went. `seq` tells one from the next. */
 export type Clash = { seq: number; isFull?: boolean; id: string; el: BoardElement; text: string; rev: number; why?: string; focus: boolean };
 type View = {
+  canUndo: boolean;
+  canRedo: boolean;
+  historyBusy: boolean;
   version: number;
   server: BoardElement[];
   /** The server's elements with everything pending laid over them. */
@@ -86,6 +89,11 @@ const made = (op: Op, me: string) =>
 const isUnanswered = (b: Batch) => b.version === undefined;
 const isTextOf = (id: string) => ({ ops: [op] }: Batch) => op.op === "text" && op.id === id;
 
+// A revision jump can include a remote position that the receipt omits.
+function geometryRevision(el: BoardElement, rev?: Revs) {
+  return rev && rev.gen === el.gen && rev.geoRev === el.geoRev + 1 ? rev.geoRev : el.geoRev;
+}
+
 /** Parley stores child positions in board coordinates. A section carries only
  * children without their own explicit position in this gesture. */
 function carry(rows: Map<string, BoardElement>, section: BoardElement, at: Fields, placed: Set<string>, revs?: Map<string, Revs>) {
@@ -94,7 +102,7 @@ function carry(rows: Map<string, BoardElement>, section: BoardElement, at: Field
   if (!dx && !dy) return;
   for (const el of rows.values()) {
     if (el.parentId === section.id && !placed.has(el.id)) {
-      rows.set(el.id, { ...el, x: el.x + dx, y: el.y + dy, geoRev: revs?.get(el.id)?.geoRev ?? el.geoRev });
+      rows.set(el.id, { ...el, x: el.x + dx, y: el.y + dy, geoRev: geometryRevision(el, revs?.get(el.id)) });
     }
   }
 }
@@ -114,7 +122,7 @@ function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held"
         rows.delete(op.id);
         for (const other of rows.values()) {
           if (other.sourceId === op.id || other.targetId === op.id) rows.delete(other.id);
-          if (other.parentId === op.id) rows.set(other.id, { ...other, parentId: undefined, geoRev: revs?.get(other.id)?.geoRev ?? other.geoRev });
+          if (other.parentId === op.id) rows.set(other.id, { ...other, parentId: undefined, geoRev: geometryRevision(other, revs?.get(other.id)) });
         }
       } else if (row || op.op === "create") {
         if (row?.type === "section" && op.op === "move") {
@@ -124,7 +132,7 @@ function lay({ server, batches, held }: Pick<View, "server" | "batches" | "held"
         const rev = revs?.get(op.id);
         const written = op.op === "text" ? { textRev: rev?.textRev ?? op.rev! }
           : op.op === "style" ? { styleRev: rev?.styleRev ?? op.rev! }
-          : !rev || op.op === "create" ? rev : { geoRev: rev.geoRev };
+          : !row || op.op === "create" ? rev : { geoRev: geometryRevision(row, rev) };
         rows.set(op.id, { ...made(op, me), ...row, ...fieldsOf(op), ...written });
       }
     }
@@ -177,7 +185,9 @@ function advanceDelete(guard: NonNullable<Batch["guard"]>, ops: Op[], version: n
 
 export function createEdits(env: Envelope, me: string, say: (message: string) => void) {
   const { elements } = env.state as unknown as BoardState;
+  const history = boardHistory();
   let view: View = {
+    canUndo: false, canRedo: false, historyBusy: false,
     version: env.version, server: elements, elements, batches: [], held: new Map(), selected: new Set(), edit: null, clashes: [], halted: null,
   };
   const subs = new Set<() => void>();
@@ -198,6 +208,10 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     view = { ...view, ...next };
     view.elements = lay(view, me);
     followEdit();
+    view.historyBusy = view.batches.some((b) => b.history);
+    const ready = active && !view.edit && !view.held.size && !view.batches.length && !view.clashes.length;
+    view.canUndo = ready && history.undo.length > 0;
+    view.canRedo = ready && history.redo.length > 0;
     subs.forEach((on) => on());
   }
 
@@ -223,7 +237,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       if (!edit.readOnly && edit.text.trim() && (isSaving || edit.text !== edit.saved)) keep({ ...edit, focus: true });
     // While mine is on its way, a newer revision is someone else's text underneath it.
     } else if (!isSaving && edit.text === edit.saved && el.textRev !== edit.rev) {
-      view.edit = { ...edit, el, text: el.text, saved: el.text, rev: el.textRev };
+      view.edit = { ...edit, el, text: el.text ?? "", saved: el.text ?? "", rev: el.textRev };
     }
   }
 
@@ -247,7 +261,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
   function push(all: Op[], el?: BoardElement) {
     const near = (n: number) => Math.min(MAX_COORD, Math.max(-MAX_COORD, n));
     const ops = all.map((op) => op.x === undefined || op.y === undefined ? op : { ...op, x: near(op.x), y: near(op.y) });
-    if (!active || !ops.length) return;
+    if (!active || view.historyBusy || !ops.length) return;
     if (ops.length > MAX_OPS) {
       set({});
       say("Select at most 100 elements for one change.");
@@ -304,7 +318,9 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     batch.originalVersion ??= view.version;
     batch.draftSeq ??= drafts;
     isSending = true;
-    batch.before ??= view.server;
+    // Earlier receipts can precede their snapshots. Their values are the base
+    // of this gesture, never the later unsent overlays.
+    batch.before ??= lay({ server: view.server, batches: view.batches.filter((b) => b.version !== undefined), held: new Map() }, me);
     batch.sentAt ??= Date.now();
     const cut = new AbortController();
     const late = window.setTimeout(() => cut.abort(), NO_ANSWER_MS);
@@ -312,10 +328,15 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       const receipt = await api<Receipt>("POST", `/api/sessions/${encodeURIComponent(env.id)}/actions/apply`, { batch_id: batch.id, ops: batch.ops, guard: batch.guard, retryAtVersion }, undefined, cut.signal);
       if (isStopped || !view.batches.some((b) => b.id === batch.id)) return;
       tries = 0;
+      history.confirm(batch, receipt);
+      if (receipt.skipped?.length) {
+        const n = receipt.skipped.length;
+        say(`Restored without ${n} ${n === 1 ? "arrow" : "arrows"}. Check the endpoints and board limits.`);
+      } else if (batch.history === "restore") say("Item restored.");
       const revs = new Map(receipt.elements.map((r) => [r.id, r]));
       advance(batch, revs);
       for (const pending of view.batches) {
-        if (pending.guard && !pending.sentAt) advanceDelete(pending.guard, batch.ops, receipt.version, revs);
+        if (!pending.history && pending.guard && !pending.sentAt) advanceDelete(pending.guard, batch.ops, receipt.version, revs);
       }
       set({ batches: view.batches.flatMap((b) => b.id !== batch.id ? [b] : receipt.version <= view.version ? [] : [{ ...b, version: receipt.version, revs }]) });
     } catch (err) {
@@ -342,6 +363,13 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
     const why = WHY[code] ?? errorText(err);
     const lost = batch.ops[(err.body as { op?: number } | null | undefined)?.op ?? -1];
     const [op] = batch.ops;
+    if (batch.history) {
+      set({ batches: view.batches.filter((b) => b.id !== batch.id) });
+      const restore = (lost ?? op).op === "restore";
+      say(code === "gone" && restore ? "No longer recoverable. Deleted items last up to 15 minutes."
+        : code === "gone" || code === "stale" ? CHANGED : why);
+      return;
+    }
     // Ahead of the change that says so.
     // A missing endpoint or parent does not mean the edited row is gone.
     const missing = lost ?? op;
@@ -390,7 +418,7 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
 
   function open(id: string, readOnly: boolean, fresh = false) {
     const el = find(view.elements, id);
-    if (el) set({ edit: { id, el, text: el.text, saved: el.text, rev: el.textRev, readOnly, fresh } });
+    if (el) set({ edit: { id, el, text: el.text ?? "", saved: el.text ?? "", rev: el.textRev, readOnly, fresh } });
   }
 
   function create(fields: Fields) {
@@ -408,10 +436,38 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
   }
 
   function remove(ids: string[]) {
-    if (ids.length) enqueue(ids.map((id) => ({ op: "delete", id })));
+    // A section detaches its live children. Preserve their parent on the tombstone.
+    const sections = new Set(view.elements.filter((el) => el.type === "section").map((el) => el.id));
+    const ordered = [...ids].sort((a, b) => Number(sections.has(a)) - Number(sections.has(b)));
+    if (ordered.length) enqueue(ordered.map((id) => ({ op: "delete", id })));
+  }
+
+  function travel(action: "undo" | "redo") {
+    if (isStopped || !(action === "undo" ? view.canUndo : view.canRedo)) return;
+    const step = history[action].at(-1);
+    if (!step) return say(CHANGED);
+    if (step.endpoints.some((id) => !find(view.server, id))) {
+      say("Restore both ends of this arrow first.");
+      return;
+    }
+    set({ batches: [{ id: crypto.randomUUID(), ops: step.ops, guard: step.guard, history: action, visible: true }] });
+    void send();
   }
 
   return {
+    undo: () => travel("undo"),
+    redo: () => travel("redo"),
+    restore(el: BoardElement, version: number) {
+      if (!active || isStopped || !facilitator || view.batches.length || view.edit || view.held.size || view.clashes.length) return false;
+      if (version !== view.version) {
+        say(CHANGED);
+        return false;
+      }
+      const ops: Op[] = [{ op: "restore", id: el.id, rev: el.gen }];
+      set({ batches: [{ id: crypto.randomUUID(), ops, history: "restore", originalVersion: version, visible: true }] });
+      void send();
+      return true;
+    },
     get: () => view,
     subscribe: (on: () => void) => {
       subs.add(on);
@@ -436,8 +492,8 @@ export function createEdits(env: Envelope, me: string, say: (message: string) =>
       set({ version: next.version, server, batches });
       void send();
     },
-    select(id: string) {
-      set({ selected: new Set([id]) });
+    select(id?: string) {
+      set({ selected: new Set(id ? [id] : []) });
     },
     edgesChanged(changes: EdgeChangeset<BoardEdge>) {
       const selected = new Set(view.selected);

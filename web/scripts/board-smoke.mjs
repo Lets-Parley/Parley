@@ -32,13 +32,36 @@ try {
   await remote.waitFor();
   await remote.hover();
   await lead.locator(".board-cursor").filter({ hasText: "Priya" }).waitFor();
+  await member.setViewportSize({ width: 390, height: 844 });
+  await member.reload();
+  await member.getByRole("region", { name: "Board list" }).waitFor();
+  await member.getByRole("button", { name: /Check the delivery address/ }).click();
+  const position = member.getByText(/^Position /);
+  const from = await position.innerText();
+  await button(member, "Move right").click();
+  await member.getByText(from, { exact: true }).waitFor({ state: "hidden" });
+  await button(member, "Undo").click();
+  await member.getByText(from, { exact: true }).waitFor();
+  await button(member, "Add a note").click();
+  const phoneEditor = member.getByRole("textbox", { name: "Edit text" });
+  await phoneEditor.fill("Confirm postcode");
+  await button(member, "Done").click();
+  const added = lead.getByText("Confirm postcode", { exact: true });
+  await added.waitFor();
+  await button(member, "Delete").click();
+  await button(member, "Delete?").click();
+  await added.waitFor({ state: "hidden" });
+  await button(lead, "Room options").click();
+  await lead.getByRole("menuitem", { name: "Deleted items…" }).click();
+  await lead.getByRole("button", { name: /Restore .*Confirm postcode/ }).click();
+  await added.waitFor();
   await button(lead, "Room options").click();
   await lead.getByRole("menuitem", { name: "Freeze board" }).click();
   await member.getByText("This board is frozen.").waitFor();
   assert.equal(await button(member, "Add a note").count(), 0);
   const snapshot = await (await member.request.get(`/api/sessions/${room.id}`)).json();
   assert.equal(snapshot.state.frozen, true);
-  assert.deepEqual(snapshot.state.elements.map((e) => e.text), ["Check the delivery address"]);
+  assert.deepEqual(snapshot.state.elements.map((e) => e.text).sort(), ["Check the delivery address", "Confirm postcode"]);
 } finally {
   await browser.close();
 }
