@@ -8,11 +8,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:https'
 import { setTimeout as delay } from 'node:timers/promises'
+import { acceptDeployment, invite } from './deployment-acceptance.mjs'
 
 const ci = process.argv.includes('--ci')
 const renderOnly = process.argv.includes('--render-only')
+const acceptance = process.argv.includes('--acceptance')
+if (acceptance && !/^sha256:[a-f0-9]{64}$/.test(process.env.PARLEY_ACCEPTANCE_DIGEST ?? '')) {
+  throw Error('Set PARLEY_ACCEPTANCE_DIGEST to the verified image digest')
+}
+if (acceptance && (ci || renderOnly)) throw Error('Run --acceptance on its own')
 const dir = mkdtempSync(join(tmpdir(), 'parley-trial-'))
-const project = 'trial-' + randomBytes(6).toString('hex')
+let project = 'trial-' + randomBytes(6).toString('hex')
 const secret = () => randomBytes(24).toString('hex')
 const first = secret()
 const next = secret()
@@ -25,7 +31,6 @@ const env = {
 const hash = password => execFileSync('openssl', ['passwd', '-6', '-stdin'], {
   input: password + '\n', encoding: 'utf8',
 }).trim()
-env.EVALUATION_PASSWORD_HASH = hash(first)
 
 function compose(...args) {
   try {
@@ -69,18 +74,9 @@ async function checkBrowser() {
   const { chromium, request } = await import('../../web/node_modules/playwright/index.mjs')
   const httpCredentials = { username: 'team', password: first }
   const api = await request.newContext({
-    baseURL, ignoreHTTPSErrors: true, httpCredentials: { ...httpCredentials, send: 'always' },
+    baseURL, extraHTTPHeaders: { Origin: baseURL }, ignoreHTTPSErrors: true, httpCredentials: { ...httpCredentials, send: 'always' },
   })
-  async function post(path, data) {
-    const r = await api.post(path, { data, headers: { Origin: baseURL } })
-    assert.ok(r.ok(), 'failed to seed trial')
-    return r.json()
-  }
-  await post('/api/me', { name: 'Host' })
-  const space = await post('/api/spaces', { name: project })
-  const session = await post('/api/orgs/' + space.orgSlug + '/spaces/' + space.slug + '/sessions',
-    { kind: 'poker', title: 'Gateway trial' })
-  const { token } = await post('/api/sessions/' + session.id + '/links', {})
+  const { session, token } = await invite(api, project)
   await api.dispose()
 
   const failures = new Set()
@@ -189,8 +185,48 @@ async function checkForwarding(image) {
   throw Error('header receiver unavailable')
 }
 
+async function releasedTrial(tag) {
+  const version = tag.match(/^ghcr\.io\/lets-parley\/parley:(\d+\.\d+\.\d+)$/)?.[1]
+  const digest = process.env.PARLEY_ACCEPTANCE_DIGEST
+  const image = 'ghcr.io/lets-parley/parley@' + digest
+  const overlay = join(dir, 'release.json')
+  const run = (...args) => compose('-f', overlay, ...args)
+  const inspect = (...args) => execFileSync('docker', args, {
+    env, encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim()
+  return acceptDeployment({
+    version, digest,
+    async install(name) {
+      project = name
+      writeFileSync(overlay, JSON.stringify({ services: { app: { image } } }))
+      run('up', '--wait', '--wait-timeout', '120')
+      await ready(first)
+      return { origin: baseURL, password: first }
+    },
+    inspect() {
+      const instance = run('ps', '-q', 'app').trim()
+      const running = inspect('inspect', '--format', '{{.Image}}', instance)
+      const repos = JSON.parse(inspect('image', 'inspect', '--format', '{{json .RepoDigests}}', running))
+      const selected = repos.find(ref => ref === image)
+      assert.ok(selected)
+      const settings = JSON.parse(inspect('inspect', '--format', '{{json .Config.Env}}', instance))
+      const origin = settings.find(key => key.startsWith('BASE_URL=')).slice(9)
+      return { instance, digest: selected.split('@')[1], origin }
+    },
+    async replace() {
+      run('stop', 'gateway')
+      run('up', '-d', '--no-deps', '--force-recreate', '--wait', 'app')
+      run('up', '-d', '--no-deps', '--force-recreate', 'gateway')
+      await ready(first)
+    },
+    cleanup() { run('down', '--volumes', '--remove-orphans') },
+  })
+}
+
 let started = false
+let evidence
 try {
+  env.EVALUATION_PASSWORD_HASH = hash(first)
   const config = () => JSON.parse(compose('config', '--format', 'json')).services
   const { app, db, gateway } = config()
   assert.ok(!app.ports && !db.ports && gateway.ports.length === 1)
@@ -211,24 +247,27 @@ try {
       '-keyout', join(dir, 'key'), '-out', join(dir, 'cert')], { stdio: 'ignore' })
     writeFileSync(env.EVALUATION_PEM, readFileSync(join(dir, 'cert')) + readFileSync(join(dir, 'key')))
     chmodSync(env.EVALUATION_PEM, 0o444)
-    started = true
-    compose('up', '--wait', '--wait-timeout', '120')
-    await ready(first)
-    for (const path of ['/', '/invite', '/link', '/api/auth', '/metrics', '/version', '/readyz']) {
-      assert.equal(await status(path), 401)
+    if (acceptance) {
+      evidence = await releasedTrial(app.image)
+    } else {
+      started = true
+      compose('up', '--wait', '--wait-timeout', '120')
+      await ready(first)
+      for (const path of ['/', '/invite', '/link', '/api/auth', '/metrics', '/version', '/readyz']) {
+        assert.equal(await status(path), 401)
+      }
+      assert.equal(await status('/ws', '', { Connection: 'Upgrade', Upgrade: 'websocket',
+        'Sec-WebSocket-Key': randomBytes(16).toString('base64'), 'Sec-WebSocket-Version': '13' }), 401)
+      assert.equal(await status('/api/auth', first), 200)
+      assert.equal(await status('/metrics', first), 403)
+      assert.equal(await status('/', first, { Host: 'other.invalid' }), 403)
+      await checkBrowser()
+      await checkForwarding(gateway.image)
     }
-    assert.equal(await status('/ws', '', { Connection: 'Upgrade', Upgrade: 'websocket',
-      'Sec-WebSocket-Key': randomBytes(16).toString('base64'), 'Sec-WebSocket-Version': '13' }), 401)
-    assert.equal(await status('/api/auth', first), 200)
-    assert.equal(await status('/metrics', first), 403)
-    assert.equal(await status('/', first, { Host: 'other.invalid' }), 403)
-    await checkBrowser()
-    await checkForwarding(gateway.image)
   }
-  console.log('Protected trial checks passed' + (renderOnly ? ' (render only)' : ''))
 } catch (err) {
   // Browser exception text can include the complete invitation.
-  console.error('Trial check failed', err.message.startsWith('Compose failed') ? err.message : err.code ?? err.name,
+  console.error('Trial check failed', err.message.startsWith('Deployment acceptance failed:') || err.message.startsWith('Compose failed') ? err.message : err.code ?? err.name,
     err.stack?.split('\n').filter(s => s.includes('evaluation-gateway.mjs')).join('\n'))
   process.exitCode = 1
 } finally {
@@ -236,5 +275,9 @@ try {
     try { compose('down', '--volumes', '--remove-orphans') }
     catch { console.error('Cleanup failed for', project); process.exitCode = 1 }
   }
-  rmSync(dir, { recursive: true, force: true })
+  try { rmSync(dir, { recursive: true, force: true }) }
+  catch { console.error('Trial certificate cleanup failed'); process.exitCode = 1 }
+}
+if (!process.exitCode) {
+  console.log(evidence ? JSON.stringify(evidence) : 'Protected trial checks passed' + (renderOnly ? ' (render only)' : ''))
 }
