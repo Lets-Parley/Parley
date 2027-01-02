@@ -102,6 +102,8 @@ def check_gate(needs, event, ref):
     reduced = mode == "verified-push"
     if reduced and decision["outputs"].get("eligible") != "true":
         raise ValueError("missing queue evidence")
+    if reduced and os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
+        raise ValueError("Re-run all jobs to refresh queue evidence on a retry")
     required = REUSED | SUITES.keys() | {"site", "dependency-review", "dco", "docker",
                                          "container-scan", "plugin-ceremonies"}
     if set(needs) != required | {"queue-proof"}:

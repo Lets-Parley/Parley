@@ -49,9 +49,12 @@ python3 scripts/measure-ci.py 53002898059 > /tmp/ci-example.jsonl
 python3 scripts/measure-ci.py $(tail -n +2 docs/benchmarks/ci-baseline.csv | cut -d, -f1) > /tmp/ci-baseline.jsonl
 ```
 
-Keep `REUSE_QUEUE` false during observation. Compare queue-proof decisions
-with full push outcomes. Require successful matches and test forced misses
-before enabling reuse in a separate reviewed change. Restore false to disable.
+Main pushes use `verified-push` only on the initial attempt after matching the
+exact commit and successful queue gate. Runs 4459, 4464 and 4467 each matched
+and passed full validation during observation. Missing or stale evidence selects
+full CI. If a partial retry inherits reduced validation, choose **Re-run all jobs**
+to refresh the decision. Set `REUSE_QUEUE` to false to restore observation mode.
+
 Use isolated trial branches with one workflow change per comparison, without
 deployments. Compare equivalent source, toolchains, cache conditions and load.
 Interleave five baseline/treatment pairs plus an unchanged control. Extend to
