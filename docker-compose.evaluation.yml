@@ -1,0 +1,27 @@
+# Apply after docker-compose.yml with Docker Compose v2.24.4 or newer.
+services:
+  app:
+    ports: !reset []
+    environment:
+      BASE_URL: https://${EVALUATION_HOST:?set the public hostname including any nonstandard port}
+      AUTH_MODE: open
+      METRICS_ENABLED: "false"
+      TRUST_PROXY_HEADERS: "false"
+  gateway:
+    image: haproxy:3.2@sha256:8c2b495613c8d6181021046ed1d4601f1b0639706d83fbe3d90d77cac09ddd6a
+    user: "99:99"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      EVALUATION_HOST: ${EVALUATION_HOST:?set the public hostname}
+      EVALUATION_PASSWORD_HASH: ${EVALUATION_PASSWORD_HASH:?set the generated password hash}
+    volumes:
+      - ./deploy/evaluation/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ${EVALUATION_PEM:?set the certificate and key path}:/etc/haproxy/server.pem:ro
+    ports:
+      - "${EVALUATION_BIND:-127.0.0.1:8443}:8443"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
