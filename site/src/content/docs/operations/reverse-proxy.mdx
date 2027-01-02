@@ -263,7 +263,8 @@ database access. Do not put untrusted workloads on the project network.
    permanently delete its data. Remove DNS, certificates and stored credentials.
 
 The [gateway configuration](https://github.com/Lets-Parley/Parley/blob/main/deploy/evaluation/haproxy.cfg)
-uses nonroot HAProxy with a read-only file and no Docker socket.
+uses nonroot HAProxy with a read-only file and no Docker socket. It advertises
+only HTTP/1.1 over TLS for both page loads and WebSocket upgrades.
 Traefik's file provider can strip Basic credentials and cap requests, but
 buffering limits message size. This recipe also shapes traffic after an
 upgrade to WebSockets. It allows 24 simultaneous connections and 60 requests

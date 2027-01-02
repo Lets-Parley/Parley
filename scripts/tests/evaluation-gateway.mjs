@@ -83,6 +83,9 @@ async function checkBrowser() {
   const { token } = await post('/api/sessions/' + session.id + '/links', {})
   await api.dispose()
 
+  const failures = new Set()
+  let protocol = 'unknown'
+  let stage = 'cold invitation'
   const browser = await chromium.launch({ args: ['--renderer-process-limit=2'] })
   try {
     const page = await browser.newPage({ baseURL, ignoreHTTPSErrors: true, httpCredentials })
@@ -109,8 +112,6 @@ async function checkBrowser() {
       if (path.startsWith('/assets/LinkPage-')) return 'invitation script'
       return 'other script'
     }
-    const failures = new Set()
-    let protocol = 'unknown'
     page.on('response', response => {
       if (response.status() >= 400) failures.add(resource(response.request()) + ' ' + response.status())
     })
@@ -119,33 +120,38 @@ async function checkBrowser() {
       failures.add(resource(req) + ' ' + (/^net::ERR_[A-Z0-9_]{1,64}$/.test(code) ? code : 'failed'))
     })
     page.on('pageerror', () => failures.add('script error'))
-    try {
-      const invitation = await page.goto('/link#t=' + encodeURIComponent(token))
-      const version = await invitation.httpVersion()
-      if (/^HTTP\/[12](?:\.[01])?$/.test(version)) protocol = version
-      assert.equal(invitation.status(), 200)
-      await page.getByLabel('Your name').fill('Guest')
-    } catch (err) {
-      console.error('Cold invitation failed', protocol, [...failures])
-      throw err
-    }
-    const connected = live()
-    await page.getByRole('button', { name: 'Take a seat' }).click()
-    await page.waitForURL('**/session/' + session.id)
-    const socket = await connected
+    const invitation = await page.goto('/link#t=' + encodeURIComponent(token))
+    const version = await invitation.httpVersion()
+    if (/^HTTP\/[12](?:\.[01])?$/.test(version)) protocol = version
+    assert.equal(protocol, 'HTTP/1.1')
+    assert.equal(invitation.status(), 200)
+    await page.getByLabel('Your name').fill('Guest')
+    stage = 'guest redemption and first room frame'
+    const [socket] = await Promise.all([
+      live(),
+      page.waitForURL('**/session/' + session.id),
+      page.getByRole('button', { name: 'Take a seat' }).click(),
+    ])
+    stage = 'poker room render'
     // The session socket can open before the lazy-loaded poker UI has arrived.
     await page.getByText('No story on the table', { exact: true }).waitFor({ state: 'visible' })
-    const closed = socket.waitForEvent('close')
-    const reconnect = live()
-    compose('restart', 'gateway')
-    await closed
-    const reconnected = await reconnect
-    const drained = reconnected.waitForEvent('close')
+    stage = 'gateway restart'
+    const [reconnected] = await Promise.all([
+      live(),
+      socket.waitForEvent('close'),
+      Promise.resolve().then(() => compose('restart', 'gateway')),
+    ])
+    stage = 'password rotation'
     env.EVALUATION_PASSWORD_HASH = hash(next)
-    compose('up', '-d', '--no-deps', '--force-recreate', 'gateway')
-    await drained
+    await Promise.all([
+      reconnected.waitForEvent('close'),
+      Promise.resolve().then(() => compose('up', '-d', '--no-deps', '--force-recreate', 'gateway')),
+    ])
     await ready(next)
     assert.equal(await status('/version', first), 401)
+  } catch (err) {
+    console.error('Trial failed during', stage, protocol, [...failures])
+    throw err
   } finally {
     await browser.close()
   }
