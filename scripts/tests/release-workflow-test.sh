@@ -163,7 +163,7 @@ upload_count=$(grep -Fc 'gh release upload' "$workflow")
 upload_with_repo=$(awk '
   /gh release upload/ { in_upload=1; has_repo=0 }
   in_upload && /--repo/ { has_repo=1 }
-  in_upload && /--clobber/ { if (has_repo) count++; in_upload=0 }
+  in_upload && (/--clobber/ || / release[.]json$/) { if (has_repo) count++; in_upload=0 }
   END { print count+0 }
 ' "$workflow")
 test "$upload_count" -gt 0
@@ -316,7 +316,10 @@ if grep -Eq 'retrospective-bundle|plugins/retrospective|retrospective-.*[.]parle
 fi
 require_needs lean-coffee-bundle validate
 require_needs publish-receipt lean-coffee-bundle
+require_needs publish-descriptor verify-release-inventory
 job_block verify-release-inventory | grep -F 'scripts/tests/coffee-smoke.sh' >/dev/null
+job_block verify-release-inventory | grep -F 'scripts/tests/retro-image-smoke.sh' >/dev/null
+job_block publish-descriptor | grep -Fx '          subject-path: release.json' >/dev/null
 for dependency in sbom-assets sbom-assets-fips publish-receipt lean-coffee-bundle; do
   require_needs verify-release-inventory "$dependency"
 done

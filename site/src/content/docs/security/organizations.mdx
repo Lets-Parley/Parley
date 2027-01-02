@@ -246,17 +246,11 @@ Org membership derived from a claim is evaluated **when someone signs in**, and
 the session cookie is long-lived and refreshed on write and on WebSocket
 connect. A session can therefore be arbitrarily stale.
 
-This lags in both directions, and both are worth planning for:
-
-- **Removals do not propagate.** Taking somebody out of a group at the identity
-  provider changes nothing in Parley until their next sign-in, which may never
-  come while they keep the tab open. Deprovisioning somebody means revoking them
-  in Parley as well — an explicit admin action, and the only one that takes
-  effect immediately.
-- **Additions lag identically.** Somebody added to an IdP group gains nothing
-  until they sign in again. This is the usual "why can this person not see the
-  org directory" support ticket, and the answer is almost always that they have
-  not signed in since.
+- **Removals do not propagate.** Removing someone from a provider group
+  leaves their org membership intact even after they sign in again. Revoke
+  their membership in each affected org in Parley.
+- **Additions take effect at sign-in.** Someone added to a mapped group must
+  sign in again before they can see the org directory.
 
 A revocation is a tombstone, so it beats any claim that arrives later: the group
 membership re-appearing at the provider does not undo it, and neither does the

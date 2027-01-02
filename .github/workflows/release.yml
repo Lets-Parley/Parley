@@ -4,6 +4,10 @@ on:
   release:
     types: [published]
 
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -177,6 +181,16 @@ jobs:
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
     steps:
+      # A selective job retry reuses validate's outputs without running validate.
+      - &check-unsealed
+        name: Refuse writes to a completed release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -eo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            jq -e 'all(.assets[]; .name != "release.json" or .state == "starter")' >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.release_commit }}
@@ -272,6 +286,7 @@ jobs:
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
     steps:
+      - *check-unsealed
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.release_commit }}
@@ -351,6 +366,7 @@ jobs:
       contents: read
       packages: write
     steps:
+      - *check-unsealed
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.tag }}
@@ -578,6 +594,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - *check-unsealed
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-sbom-${{ needs.validate.outputs.tag }}
@@ -604,6 +621,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - *check-unsealed
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-sbom-${{ needs.validate.outputs.tag }}-fips
@@ -632,6 +650,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - *check-unsealed
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-sigstore-bundle-${{ needs.validate.outputs.tag }}
@@ -663,6 +682,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - *check-unsealed
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-sigstore-bundle-${{ needs.validate.outputs.tag }}-fips
@@ -695,6 +715,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - *check-unsealed
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.release_commit }}
@@ -757,6 +778,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - *check-unsealed
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.validate.outputs.release_commit }}
@@ -809,6 +831,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - *check-unsealed
       - name: Resolve the published artifacts
         env:
           VERSION: ${{ needs.validate.outputs.version }}
@@ -926,6 +949,8 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file /tmp/body.md
 
   verify-release-inventory:
+    outputs:
+      descriptor: ${{ steps.descriptor.outputs.json }}
     needs: [validate, publish, publish-fips, chart, release-assets, lean-coffee-bundle, attestation-assets, attestation-assets-fips, sbom, sbom-fips, sbom-assets, sbom-assets-fips, publish-receipt]
     runs-on: ubuntu-24.04
     permissions:
@@ -976,3 +1001,80 @@ jobs:
             scripts/tests/coffee-smoke.sh "ghcr.io/${GITHUB_REPOSITORY,,}@$digest" "${plugin[@]}"
             echo "Lean Coffee passed on $digest" >> "$GITHUB_STEP_SUMMARY"
           done
+
+      - name: Export the verified inventory after both smoke tests
+        id: descriptor
+        run: |
+          file="$RUNNER_TEMP/verified-plugin/release.json"
+          jq -e '.schemaVersion == 1' "$file" >/dev/null
+          echo "json=$(cat "$file")" >> "$GITHUB_OUTPUT"
+
+  publish-descriptor:
+    needs: [validate, verify-release-inventory]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      TAG: ${{ needs.validate.outputs.tag }}
+      SOURCE: ${{ needs.validate.outputs.release_commit }}
+    steps:
+      - name: Check the release before signing
+        env:
+          DESCRIPTOR: ${{ needs.verify-release-inventory.outputs.descriptor }}
+        run: |
+          test -n "$DESCRIPTOR"
+          printf '%s\n' "$DESCRIPTOR" > release.json
+          jq -e --arg tag "$TAG" --arg source "$SOURCE" '
+            .schemaVersion == 1 and ("v" + .version == $tag) and .commit == $source
+          ' release.json >/dev/null
+      - name: Verify existing metadata before signing
+        id: prior
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > metadata.json
+          jq -e --slurpfile d release.json --arg tag "$TAG" '
+            .tag_name == $tag and .draft == false and .prerelease == false and
+            .published_at == $d[0].publishedAt and
+            ([.assets[] | select(.name as $name | $d[0].manifests | has($name)) |
+              {key:.name,value:.digest}] | from_entries == $d[0].manifests)
+          ' metadata.json >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$SOURCE"
+          if jq -e 'any(.assets[]; .name == "release.json" and .state != "starter")' metadata.json >/dev/null; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir prior \
+              --pattern release.json --pattern release.sigstore.json
+            cmp prior/release.json release.json
+            gh attestation verify release.json --bundle prior/release.sigstore.json --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG" --source-digest "$SOURCE"
+            echo "completed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Attest the verified descriptor
+        if: steps.prior.outputs.completed != 'true'
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release.json
+      - name: Publish the descriptor last
+        if: steps.prior.outputs.completed != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          gh attestation verify release.json --bundle "$BUNDLE_PATH" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "refs/tags/$TAG" --source-digest "$SOURCE"
+          # An interrupted upload can leave a zero-byte starter with the final name.
+          starter=$(jq -r '.assets[] | select(.name == "release.json" and .state == "starter") | .id' metadata.json)
+          if [ -n "$starter" ]; then
+            [[ "$starter" =~ ^[0-9]+$ ]]
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$starter"
+          fi
+          cp "$BUNDLE_PATH" release.sigstore.json
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release.sigstore.json
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" release.json

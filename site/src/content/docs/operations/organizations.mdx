@@ -5,12 +5,11 @@ description: Creating orgs, pointing them at your provider's groups, and the cla
 
 import VerifiedStamp from "../../../components/VerifiedStamp.astro";
 
-<VerifiedStamp source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0068_orgs_created_by.sql", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts", "internal/store/org_invites.go"]} />
+<VerifiedStamp source={["internal/api/orgs.go", "cmd/parley/main.go", "internal/auth/oidc.go", "internal/api/org_membership.go", "internal/store/orgs.go", "internal/db/migrations/0021_orgs.sql", "internal/db/migrations/0068_orgs_created_by.sql", "web/src/components/CreateOrgDialog.tsx", "web/src/components/OrgSwitcher.tsx", "web/src/lib/operator.ts", "internal/store/org_invites.go", "internal/api/custody/custody.go", "internal/api/enroll.go", "internal/api/spaces.go", "web/src/pages/OrgAdminPage.tsx"]} />
 
-Every space belongs to an organization. A single-team instance needs to know
-nothing about them: there is one org, called `default`, everybody is in it, and
-nothing on this page applies. It matters once you want two teams on one instance
-who should not see each other's spaces.
+Every space belongs to an organization. Open mode has a single shared org.
+With OIDC, even a single team needs to decide who can sign in, join the org
+and recover a space.
 
 ## Open mode
 
@@ -29,15 +28,14 @@ more often than it is a bug.
 
 ## OIDC mode
 
-Membership comes from the identity provider. At each sign-in Parley reads one
+Group mapping is optional. At each sign-in Parley reads one
 claim from the `id_token`, matches its values against the value registered on
 each org, and grants membership for every match.
 
 `OIDC_ORG_CLAIM` names the claim, and defaults to `groups` — what Keycloak,
 Authentik, Okta and Entra all call it. Matching is **exact and
 case-sensitive**. A value no org claims grants nothing, and a claim never
-creates an org: orgs are created deliberately, by an admin, and pointed at a
-group afterwards.
+creates an org. You can also start with an unclaimed org and invite people.
 
 Some providers only put the group claim in the token if you ask for it. That is
 a scope, not a Parley setting — add it to `OIDC_SCOPES`.
@@ -79,19 +77,72 @@ propagate, and the tombstone that beats a returning claim — are on
 along with what a broadly-held group such as `Domain Users` costs you if you
 point an org at it.
 
+### Start a durable team
+
+1. Before sharing the installation, restrict the OIDC application at the
+   provider to the intended team. Register `<BASE_URL>/auth/callback`, configure
+   [OIDC](/security/authentication/#oidc) from first use and verify
+   [HTTPS ingress](/operations/deployment/#portable-deployment-contract).
+   Test an allowed account and a blocked account through the public URL.
+   Readiness alone cannot prove sign-in works. Group mapping controls org
+   membership, not who can sign in.
+2. For an invite-only team, sign in as an ordinary user and choose **Create
+   an org**. You become its first admin. An instance operator must supply a
+   claim value when creating an org, so use a non-operator for this path.
+   No bootstrap settings are needed.
+3. Create a space and keep its join code enabled. New OIDC spaces start
+   listed in the org directory. In **Space settings → Access → Who can find
+   it**, choose **Unlisted** to hide it from the directory. Select **Copy
+   invite link** and send it privately to a colleague. Have them sign in and
+   accept it. A [full-strength invite](/security/organizations/#invites-that-enroll)
+   can enroll them in this unclaimed org too. For a group-mapped team,
+   first confirm their group grants membership at sign-in.
+4. In **Org admin**, open the colleague's row on the members tab and choose
+   **Make admin**. Separately, open **Org admin → Spaces**, select the
+   space and use **Add owner**. Choose an existing space member other than
+   yourself. Ask your colleague to confirm both roles in their own browser.
+   Org admin alone does not grant access to space contents. **Claim this
+   space** is available only when the space has no members.
+
+### Rehearse recovery and offboarding
+
+Use a fresh browser profile and sign in with the original account. Check
+that the same space and owner controls return. Parley matches the ID token's
+exact `iss` and `sub` for this client. A matching email or display name cannot
+restore a seat. [Switching from open mode](/security/authentication/#oidc)
+does not transfer ownership. Before replacing a client or provider, verify
+identity continuity or arrange access through the second admin and owner.
+
+For a confidential client, rotate the secret at the provider and update
+[every replica](/security/authentication/#compose-sign-in-and-upgrades).
+Test fresh sign-ins and ownership before retiring the previous secret when
+overlap is supported. Schedule downtime otherwise. Keep backups paired with
+their keys and follow the separate
+[encryption key rotation](/reference/configuration/#PLUGIN_SECRET_KEY_PREVIOUS)
+procedure for stored credentials.
+
+Before offboarding, confirm another admin in each affected org and another
+owner in every space the departing member owns. If they are the only member
+of a space, arrange a successor first. One stranded space blocks the entire
+org revocation.
+
+Disable their provider access and **Revoke** their membership in each org
+they belong to, including the default org if applicable. Group removal alone
+does not revoke membership, even after another sign-in. Revoke any affected
+[signed guest links](/security/organizations/#the-three-ways-into-a-room)
+separately. Check [existing sessions and live connections](/security/authentication/#revocation-and-long-lived-connections),
+confirm that a fresh sign-in is denied and verify the remaining owner can
+still manage the space.
+
 ## Bootstrapping the first admin
 
-A fresh OIDC instance has a problem: no org matches anybody's claim, so nobody
-is a member of anything and nobody is the instance operator. Anyone signed in
-can still create an unclaimed org of their own, but only the operator — an
-admin of the default org — can create orgs that a claim maps people into. Two
-variables establish that operator, both read only in OIDC mode and both meant to be removed once the
-instance is running.
+For instance administration, make a trusted person an admin of the built-in
+`default` org. Both settings below apply only in OIDC mode and work independently.
 
-`PARLEY_DEFAULT_ORG_CLAIM` points the built-in `default` org at one of your
-provider's groups, so `OIDC_ORG_CLAIM` has something to match. It is applied at
-boot, after migrations; if the value is empty or the default org is missing,
-Parley refuses to start rather than come up with nobody able to sign in usefully.
+`PARLEY_DEFAULT_ORG_CLAIM` optionally maps a group to the default org. At boot
+after migrations, a nonempty value updates the stored mapping. If that write
+fails, including when the org is missing, startup stops. An omitted, empty
+or whitespace-only value skips the write and leaves any existing mapping intact.
 
 `PARLEY_BOOTSTRAP_ADMIN` makes one person an admin of the default org at their
 next sign-in. It is written as `issuer|subject`:
@@ -103,14 +154,18 @@ PARLEY_BOOTSTRAP_ADMIN='https://keycloak.example.com/realms/yourteam|8f2c1e60-�
 It is that pair rather than a user id because the account does not exist until
 that person first signs in — the `(issuer, subject)` pair from the `id_token`
 *is* the identity. A malformed value is a fatal configuration error, on purpose:
-half a pair can never match, and an instance that boots with a bootstrap admin
-who will never be matched has no way to make its first org.
+half a pair can never match. A well-formed but incorrect pair will not grant
+access. Verify both values for the Parley client at the provider.
 
 It promotes an existing member as happily as it enrols a new one. The one case
 it will not act on is a **revoked** membership, which stays revoked; it logs a
 warning instead. Restore the membership first, then sign in again.
 
-Unset both once your orgs carry their own claim values.
+Have a second trusted person join the default org, for example through the
+mapped group. Promote them on its members tab and verify their admin access.
+Remove the bootstrap pair from every replica and restart so a later sign-in
+cannot repeat the grant. Removing the setting leaves existing roles intact.
+You can also unset the default group setting once the mapping is stored.
 
 ## Creating an org
 

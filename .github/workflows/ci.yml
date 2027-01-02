@@ -13,8 +13,41 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('pr-{0}', github.ref) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
+
 jobs:
+  queue-proof:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      mode: ${{ steps.proof.outputs.mode }}
+      eligible: ${{ steps.proof.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+      - id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE_QUEUE: 'false'
+        run: |
+          if [ "${{ steps.checkout.outcome }}" = success ]; then
+            python3 scripts/ci_policy.py queue
+          else
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+          fi
+
   go:
+    needs: queue-proof
+    if: ${{ !cancelled() }}
+    outputs:
+      suite: ${{ steps.suite0.outcome }} ${{ steps.suite1.outcome }}
     name: go
     runs-on: ubuntu-24.04
     services:
@@ -47,13 +80,11 @@ jobs:
         run: test -z "$(gofmt -l $(git ls-files '*.go'))"
       - name: Vet
         run: go vet ./...
-      # Staticcheck SA trial. Inventory only: -fail=none prints findings and
-      # exits 0. A compile error still fails the step. Keep go vet; no S/ST/QF.
-      - name: Inventory staticcheck SA findings
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks='SA*' -fail=none ./...
       - name: Database-test opt-out must be unset
         run: test -z "${PARLEY_SKIP_DB_TESTS:-}"
       - name: Test with race detector
+        id: suite0
+        if: needs.queue-proof.outputs.mode != 'verified-push'
         run: |
           set -o pipefail
           # -timeout: Go's per-package default is 10m. internal/api is the slowest
@@ -64,6 +95,8 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
       - name: Reject skipped tests
+        id: suite1
+        if: needs.queue-proof.outputs.mode != 'verified-push'
         run: |
           skipped=$(jq -rs '
             [.[] | select(.Action=="output" and .Test == null and (.Output | test("no test files"))) | .Package] as $empty
@@ -74,18 +107,6 @@ jobs:
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
       - name: Test plugin SDK
         run: node --test sdk/plugin-sdk/test/*.test.mjs sdk/plugin-ui/test/*.test.mjs
-      - name: Check WebSocket delivery sizes, SQL counts, and convergence
-        run: |
-          ulimit -v 6291456
-          export GOMAXPROCS=4
-          go build -p 1 -o "$RUNNER_TEMP/parley-votebench-app" ./cmd/parley
-          go run -p 1 ./internal/votebench -parley "$RUNNER_TEMP/parley-votebench-app" > "$RUNNER_TEMP/vote-delivery.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: vote-delivery
-          path: ${{ runner.temp }}/vote-delivery.json
-          if-no-files-found: ignore
       - name: Check known Go vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 
@@ -96,6 +117,8 @@ jobs:
   # the module actually takes. GOFIPS140=v1.0.0 is the freeze that holds
   # CMVP certificate #5247; v1.26.0 is in-process and is not this pin.
   go-fips:
+    needs: queue-proof
+    if: ${{ !cancelled() && needs.queue-proof.outputs.mode != 'verified-push' }}
     name: go fips140
     runs-on: ubuntu-24.04
     services:
@@ -125,11 +148,11 @@ jobs:
           cache: true
       - name: Database-test opt-out must be unset
         run: test -z "${PARLEY_SKIP_DB_TESTS:-}"
-      - name: FIPS WebSocket SHA-1 test must be in the suite
-        run: go test -list 'TestFIPSModeDoesNotEnforceBecauseWebSocketSHA1' ./internal/api/ | grep -q TestFIPSMode
       - name: Test under the frozen FIPS module
         run: |
           set -o pipefail
+          test "$GOFIPS140" = v1.0.0
+          test "$GODEBUG" = fips140=on
           go test -json -timeout 20m -p 1 ./... | tee test-output.json | jq -j 'select(.Action=="output") | .Output'
         env:
           TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
@@ -144,11 +167,18 @@ jobs:
             | .Package + (if .Test then "." + .Test else " (whole package)" end)
           ' test-output.json)
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
+          jq -es 'any(.[]; .Action == "pass" and
+            .Package == "github.com/lets-parley/parley/internal/api" and
+            .Test == "TestFIPSModeDoesNotEnforceBecauseWebSocketSHA1")' test-output.json >/dev/null
 
   # The dev-register route only exists under -tags plugindev, and the
   # route-table tests have to walk it. Its own job so the go job does not run
   # internal/api's suite twice end to end.
   go-plugindev:
+    needs: queue-proof
+    if: ${{ !cancelled() }}
+    outputs:
+      suite: ${{ steps.suite0.outcome }} ${{ steps.suite1.outcome }}
     name: go plugindev
     runs-on: ubuntu-24.04
     services:
@@ -179,12 +209,16 @@ jobs:
       - name: Database-test opt-out must be unset
         run: test -z "${PARLEY_SKIP_DB_TESTS:-}"
       - name: Test plugindev-tagged routes
+        id: suite0
+        if: needs.queue-proof.outputs.mode != 'verified-push'
         run: |
           set -o pipefail
           go test -json -timeout 20m -p 1 -race -tags plugindev ./internal/api | tee plugindev-test-output.json | jq -j 'select(.Action=="output") | .Output'
         env:
           TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
       - name: Reject skipped plugindev tests
+        id: suite1
+        if: needs.queue-proof.outputs.mode != 'verified-push'
         run: |
           skipped=$(jq -rs '
             [.[] | select(.Action=="output" and .Test == null and (.Output | test("no test files"))) | .Package] as $empty
@@ -193,8 +227,26 @@ jobs:
             | .Package + (if .Test then "." + .Test else " (whole package)" end)
           ' plugindev-test-output.json)
           test -z "$skipped" || { echo "$skipped" >&2; exit 1; }
+      # Staticcheck SA trial. Inventory only: -fail=none prints findings and
+      # exits 0. A compile error still fails the step. Keep go vet; no S/ST/QF.
+      - name: Inventory staticcheck SA findings
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks='SA*' -fail=none ./...
+      - name: Check WebSocket delivery sizes, SQL counts, and convergence
+        run: |
+          ulimit -v 6291456
+          export GOMAXPROCS=4
+          go build -p 1 -o "$RUNNER_TEMP/parley-votebench-app" ./cmd/parley
+          go run -p 1 ./internal/votebench -parley "$RUNNER_TEMP/parley-votebench-app" > "$RUNNER_TEMP/vote-delivery.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: vote-delivery
+          path: ${{ runner.temp }}/vote-delivery.json
+          if-no-files-found: ignore
 
   guard-mutation:
+    needs: queue-proof
+    if: ${{ !cancelled() && needs.queue-proof.outputs.mode != 'verified-push' }}
     name: plugin guard mutation ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     # The catalog is hundreds of mutations run one after another; each shard
@@ -246,6 +298,10 @@ jobs:
           GUARD_SHARDS: ${{ strategy.job-total }}
 
   web:
+    needs: queue-proof
+    if: ${{ !cancelled() }}
+    outputs:
+      suite: ${{ steps.suite0.outcome }} ${{ steps.suite1.outcome }} ${{ steps.suite2.outcome }} ${{ steps.suite3.outcome }}
     name: web
     runs-on: ubuntu-24.04
     defaults:
@@ -261,6 +317,12 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: npm audit (high, minus unpatched build-time advisories)
+        env:
+          WEB_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
+        run: |
+          npm audit --json > "$RUNNER_TEMP/audit.json" || test "$?" = 1
+          python3 ../scripts/ci_policy.py audit "$WEB_AUDIT_ALLOW" < "$RUNNER_TEMP/audit.json"
       - run: ./node_modules/.bin/tsc --ignoreConfig --noEmit --module nodenext ../sdk/plugin-sdk/test/optional-hook.ts
       - run: node --test ../scripts/tests/check-changed-lint.test.mjs
       - name: Lint and check changed lines
@@ -275,34 +337,23 @@ jobs:
           node scripts/check-changed-lint.mjs "$base" HEAD "$RUNNER_TEMP/web-lint.json"
           exit "$lint_status"
       - name: Unit and behavior tests
+        id: suite0
+        if: needs.queue-proof.outputs.mode != 'verified-push'
         run: npm test
       - run: npm run build
       - run: npm run build:demo && node scripts/check-demo-build.mjs
       - run: node --test ../scripts/tests/write-third-party-notices.test.mjs
       - run: npm run typecheck:stories
       - run: npm run build-storybook
+        id: suite1
+        if: needs.queue-proof.outputs.mode != 'verified-push'
       - run: npx playwright install --with-deps chromium-headless-shell
+        id: suite2
+        if: needs.queue-proof.outputs.mode != 'verified-push'
       - name: Story a11y and interaction tests
+        id: suite3
+        if: needs.queue-proof.outputs.mode != 'verified-push'
         run: npm run test:stories
-      # Same allow-list mechanism as the site job below. picomatch
-      # GHSA-fc5q-39xc-vjpf reaches web/ only through vite/vitest/tinyglobby
-      # (build and test time, never embedded) and has no patched release yet;
-      # remove the id as soon as one ships.
-      - name: npm audit (high, minus unpatched build-time advisories)
-        env:
-          WEB_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
-        run: |
-          npm audit --json > "$RUNNER_TEMP/audit.json" || true
-          # A report without the key would read as clean, so refuse it.
-          found=$(jq -er '[.vulnerabilities[].via[] | objects
-            | select(.severity == "high" or .severity == "critical")
-            | .url | sub(".*/"; "")] | unique | .[]' "$RUNNER_TEMP/audit.json" \
-            || { [ $? -eq 4 ] || exit 1; })
-          left=$(echo "$found" | grep -vxF -f <(tr ' ' '\n' <<< "$WEB_AUDIT_ALLOW") || true)
-          if [ -n "$left" ]; then
-            echo "high or critical advisories:"; echo "$left"; npm audit --audit-level=high; exit 1
-          fi
-          echo "no high advisories outside the allow-list"
 
   site:
     name: site
@@ -329,30 +380,11 @@ jobs:
         env:
           SITE_AUDIT_ALLOW: GHSA-fc5q-39xc-vjpf
         run: |
-          npm audit --json > "$RUNNER_TEMP/audit.json" || true
-          # Keep moderate issues visible on every site run while the high/critical gate below stays in place.
-          moderate=$(jq -r '[.vulnerabilities[].via[] | objects
-            | select(.severity == "moderate") | .url | sub(".*/"; "")] | unique | .[]' "$RUNNER_TEMP/audit.json")
-          {
-            printf '### Moderate documentation dependency advisories\n\n'
-            if [ -n "$moderate" ]; then
-              printf '%s\n' "$moderate" | sed 's/^/- /'
-            else
-              printf 'None reported.\n'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          # A report without the key would read as clean, so refuse it.
-          found=$(jq -er '[.vulnerabilities[].via[] | objects
-            | select(.severity == "high" or .severity == "critical")
-            | .url | sub(".*/"; "")] | unique | .[]' "$RUNNER_TEMP/audit.json" \
-            || { [ $? -eq 4 ] || exit 1; })
-          left=$(echo "$found" | grep -vxF -f <(tr ' ' '\n' <<< "$SITE_AUDIT_ALLOW") || true)
-          if [ -n "$left" ]; then
-            echo "high or critical advisories:"; echo "$left"; npm audit --audit-level=high; exit 1
-          fi
-          echo "no high advisories outside the allow-list"
+          npm audit --json > "$RUNNER_TEMP/audit.json" || test "$?" = 1
+          python3 ../scripts/ci_policy.py audit "$SITE_AUDIT_ALLOW" < "$RUNNER_TEMP/audit.json"
 
   dependency-review:
+    if: github.event_name != 'push'
     name: dependency review
     runs-on: ubuntu-24.04
     steps:
@@ -421,10 +453,18 @@ jobs:
         run: |
           sudo apt-get install --yes --no-install-recommends python3-yaml
           scripts/tests/verify-release-inventory-test.sh
+          python3 -B scripts/tests/release-metadata-test.py
+      - run: python3 -B scripts/tests/ci-policy-test.py
+      - name: Verify release manifests and private provider base
+        run: |
+          scripts/tests/render-release-manifests-test.sh
+          python3 scripts/tests/provider-base-test.py
       - name: Test CI docker smoke uses hardened compose
         run: scripts/tests/ci-workflow-test.sh
       - name: Test Dockerfile FIPS target
         run: scripts/tests/dockerfile-fips-test.sh
+      - run: python3 -B scripts/tests/ci-queue-test.py
+      - run: python3 -B scripts/tests/ci-audit-test.py
       - name: Test image pin checker
         run: scripts/tests/check-image-pins-test.sh
       - name: Test image mirror script
@@ -442,6 +482,8 @@ jobs:
   # rather than on the one that first needed it, because a guarantee that held
   # once is not a guarantee.
   core-untouched:
+    needs: queue-proof
+    if: ${{ !cancelled() && needs.queue-proof.outputs.mode != 'verified-push' }}
     name: core untouched by plugins
     runs-on: ubuntu-24.04
     steps:
@@ -602,7 +644,8 @@ jobs:
           if-no-files-found: error
 
   docker-fips:
-    needs: plugin-ceremonies
+    needs: [queue-proof, plugin-ceremonies]
+    if: ${{ !cancelled() && needs.queue-proof.outputs.mode != 'verified-push' && needs.plugin-ceremonies.result == 'success' }}
     name: docker fips build and smoke
     runs-on: ubuntu-24.04
     steps:
@@ -658,6 +701,8 @@ jobs:
         run: scripts/tests/coffee-smoke.sh parley:ci-fips coffee/*.parley coffee/coffee.pub
 
   buildx-arg-passthrough:
+    needs: queue-proof
+    if: ${{ !cancelled() && needs.queue-proof.outputs.mode != 'verified-push' }}
     name: build-push-action arg passthrough
     runs-on: ubuntu-24.04
     steps:
@@ -740,6 +785,8 @@ jobs:
           sarif_file: ${{ steps.scan.outputs.sarif }}
 
   chart:
+    needs: queue-proof
+    if: ${{ !cancelled() && needs.queue-proof.outputs.mode != 'verified-push' }}
     name: helm chart
     runs-on: ubuntu-24.04
     steps:
@@ -1546,30 +1593,14 @@ jobs:
             scripts/check-screenshot-freshness.sh || echo "the freshness checker did not run"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # main's ruleset requires exactly one check from this workflow. Adding a job
-  # above means adding it to `needs` here, and nothing else.
-
   gate:
     name: required / gate
     if: always()
-    needs: [go, go-plugindev, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, chart, buildx-arg-passthrough, guard-mutation, core-untouched, plugin-ceremonies, release-pins]
+    needs: [queue-proof, go, go-plugindev, go-fips, web, site, dependency-review, dco, docker, docker-fips, container-scan, chart, buildx-arg-passthrough, guard-mutation, core-untouched, plugin-ceremonies, release-pins]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require every check
-        run: |
-          test "${{ needs.go.result }}" = success
-          test "${{ needs.go-plugindev.result }}" = success
-          test "${{ needs.go-fips.result }}" = success
-          test "${{ needs.web.result }}" = success
-          test "${{ needs.site.result }}" = success
-          test "${{ needs.dependency-review.result }}" = success
-          test "${{ needs.dco.result }}" = success
-          test "${{ needs.docker.result }}" = success
-          test "${{ needs.docker-fips.result }}" = success
-          test "${{ needs.container-scan.result }}" = success
-          test "${{ needs.buildx-arg-passthrough.result }}" = success
-          test "${{ needs.chart.result }}" = success
-          test "${{ needs.guard-mutation.result }}" = success
-          test "${{ needs.core-untouched.result }}" = success
-          test "${{ needs.plugin-ceremonies.result }}" = success
-          test "${{ needs.release-pins.result }}" = success
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/ci_policy.py gate

@@ -6,7 +6,7 @@
         "site/src/assets/whiteboard-light.png",
         "site/src/assets/whiteboard-dark.png"
       ],
-      "shot_at": "c0a330e7eb0a76623cdd845f7e47518e32a6af9b",
+      "shot_at": "f5b48a6f94c0e7a33f0bdbaa90a485dbeb832b3f",
       "depicts": [
         "web/src/pages/SessionPage.tsx",
         "web/src/pages/BoardRoom.tsx",
